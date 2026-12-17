@@ -1,0 +1,34 @@
+name: classicvirtio
+
+# Builds the classicvirtio PowerPC drivers (MIT, elliotnunn/classicvirtio)
+# with Retro68's Multiversal interfaces and EncoreOS's clean-room
+# compatibility header (guest/classicvirtio/compat.h).
+
+on:
+  push:
+    paths: ['guest/classicvirtio/**', '.github/workflows/classicvirtio.yml']
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ghcr.io/autc04/retro68:latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: elliotnunn/classicvirtio
+          ref: fc401b4c731027cb4068f3415def7fe79f6659da
+          path: ext/classicvirtio
+      - name: Build
+        run: |
+          export PATH=/Retro68-build/toolchain/bin:$PATH
+          guest/classicvirtio/build.sh ext/classicvirtio || true
+          grep -E "error|warning: implicit" ext/classicvirtio/build.log | sort | uniq -c | sort -rn | head -200 || true
+          test -s ext/classicvirtio/build/ndrv/ndrvloader
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: classicvirtio
+          path: |
+            ext/classicvirtio/build.log
+            ext/classicvirtio/build/ndrv/ndrvloader
