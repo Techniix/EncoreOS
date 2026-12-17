@@ -335,7 +335,7 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] `encoreos profile`: one-command profiling report (JSON + Markdown) for optimization rounds (platform-roadmap.md §9)
 - [ ] Tier-1/AOT (PEF fragments, hot regions) per `docs/design/translation-roadmap.md`, with a lockstep TCG comparison mode first
 - [ ] FPU: fix upstream fidelity bugs in the slow path: FX set without a 0→1 transition; compares clearing FI
-- [ ] FPU: `fpdiff` as a Retro68 probe; golden runs on real G3 (750), G4 (7400, 7450) for fres/frsqrte estimates, fctiw high word, fmuls frC precision
+- [ ] FPU: `fpdiff` as a Retro68 probe; golden runs on real G3 (750), G4 (7400, 7450) for fres/frsqrte estimates, fctiw high word, fmuls frC precision. The project owner has no real Mac: collect runs from the community (68kMLA, MacRumors PowerPC forum) via the compatibility repo; until then keep QEMU's behaviour for these undefined-by-architecture cases
 - [ ] FPU: check vCPU-thread MXCSR at start-up; fall back to softfloat if not default
 - [ ] FPU: fast paths for fsqrt (G5-only, low priority), fres/frsqrte once hardware tables exist
 - [ ] P1 benchmark harness, results per commit
