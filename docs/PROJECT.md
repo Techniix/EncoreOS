@@ -35,7 +35,7 @@ part of the work.
 
 - **Works:**
   - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`,
-    `oracle mkboot`, `oracle run`, `oracle snapshot`.
+    `oracle mkboot`, `oracle run`, `oracle snapshot` (`ENCOREOS_QEMU` / `ENCOREOS_MACHINE` pick the emulator and machine).
   - Reads APM, HFS, HFS+ and wrapped discs, with no root needed.
   - Parses resource forks, 'vers', 'cfrg' and PEF.
   - Full Finder dependency audit on real media.
@@ -73,7 +73,9 @@ part of the work.
     20–85× slower). A per-page code byte range skips it for writes outside
     the code: ~8× back. Stores to such pages still trap in the soft TLB
     (~10× slow); the `icbi`-based fix is planned (translation-roadmap.md).
-- **M0, M1 and the M2 gate are done.**
+- **M0, M1 and the M2 gate are done. M3 started:** `macrt/` builds QEMU
+  10.2.4 + the EncoreOS patch series; Mac OS 9.2.2 boots on the new
+  `paravirt` machine with all 467 probe cases matching.
 - **Reference test disc:** Mac OS 9.2.2 eMac Install CD (WinWorld). It
   verifies clean. The local copy lives outside the repo.
 - **Reference audit (eMac 9.2.2):** the Finder's fragment is `FinderLib`.
@@ -100,7 +102,9 @@ part of the work.
   - Stores to code/data-shared pages: per-page `icbi` mode.
   - Startup experience and Apple-tool integration designed
     (`docs/design/boot-experience.md`, `system-apps.md`); M5–M7 items.
-  - Then M3: the `macrt` fork of QEMU with a `paravirt` machine.
+  - M3 continues: split patch 0001; remove Apple chips from `paravirt`
+    one at a time (virtio replacements); EncoreOS ROM loader in place of
+    OpenBIOS.
 
 ## Project summary
 
@@ -122,7 +126,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | --- | --- | --- | --- |
 | EncoreOS | The whole system | this repo | |
 | `encoreos` CLI | Disc pipeline, verify, audit | `tools/` | Python 3.10+ |
-| `macrt` | Runtime: QEMU PPC TCG fork, paravirt machine | `macrt/` | C (QEMU) |
+| `macrt` | Runtime: QEMU PPC TCG fork (pinned upstream + patch series), paravirt machine | `macrt/` | C (QEMU) |
 | `encored` | Host daemon behind the Encore Bridge | `host/encored/` | Rust |
 | Encore Bridge | Guest-host RPC over virtio-vsock (CBOR) | `bridge/` | schema + generated stubs |
 | EncoreBridgeLib | Guest CFM library for the bridge | `guest/bridge/` | C (Retro68) |
@@ -196,6 +200,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | macrt keeps the 32-bit target for multicore; no `qemu-system-ppc64`, no 64-bit guest | The MTTCG flag only reflects the binary; the 32-bit `tlbie` path is unsafe for SMP in both binaries, so the fix is needed either way |
 | 2026-12-17 | Startup looks and sounds like a Mac: hidden loader, Happy Mac splash from the user's disc, original chime by default, Mac key combos for advanced options | Owner's request; Apple artwork stays out of the repo and the chime is Apple's trademark |
 | 2026-12-17 | New file systems and network services plug into Apple's own extension points (File System Manager, NSL, File Sharing) | They then appear in the Mac's own tools; real PC disks are kept away from Drive Setup's Initialize |
+| 2026-12-17 | macrt is a pinned upstream QEMU plus a patch series in this repo, not a vendored tree or a separate fork repo | Reviewable changes, easy rebases to new QEMU releases, no 500 MB tree in the repository |
+| 2026-12-17 | `paravirt` starts as a trimmed mac99 and loses Apple chips one at a time | Mac OS 9 boots from the first commit, so every step is checked by the probes |
+| 2026-12-17 | Oracle machine selectable with `ENCOREOS_MACHINE` (default `mac99,via=pmu`) | Same probes run on upstream mac99 and on macrt's `paravirt` |
 | 2026-12-17 | Commit oracle probe results as baselines | They are behaviour, not code; native overlays (M8) can be checked against them in CI without Apple software |
 
 ## Milestones and checklist
@@ -243,8 +250,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] **Gate:** 292 probe cases, identical across two separate boots, 41 s per run (2026-12-17)
 
 ### M3 Headless Finder boot in `macrt`
-- [ ] Fork QEMU (10.2.4), add `paravirt` machine skeleton
-- [ ] Apply `research/ppc-fpu` fast-path patch; probe suites + OS 9 boot under it
+- [x] Fork QEMU (10.2.4) as a pinned upstream + patch series (`macrt/qemu.pin`, `macrt/patches`, `macrt/build.sh`, CI `macrt.yml`); `paravirt` machine skeleton (step 0: trimmed mac99, 32-bit G3/G4, PMU + USB input) (2026-12-17)
+- [x] Fast-path patch applied as `0001`; Mac OS 9.2.2 boots on `paravirt` and all 467 probe cases match (2026-12-17)
+- [ ] Split `0001` into reviewable patches (TCG host-FP ops, PPC FPU, AltiVec, jump-cache probe, BAT threshold, SMC range)
+- [ ] `paravirt` control device (paravirt requests: CPU start, NVRAM, keys held at power-on)
 - [ ] tbxi patch set for the user's ROM
 - [ ] Remove Apple devices one at a time from `mac99`, replace with virtio
 - [ ] Framebuffer dump to PNG; trace mode (CFM binds, A-traps, Mixed Mode)
@@ -387,7 +396,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 
 | Project | Used for | Status | Follow-up |
 | --- | --- | --- | --- |
-| QEMU (`mac99`, PPC TCG) | Oracle VM; base of `macrt`; plugin API for `fpcount` | Oracle uses Ubuntu's 8.2.2. FPU work is on 10.2.4 (current stable). Upstream PPC FPU is softfloat-only, ~10% of a 1 GHz G4, and has FR/FX/FI deviations from hardware | `macrt` on 10.2.4; FPU patch prototyped and verified (`docs/design/ppc-fpu.md`); offer the bit-identical part upstream once proven in system mode |
+| QEMU (`mac99`, PPC TCG) | Oracle VM; base of `macrt`; plugin API for `fpcount` | Oracle uses Ubuntu's 8.2.2. FPU work is on 10.2.4 (current stable). Upstream PPC FPU is softfloat-only, ~10% of a 1 GHz G4, and has FR/FX/FI deviations from hardware | `macrt` = 10.2.4 + patch series (`macrt/patches`); FPU, branch and SMC patches verified in system mode under Mac OS 9 (`docs/design/ppc-fpu.md`); offer the bit-identical parts upstream once split |
 | Dolphin (GPL-2.0+) | Reference for the PowerPC 750 JIT: FPR allocation, bit-exact lfs/stfs, single/double pitfalls | Read, not linked | Use its conversion algorithms for the inline lfs/stfs work |
 | RPCS3 (GPL-2.0) | Reference for VMX→SSE/AVX (NJ as FTZ/DAZ, accurate NaN) and PPU LLVM AOT with caching | Read, not linked | AltiVec (P4) and PEF ahead-of-time translation |
 | xemu TCG floating-point WIP (2021, unmerged) | Prior art for host-FP TCG opcodes (x87 on SSE2) | Same approach taken for PowerPC in our patch | Offer our opcodes upstream with both front ends as users |

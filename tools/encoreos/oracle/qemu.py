@@ -23,6 +23,9 @@ from ..disk import open_image
 
 # ENCOREOS_QEMU selects another build, e.g. a patched macrt/QEMU tree.
 QEMU = os.environ.get("ENCOREOS_QEMU", "qemu-system-ppc")
+# Machine for the oracle VM. macrt's own machine is "paravirt" (M3); the
+# oracle reference stays upstream mac99 with the PMU and USB input.
+MACHINE = os.environ.get("ENCOREOS_MACHINE", "mac99,via=pmu")
 
 
 @dataclass
@@ -76,7 +79,7 @@ def qemu_args(boot_image: Path, results_image: Path | None, qmp_path: Path,
     is attached at start (snapshots hot-plug it later). ``incoming`` restores
     a saved VM state instead of booting."""
     args = [
-        QEMU, "-M", "mac99,via=pmu", "-cpu", "g4", "-m", str(memory_mb),
+        QEMU, "-M", MACHINE, "-cpu", "g4", "-m", str(memory_mb),
         "-g", "1024x768x32",
         "-drive", f"file={boot_image},format=raw,media=cdrom,readonly=on",
         "-boot", "d",

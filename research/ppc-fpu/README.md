@@ -2,9 +2,13 @@
 
 Tools and the prototype behind `docs/design/ppc-fpu.md`.
 
+The QEMU patch itself now lives in `macrt/patches/0001-tcg-ppc-encoreos-fast-paths.patch`
+(host-FP TCG opcodes, inline guarded FP fast paths and lazy FPSCR, inline
+lfs/stfs, AltiVec float and vperm on host SIMD, the inline jump-cache
+probe, the BAT flush threshold and the SMC code-range fast path).
+
 | File | What it is |
 |---|---|
-| `qemu-10.2.4-encore-fastfp.patch` | For QEMU 10.2.4 (GPL-2.0+, as QEMU): host-FP TCG opcodes (x86-64 backend), inline guarded FP fast paths and lazy FPSCR in `target/ppc`, inline lfs/stfs, AltiVec float and vperm on host SIMD; also the inline jump-cache probe for indirect branches and the BAT flush threshold (see `research/ppc-cpu`). Goes into macrt in M3. |
 | `fpdiff.c` | Bit-exact differential test: 28 FP instructions × edge-case operands × 8 FPSCR states, plus random lazy chains; `--frcheck` checks FPSCR[FR] against its definition. |
 | `fpbench.c` | Throughput kernels shaped like OS 9 workloads (3D transform, matmul, MathLib pattern, mixed, copy). Also builds as a Mac OS 9 app (`probe/fpbench`, adds Apple MathLib sin/cos). |
 | `vfpdiff.c` | AltiVec differential test (float ops and vperm, Java and non-Java mode); `--bench` for throughput. |
@@ -20,7 +24,7 @@ powerpc-linux-gnu-gcc -O2 -static -mcpu=7450 -o fpbench fpbench.c
 # emulators
 git clone -b v10.2.4 https://github.com/qemu/qemu && cd qemu
 mkdir base && cd base && ../configure --target-list=ppc-linux-user && ninja qemu-ppc && cd ..
-git apply ../qemu-10.2.4-encore-fastfp.patch
+git apply ../macrt/patches/0001-tcg-ppc-encoreos-fast-paths.patch   # path from the EncoreOS repo
 mkdir enc && cd enc && ../configure --target-list=ppc-linux-user && ninja qemu-ppc && cd ..
 
 # verify: set ENCORE_FPSCR_FR to 0 in target/ppc/fpu_helper.c for the

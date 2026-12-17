@@ -135,3 +135,10 @@ def test_hotplug_adds_block_node_then_usb_device(tmp_path):
     q = _FakeQMP([])
     _hotplug_results(q, tmp_path / "r.hfs")
     assert q.sent[:2] == ["blockdev-add", "device_add"]
+
+
+def test_qemu_args_machine_is_selectable(tmp_path, monkeypatch):
+    from encoreos.oracle import qemu
+    monkeypatch.setattr(qemu, "MACHINE", "paravirt")
+    args = qemu.qemu_args(tmp_path / "b.img", None, tmp_path / "q.sock")
+    assert args[args.index("-M") + 1] == "paravirt"

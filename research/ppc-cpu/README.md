@@ -12,5 +12,5 @@ qemu-ppc -cpu 7450 -L /usr/powerpc-linux-gnu ./cpubench
 ```
 
 The emulator changes it measures (inline jump-cache probe, BAT flush
-threshold) are part of `research/ppc-fpu/qemu-10.2.4-encore-fastfp.patch`;
+threshold) are part of `macrt/patches/0001-tcg-ppc-encoreos-fast-paths.patch`;
 results are in `docs/design/translation-roadmap.md`.
