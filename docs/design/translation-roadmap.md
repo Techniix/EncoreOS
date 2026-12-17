@@ -62,6 +62,40 @@ below.
   session now uses about 20% less host CPU (31.1–31.3 s → 24.2–25.9 s):
   less heat and battery. Kept under rule 7 on that measurement.
 
+### Idle and BAT toggling (measured, not yet changed)
+
+An idle 9.2.2 desktop costs about 15% of a host core. Profile of the idle
+phase: jump-cache misses (`qht` lookups 12%, `tb_lookup_cmp` 5%) and
+whole jump-cache flushes (5%). The cause, from instrumenting the BAT
+store helpers for 120 s of boot plus idle:
+
+* Mac OS 9 rewrites **BAT0 and BAT1 (instruction and data)** about
+  44,000 times per 120 s each. It toggles between "unmapped" and two
+  fixed mappings: 4 MB at 0xFFC00000 (the ROM) and 1 MB at 0x68000000.
+  Half of the writes store the value already there. Every real change
+  flushes the whole TLB and jump cache (with our 16-page threshold), so
+  code that runs next re-translates addresses and re-probes the TB hash
+  table.
+* A million `TickCount` calls add no BAT writes: the toggling is timer-
+  or interrupt-driven, not per Toolbox call.
+* Two upstream issues in the same code: the old BAT range is invalidated
+  with the **new** value's size mask (a smaller new BAT leaves part of
+  the old mapping cached; masked in our build because every BAT range is
+  at least 128 KB, which exceeds the 16-page threshold); and a range
+  flush clears the jump cache page by page even when that rewrites the
+  whole 4096-entry cache many times over (break-even is 64 pages, not
+  4096).
+
+Proposed fix (next item): **BAT-configuration address spaces.** Keep a
+few recently used BAT configurations, each with its own MMU index (its
+own softmmu TLB) and a distinct TB flag value. Switching back to a known
+configuration then costs nothing: no TLB or jump-cache flush, and TBs for
+both configurations stay valid. A new configuration evicts the least
+recently used slot and flushes only that slot's MMU index. Correctness
+follows from QEMU's own keying (TB lookup includes the flags; TLBs are
+per MMU index). Verify with the probe suites plus a BAT-toggling stress
+probe, and measure idle host CPU.
+
 Next general-CPU items: the remaining jump-cache misses (`qht` lookups,
 ~8%), cheaper time-base reads (~5%), return-address prediction (avoids
 even the inline probe for `blr`), and Toolbox calls (`TickCount` gained
