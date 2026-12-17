@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 17:29:36 -0500
+Subject: [PATCH 5/7] target/ppc: flush the whole TLB for BAT changes above 16
+ pages
+
+EncoreOS (Techniix). Changing a BAT flushes the old and new block page
+by page unless the block exceeds 1024 pages (4 MB). Mac OS 9 rewrites
+BAT0/BAT1 tens of thousands of times a minute, toggling the 4 MB ROM
+mapping and a 1 MB mapping on and off, so page-by-page flushes of up to
+1024 pages were ~20% of host CPU under OS 9 (perf). A complete flush is
+one reset per MMU index; above 16 pages it is cheaper.
+
+Measured: ~20% less host CPU for the same Mac OS 9 session; wall-clock
+time unchanged (the guest is idle-bound). All probe cases unchanged.
+---
+ target/ppc/mmu_helper.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/target/ppc/mmu_helper.c b/target/ppc/mmu_helper.c
+index ac60705..6f15749 100644
+--- a/target/ppc/mmu_helper.c
++++ b/target/ppc/mmu_helper.c
+@@ -154,8 +154,14 @@ static inline void do_invalidate_BAT(CPUPPCState *env, target_ulong BATu,
+ 
+     base = BATu & ~0x0001FFFF;
+     end = base + mask + 0x00020000;
+-    if (((end - base) >> TARGET_PAGE_BITS) > 1024) {
+-        /* Flushing 1024 4K pages is slower than a complete flush */
++    /*
++     * EncoreOS: Mac OS 9 rewrites BATs often (boot, idle, context
++     * switches). Flushing up to 1024 4K pages one by one was ~20% of host
++     * CPU time under OS 9 (perf); a complete flush is one reset per MMU
++     * index. Above 16 pages the complete flush wins (measured as host CPU
++     * time for the same guest session).
++     */
++    if (((end - base) >> TARGET_PAGE_BITS) > 16) {
+         qemu_log_mask(CPU_LOG_MMU, "Flush all BATs\n");
+         tlb_flush(cs);
+         qemu_log_mask(CPU_LOG_MMU, "Flush done\n");

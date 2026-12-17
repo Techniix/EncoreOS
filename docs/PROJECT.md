@@ -102,7 +102,7 @@ part of the work.
   - Stores to code/data-shared pages: per-page `icbi` mode.
   - Startup experience and Apple-tool integration designed
     (`docs/design/boot-experience.md`, `system-apps.md`); M5–M7 items.
-  - M3 continues: split patch 0001; remove Apple chips from `paravirt`
+  - M3 continues: remove Apple chips from `paravirt`
     one at a time (virtio replacements); EncoreOS ROM loader in place of
     OpenBIOS.
 
@@ -252,7 +252,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 ### M3 Headless Finder boot in `macrt`
 - [x] Fork QEMU (10.2.4) as a pinned upstream + patch series (`macrt/qemu.pin`, `macrt/patches`, `macrt/build.sh`, CI `macrt.yml`); `paravirt` machine skeleton (step 0: trimmed mac99, 32-bit G3/G4, PMU + USB input) (2026-12-17)
 - [x] Fast-path patch applied as `0001`; Mac OS 9.2.2 boots on `paravirt` and all 467 probe cases match (2026-12-17)
-- [ ] Split `0001` into reviewable patches (TCG host-FP ops, PPC FPU, AltiVec, jump-cache probe, BAT threshold, SMC range)
+- [x] Split the fast-path patch into 6 reviewable patches with full commit messages, each building on its own; `paravirt` is 0007; probes 467/467 on the result (2026-12-17)
 - [ ] `paravirt` control device (paravirt requests: CPU start, NVRAM, keys held at power-on)
 - [ ] tbxi patch set for the user's ROM
 - [ ] Remove Apple devices one at a time from `mac99`, replace with virtio

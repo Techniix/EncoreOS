@@ -1,3 +1,35 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 17:30:51 -0500
+Subject: [PATCH 7/7] hw/ppc: add the EncoreOS "paravirt" machine (step 0:
+ trimmed mac99)
+
+EncoreOS (Techniix). The PowerPC machine macrt runs Mac OS 9 on. Its
+goal is RAM, an interrupt controller, the time base and virtio devices
+only, booting the user's own "Mac OS ROM" file. It starts as a trimmed
+copy of mac99 so Mac OS 9 boots on it from the first commit and every
+later step can be checked against the EncoreOS probe suites.
+
+Step 0, relative to mac99 (hw/ppc/mac_newworld.c):
+- 32-bit G3/G4 only (6xx bus): the 970/U3 branch and KVM paths removed;
+  other CPUs are rejected at start.
+- Fixed to the PMU with USB keyboard and mouse (mac99,via=pmu); no ADB
+  devices.
+- No direct kernel/initrd loading; Mac OS boots from disk via OpenBIOS.
+- Reports ARCH_MAC99 to OpenBIOS, so the device tree and what Mac OS 9
+  sees are unchanged.
+- 512 MB default RAM, one CPU.
+
+Kconfig ENCORE_PARAVIRT (default y on PPC) selects the same devices as
+MAC_NEWWORLD. Mac OS 9.2.2 boots; all 467 probe cases match the
+baselines recorded on real QEMU mac99.
+---
+ hw/ppc/Kconfig           |  15 ++
+ hw/ppc/encore_paravirt.c | 433 +++++++++++++++++++++++++++++++++++++++
+ hw/ppc/meson.build       |   1 +
+ 3 files changed, 449 insertions(+)
+ create mode 100644 hw/ppc/encore_paravirt.c
+
 diff --git a/hw/ppc/Kconfig b/hw/ppc/Kconfig
 index 347dcce..ad14fc8 100644
 --- a/hw/ppc/Kconfig

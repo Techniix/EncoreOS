@@ -2,7 +2,7 @@
 
 Tools and the prototype behind `docs/design/ppc-fpu.md`.
 
-The QEMU patch itself now lives in `macrt/patches/0001-tcg-ppc-encoreos-fast-paths.patch`
+The QEMU patch itself now lives in `macrt/patches/` (0001–0006)
 (host-FP TCG opcodes, inline guarded FP fast paths and lazy FPSCR, inline
 lfs/stfs, AltiVec float and vperm on host SIMD, the inline jump-cache
 probe, the BAT flush threshold and the SMC code-range fast path).
@@ -24,7 +24,7 @@ powerpc-linux-gnu-gcc -O2 -static -mcpu=7450 -o fpbench fpbench.c
 # emulators
 git clone -b v10.2.4 https://github.com/qemu/qemu && cd qemu
 mkdir base && cd base && ../configure --target-list=ppc-linux-user && ninja qemu-ppc && cd ..
-git apply ../macrt/patches/0001-tcg-ppc-encoreos-fast-paths.patch   # path from the EncoreOS repo
+for p in $(cat ../macrt/patches/series); do git apply ../macrt/patches/$p; done   # paths from the EncoreOS repo
 mkdir enc && cd enc && ../configure --target-list=ppc-linux-user && ninja qemu-ppc && cd ..
 
 # verify: set ENCORE_FPSCR_FR to 0 in target/ppc/fpu_helper.c for the

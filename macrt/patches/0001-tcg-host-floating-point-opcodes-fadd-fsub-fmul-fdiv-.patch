@@ -1,0 +1,359 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 17:25:46 -0500
+Subject: [PATCH 1/7] tcg: host floating-point opcodes
+ (fadd/fsub/fmul/fdiv/fma_f64, fround32_f64)
+
+EncoreOS (Techniix). New TCG opcodes on 64-bit IEEE values held in i64
+temps, so a front end can emit host FP arithmetic inline instead of a
+softfloat helper call:
+
+  fadd_f64, fsub_f64, fmul_f64, fdiv_f64  d = a op b
+  fma_f64                                 d = a * b + c, single rounding
+  fround32_f64                            round a double to single and
+                                          widen back (cvtsd2ss+cvtss2sd)
+
+They compute with the host's current rounding mode and set no guest
+flags: the front end must guard each use (operand classes, rounding
+mode, exception enables) and fall back to its helper otherwise. The
+x86-64 backend implements them with SSE2 and, for fma_f64, FMA3
+(CPUINFO_FMA, new bit detected in util/cpuinfo-i386.c). Hosts without
+TCG_TARGET_HAS_FP_OPS mark them C_NotImplemented and front ends test
+tcg_op_supported() and use helpers.
+
+Used by target/ppc (next patches). Verified bit-identical against
+softfloat with research/ppc-fpu/fpdiff (2 M cases) in the EncoreOS repo.
+---
+ host/include/i386/host/cpuinfo.h |  1 +
+ include/tcg/tcg-op-common.h      | 10 +++++
+ include/tcg/tcg-opc.h            | 12 ++++++
+ tcg/i386/tcg-target-has.h        |  2 +
+ tcg/i386/tcg-target.c.inc        | 73 ++++++++++++++++++++++++++++++++
+ tcg/tcg-op.c                     | 46 ++++++++++++++++++++
+ tcg/tcg.c                        | 44 +++++++++++++++++++
+ util/cpuinfo-i386.c              |  1 +
+ 8 files changed, 189 insertions(+)
+
+diff --git a/host/include/i386/host/cpuinfo.h b/host/include/i386/host/cpuinfo.h
+index 93d029d..7e16c2e 100644
+--- a/host/include/i386/host/cpuinfo.h
++++ b/host/include/i386/host/cpuinfo.h
+@@ -28,6 +28,7 @@
+ #define CPUINFO_AES             (1u << 18)
+ #define CPUINFO_PCLMUL          (1u << 19)
+ #define CPUINFO_GFNI            (1u << 20)
++#define CPUINFO_FMA             (1u << 21)  /* EncoreOS: FMA3 */
+ 
+ /* Initialized with a constructor. */
+ extern unsigned cpuinfo;
+diff --git a/include/tcg/tcg-op-common.h b/include/tcg/tcg-op-common.h
+index f752ef4..87aa6a6 100644
+--- a/include/tcg/tcg-op-common.h
++++ b/include/tcg/tcg-op-common.h
+@@ -74,6 +74,8 @@ void tcg_gen_goto_tb(unsigned idx);
+  * this op is equivalent to calling tcg_gen_exit_tb() with 0 as the argument.
+  */
+ void tcg_gen_lookup_and_goto_ptr(void);
++/* EncoreOS: goto_ptr to a code pointer the caller looked up itself. */
++void tcg_gen_goto_ptr(TCGv_ptr ptr);
+ 
+ void tcg_gen_plugin_cb(unsigned from);
+ void tcg_gen_plugin_mem_cb(TCGv_i64 addr, unsigned meminfo);
+@@ -211,6 +213,14 @@ void tcg_gen_clzi_i64(TCGv_i64 ret, TCGv_i64 arg1, uint64_t arg2);
+ void tcg_gen_ctzi_i64(TCGv_i64 ret, TCGv_i64 arg1, uint64_t arg2);
+ void tcg_gen_clrsb_i64(TCGv_i64 ret, TCGv_i64 arg);
+ void tcg_gen_ctpop_i64(TCGv_i64 a1, TCGv_i64 a2);
++/* EncoreOS host floating point; check tcg_fp_supported() first. */
++bool tcg_fp_supported(bool need_fma);
++void tcg_gen_fadd_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b);
++void tcg_gen_fsub_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b);
++void tcg_gen_fmul_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b);
++void tcg_gen_fdiv_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b);
++void tcg_gen_fma_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b, TCGv_i64 c);
++void tcg_gen_fround32_f64(TCGv_i64 ret, TCGv_i64 a);
+ void tcg_gen_rotl_i64(TCGv_i64 ret, TCGv_i64 arg1, TCGv_i64 arg2);
+ void tcg_gen_rotli_i64(TCGv_i64 ret, TCGv_i64 arg1, int64_t arg2);
+ void tcg_gen_rotr_i64(TCGv_i64 ret, TCGv_i64 arg1, TCGv_i64 arg2);
+diff --git a/include/tcg/tcg-opc.h b/include/tcg/tcg-opc.h
+index e988edd..eb76c15 100644
+--- a/include/tcg/tcg-opc.h
++++ b/include/tcg/tcg-opc.h
+@@ -48,6 +48,18 @@ DEF(bswap32, 1, 1, 1, TCG_OPF_INT)
+ DEF(bswap64, 1, 1, 1, TCG_OPF_INT)
+ DEF(clz, 1, 2, 0, TCG_OPF_INT)
+ DEF(ctpop, 1, 1, 0, TCG_OPF_INT)
++/*
++ * EncoreOS: IEEE double arithmetic on 64-bit values holding the bit
++ * pattern, rounded to nearest by the host FPU. No flags are produced;
++ * front ends must guard the results they accept (see target/ppc).
++ * fround32_f64 rounds a double to single precision and back.
++ */
++DEF(fadd_f64, 1, 2, 0, TCG_OPF_INT)
++DEF(fsub_f64, 1, 2, 0, TCG_OPF_INT)
++DEF(fmul_f64, 1, 2, 0, TCG_OPF_INT)
++DEF(fdiv_f64, 1, 2, 0, TCG_OPF_INT)
++DEF(fma_f64, 1, 3, 0, TCG_OPF_INT)
++DEF(fround32_f64, 1, 1, 0, TCG_OPF_INT)
+ DEF(ctz, 1, 2, 0, TCG_OPF_INT)
+ DEF(deposit, 1, 2, 2, TCG_OPF_INT)
+ DEF(divs, 1, 2, 0, TCG_OPF_INT)
+diff --git a/tcg/i386/tcg-target-has.h b/tcg/i386/tcg-target-has.h
+index 42647fa..de660f2 100644
+--- a/tcg/i386/tcg-target-has.h
++++ b/tcg/i386/tcg-target-has.h
+@@ -12,6 +12,8 @@
+ #define have_bmi1         (cpuinfo & CPUINFO_BMI1)
+ #define have_popcnt       (cpuinfo & CPUINFO_POPCNT)
+ #define have_avx1         (cpuinfo & CPUINFO_AVX1)
++#define have_fma3         (cpuinfo & CPUINFO_FMA)
++#define TCG_TARGET_HAS_FP_OPS 1
+ #define have_avx2         (cpuinfo & CPUINFO_AVX2)
+ #define have_movbe        (cpuinfo & CPUINFO_MOVBE)
+ 
+diff --git a/tcg/i386/tcg-target.c.inc b/tcg/i386/tcg-target.c.inc
+index ee27266..43bd9ae 100644
+--- a/tcg/i386/tcg-target.c.inc
++++ b/tcg/i386/tcg-target.c.inc
+@@ -2887,6 +2887,79 @@ static const TCGOutOpUnary outop_ctpop = {
+     .out_rr = tgen_ctpop,
+ };
+ 
++/*
++ * EncoreOS host floating point: scalar double ops on XMM registers holding
++ * 64-bit values (the register allocator moves them from/to GPRs with movq).
++ * VEX three-operand forms, so AVX is required; fma also needs FMA3.
++ */
++#define OPC_VADDSD      (0x58 | P_EXT | P_SIMDF2)
++#define OPC_VMULSD      (0x59 | P_EXT | P_SIMDF2)
++#define OPC_VSUBSD      (0x5c | P_EXT | P_SIMDF2)
++#define OPC_VDIVSD      (0x5e | P_EXT | P_SIMDF2)
++#define OPC_VCVTSD2SS   (0x5a | P_EXT | P_SIMDF2)
++#define OPC_VCVTSS2SD   (0x5a | P_EXT | P_SIMDF3)
++#define OPC_VFMADD213SD (0xa9 | P_EXT38 | P_DATA16 | P_VEXW)
++
++static TCGConstraintSetIndex cset_fp_binary(TCGType type, unsigned flags)
++{
++    return type == TCG_TYPE_I64 && have_avx1 ? C_O1_I2(x, x, x)
++                                             : C_NotImplemented;
++}
++
++static TCGConstraintSetIndex cset_fp_unary(TCGType type, unsigned flags)
++{
++    return type == TCG_TYPE_I64 && have_avx1 ? C_O1_I1(x, x)
++                                             : C_NotImplemented;
++}
++
++static TCGConstraintSetIndex cset_fp_fma(TCGType type, unsigned flags)
++{
++    return type == TCG_TYPE_I64 && have_avx1 && have_fma3 ? C_O1_I3(x, 0, x, x)
++                                                          : C_NotImplemented;
++}
++
++#define FP_BINARY(NAME, OPC)                                              \
++static void tgen_##NAME(TCGContext *s, TCGType type,                      \
++                        TCGReg a0, TCGReg a1, TCGReg a2)                  \
++{                                                                         \
++    tcg_out_vex_modrm(s, OPC, a0, a1, a2);                                \
++}                                                                         \
++static const TCGOutOpBinary outop_##NAME = {                              \
++    .base.static_constraint = C_Dynamic,                                  \
++    .base.dynamic_constraint = cset_fp_binary,                            \
++    .out_rrr = tgen_##NAME,                                               \
++};
++
++FP_BINARY(fadd_f64, OPC_VADDSD)
++FP_BINARY(fsub_f64, OPC_VSUBSD)
++FP_BINARY(fmul_f64, OPC_VMULSD)
++FP_BINARY(fdiv_f64, OPC_VDIVSD)
++
++static void tgen_fma_f64(TCGContext *s, TCGType type,
++                         TCGReg a0, TCGReg a1, TCGReg a2, TCGReg a3)
++{
++    /* a0 == a1: a0 = a2 * a0 + a3 = a1 * a2 + a3, one rounding */
++    tcg_out_vex_modrm(s, OPC_VFMADD213SD, a0, a2, a3);
++}
++
++static const TCGOutOpTernary outop_fma_f64 = {
++    .base.static_constraint = C_Dynamic,
++    .base.dynamic_constraint = cset_fp_fma,
++    .out_rrrr = tgen_fma_f64,
++};
++
++static void tgen_fround32_f64(TCGContext *s, TCGType type, TCGReg a0, TCGReg a1)
++{
++    tcg_out_vex_modrm(s, OPC_VCVTSD2SS, a0, a1, a1);
++    tcg_out_vex_modrm(s, OPC_VCVTSS2SD, a0, a0, a0);
++}
++
++static const TCGOutOpUnary outop_fround32_f64 = {
++    .base.static_constraint = C_Dynamic,
++    .base.dynamic_constraint = cset_fp_unary,
++    .out_rr = tgen_fround32_f64,
++};
++
+ static void tgen_ctz(TCGContext *s, TCGType type,
+                      TCGReg a0, TCGReg a1, TCGReg a2)
+ {
+diff --git a/tcg/tcg-op.c b/tcg/tcg-op.c
+index ab7b409..dcb891c 100644
+--- a/tcg/tcg-op.c
++++ b/tcg/tcg-op.c
+@@ -3245,6 +3245,14 @@ void tcg_gen_goto_tb(unsigned idx)
+     tcg_gen_op1i(INDEX_op_goto_tb, 0, idx);
+ }
+ 
++/* EncoreOS: jump to a host code pointer found by an inline lookup. */
++void tcg_gen_goto_ptr(TCGv_ptr ptr)
++{
++    tcg_debug_assert(!(tcg_ctx->gen_tb->cflags & CF_NO_GOTO_PTR));
++    plugin_gen_disable_mem_helpers();
++    tcg_gen_op1i(INDEX_op_goto_ptr, TCG_TYPE_PTR, tcgv_ptr_arg(ptr));
++}
++
+ void tcg_gen_lookup_and_goto_ptr(void)
+ {
+     TCGv_ptr ptr;
+@@ -3260,3 +3268,41 @@ void tcg_gen_lookup_and_goto_ptr(void)
+     tcg_gen_op1i(INDEX_op_goto_ptr, TCG_TYPE_PTR, tcgv_ptr_arg(ptr));
+     tcg_temp_free_ptr(ptr);
+ }
++
++/* EncoreOS host floating point ops (x86-64 with AVX; FMA3 for fma). */
++bool tcg_fp_supported(bool need_fma)
++{
++    return TCG_TARGET_REG_BITS == 64 &&
++           tcg_op_supported(INDEX_op_fadd_f64, TCG_TYPE_I64, 0) &&
++           (!need_fma || tcg_op_supported(INDEX_op_fma_f64, TCG_TYPE_I64, 0));
++}
++
++void tcg_gen_fadd_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b)
++{
++    tcg_gen_op3_i64(INDEX_op_fadd_f64, ret, a, b);
++}
++
++void tcg_gen_fsub_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b)
++{
++    tcg_gen_op3_i64(INDEX_op_fsub_f64, ret, a, b);
++}
++
++void tcg_gen_fmul_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b)
++{
++    tcg_gen_op3_i64(INDEX_op_fmul_f64, ret, a, b);
++}
++
++void tcg_gen_fdiv_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b)
++{
++    tcg_gen_op3_i64(INDEX_op_fdiv_f64, ret, a, b);
++}
++
++void tcg_gen_fma_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b, TCGv_i64 c)
++{
++    tcg_gen_op4_i64(INDEX_op_fma_f64, ret, a, b, c);
++}
++
++void tcg_gen_fround32_f64(TCGv_i64 ret, TCGv_i64 a)
++{
++    tcg_gen_op2_i64(INDEX_op_fround32_f64, ret, a);
++}
+diff --git a/tcg/tcg.c b/tcg/tcg.c
+index fbf09f5..4f0b8f1 100644
+--- a/tcg/tcg.c
++++ b/tcg/tcg.c
+@@ -1087,6 +1087,13 @@ typedef struct TCGOutOpUnary {
+     void (*out_rr)(TCGContext *s, TCGType type, TCGReg a0, TCGReg a1);
+ } TCGOutOpUnary;
+ 
++/* EncoreOS: three register inputs (fma_f64). */
++typedef struct TCGOutOpTernary {
++    TCGOutOp base;
++    void (*out_rrrr)(TCGContext *s, TCGType type,
++                     TCGReg a0, TCGReg a1, TCGReg a2, TCGReg a3);
++} TCGOutOpTernary;
++
+ typedef struct TCGOutOpSetcond {
+     TCGOutOp base;
+     void (*out_rrr)(TCGContext *s, TCGType type, TCGCond cond,
+@@ -1177,6 +1184,22 @@ static const TCGOutOpLoad outop_ld = {
+  * This verifies that V is of type T, otherwise give a nice compiler error.
+  * This prevents trivial mistakes within each arch/tcg-target.c.inc.
+  */
++#ifndef TCG_TARGET_HAS_FP_OPS
++/* Hosts without EncoreOS FP ops: front ends fall back to helpers. */
++static const TCGOutOpBinary outop_fadd_f64 = {
++    .base.static_constraint = C_NotImplemented };
++static const TCGOutOpBinary outop_fsub_f64 = {
++    .base.static_constraint = C_NotImplemented };
++static const TCGOutOpBinary outop_fmul_f64 = {
++    .base.static_constraint = C_NotImplemented };
++static const TCGOutOpBinary outop_fdiv_f64 = {
++    .base.static_constraint = C_NotImplemented };
++static const TCGOutOpTernary outop_fma_f64 = {
++    .base.static_constraint = C_NotImplemented };
++static const TCGOutOpUnary outop_fround32_f64 = {
++    .base.static_constraint = C_NotImplemented };
++#endif
++
+ #define OUTOP(O, T, V)  [O] = _Generic(V, T: &V.base)
+ 
+ /* Register allocation descriptions for every TCGOpcode. */
+@@ -1194,6 +1217,12 @@ static const TCGOutOp * const all_outop[NB_OPS] = {
+     OUTOP(INDEX_op_bswap32, TCGOutOpBswap, outop_bswap32),
+     OUTOP(INDEX_op_clz, TCGOutOpBinary, outop_clz),
+     OUTOP(INDEX_op_ctpop, TCGOutOpUnary, outop_ctpop),
++    OUTOP(INDEX_op_fadd_f64, TCGOutOpBinary, outop_fadd_f64),
++    OUTOP(INDEX_op_fsub_f64, TCGOutOpBinary, outop_fsub_f64),
++    OUTOP(INDEX_op_fmul_f64, TCGOutOpBinary, outop_fmul_f64),
++    OUTOP(INDEX_op_fdiv_f64, TCGOutOpBinary, outop_fdiv_f64),
++    OUTOP(INDEX_op_fma_f64, TCGOutOpTernary, outop_fma_f64),
++    OUTOP(INDEX_op_fround32_f64, TCGOutOpUnary, outop_fround32_f64),
+     OUTOP(INDEX_op_ctz, TCGOutOpBinary, outop_ctz),
+     OUTOP(INDEX_op_deposit, TCGOutOpDeposit, outop_deposit),
+     OUTOP(INDEX_op_divs, TCGOutOpBinary, outop_divs),
+@@ -5628,6 +5657,10 @@ static void tcg_reg_alloc_op(TCGContext *s, const TCGOp *op)
+     case INDEX_op_shl:
+     case INDEX_op_shr:
+     case INDEX_op_xor:
++    case INDEX_op_fadd_f64:
++    case INDEX_op_fsub_f64:
++    case INDEX_op_fmul_f64:
++    case INDEX_op_fdiv_f64:
+         {
+             const TCGOutOpBinary *out =
+                 container_of(all_outop[op->opc], TCGOutOpBinary, base);
+@@ -5696,6 +5729,7 @@ static void tcg_reg_alloc_op(TCGContext *s, const TCGOp *op)
+     case INDEX_op_ctpop:
+     case INDEX_op_neg:
+     case INDEX_op_not:
++    case INDEX_op_fround32_f64:
+         {
+             const TCGOutOpUnary *out =
+                 container_of(all_outop[op->opc], TCGOutOpUnary, base);
+@@ -5706,6 +5740,16 @@ static void tcg_reg_alloc_op(TCGContext *s, const TCGOp *op)
+         }
+         break;
+ 
++    case INDEX_op_fma_f64:
++        {
++            const TCGOutOpTernary *out = &outop_fma_f64;
++            tcg_debug_assert(!const_args[1] && !const_args[2] &&
++                             !const_args[3]);
++            out->out_rrrr(s, type, new_args[0], new_args[1],
++                          new_args[2], new_args[3]);
++        }
++        break;
++
+     case INDEX_op_bswap16:
+     case INDEX_op_bswap32:
+         {
+diff --git a/util/cpuinfo-i386.c b/util/cpuinfo-i386.c
+index f4c5b6f..c1cc36e 100644
+--- a/util/cpuinfo-i386.c
++++ b/util/cpuinfo-i386.c
+@@ -51,6 +51,7 @@ unsigned __attribute__((constructor)) cpuinfo_init(void)
+                 info |= CPUINFO_AVX1;
+                 info |= (b7 & bit_AVX2 ? CPUINFO_AVX2 : 0);
+                 info |= (c7 & bit_GFNI ? CPUINFO_GFNI : 0);
++                info |= (c & bit_FMA ? CPUINFO_FMA : 0);
+ 
+                 if ((bv & 0xe0) == 0xe0) {
+                     info |= (b7 & bit_AVX512F ? CPUINFO_AVX512F : 0);

@@ -8,8 +8,19 @@ GPL-3 code may be linked into macrt.
 |---|---|
 | `qemu.pin` | Upstream version, tag and commit (QEMU 10.2.4) |
 | `patches/series` | Patches in the order `build.sh` applies them |
-| `patches/0001-tcg-ppc-encoreos-fast-paths.patch` | Host-FP TCG opcodes and guarded FP fast paths, lazy FPSCR, AltiVec float/vperm on SSE/FMA/SSSE3, inline jump-cache probe for indirect branches, BAT flush threshold, SMC code-range fast path. Background and measurements: `docs/design/ppc-fpu.md`, `docs/design/translation-roadmap.md` |
-| `patches/0002-hw-ppc-add-encoreos-paravirt-machine.patch` | The `paravirt` machine (`hw/ppc/encore_paravirt.c`) |
+| `patches/0001-…` | TCG: host FP opcodes (fadd/fsub/fmul/fdiv/fma_f64, fround32_f64), x86-64 backend |
+| `patches/0002-…` | accel/tcg: inline jump-cache probe for indirect branches; used by target/ppc |
+| `patches/0003-…` | target/ppc: host-FPU fast path for scalar FP, lazy FPSCR, known-single FPRs, inline lfs/stfs |
+| `patches/0004-…` | target/ppc: AltiVec float ops on SSE/FMA, vperm on SSSE3 |
+| `patches/0005-…` | target/ppc: full TLB flush for BAT changes above 16 pages |
+| `patches/0006-…` | accel/tcg: skip the SMC slow path for writes outside a page's code range |
+| `patches/0007-…` | hw/ppc: the `paravirt` machine (`hw/ppc/encore_paravirt.c`) |
+
+Each patch builds on its own in series order (checked when the series
+was split) and carries a full commit message with the reasoning and
+measurements. Background: `docs/design/ppc-fpu.md`,
+`docs/design/translation-roadmap.md`.
+
 | `build.sh` | Clone or reuse a clean checkout at the pinned commit, apply the series, configure, build |
 
 ```sh
@@ -41,7 +52,15 @@ step is checked with the probe suites:
 
 ## Working on the patches
 
-Keep a checkout with the series applied (`git apply` each patch), work
-there, then regenerate the patch you changed with `git diff` restricted to
-its files, as the commit history of this directory shows. Every patch must
-apply to the pinned commit in series order; CI checks that by building.
+Keep a QEMU clone with a branch at the pinned tag and one commit per
+patch (`git am macrt/patches/0*.patch`). Change it with ordinary commits,
+`git commit --fixup` plus `git rebase --autosquash` for fixes to an
+existing patch, then regenerate the series:
+
+```sh
+git format-patch --no-signature --zero-commit -o macrt/patches v10.2.4..HEAD
+ls macrt/patches/0*.patch | xargs -n1 basename > macrt/patches/series
+```
+
+Every patch must apply to the pinned commit in series order; CI checks
+that by building.

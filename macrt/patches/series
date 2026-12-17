@@ -1,2 +1,7 @@
-0001-tcg-ppc-encoreos-fast-paths.patch
-0002-hw-ppc-add-encoreos-paravirt-machine.patch
+0001-tcg-host-floating-point-opcodes-fadd-fsub-fmul-fdiv-.patch
+0002-accel-tcg-probe-the-jump-cache-inline-for-indirect-b.patch
+0003-target-ppc-host-FPU-fast-path-for-scalar-FP-with-laz.patch
+0004-target-ppc-AltiVec-float-ops-on-host-SSE-FMA-vperm-o.patch
+0005-target-ppc-flush-the-whole-TLB-for-BAT-changes-above.patch
+0006-accel-tcg-skip-the-SMC-slow-path-for-writes-outside-.patch
+0007-hw-ppc-add-the-EncoreOS-paravirt-machine-step-0-trim.patch

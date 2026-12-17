@@ -1,0 +1,261 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 17:29:32 -0500
+Subject: [PATCH 4/7] target/ppc: AltiVec float ops on host SSE/FMA, vperm on
+ SSSE3
+
+EncoreOS (Techniix). AltiVec single-precision instructions set no status
+bits, so the only requirement is that each lane's result equals
+softfloat's. vaddfp, vsubfp, vmaddfp, vnmsubfp, vmaxfp and vminfp run
+four lanes on SSE (FMA3 for the fused forms) when a vectorised check
+shows every lane is safe: no NaN or infinity input (NaN propagation
+differs between x86 and PowerPC); in non-Java mode (VSCR[NJ] = 1) no
+denormal input; a normal result outside the bottom binade, or an exact
+zero for add/sub; and for vmaxfp/vminfp not two zero inputs (signed-zero
+ordering differs from maxps/minps). Any unsafe lane sends the whole
+vector to the existing softfloat loop.
+
+vperm uses pshufb: AVR bytes are stored reversed on little-endian
+hosts, so the index is (~c) & 15 and bit 4 of each selector chooses b
+over a.
+
+Verified with research/ppc-fpu/vfpdiff (2 M cases, Java and non-Java
+mode). AltiVec float throughput ~3x, vperm 2.9x.
+---
+ target/ppc/int_helper.c | 191 ++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 183 insertions(+), 8 deletions(-)
+
+diff --git a/target/ppc/int_helper.c b/target/ppc/int_helper.c
+index ef4b2e7..138bdc0 100644
+--- a/target/ppc/int_helper.c
++++ b/target/ppc/int_helper.c
+@@ -504,34 +504,173 @@ void helper_VPRTYBQ(ppc_avr_t *r, ppc_avr_t *b, uint32_t v)
+     r->VsrD(0) = 0;
+ }
+ 
+-#define VARITHFP(suffix, func)                                          \
++/*
++ * EncoreOS: AltiVec single-precision arithmetic on the host's SSE (and
++ * FMA3 for the fused forms). AltiVec float instructions set no status
++ * bits, so the only question is whether every lane's result equals
++ * softfloat's. It does when, per lane:
++ *   - no input is a NaN or an infinity (NaN propagation and default NaN
++ *     differ between x86 and PowerPC);
++ *   - in non-Java mode (VSCR[NJ] = 1, softfloat flushing inputs and
++ *     outputs) no input is denormal;
++ *   - the result is normal and not in the bottom binade (no flush or
++ *     underflow question), or, for add/sub, an exact zero;
++ *   - for vmaxfp/vminfp, the two inputs are not both zero (signed-zero
++ *     ordering differs from maxps/minps).
++ * Otherwise the vector is recomputed by the original softfloat loop.
++ */
++#if defined(__x86_64__)
++#include <immintrin.h>
++#include "host/cpuinfo.h"
++
++static inline bool enc_vnj(CPUPPCState *env)
++{
++    return (env->vscr >> VSCR_NJ) & 1;
++}
++
++/* All four lanes: no NaN/Inf, and in non-Java mode no denormal. */
++static inline bool enc_vin_ok(__m128i x, bool nj)
++{
++    const __m128i em = _mm_set1_epi32(0x7f800000);
++    __m128i e = _mm_and_si128(x, em);
++    __m128i bad = _mm_cmpeq_epi32(e, em);
++    if (nj) {
++        __m128i f = _mm_and_si128(x, _mm_set1_epi32(0x007fffff));
++        __m128i den = _mm_andnot_si128(_mm_cmpeq_epi32(f, _mm_setzero_si128()),
++                                       _mm_cmpeq_epi32(e, _mm_setzero_si128()));
++        bad = _mm_or_si128(bad, den);
++    }
++    return _mm_movemask_epi8(bad) == 0;
++}
++
++/* All four lanes normal and above the bottom binade (or exact zeros). */
++static inline bool enc_vout_ok(__m128i r, bool zero_ok)
++{
++    __m128i e = _mm_and_si128(_mm_srli_epi32(r, 23), _mm_set1_epi32(0xff));
++    __m128i good = _mm_and_si128(_mm_cmpgt_epi32(e, _mm_set1_epi32(1)),
++                                 _mm_cmplt_epi32(e, _mm_set1_epi32(255)));
++    if (zero_ok) {
++        __m128i mag = _mm_and_si128(r, _mm_set1_epi32(0x7fffffff));
++        good = _mm_or_si128(good, _mm_cmpeq_epi32(mag, _mm_setzero_si128()));
++    }
++    return _mm_movemask_epi8(good) == 0xffff;
++}
++
++static inline __m128i enc_vldi(ppc_avr_t *v)
++{
++    return _mm_loadu_si128((const __m128i *)v);
++}
++
++static bool enc_v2(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
++                   int op)
++{
++    bool nj = enc_vnj(env);
++    __m128i ia = enc_vldi(a), ib = enc_vldi(b), ir;
++    __m128 x = _mm_castsi128_ps(ia), y = _mm_castsi128_ps(ib), z;
++
++    if (!enc_vin_ok(ia, nj) || !enc_vin_ok(ib, nj)) {
++        return false;
++    }
++    if (op >= 2) {
++        /* min/max: the result is an input; only equal zeros are a problem */
++        __m128i m = _mm_set1_epi32(0x7fffffff);
++        __m128i za = _mm_cmpeq_epi32(_mm_and_si128(ia, m), _mm_setzero_si128());
++        __m128i zb = _mm_cmpeq_epi32(_mm_and_si128(ib, m), _mm_setzero_si128());
++        if (_mm_movemask_epi8(_mm_and_si128(za, zb))) {
++            return false;
++        }
++        z = op == 2 ? _mm_max_ps(x, y) : _mm_min_ps(x, y);
++        _mm_storeu_ps((float *)r, z);
++        return true;
++    }
++    z = op == 0 ? _mm_add_ps(x, y) : _mm_sub_ps(x, y);
++    ir = _mm_castps_si128(z);
++    if (!enc_vout_ok(ir, true)) {
++        return false;
++    }
++    _mm_storeu_si128((__m128i *)r, ir);
++    return true;
++}
++
++static __attribute__((target("avx,fma")))
++bool enc_vfma(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
++              ppc_avr_t *c, bool nmsub)
++{
++    bool nj = enc_vnj(env);
++    __m128i ia, ib, ic, ir;
++    __m128 z;
++
++    if (!(cpuinfo & CPUINFO_FMA)) {
++        return false;
++    }
++    ia = enc_vldi(a);
++    ib = enc_vldi(b);
++    ic = enc_vldi(c);
++    if (!enc_vin_ok(ia, nj) || !enc_vin_ok(ib, nj) || !enc_vin_ok(ic, nj)) {
++        return false;
++    }
++    /* vmaddfp: a*c + b;  vnmsubfp: -(a*c - b), negation after rounding */
++    z = nmsub ? _mm_fmsub_ps(_mm_castsi128_ps(ia), _mm_castsi128_ps(ic),
++                             _mm_castsi128_ps(ib))
++              : _mm_fmadd_ps(_mm_castsi128_ps(ia), _mm_castsi128_ps(ic),
++                             _mm_castsi128_ps(ib));
++    ir = _mm_castps_si128(z);
++    if (!enc_vout_ok(ir, false)) {
++        return false;
++    }
++    if (nmsub) {
++        ir = _mm_xor_si128(ir, _mm_set1_epi32(0x80000000));
++    }
++    _mm_storeu_si128((__m128i *)r, ir);
++    return true;
++}
++#else
++static bool enc_v2(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
++                   int op)
++{
++    return false;
++}
++static bool enc_vfma(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
++                     ppc_avr_t *c, bool nmsub)
++{
++    return false;
++}
++#endif
++
++#define VARITHFP(suffix, func, encop)                                   \
+     void helper_v##suffix(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, \
+                           ppc_avr_t *b)                                 \
+     {                                                                   \
+         int i;                                                          \
+                                                                         \
++        if (likely(enc_v2(env, r, a, b, encop))) {                      \
++            return;                                                     \
++        }                                                               \
+         for (i = 0; i < ARRAY_SIZE(r->f32); i++) {                      \
+             r->f32[i] = func(a->f32[i], b->f32[i], &env->vec_status);   \
+         }                                                               \
+     }
+-VARITHFP(addfp, float32_add)
+-VARITHFP(subfp, float32_sub)
+-VARITHFP(minfp, float32_min)
+-VARITHFP(maxfp, float32_max)
++VARITHFP(addfp, float32_add, 0)
++VARITHFP(subfp, float32_sub, 1)
++VARITHFP(minfp, float32_min, 3)
++VARITHFP(maxfp, float32_max, 2)
+ #undef VARITHFP
+ 
+-#define VARITHFPFMA(suffix, type)                                       \
++#define VARITHFPFMA(suffix, type, nmsub)                                \
+     void helper_v##suffix(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, \
+                            ppc_avr_t *b, ppc_avr_t *c)                  \
+     {                                                                   \
+         int i;                                                          \
++        if (likely(enc_vfma(env, r, a, b, c, nmsub))) {                 \
++            return;                                                     \
++        }                                                               \
+         for (i = 0; i < ARRAY_SIZE(r->f32); i++) {                      \
+             r->f32[i] = float32_muladd(a->f32[i], c->f32[i], b->f32[i], \
+                                        type, &env->vec_status);         \
+         }                                                               \
+     }
+-VARITHFPFMA(maddfp, 0);
+-VARITHFPFMA(nmsubfp, float_muladd_negate_result | float_muladd_negate_c);
++VARITHFPFMA(maddfp, 0, false);
++VARITHFPFMA(nmsubfp, float_muladd_negate_result | float_muladd_negate_c, true);
+ #undef VARITHFPFMA
+ 
+ #define VARITHSAT_CASE(type, op, cvt, element)                          \
+@@ -1234,11 +1373,47 @@ void helper_VMODUQ(ppc_avr_t *t, ppc_avr_t *a, ppc_avr_t *b)
+     }
+ }
+ 
++#if defined(__x86_64__) && !HOST_BIG_ENDIAN
++/*
++ * EncoreOS: vperm with SSSE3. The AVR bytes are stored reversed on a
++ * little-endian host (VsrB(i) == u8[15 - i]), so for host byte j the
++ * PowerPC selector s = c.u8[j] & 0x1f picks src.u8[15 - (s & 15)]:
++ * the pshufb index is (~c) & 15, and bit 4 of c chooses b over a.
++ */
++static __attribute__((target("ssse3")))
++void enc_vperm(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b, ppc_avr_t *c)
++{
++    __m128i va = _mm_loadu_si128((const __m128i *)a);
++    __m128i vb = _mm_loadu_si128((const __m128i *)b);
++    __m128i vc = _mm_loadu_si128((const __m128i *)c);
++    __m128i idx = _mm_andnot_si128(vc, _mm_set1_epi8(0x0f));
++    __m128i bit = _mm_set1_epi8(0x10);
++    __m128i selb = _mm_cmpeq_epi8(_mm_and_si128(vc, bit), bit);
++    __m128i ra = _mm_shuffle_epi8(va, idx);
++    __m128i rb = _mm_shuffle_epi8(vb, idx);
++    _mm_storeu_si128((__m128i *)r,
++                     _mm_or_si128(_mm_andnot_si128(selb, ra),
++                                  _mm_and_si128(selb, rb)));
++}
++#endif
++
+ void helper_VPERM(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b, ppc_avr_t *c)
+ {
+     ppc_avr_t result;
+     int i;
+ 
++#if defined(__x86_64__) && !HOST_BIG_ENDIAN
++    static int have_ssse3 = -1;
++    if (unlikely(have_ssse3 < 0)) {
++        __builtin_cpu_init();
++        have_ssse3 = __builtin_cpu_supports("ssse3");
++    }
++    if (likely(have_ssse3)) {
++        enc_vperm(r, a, b, c);
++        return;
++    }
++#endif
++
+     for (i = 0; i < ARRAY_SIZE(r->u8); i++) {
+         int s = c->VsrB(i) & 0x1f;
+         int index = s & 0xf;

@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 17:29:39 -0500
+Subject: [PATCH 6/7] accel/tcg: skip the SMC slow path for writes outside a
+ page's code range
+
+EncoreOS (Techniix). Each PageDesc records the byte range its TBs were
+translated from (code_lo..code_hi; widened as TBs are added, reset with
+the first TB of a fresh page). tb_invalidate_phys_range_fast returns
+before taking page locks when a single-page write lies outside that
+range. Only with single-threaded TCG: under MTTCG another vCPU could be
+adding a TB to the page concurrently.
+
+Why: Mac OS 9's Code Fragment Manager can put an application's data
+section in the same 4 KB page as its code. Every global-variable store
+then went through page_collection_lock and a walk of the page's TB list
+(measured: one page 55 M times in one benchmark run, calls 20-85x
+slower). This recovers ~8x. Stores to such pages still take the
+TLB_NOTDIRTY slow path; a per-page icbi mode is planned separately.
+---
+ accel/tcg/tb-maint.c | 45 ++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 45 insertions(+)
+
+diff --git a/accel/tcg/tb-maint.c b/accel/tcg/tb-maint.c
+index cd7c323..e58feb5 100644
+--- a/accel/tcg/tb-maint.c
++++ b/accel/tcg/tb-maint.c
+@@ -190,6 +190,16 @@ struct PageDesc {
+     QemuSpin lock;
+     /* list of TBs intersecting this ram page */
+     uintptr_t first_tb;
++    /*
++     * EncoreOS: byte range of the page covered by translated code (a
++     * superset; widened as TBs are added, reset when none remain). Writes
++     * outside it can skip the self-modifying-code slow path. Mac OS 9's
++     * Code Fragment Manager can place an app's data section and its code
++     * in the same page; without this every global-variable write there
++     * locked the page and walked its TB list (measured: one page
++     * invalidated 55 million times in a benchmark, 20-85x slower calls).
++     */
++    uint16_t code_lo, code_hi;
+ };
+ 
+ void page_table_config_init(void)
+@@ -704,6 +714,27 @@ static void tb_page_add(PageDesc *p, TranslationBlock *tb, unsigned int n)
+     tb->page_next[n] = p->first_tb;
+     page_already_protected = p->first_tb != 0;
+     p->first_tb = (uintptr_t)tb | n;
++#ifndef CONFIG_USER_ONLY
++    {
++        /* bytes of this page the TB's guest code occupies */
++        tb_page_addr_t pc = tb_page_addr0(tb);
++        unsigned lo, hi;
++        if (n == 0) {
++            lo = pc & ~TARGET_PAGE_MASK;
++            hi = MIN(lo + tb->size - 1, (unsigned)TARGET_PAGE_SIZE - 1);
++        } else {
++            lo = 0;
++            hi = (pc + tb->size - 1) & ~TARGET_PAGE_MASK;
++        }
++        if (!page_already_protected) {
++            p->code_lo = lo;
++            p->code_hi = hi;
++        } else {
++            p->code_lo = MIN(p->code_lo, lo);
++            p->code_hi = MAX(p->code_hi, hi);
++        }
++    }
++#endif
+ 
+     /*
+      * If some code is already present, then the pages are already
+@@ -1218,6 +1249,20 @@ void tb_invalidate_phys_range_fast(CPUState *cpu, ram_addr_t start,
+ 
+     if (p) {
+         ram_addr_t last = start + len - 1;
++
++        /*
++         * EncoreOS: a write that cannot touch translated code needs no
++         * locking. Only with one TCG thread: with MTTCG another vCPU may
++         * be adding a TB to this page concurrently.
++         */
++        if (!qemu_tcg_mttcg_enabled() &&
++            ((start ^ last) & TARGET_PAGE_MASK) == 0) {
++            unsigned lo = start & ~TARGET_PAGE_MASK;
++            unsigned hi = last & ~TARGET_PAGE_MASK;
++            if (p->first_tb == 0 || hi < p->code_lo || lo > p->code_hi) {
++                return;
++            }
++        }
+         struct page_collection *pages = page_collection_lock(start, last);
+ 
+         tb_invalidate_phys_page_range__locked(cpu, pages, p,
