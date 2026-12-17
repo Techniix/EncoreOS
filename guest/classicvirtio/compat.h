@@ -18,9 +18,24 @@
 #include <NameRegistry.h>
 
 /* ---- Native driver I/O entry point (Driver Services) ---- */
+typedef SInt16 DriverRefNum;
 typedef struct OpaqueIOCommandID *IOCommandID;
-typedef UInt32 IOCommandCode;    /* kOpenCommand ... kResumeCommand */
-typedef UInt32 IOCommandKind;    /* synchronous / asynchronous / immediate bits */
+typedef UInt32 IOCommandCode;
+enum {
+    kOpenCommand = 0, kCloseCommand = 1, kReadCommand = 2, kWriteCommand = 3,
+    kControlCommand = 4, kStatusCommand = 5, kKillIOCommand = 6,
+    kInitializeCommand = 7, kFinalizeCommand = 8, kReplaceCommand = 9,
+    kSupersededCommand = 10, kSuspendCommand = 11, kResumeCommand = 12
+};
+typedef UInt32 IOCommandKind;
+enum {
+    kSynchronousIOCommandKind = 0x00000001,
+    kAsynchronousIOCommandKind = 0x00000002,
+    kImmediateIOCommandKind = 0x00000004
+};
+
+/* Native driver service type for drivers outside the standard families */
+enum { kNdrvTypeIsGeneric = 'genr' };
 
 typedef struct EncoreDriverInitInfo {
     DriverRefNum refNum;
@@ -42,8 +57,21 @@ OSErr IOCommandIsComplete(IOCommandID theID, OSErr theResult);
 
 /* ---- Driver information (Device Manager, native drivers) ---- */
 typedef UInt16 UnitNumber;
+typedef UInt32 DriverOpenCount;
+typedef UInt16 DriverFlags;
+typedef OSStatus (*DriverEntryPointPtr)(AddressSpaceID spaceID, IOCommandID cmdID,
+                                        IOCommandContents contents,
+                                        IOCommandCode code, IOCommandKind kind);
+OSErr GetDriverInformation(DriverRefNum refNum, UnitNumber *unitNum,
+                           DriverFlags *flags, DriverOpenCount *count,
+                           StringPtr name, RegEntryID *driverEntry,
+                           CFragSystem7Locator *driverLoadLocation,
+                           CFragConnectionID *fragmentConnID,
+                           DriverEntryPointPtr *fragmentMain,
+                           DriverDescription *driverDesc);
 
 /* ---- Name Registry search ---- */
+enum { kRegIterSubTrees = 5 };   /* RegEntryIterationOp: whole subtree */
 OSStatus RegistryEntrySearch(RegEntryIter *cookie,
                              RegEntryIterationOp relationship,
                              RegEntryID *foundEntry, Boolean *done,
