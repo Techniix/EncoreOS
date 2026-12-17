@@ -5,6 +5,10 @@
 #
 #   guest/classicvirtio/build.sh SRC_DIR OUT_DIR
 #
+# StdCLib is not linked: Retro68 has no import stub for it (it is not in
+# Universal Interfaces 3.4.1, from which Retro68s stubs come), and its
+# own C library provides what the drivers use.
+#
 # Only the input driver for now: the 9P and block drivers need the File
 # System Manager and Disks interfaces (see docs/PROJECT.md, known issues).
 set -eu
@@ -21,7 +25,7 @@ powerpc-apple-macos-gcc -o "$out/ndrv-input.so" $CDEFS $INC \
     -Os -ffunction-sections -fdata-sections \
     -T ndrv.lds -Wl,-bE:ndrv.exp -Wl,--gc-sections -Wl,--gc-keep-exported \
     device-input.c $SUPPORT \
-    -lStdCLib -lDriverServicesLib -lNameRegistryLib -lPCILib -lVideoServicesLib \
+    -lDriverServicesLib -lNameRegistryLib -lPCILib -lVideoServicesLib \
     -lDriverLoaderLib -lInterfaceLib -lControlsLib
 MakePEF -o "$out/ndrv-input" "$out/ndrv-input.so"
 
