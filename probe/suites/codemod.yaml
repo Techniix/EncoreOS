@@ -1,0 +1,139 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Code written at run time, made executable the way PowerPC requires:
+# dcbst + sync per line, then icbi per line, then isync (PowerPC
+# Microprocessor Family: The Programming Environments, "Instruction
+# cache management"; Apple TN1012/MakeDataExecutable describe the same
+# sequence for Mac OS). Checks that the new code runs.
+#
+# This is the correctness check for macrt's per-page icbi mode: a page
+# that also takes many data writes stops being write-protected, and only
+# icbi invalidates its translations. The cases put code and heavily
+# written data in one page, as the Code Fragment Manager does with an
+# application's globals, and rewrite the code repeatedly.
+#
+# Only sequences that are correct on real hardware are recorded here.
+# What happens without icbi is undefined by the architecture and is not
+# a parity requirement.
+suite: codemod
+doc: Run-time generated PowerPC code with proper cache flushes, next to hot data.
+includes: [MacMemory.h]
+prelude: |
+  /* 8 KB, 4 KB aligned: code at the start of the second page, data in the
+     rest of that page. Globals, so it sits in the app's data section. */
+  static unsigned long arena[4096] __attribute__((aligned(4096)));
+
+  typedef struct { void *code; void *toc; } TVector;
+  typedef long (*GenFn)(void);
+
+  static unsigned long *code_at(void) { return &arena[1024]; }
+
+  static void make_executable(void *p, long len)
+  {
+      char *a = (char *)((unsigned long)p & ~31UL);
+      char *end = (char *)p + len;
+      char *q;
+      for (q = a; q < end; q += 32) __asm__ volatile("dcbst 0,%0" : : "r"(q) : "memory");
+      __asm__ volatile("sync" : : : "memory");
+      for (q = a; q < end; q += 32) __asm__ volatile("icbi 0,%0" : : "r"(q) : "memory");
+      __asm__ volatile("sync\n\tisync" : : : "memory");
+  }
+
+  /* li r3,value ; blr */
+  static void write_const_fn(unsigned long *at, long value)
+  {
+      at[0] = 0x38600000UL | ((unsigned long)value & 0xFFFF);
+      at[1] = 0x4E800020UL;
+      make_executable(at, 8);
+  }
+
+  static long call_at(unsigned long *at)
+  {
+      TVector tv;
+      GenFn f;
+      tv.code = at;
+      tv.toc = 0;
+      f = (GenFn)&tv;
+      return f();
+  }
+
+  static long fixed_fn(void) { return 77; }
+
+  /* Calls a compiled function through a TVector copied at run time. */
+  static long call_tv(long (*fn)(void))
+  {
+      TVector tv = *(TVector *)fn;
+      GenFn f = (GenFn)&tv;
+      return f();
+  }
+
+  /* Data writes in the same page as the code, away from its cache line. */
+  static void churn(long n)
+  {
+      volatile unsigned long *d = &arena[1024 + 64];
+      long i;
+      for (i = 0; i < n; i++) d[i & 511] = (unsigned long)i;
+  }
+cases:
+  - id: encode-li-blr
+    doc: The generated words are li r3,5 and blr.
+    body: |
+      write_const_fn(code_at(), 5);
+      PR_UINT("w0", code_at()[0]);
+      PR_UINT("w1", code_at()[1]);
+
+  - id: call-through-tvector
+    doc: A compiled function called through a TVector copied at run time (the calling convention the generated-code cases use).
+    body: |
+      PR_INT("ret", call_tv(&fixed_fn));
+
+  - id: write-and-run
+    doc: Code written and flushed runs and returns its constant.
+    each: [[1], [42], [1000]]
+    body: |
+      write_const_fn(code_at(), $1);
+      PR_INT("ret", call_at(code_at()));
+
+  - id: rewrite-hot-code
+    doc: Code called many times, then rewritten and flushed, returns the new value.
+    body: |
+      long i, sum = 0;
+      write_const_fn(code_at(), 7);
+      for (i = 0; i < 1000; i++) sum += call_at(code_at());
+      PR_INT("sum", sum);
+      write_const_fn(code_at(), 9);
+      PR_INT("ret", call_at(code_at()));
+
+  - id: rewrite-after-data-churn
+    doc: After many data writes to the code's page, rewritten and flushed code still runs new.
+    each: [[10], [300], [5000], [100000]]
+    body: |
+      long i, sum = 0;
+      write_const_fn(code_at(), 3);
+      for (i = 0; i < 100; i++) sum += call_at(code_at());
+      churn($1);
+      write_const_fn(code_at(), 5);
+      PR_INT("sum", sum);
+      PR_INT("ret", call_at(code_at()));
+
+  - id: alternate-many-times
+    doc: Rewrite-and-run 200 times with data writes in between; every call sees its own code.
+    body: |
+      long i, bad = 0;
+      for (i = 0; i < 200; i++) {
+        churn(50);
+        write_const_fn(code_at(), i);
+        if (call_at(code_at()) != i) bad++;
+      }
+      PR_INT("bad", bad);
+
+  - id: neighbour-line
+    doc: Rewriting the next cache line leaves the first function unchanged and runs the second.
+    body: |
+      unsigned long *a = code_at(), *b = code_at() + 8;
+      write_const_fn(a, 11);
+      write_const_fn(b, 22);
+      churn(1000);
+      write_const_fn(b, 33);
+      PR_INT("a", call_at(a));
+      PR_INT("b", call_at(b));

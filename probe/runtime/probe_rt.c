@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <stdio.h>
+#include <Files.h>
 #include <Processes.h>
 #include <string.h>
 
@@ -8,6 +9,9 @@
 static FILE *g_out;
 static char g_suite[32];
 static int g_fields;
+
+/* Pascal string "Results:" (the oracle's results volume) */
+static const unsigned char kResultsVol[] = {8, 'R','e','s','u','l','t','s',':'};
 
 static FILE *open_result(const char *suffix, const char *mode)
 {
@@ -75,6 +79,9 @@ void pr_begin(const char *case_id)
         return;
     fprintf(g_out, "{\"start\":\"%s\"}\n", case_id);
     fflush(g_out);
+    /* Push the marker to disk too: if the case hangs the machine, Mac OS
+     * never flushes the volume, and the host would see an empty file. */
+    FlushVol(kResultsVol, 0);
     fprintf(g_out, "{\"case\":\"%s\",\"r\":{", case_id);
     g_fields = 0;
 }
