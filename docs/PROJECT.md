@@ -22,12 +22,17 @@ part of the work.
 *Updated 2026-12-17.*
 
 - **Works:**
-  - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`.
+  - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`,
+    `oracle mkboot`, `oracle run`.
   - Reads APM, HFS, HFS+ and wrapped discs, with no root needed.
   - Parses resource forks, 'vers', 'cfrg' and PEF.
   - Full Finder dependency audit on real media.
-  - 38 tests passing; CI green on GitHub.
-- **M1 is closed.**
+  - **Oracle VM:** `encoreos oracle run` boots real Mac OS 9.2.2 under QEMU
+    `mac99`, runs our Retro68-built apps from Startup Items, and collects
+    their results from a USB-attached HFS volume. About 40 s per run on
+    2 cores. Classic PPC and Carbon builds both run.
+  - 44 tests passing; CI builds the tools and the guest apps.
+- **M0 and M1 are closed. M2 is underway.**
 - **Reference test disc:** Mac OS 9.2.2 eMac Install CD (WinWorld). It
   verifies clean. The local copy lives outside the repo.
 - **Reference audit (eMac 9.2.2):** the Finder's fragment is `FinderLib`.
@@ -38,8 +43,8 @@ part of the work.
     ContextualMenu, FileSharingLib, DiskProxyLib.
 - **Damaged disc on record:** the 9.2.2 PowerBook G4 CD (WinWorld). Its
   ROM is all zeros; `verify` rejects it.
-- **Next:** M0 gate (Retro68 + QEMU in CI), then M2 (oracle VM install from
-  the eMac disc).
+- **Next:** the probe framework (M2): a probe app that reads a test plan
+  from the Results volume, and the YAML → probe generator and diff tool.
 
 ## Project summary
 
@@ -113,6 +118,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | Controllers enter through SDL3 on the host and reach OS 9 via InputSprocket, a virtual HID pad and key mapping | Covers ISp games, HID games and games with no joystick support |
 | 2026-12-17 | Ship SDL3 + sdl2-compat + sdl12-compat for EncoreOS native apps | One backend serves SDL 1.2, 2 and 3 code |
 | 2026-12-17 | Reference test disc: Mac OS 9.2.2 eMac Install CD | First image found that verifies clean, key files included |
+| 2026-12-17 | M0 gate split: CI builds guest apps; running them is local-only (`encoreos oracle run`) | Running needs Mac OS from the user's disc, which may never enter CI |
+| 2026-12-17 | Oracle results channel: USB-attached HFS volume, not serial or 9P | Serial hangs on mac99; classicvirtio's 9P needs Apple headers to build; USB storage works with the disc's own drivers |
+| 2026-12-17 | Guest apps auto-run from Startup Items instead of LaunchAPPL | Works with an unmodified System Folder plus one folder; no serial link needed |
 
 ## Milestones and checklist
 
@@ -121,8 +129,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Python tooling package, CLI entry point, test suite (2026-12-17)
 - [x] GitHub Actions workflow for tools (lint + tests) (2026-12-17)
 - [x] Confirm the tools workflow passes on GitHub (2026-12-17, run 50113578289, Python 3.10 + 3.13)
-- [ ] Retro68 toolchain container for CI (PPC + Carbon targets)
-- [ ] **Gate:** CI builds an empty Retro68 PEF app and runs it under QEMU `mac99` via LaunchAPPL
+- [x] Retro68 toolchain: official container `ghcr.io/autc04/retro68` (classic PPC + Carbon); `guest` CI workflow builds `probe/hello` (2026-12-17)
+- [x] **Gate (revised, see decision log):** CI builds the Retro68 app; it runs under QEMU `mac99` on Mac OS 9.2.2 locally via `encoreos oracle run` and reports `system=922` (2026-12-17)
 
 ### M1 Disc pipeline and static audit
 - [x] APM reader with stride and unit probing (2026-12-17)
@@ -142,8 +150,13 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] **Gate:** manifest + Finder import list ranked by library from a good disc (2026-12-17). Ranking by observed call frequency comes from the M4 dynamic trace.
 
 ### M2 Oracle VM and probe framework
-- [ ] Automated QEMU `mac99` install of 9.2.2 (and 9.0.4) from the user's disc
-- [ ] Booted qcow2 snapshot, 9P results channel
+- [x] Oracle boots Mac OS 9.2.2 from the user's disc under QEMU `mac99` (`encoreos oracle mkboot`, driver partitions borrowed from a second user disc when needed) (2026-12-17)
+- [x] Results channel: USB-attached HFS "Results" volume, read by the host after the run (2026-12-17)
+- [x] `encoreos oracle run`: inject apps into Startup Items, boot, poll for result files, screenshot, shut down (2026-12-17)
+- [ ] Automated full install of 9.2.2 to a hard-disk image (needed for Finder parity tests outside the CD's System Folder)
+- [ ] 9.0.4 disc image and oracle run
+- [ ] Driver partitions without a second disc (e.g. from Drive Setup's resources on the same disc)
+- [ ] Booted snapshot (QEMU savevm) to skip the 40 s boot per run
 - [ ] Probe app skeleton (Retro68), JSON-lines output
 - [ ] YAML spec → probe case generator; diff tool
 - [ ] First suites: Memory, Resource, File/Desktop DB, Appearance drawing
@@ -278,6 +291,21 @@ rediscover them:
   at the System's data fork, not its own.
 - **The Finder** is a PEF fragment named `FinderLib` in the Finder file's
   data fork. Its 68k code is limited to one LDEF and one WDEF.
+- **Booting under QEMU mac99 (OpenBIOS):** OpenBIOS finds the 'tbxi'
+  file only through an Apple Partition Map, so a bare HFS disc gives "No
+  valid state has been set by load or init-program". With an APM but no
+  driver partitions, the Mac OS ROM loads but Mac OS shows the flashing
+  "?" disk: it needs a CD driver (Apple_Driver_ATAPI and friends) from the
+  partition map. The PowerBook G4 CD's driver partitions are intact
+  despite its damaged files, and work for the eMac volume.
+- **Serial on mac99:** ESCC port A carries OpenBIOS's console, and opening
+  `.AOut` from Mac OS hangs: no usable results channel.
+- **USB storage on mac99:** an unpartitioned HFS image on QEMU
+  `usb-storage` mounts under 9.2.2 with the disc's USB Device Extension.
+- **Startup Items:** the eMac CD has none; creating the folder is enough
+  for the Finder to launch its contents at boot.
+- **CarbonLib** is on the eMac CD (as an INIT), and Carbon apps built with
+  Retro68 run under the oracle.
 - **The eMac CD** is a bare HFS volume with no partition map. The
   PowerBook G4 CD has an APM whose DDM declares 2048-byte blocks with a
   512-byte map stride.
@@ -285,6 +313,11 @@ rediscover them:
 ## Known issues and open questions
 
 - The WinWorld 9.2.2 PowerBook G4 image is damaged (see Current state).
+- classicvirtio (MIT) doesn't build against Multiversal: it needs Apple
+  Universal Interfaces declarations (CodeFragments.h, Disks.h,
+  LockMemory/MemoryBlock, LM accessors, kNdrvTypeIsGeneric). Options: a
+  small clean-room compatibility header, or building with interfaces from
+  the user's own MPW. Needed for M5 (virtio guest drivers).
 - WinWorld downloads need the download page's cookie and referer, and the
   file URL needs `curl -g` for its literal brackets.
 - The `gh` CLI in the dev workspace has no token; pushes go through the

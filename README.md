@@ -13,8 +13,10 @@ files and networking). Native fast paths for hot Toolbox calls and
 GPU forwarding for OpenGL, RAVE, Glide and DrawSprocket come later, each
 checked against a real Mac OS 9 by a differential test suite.
 
-> Status: early. Milestone M1 (disc pipeline and Finder dependency audit)
-> is complete and verified on a real Mac OS 9.2.2 disc. Nothing boots yet. See [Roadmap](#roadmap) and the
+> Status: early. The disc pipeline and Finder dependency audit (M1) are
+> verified on a real Mac OS 9.2.2 disc, and the oracle VM (M2) boots that
+> disc under QEMU and runs EncoreOS's own Mac apps. The EncoreOS runtime
+> itself (M3) is not started. See [Roadmap](#roadmap) and the
 > [project tracker](docs/PROJECT.md).
 
 Beyond Mac software, EncoreOS runs modern Linux programs from Flathub in
@@ -74,6 +76,30 @@ Manager), and a heuristic count
 of the 68k traps in its code resources. With `--rom`, the libraries inside
 the `Mac OS ROM` file are unpacked with
 [tbxi](https://github.com/elliotnunn/tbxi) and included.
+
+### The oracle VM
+
+The oracle is real Mac OS 9 running under QEMU, used as the reference
+EncoreOS is tested against. It needs `qemu-system-ppc` and hfsutils.
+
+```sh
+# Make a bootable image from your disc. Discs without driver partitions
+# (such as bare-HFS images) borrow them from a second disc you own.
+encoreos oracle mkboot "Mac OS 9.2.2.iso" oracle.img --drivers-from "Other CD.iso"
+
+# Boot it, run Mac apps from Startup Items, collect what they write to
+# the "Results" volume (a virtual USB disk).
+encoreos oracle run oracle.img EncoreOSHello.bin --expect "EncoreOS hello.out"
+```
+
+Guest apps are built with [Retro68](https://github.com/autc04/Retro68); the
+`guest` CI workflow builds them with the official `ghcr.io/autc04/retro68`
+container:
+
+```sh
+docker run --rm -v "$PWD:/src" ghcr.io/autc04/retro68 sh -c \
+  'cmake -S /src/probe/hello -B /tmp/b -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake && cmake --build /tmp/b'
+```
 
 ### Tests
 

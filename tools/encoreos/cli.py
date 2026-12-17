@@ -6,6 +6,9 @@
   encoreos verify IMAGE                   find damaged files (bad rips)
   encoreos extract IMAGE OUT [--all]      System Folder (or volume) to OUT
   encoreos pef FILE                       dump a PEF container's imports/exports
+  encoreos oracle mkboot DISC OUT [--drivers-from DISC2]
+  encoreos oracle run BOOT APP.bin... --expect FILE
+                                          real Mac OS 9 under QEMU, run apps
   encoreos audit EXTRACT_DIR [--target Finder] [--interfaces DEFS]
                               [--headers DIR] [--rom]
                                           Finder dependency report
@@ -169,6 +172,55 @@ def _cmd_audit(args) -> int:
     return 0
 
 
+def _cmd_oracle_mkboot(args) -> int:
+    from .oracle.boot import ComposeError, compose
+
+    try:
+        out = compose(Path(args.disc), Path(args.out),
+                      Path(args.drivers_from) if args.drivers_from else None)
+    except ComposeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    print(f"Bootable oracle image: {out}")
+    return 0
+
+
+def _cmd_oracle_run(args) -> int:
+    import shutil as _shutil
+    import tempfile as _tempfile
+
+    from .mac import macbinary
+    from .oracle import hfsutil, qemu
+
+    boot = Path(args.boot)
+    work = Path(_tempfile.mkdtemp(prefix="encoreos-run-"))
+    try:
+        image = work / "boot.img"
+        _shutil.copyfile(boot, image)
+        with hfsutil.HFSSession(image, hfsutil.hfs_partition_number(image)) as hfs:
+            hfs.mkdirs("System Folder:Startup Items")
+            for app in args.apps:
+                blob = Path(app).read_bytes()
+                hfs.put_macbinary("System Folder:Startup Items", blob)
+                print(f"Added {macbinary.decode(blob).name} to Startup Items")
+        results = Path(args.results) if args.results else work / "results.hfs"
+        hfsutil.make_volume(results, "Results", args.results_mb)
+        print(f"Booting (timeout {args.timeout}s)...")
+        res = qemu.run(image, results, args.expect, timeout=args.timeout,
+                       screenshot=Path(args.screenshot) if args.screenshot else None)
+    finally:
+        _shutil.rmtree(work, ignore_errors=True)
+    print(f"Finished in {res.elapsed:.0f}s" + (" (timed out)" if res.timed_out else ""))
+    for name, data in res.found.items():
+        print(f"--- {name} ---")
+        print(data.decode("mac_roman", "replace").rstrip())
+    missing = [n for n in args.expect if n not in res.found]
+    if missing:
+        print("Missing results: " + ", ".join(missing), file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="encoreos", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -212,6 +264,24 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--rom", action="store_true", help="also scan Mac OS ROM libraries (tbxi)")
     s.add_argument("--out")
     s.set_defaults(func=_cmd_audit)
+
+    s = sub.add_parser("oracle", help="real Mac OS 9 under QEMU (reference VM)")
+    osub = s.add_subparsers(dest="oracle_cmd", required=True)
+    o = osub.add_parser("mkboot", help="make a bootable image from your disc")
+    o.add_argument("disc")
+    o.add_argument("out")
+    o.add_argument("--drivers-from", help="a second disc of yours with driver partitions")
+    o.set_defaults(func=_cmd_oracle_mkboot)
+    o = osub.add_parser("run", help="boot, run guest apps from Startup Items, collect results")
+    o.add_argument("boot", help="image from 'oracle mkboot'")
+    o.add_argument("apps", nargs="+", help="MacBinary (.bin) guest applications")
+    o.add_argument("--expect", action="append", default=[],
+                   help="result file the apps write to the Results volume (repeatable)")
+    o.add_argument("--timeout", type=float, default=600)
+    o.add_argument("--results", help="keep the Results volume image at this path")
+    o.add_argument("--results-mb", type=int, default=16)
+    o.add_argument("--screenshot", help="save a PNG of the screen at the end")
+    o.set_defaults(func=_cmd_oracle_run)
 
     args = p.parse_args(argv)
     return args.func(args)

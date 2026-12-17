@@ -12,7 +12,6 @@ No Apple software is involved: every file is synthetic.
 from __future__ import annotations
 
 import shutil
-import struct
 import subprocess
 from pathlib import Path
 
@@ -21,33 +20,11 @@ def have(tool: str) -> bool:
     return shutil.which(tool) is not None
 
 
-def crc16_xmodem(data: bytes) -> int:
-    crc = 0
-    for byte in data:
-        crc ^= byte << 8
-        for _ in range(8):
-            crc = ((crc << 1) ^ 0x1021) if crc & 0x8000 else (crc << 1)
-            crc &= 0xFFFF
-    return crc
-
-
 def macbinary(name: str, ftype: bytes, creator: bytes, data: bytes, rsrc: bytes) -> bytes:
     """Encode a MacBinary II file (so hcopy -m keeps both forks)."""
-    hdr = bytearray(128)
-    raw_name = name.encode("mac_roman")
-    hdr[1] = len(raw_name)
-    hdr[2:2 + len(raw_name)] = raw_name
-    hdr[65:69] = ftype
-    hdr[69:73] = creator
-    struct.pack_into(">II", hdr, 83, len(data), len(rsrc))
-    hdr[122] = 129
-    hdr[123] = 129
-    struct.pack_into(">H", hdr, 124, crc16_xmodem(bytes(hdr[:124])))
+    from encoreos.mac.macbinary import encode
 
-    def pad(b: bytes) -> bytes:
-        return b + b"\0" * (-len(b) % 128)
-
-    return bytes(hdr) + pad(data) + pad(rsrc)
+    return encode(name, ftype, creator, data, rsrc)
 
 
 def run(*args: str, cwd: Path | None = None, env: dict | None = None) -> str:

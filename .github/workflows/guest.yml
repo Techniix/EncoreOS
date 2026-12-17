@@ -1,0 +1,29 @@
+name: guest
+
+# Builds the Mac OS side of EncoreOS with the official Retro68 toolchain
+# container. Running the results needs Mac OS itself, which never enters CI
+# (docs/clean-room.md); that happens locally with `encoreos oracle run`.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ghcr.io/autc04/retro68:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build probe/hello for classic PowerPC and Carbon
+        run: |
+          set -e
+          for tc in retroppc retrocarbon; do
+            cmake -S probe/hello -B build/hello-$tc \
+              -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/$tc.toolchain.cmake
+            cmake --build build/hello-$tc
+            test -s build/hello-$tc/EncoreOSHello.bin
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guest-apps
+          path: build/hello-*/EncoreOSHello.bin
