@@ -25,6 +25,29 @@
 #endif
 
 #include <Devices.h>
+#include <MixedMode.h>
+
+/* ---- Mixed Mode procedure-information macros ("Inside Macintosh:
+ *      PowerPC System Software", Mixed Mode Manager). Field positions:
+ *      calling convention bits 0-3, result size bits 4-5, stack
+ *      parameters from bit 6 in 2-bit fields; register-based routines put
+ *      the result register at bit 6 (5 bits) and parameters from bit 11
+ *      in 5-bit fields (size in bits 0-1, register in bits 2-4). ---- */
+#ifndef SIZE_CODE
+#define SIZE_CODE(size) \
+    (((size) == 4) ? 3 : (((size) == 2) ? 2 : (((size) == 1) ? 1 : 0)))
+#endif
+#ifndef RESULT_SIZE
+#define RESULT_SIZE(sizeCode) ((ProcInfoType)(sizeCode) << 4)
+#endif
+#ifndef REGISTER_RESULT_LOCATION
+#define REGISTER_RESULT_LOCATION(whichReg) ((ProcInfoType)(whichReg) << 6)
+#endif
+#ifndef REGISTER_ROUTINE_PARAMETER
+#define REGISTER_ROUTINE_PARAMETER(whichParam, whichReg, sizeCode) \
+    ((((ProcInfoType)(sizeCode)) | ((ProcInfoType)(whichReg) << 2)) \
+     << (((whichParam) - 1) * 5 + 11))
+#endif
 #include <NameRegistry.h>
 
 /* ---- Native driver I/O entry point (Driver Services) ---- */
