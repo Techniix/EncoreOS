@@ -241,11 +241,11 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Date & Time ↔ host clock, NTP, time zone
 - [ ] Energy Saver → host idle/suspend; Shut Down/Restart power the PC
 - [ ] virtio-vsock guest driver (bridge transport)
-- [ ] **Gate:** Finder on a real monitor with sound
-
 - [ ] Display NDRV: N heads and host-supplied mode lists from the first version (platform-roadmap.md ⚑4)
 - [ ] Network: L2 virtio-net backend in encored (not slirp-only) so AppleTalk works; bridges to SheepShaver udptunnel and Infinite Mac zones later (⚑6)
 - [ ] File-system bridge metadata in netatalk-compatible format (⚑7)
+- [ ] **Gate:** Finder on a real monitor with sound
+
 ### M6 Bare-metal ISO generator
 - [ ] Buildroot defconfig (kernel drivers, Mesa, libinput, PipeWire, NetworkManager, BlueZ, Flatpak)
 - [ ] UEFI + BIOS boot; KMS session starting `macrt` (MacintoshPi launcher approach)
