@@ -201,6 +201,54 @@ GTK 3/4 and Qt theme so the inside matches the outside as far as possible.
 Apple's Software Update panel contacts servers that no longer exist and is
 left alone. EncoreOS updates go through the EncoreOS Update panel below.
 
+## Disks, networks and sharing: Apple's tools see what EncoreOS adds
+
+Request from the project owner: file systems, networking and file sharing
+that EncoreOS adds should show up in the Mac's own tools for each area,
+not only in new EncoreOS apps. Principle: **plug into the extension point
+Apple provided for that area**; patch an Apple application's behaviour at
+run time only when no such point exists, and never ship Apple code.
+
+### Disks and file systems
+
+| Apple tool | What it can see today | How EncoreOS extends it |
+|---|---|---|
+| Finder (volumes, Get Info, Eject, Erase Disk) | HFS, HFS+, ISO 9660, audio CD, FAT through File Exchange | Host file systems (ext4, Btrfs, NTFS, exFAT, APFS read-only, SMB/NFS shares, Linux home folders) appear as volumes through a **File System Manager foreign file system** that talks to the file-system bridge. That is the documented way Mac OS adds file systems (AppleShare, PC Exchange and ISO 9660 are built the same way); Get Info shows the real format and capacity |
+| Drive Setup | Disks on Apple's own ATA/SCSI drivers with Apple partition maps | EncoreOS virtual disks (HFS+ volumes in images or partitions) use an EncoreOS block driver that answers Drive Setup's calls, so Initialize, Test Disk and Update Driver work on them. Real PC disks with GPT are **never** offered to Drive Setup for initialisation: a click there would wipe Windows or Linux |
+| Disk First Aid | HFS/HFS+ volumes it can read at block level | Works unchanged on EncoreOS's HFS+ volumes. For bridged foreign volumes it has no extension point; research whether its volume list can be extended. Otherwise checking those goes through the host's `fsck` from the EncoreOS panel |
+| Startup Disk | Mac OS volumes with a System Folder | Lists EncoreOS installs and sets the boot loader default (already planned) |
+| File Exchange (control panel) | PC disks (FAT) and extension mappings | Its type/creator mappings are reused for files on bridged volumes, so a `.txt` on ext4 opens in SimpleText exactly as on a FAT disk |
+
+Partitioning and formatting real PC disks (GPT, ext4, NTFS, exFAT) needs
+a tool that knows those formats: an EncoreOS **Drive Setup companion**
+in the same Platinum style, running `parted`/`mkfs` on the host through
+the Bridge, with the usual warnings. Disk images and the Mac volumes on
+them stay Drive Setup's job.
+
+### Networking and sharing
+
+| Apple tool | How EncoreOS extends it |
+|---|---|
+| TCP/IP, AppleTalk panels | Already planned: Open Transport over virtio-net with a layer-2 backend; TCP/IP mirrors the host's NetworkManager settings |
+| Network Browser | Network Services Location (NSL) is a plug-in architecture; Mac OS 9 ships DNS, SLP and NBP plug-ins. An EncoreOS **NSL plug-in** adds SMB shares and DNS-SD/mDNS (Bonjour-style) services found by the host, so modern NAS boxes and PCs appear in Network Browser |
+| Chooser | AppleShare over AppleTalk and TCP/IP works unchanged (real vintage Macs, netatalk). Printers through the planned CUPS driver. An SMB "server" entry in the Chooser is possible as a Chooser device package; Network Browser is the better first target |
+| Mounting a share | SMB/NFS shares are mounted by the host and appear as volumes through the same foreign file system as local Linux disks; aliases to them work |
+| File Sharing panel, Users & Groups | Turning on File Sharing configures netatalk (AFP, for real Macs) **and** Samba (SMB, for Windows, Linux and modern macOS) on the host for the same shared folders, with the users and passwords set in Users & Groups. The panel's activity monitor shows connected users from both |
+| Web Sharing | Serves the Web Pages folder from the host's web server through the same mechanism |
+
+### Order and research tasks
+
+1. Read the File System Manager SDK (Apple Developer CD, "Guide – File
+   System Manager"), Technote 1189 (disk drivers, File Exchange
+   interface) and the NSL 1.1 SDK. Record which calls Drive Setup and
+   Disk First Aid make, by observing them under the oracle (traces, not
+   disassembly).
+2. Foreign file system over the Bridge (with the M5 file-system bridge
+   and netatalk-compatible metadata).
+3. File Sharing → netatalk + Samba; NSL plug-in for SMB and DNS-SD.
+4. EncoreOS block driver that Drive Setup accepts; Drive Setup companion
+   for PC disks.
+
 ## Settings OS 9 never had: new control panels
 
 Each is a small Carbon control panel built on a shared `EncoreUIKit`

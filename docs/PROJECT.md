@@ -87,8 +87,9 @@ part of the work.
 - **Next:**
   - General CPU: jump-cache misses, cheaper time base, return prediction,
     Toolbox/Mixed Mode call cost. See `docs/design/translation-roadmap.md`.
-  - Multicore: MP Services probe suite (1 vs N CPUs); macrt target choice
-    for MTTCG at the M3 fork. See `docs/design/multicore.md`.
+  - Multicore: MP Services probe suite (1 vs N CPUs). PPC32 MTTCG plan in
+    `docs/design/multicore.md` (round-robin SMP and a clean-room CPU
+    plug-in first, then `tlbie` broadcast, then threads).
   - Long-term capabilities reviewed in `docs/design/platform-roadmap.md`
     (68k, displays, devices, native extensions, AppleTalk bridging to
     SheepShaver/Infinite Mac, filesystem bridge, compatibility database,
@@ -96,8 +97,9 @@ part of the work.
   - Port `fpdiff` to a Retro68 probe for real-hardware golden data.
   - More probe suites: Resource Manager, File Manager / Desktop DB,
     Appearance drawing (pixels).
-  - PPC32 MTTCG investigation (`docs/design/multicore.md`).
   - Stores to code/data-shared pages: per-page `icbi` mode.
+  - Startup experience and Apple-tool integration designed
+    (`docs/design/boot-experience.md`, `system-apps.md`); M5–M7 items.
   - Then M3: the `macrt` fork of QEMU with a `paravirt` machine.
 
 ## Project summary
@@ -191,6 +193,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | Native terminal app (Prompter, working name) over a Bridge `pty` service, with libvterm for emulation; Flathub terminals still usable via M9 | Mac-native, scriptable and available before Linux-app windowing; reuse a proven VT emulator |
 | 2026-12-17 | Oracle snapshots: QMP `migrate` to a file plus USB hot-plug, and a Mac-side Launcher app, instead of `savevm` into a qcow2 overlay | The boot image stays a read-only raw CD-ROM; the Results volume can't be in the saved state because the host rewrites it per run |
 | 2026-12-17 | Skip QEMU's SMC slow path for writes outside a page's code byte range (single-threaded TCG only) | CFM interleaves data and code in one page; parity on all 467 probe cases, ~8× on the affected calls. A per-byte bitmap was tried on top: no further gain (the remaining cost is the soft-TLB trap), so not kept |
+| 2026-12-17 | macrt keeps the 32-bit target for multicore; no `qemu-system-ppc64`, no 64-bit guest | The MTTCG flag only reflects the binary; the 32-bit `tlbie` path is unsafe for SMP in both binaries, so the fix is needed either way |
+| 2026-12-17 | Startup looks and sounds like a Mac: hidden loader, Happy Mac splash from the user's disc, original chime by default, Mac key combos for advanced options | Owner's request; Apple artwork stays out of the repo and the chime is Apple's trademark |
+| 2026-12-17 | New file systems and network services plug into Apple's own extension points (File System Manager, NSL, File Sharing) | They then appear in the Mac's own tools; real PC disks are kept away from Drive Setup's Initialize |
 | 2026-12-17 | Commit oracle probe results as baselines | They are behaviour, not code; native overlays (M8) can be checked against them in CI without Apple software |
 
 ## Milestones and checklist
@@ -261,17 +266,26 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Display NDRV: N heads and host-supplied mode lists from the first version (platform-roadmap.md ⚑4)
 - [ ] Network: L2 virtio-net backend in encored (not slirp-only) so AppleTalk works; bridges to SheepShaver udptunnel and Infinite Mac zones later (⚑6)
 - [ ] File-system bridge metadata in netatalk-compatible format (⚑7)
+- [ ] Bridge volumes as a File System Manager foreign file system (Finder, Get Info show real format); File Exchange mappings for bridged files
+- [ ] EncoreOS block driver that Drive Setup accepts for EncoreOS disks; real GPT disks never offered for initialisation; Drive Setup companion for PC disk formats
+- [ ] Research (oracle traces, no disassembly): calls Drive Setup and Disk First Aid make; whether Disk First Aid's volume list can be extended
 - [ ] **Gate:** Finder on a real monitor with sound
 
 ### M6 Bare-metal ISO generator
 - [ ] Buildroot defconfig (kernel drivers, Mesa, libinput, PipeWire, NetworkManager, BlueZ, Flatpak)
 - [ ] UEFI + BIOS boot; KMS session starting `macrt` (MacintoshPi launcher approach)
 - [ ] Live mode and install mode; Startup Disk ↔ boot loader default
+- [ ] Real-Mac startup (`docs/design/boot-experience.md`): hidden boot loader, silent kernel, grey + Happy Mac splash from the user's disc, flicker-free hand-off to `macrt`
+- [ ] Startup chime from the initramfs: original EncoreOS chime by default, user-supplied sound optional; audit the disc for a startup sound
+- [ ] Startup key combinations: Option picker (incl. other OSes via BootNext), Shift/Space passed to Mac OS 9, Cmd-Option-P-R NVRAM reset, Cmd-V verbose, Cmd-Option-O-F "EncoreOS Firmware" console
+- [ ] `macrt`: keys held at power-on, shared NVRAM file, keep the splash's KMS mode
 - [ ] **Gate:** `make iso ISO=<disc>` boots a PC to the desktop in under 30 s
 
 ### M7 Networking and 3D
 - [ ] Open Transport driver over virtio-net (TCP/IP panel works for real)
 - [ ] Chooser printer driver → CUPS
+- [ ] NSL plug-in: SMB shares and DNS-SD services in Network Browser (`docs/design/system-apps.md`, Disks, networks and sharing)
+- [ ] File Sharing panel and Users & Groups configure netatalk (AFP) and Samba (SMB) on the host for the same folders
 - [ ] Virtual modem for Modem / Remote Access
 - [ ] OpenGL, RAVE, Glide, DrawSprocket shims → host Mesa
 - [ ] **Gate:** Classilla browses; an OpenGL game runs accelerated
@@ -348,7 +362,12 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] CPU: cheaper PowerPC time base (host clock reads ~5%)
 - [ ] CPU: Toolbox call cost (Mixed Mode / 68k emulator; `TickCount` barely improved)
 - [ ] MP Services probe suite, run with 1 and N CPUs (`docs/design/multicore.md`)
-- [ ] M3: choose qemu-system-ppc64 (MTTCG) or validate MTTCG for the 32-bit target; `paravirt` CPU start/time-base sync for N CPUs
+- [x] PPC32 MTTCG investigation: gate is the binary's TARGET_LONG_BITS, not host or guest; real blocker is 32-bit `tlbie` never broadcast (shared by both binaries); keep the 32-bit target (2026-12-17, `docs/design/multicore.md`)
+- [ ] `paravirt`: N CPUs under round-robin TCG, CPU start via paravirt request
+- [ ] Clean-room CPU plug-in (`cpup`) from the SIGP interface in Apple's APSL xnu `MPPlugIn.h`; cap 4 CPUs
+- [ ] Broadcast `tlbie`/`tlbia` for POWERPC_MMU_32B when more than one CPU; audit reservations, dcbz, OpenPIC IPIs
+- [ ] G4 litmus tests (sync/eieio/isync) and a TLB-shootdown torture app; count `tlbie` per second in real use
+- [ ] Enable MTTCG for the 32-bit target in macrt after the above; N CPUs opt-in per app
 - [ ] `encoreos profile`: one-command profiling report (JSON + Markdown) for optimization rounds (platform-roadmap.md §9)
 - [ ] Tier-1/AOT (PEF fragments, hot regions) per `docs/design/translation-roadmap.md`, with a lockstep TCG comparison mode first
 - [ ] FPU: fix upstream fidelity bugs in the slow path: FX set without a 0→1 transition; compares clearing FI

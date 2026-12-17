@@ -27,6 +27,9 @@ things Mac OS 9 never had, such as Wi-Fi, Bluetooth and HDR. See
 controllers through InputSprocket, flicker-free scaled display modes, and
 an SDL port for native apps: see
 [docs/design/games-and-input.md](docs/design/games-and-input.md).
+From power-on the PC behaves like a Mac: a startup chime, the Happy Mac,
+and the familiar startup key combinations for advanced options
+([docs/design/boot-experience.md](docs/design/boot-experience.md)).
 
 ## Repository layout
 
