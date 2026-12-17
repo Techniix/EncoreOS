@@ -23,10 +23,14 @@
  */
 
 #include <Events.h>
-#include <Script.h>
-#include <TextUtils.h>
 #include <OSUtils.h>
 #include <stdint.h>
+
+/* Script Manager (Inside Macintosh: Text): Multiversal has no Script.h.
+ * GetScriptManagerVariable is in InterfaceLib; selector 38 (smKCHRCache)
+ * returns a pointer to the current 'KCHR' keyboard layout. */
+long GetScriptManagerVariable(short selector);
+#define ENCORE_smKCHRCache 38
 
 #include "keyboard.h"
 
@@ -113,7 +117,7 @@ static uint16_t modifier_bit(int vk)
 
 static uint8_t translate(int vk, int up)
 {
-    Ptr kchr = (Ptr)GetScriptManagerVariable(smKCHRCache);
+    Ptr kchr = (Ptr)GetScriptManagerVariable(ENCORE_smKCHRCache);
     UInt32 r;
 
     if (kchr == NULL)
