@@ -310,6 +310,76 @@ def _cmd_oracle_snapshot(args) -> int:
     return 0
 
 
+def _cmd_profile(args) -> int:
+    import shutil as _shutil
+    import tempfile as _tempfile
+
+    from .oracle import hfsutil, profile, qemu
+
+    if args.snapshot and args.boot:
+        args.apps.insert(0, args.boot)     # no boot image in snapshot mode
+        args.boot = None
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    perf = profile.find_perf() if args.perf else None
+    if args.perf and not perf:
+        print("warning: perf not found; set ENCOREOS_PERF", file=sys.stderr)
+    mon = profile.Monitor(perf, out / "perf.data" if perf else None)
+    prof = profile.Profile(label=args.label or ("idle" if not args.apps else "apps"),
+                           qemu=qemu.QEMU, machine=qemu.MACHINE, window=profile.Window())
+    snap = Path(args.snapshot) if args.snapshot else None
+    image = snap / "boot.img" if snap else (Path(args.boot) if args.boot else None)
+    if image is None:
+        print("give a boot image or --snapshot", file=sys.stderr)
+        return 2
+    state = snap / "vm.state" if snap else None
+    if not args.apps:
+        warmup = args.warmup if args.warmup is not None else (5 if snap else 90)
+        print(f"Measuring {args.seconds:.0f}s of idle after {warmup:.0f}s warm-up...")
+        work = Path(_tempfile.mkdtemp(prefix="encoreos-profile-"))
+        try:
+            run_image = image
+            if not snap:
+                # never boot the user's image itself: Mac OS writes to it
+                run_image = work / "boot.img"
+                _shutil.copyfile(image, run_image)
+            qemu.idle(run_image, args.seconds, warmup, mon, state=state)
+        finally:
+            _shutil.rmtree(work, ignore_errors=True)
+        prof.notes.append(f"idle desktop, warm-up {warmup:.0f} s")
+    else:
+        if not snap:
+            print("apps are profiled from a snapshot (--snapshot)", file=sys.stderr)
+            return 2
+        from .mac import macbinary
+        work = Path(_tempfile.mkdtemp(prefix="encoreos-profile-"))
+        try:
+            results = work / "results.hfs"
+            hfsutil.make_volume(results, "Results", 16)
+            with hfsutil.HFSSession(results) as hfs:
+                hfs.mkdirs("Run")
+                for app in args.apps:
+                    blob = Path(app).read_bytes()
+                    hfs.put_macbinary("Run", blob)
+                    print(f"Added {macbinary.decode(blob).name} to Results:Run")
+            res = qemu.run(image, results, ["launcher.done"], timeout=args.timeout,
+                           poll=1, state=state, monitor=mon)
+            qemu.collect(results, out / "results")
+            for f in sorted((out / "results").glob("*.out")):
+                rows = profile.parse_benchmarks(f.read_bytes().decode("mac_roman", "replace"))
+                if rows:
+                    prof.benchmarks[f.name] = rows
+            if res.timed_out:
+                prof.notes.append("timed out before launcher.done")
+        finally:
+            _shutil.rmtree(work, ignore_errors=True)
+    prof.window, prof.perf_top = mon.window, mon.perf_top
+    profile.write(prof, out)
+    print(f"Host CPU {prof.window.cpu_percent}% of one core over {prof.window.seconds}s; "
+          f"report in {out / 'profile.md'}")
+    return 0
+
+
 def _cmd_probe_gen(args) -> int:
     from .probe.gen import SpecError, generate, load
 
@@ -410,6 +480,18 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("--collect", help="copy every file on the Results volume into this folder")
     o.add_argument("--snapshot", help="folder from 'oracle snapshot': restore instead of booting")
     o.set_defaults(func=_cmd_oracle_run)
+
+    s = sub.add_parser("profile", help="host CPU, wake-ups, perf and benchmark report for a session")
+    s.add_argument("boot", nargs="?", help="image from 'oracle mkboot' (idle profiling)")
+    s.add_argument("apps", nargs="*", help="Mac apps (MacBinary) to run from a snapshot")
+    s.add_argument("--snapshot", help="folder from 'oracle snapshot'")
+    s.add_argument("--seconds", type=float, default=60, help="idle window (default 60)")
+    s.add_argument("--warmup", type=float, help="seconds before the idle window (90 booting, 5 restoring)")
+    s.add_argument("--timeout", type=float, default=300)
+    s.add_argument("--perf", action="store_true", help="also record host symbols with perf")
+    s.add_argument("--label", help="name for the report")
+    s.add_argument("--out", required=True, help="folder for profile.json, profile.md")
+    s.set_defaults(func=_cmd_profile)
 
     s = sub.add_parser("probe", help="differential API probes")
     psub = s.add_subparsers(dest="probe_cmd", required=True)

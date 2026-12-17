@@ -87,6 +87,8 @@ def qemu_args(boot_image: Path, results_image: Path | None, qmp_path: Path,
     if results_image is not None:
         args += ["-drive", f"id=results,if=none,file={results_image},format=raw",
                  "-device", "usb-storage,drive=results"]
+    # Named threads ("CPU 0/TCG", ...) make per-thread profiles readable.
+    args += ["-name", "encoreos,debug-threads=on"]
     args += ["-display", "none", "-qmp", f"unix:{qmp_path},server,nowait"]
     if incoming is not None:
         args += ["-incoming", f"file:{incoming}"]
@@ -183,11 +185,13 @@ def _read_results(results_image: Path, names: list[str]) -> dict[str, bytes]:
 
 def run(boot_image: Path, results_image: Path, expect: list[str],
         timeout: float = 600, poll: float = 10, screenshot: Path | None = None,
-        memory_mb: int = 512, state: Path | None = None) -> RunResult:
+        memory_mb: int = 512, state: Path | None = None,
+        monitor=None) -> RunResult:
     """Boot (or, with ``state``, restore a booted snapshot and hot-plug the
     Results volume), wait until every file in ``expect`` exists on the
     Results volume (or ``timeout``), optionally save a screenshot, then stop
-    QEMU."""
+    QEMU. ``monitor`` (an ``oracle.profile.Monitor``) measures the window
+    from the start of the guest run to the last result."""
     if shutil.which(QEMU) is None:
         raise RuntimeError(f"{QEMU} is not installed (apt install qemu-system-ppc)")
     tmp = Path(tempfile.mkdtemp(prefix="encoreos-oracle-"))
@@ -206,6 +210,8 @@ def run(boot_image: Path, results_image: Path, expect: list[str],
         if state is not None:
             _wait_restored(qmp)
             _hotplug_results(qmp, results_image)
+        if monitor is not None:
+            monitor.begin(proc.pid)
         while True:
             time.sleep(poll)
             if proc.poll() is not None:
@@ -219,6 +225,8 @@ def run(boot_image: Path, results_image: Path, expect: list[str],
             if time.monotonic() - start > timeout:
                 result.timed_out = True
                 break
+        if monitor is not None and proc.poll() is None:
+            monitor.end()
         if screenshot is not None and proc.poll() is None:
             ppm = tmp / "screen.ppm"
             qmp.command("screendump", filename=str(ppm))
@@ -273,3 +281,37 @@ def collect(results_image: Path, dest: Path) -> list[Path]:
             path.write_bytes(vol.read_data(node))
             written.append(path)
     return written
+
+
+def idle(boot_image: Path, seconds: float, warmup: float, monitor,
+         memory_mb: int = 512, state: Path | None = None) -> None:
+    """Boot (or restore ``state``), wait ``warmup`` seconds, then measure
+    ``seconds`` of an idle desktop with ``monitor``."""
+    tmp = Path(tempfile.mkdtemp(prefix="encoreos-idle-"))
+    qmp_path = tmp / "qmp.sock"
+    proc = subprocess.Popen(
+        qemu_args(boot_image, None, qmp_path, memory_mb, incoming=state),
+        stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+    qmp = None
+    try:
+        qmp = QMP(qmp_path)
+        if state is not None:
+            _wait_restored(qmp)
+        time.sleep(warmup)
+        if proc.poll() is not None:
+            raise RuntimeError("QEMU exited during warm-up")
+        monitor.begin(proc.pid)
+        time.sleep(seconds)
+        monitor.end()
+    finally:
+        if qmp is not None and proc.poll() is None:
+            try:
+                qmp.command("quit")
+            except OSError:
+                pass
+            qmp.close()
+        try:
+            proc.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        shutil.rmtree(tmp, ignore_errors=True)

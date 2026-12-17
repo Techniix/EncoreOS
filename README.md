@@ -132,6 +132,16 @@ encoreos oracle run --snapshot snap/ build/probe/probe_*.bin \
 
 A snapshot only restores with the QEMU build that saved it.
 
+`encoreos profile` measures a session for optimisation work: host CPU
+time and wake-ups per QEMU thread, optionally the top host symbols from
+`perf`, and the results of benchmark apps, as `profile.json` and
+`profile.md`:
+
+```sh
+encoreos profile --snapshot snap/ --seconds 60 --perf --out prof-idle/
+encoreos profile --snapshot snap/ EncoreOSCPUBench.bin --perf --out prof-cpu/
+```
+
 ### Tests
 
 ```sh

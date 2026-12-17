@@ -35,7 +35,7 @@ part of the work.
 
 - **Works:**
   - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`,
-    `oracle mkboot`, `oracle run`, `oracle snapshot` (`ENCOREOS_QEMU` / `ENCOREOS_MACHINE` pick the emulator and machine).
+    `oracle mkboot`, `oracle run`, `oracle snapshot`, `profile` (`ENCOREOS_QEMU` / `ENCOREOS_MACHINE` pick the emulator and machine).
   - Reads APM, HFS, HFS+ and wrapped discs, with no root needed.
   - Parses resource forks, 'vers', 'cfrg' and PEF.
   - Full Finder dependency audit on real media.
@@ -87,6 +87,8 @@ part of the work.
 - **Damaged disc on record:** the 9.2.2 PowerBook G4 CD (WinWorld). Its
   ROM is all zeros; `verify` rejects it.
 - **Next:**
+  - Idle desktop now 14–16% of a host core vs 54% for upstream QEMU
+    10.2.4 (`encoreos profile`).
   - General CPU: jump-cache misses, cheaper time base, return prediction,
     Toolbox/Mixed Mode call cost. See `docs/design/translation-roadmap.md`.
   - Multicore: MP Services probe suite (1 vs N CPUs). PPC32 MTTCG plan in
@@ -239,7 +241,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Automated full install of 9.2.2 to a hard-disk image (needed for Finder parity tests outside the CD's System Folder)
 - [ ] 9.0.4 disc image and oracle run
 - [ ] Driver partitions without a second disc (e.g. from Drive Setup's resources on the same disc)
-- [ ] Evaluate machfs to replace hfsutils for oracle image writes (reuse audit)
+- [x] Evaluate machfs to replace hfsutils for oracle image writes: good for the small Results volume (16 MB written in 0.01 s, forks and type/creator round-trip), not for the boot image (whole-volume rewrite, no partition map, 20 s just to read the 650 MB CD); hfsutils stays for in-place boot-image edits (2026-12-17)
+- [ ] Optional: Results volumes through machfs, so snapshot runs need no hfsutils
 - [x] Booted snapshot to skip the 40 s boot per run: `oracle snapshot` + `oracle run --snapshot`, EncoreOS Launcher app; 467 probe cases in 6–7 s (2026-12-17)
 - [ ] Contribute `launchNoFileFlags` to Multiversal (missing from its Processes interface)
 - [x] Probe runtime (`probe/runtime/probe_rt.c`): JSON lines to `Results:probe-<suite>.jsonl`, a start marker per case for crash location, a `.done` file at the end (2026-12-17)
@@ -378,7 +381,8 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] Broadcast `tlbie`/`tlbia` for POWERPC_MMU_32B when more than one CPU; audit reservations, dcbz, OpenPIC IPIs
 - [ ] G4 litmus tests (sync/eieio/isync) and a TLB-shootdown torture app; count `tlbie` per second in real use
 - [ ] Enable MTTCG for the 32-bit target in macrt after the above; N CPUs opt-in per app
-- [ ] `encoreos profile`: one-command profiling report (JSON + Markdown) for optimization rounds (platform-roadmap.md §9)
+- [x] `encoreos profile`: idle or app runs (from a snapshot), host CPU and wake-ups per named QEMU thread, perf top symbols, parsed benchmark output; profile.json + profile.md (2026-12-17)
+- [ ] Idle: main-loop thread wakes ~1,100×/s (likely the OHCI 1 ms frame timer for USB input) for ~5% of a core; goes away when `paravirt` uses virtio-input. vCPU: 10% at ~190 wake-ups/s, mostly jump-cache flushes and misses
 - [ ] Tier-1/AOT (PEF fragments, hot regions) per `docs/design/translation-roadmap.md`, with a lockstep TCG comparison mode first
 - [ ] FPU: fix upstream fidelity bugs in the slow path: FX set without a 0→1 transition; compares clearing FI
 - [ ] FPU: `fpdiff` as a Retro68 probe; golden runs on real G3 (750), G4 (7400, 7450) for fres/frsqrte estimates, fctiw high word, fmuls frC precision. The project owner has no real Mac: collect runs from the community (68kMLA, MacRumors PowerPC forum) via the compatibility repo; until then keep QEMU's behaviour for these undefined-by-architecture cases
@@ -407,8 +411,8 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | Multiversal | Headers for guest code; audit interface index | Missing OS 8/9 APIs (Appearance) and some driver-level declarations | Contribute missing definitions upstream instead of keeping private patches |
 | classicvirtio (MIT) | Planned virtio guest drivers (9P, input) | Not yet buildable: needs Apple Universal Interfaces declarations | Clean-room compatibility header, then upstream it; evaluate its 9P boot for `macrt` |
 | tbxi (MIT) | ROM dump in the audit | Only `dump` used so far | Use `tbxi build` and tbxi-patches for the ROM patch set in M3 |
-| hfsutils | Writing to HFS volumes for the oracle; independent checker in tests | Works, but is an external C tool needing a private HOME per call | Evaluate replacing writes with machfs (pure Python, already a dependency); keep hfsutils in tests as the independent checker |
-| machfs (Infinite Mac) | Not yet used | Reads and writes whole HFS volumes in Python | See hfsutils row; also for building writable boot volumes from an extract |
+| hfsutils | Writing to HFS volumes for the oracle; independent checker in tests | Works, but is an external C tool needing a private HOME per call | Keep for in-place edits of the APM boot image (machfs can't); machfs is the candidate for Results volumes; keep hfsutils in tests as the independent checker |
+| machfs (Infinite Mac) | Evaluated 2026-12-17 | Fast whole-volume read/write in Python; no partition maps, rewrites the whole volume | Results volumes; building writable boot volumes from an extract |
 | Infinite Mac | Reference for disc-image build pipelines | Not used directly | Borrow its import-disks approach when building install volumes |
 | fsck.hfsplus (hfsprogs) | Independent validation of test HFS+ images | Complete for our use | none |
 | SheepShaver (kanjitalk755) | Design reference | Not used yet | Mine ROM patches, NQD acceleration and host driver designs in M3/M5 |
