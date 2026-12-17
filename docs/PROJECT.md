@@ -25,15 +25,21 @@ part of the work.
   - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`.
   - Reads APM, HFS, HFS+ and wrapped discs, with no root needed.
   - Parses resource forks, 'vers', 'cfrg' and PEF.
-  - Finder import audit.
-  - 36 tests passing.
-- **Tested on real media:** Mac OS 9.2.2 PowerBook G4 Install CD (WinWorld
-  download). It reads correctly, but `verify` finds it damaged: the Mac OS
-  ROM is zeros and the Finder's resource fork is corrupt (hfsutils returns
-  the same bytes). **We need a good disc image** before the M1 gate can
-  close.
-- **Next:** close M0 (Retro68 + QEMU in CI), close M1 on a good disc, start
-  M2 (oracle VM).
+  - Full Finder dependency audit on real media.
+  - 38 tests passing; CI green on GitHub.
+- **M1 is closed.**
+- **Reference test disc:** Mac OS 9.2.2 eMac Install CD (WinWorld). It
+  verifies clean. The local copy lives outside the repo.
+- **Reference audit (eMac 9.2.2):** the Finder's fragment is `FinderLib`.
+  - It imports 914 symbols from 32 libraries (38 weak), with 0 missing
+    exports.
+  - 546 of the imports are in Multiversal; 368 are private or newer.
+  - Only weak libraries lack a provider on the boot CD: ColorPickerLib,
+    ContextualMenu, FileSharingLib, DiskProxyLib.
+- **Damaged disc on record:** the 9.2.2 PowerBook G4 CD (WinWorld). Its
+  ROM is all zeros; `verify` rejects it.
+- **Next:** M0 gate (Retro68 + QEMU in CI), then M2 (oracle VM install from
+  the eMac disc).
 
 ## Project summary
 
@@ -104,6 +110,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | Our guest apps are Carbon CFM apps (Retro68 + CarbonLib from the disc) | Native Appearance drawing and Data Browser on OS 9 |
 | 2026-12-17 | New settings follow OS 9 style: one control panel per subject + Control Strip modules | Matches how OS 9 added AirPort and battery settings |
 | 2026-12-17 | Host services in a separate Rust daemon (`encored`), not in `macrt` | Crash isolation, least privilege, keeps D-Bus code out of the GPL-2 runtime |
+| 2026-12-17 | Controllers enter through SDL3 on the host and reach OS 9 via InputSprocket, a virtual HID pad and key mapping | Covers ISp games, HID games and games with no joystick support |
+| 2026-12-17 | Ship SDL3 + sdl2-compat + sdl12-compat for EncoreOS native apps | One backend serves SDL 1.2, 2 and 3 code |
+| 2026-12-17 | Reference test disc: Mac OS 9.2.2 eMac Install CD | First image found that verifies clean, key files included |
 
 ## Milestones and checklist
 
@@ -125,11 +134,12 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] `audit`: imports, providers, private calls, Multiversal + C headers, 68k trap census (2026-12-17)
 - [x] `verify`: damaged-disc detection (2026-12-17)
 - [x] Tested on a real disc: 9.2.2 PowerBook G4 CD reads correctly, verify reports it damaged (2026-12-17)
-- [ ] Get a good disc image (retail 9.2.2 Universal or 9.0.4) and run `verify`, `extract`, `audit --rom`
-- [ ] Confirm tbxi's output naming for ROM libraries (assumption in `audit/fragments.py`)
-- [ ] Decide whether "data is not PEF" inside installer archives (Big System Morsels) is damage or compression
+- [x] Good disc image: 9.2.2 eMac Install CD verifies clean; `extract` (974 items) and `audit --rom` run in seconds (2026-12-17)
+- [x] tbxi naming confirmed and the assumption corrected: ROM libraries are 'nlib' resources named in tbxi's `Romfile`; parcels are named by file (2026-12-17)
+- [x] "Not PEF" in Big System Morsels is not damage: it is a resource-only installer pool whose 'cfrg' describes the System file; verify/audit now skip 'cfrg' in files with no data fork (2026-12-17)
 - [ ] `.tome` installer archive support, or document using the oracle VM installer instead
-- [ ] **Gate:** manifest + ranked Finder import list from a good disc
+- [x] Read every 'cfrg' resource, not only ID 0; index 'nlib' and 'fovr' library resources (2026-12-17)
+- [x] **Gate:** manifest + Finder import list ranked by library from a good disc (2026-12-17). Ranking by observed call frequency comes from the M4 dynamic trace.
 
 ### M2 Oracle VM and probe framework
 - [ ] Automated QEMU `mac99` install of 9.2.2 (and 9.0.4) from the user's disc
@@ -205,6 +215,22 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] SDK: headers, linker target, samples, direct host GL/Vulkan
 - [ ] **Gate:** an x86-64 fragment opens a Toolbox window
 
+### M12 Games, controllers, SDL and media
+Design: [design/games-and-input.md](design/games-and-input.md).
+- [ ] Host gamepad layer via SDL3 (Xbox, PlayStation, Switch Pro, 8BitDo, generic HID; wired and Bluetooth)
+- [ ] InputSprocket driver exposing standard gamepads
+- [ ] Virtual USB HID gamepad for HID Library games
+- [ ] Per-game key mapping for games without joystick support
+- [ ] Game mode virtualisation: classic modes scaled by the compositor (aspect, integer, sharp bilinear, CRT), 8-bit palettes on the GPU
+- [ ] SDL3 EncoreOS backend (video as a Platinum proxy window, host GL/Vulkan, input, PipeWire audio) in the x86-64 SDK
+- [ ] sdl2-compat and sdl12-compat on top of SDL3
+- [ ] SDL2 backend for Retro68 PowerPC apps over the bridge
+- [ ] QuickTime Music Architecture synth on FluidSynth; USB MIDI → OMS driver
+- [ ] QuickTime video digitizer over V4L2 (webcams); Sound input over PipeWire
+- [ ] Stretch: TWAIN over SANE (scanners)
+- [ ] Instant resume (session snapshot), screenshots and recording, Sunshine-compatible streaming
+- [ ] **Gate:** an OS 9 InputSprocket game played with a DualSense, at native resolution, at a capped frame rate
+
 ### Performance track (alongside M3–M11)
 - [ ] P1 benchmark harness, results per commit
 - [ ] P2 direct-mapped guest memory, block chaining
@@ -226,10 +252,40 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | machfs, Infinite Mac (mihaip) | check before vendoring | Disc-image build recipes |
 | ZacOS 9 | check before vendoring | Possible Platinum GTK/Qt theme assets |
 
+## Mac OS 9 internals learned from real media
+
+Facts confirmed on the 9.2.2 eMac CD, kept here so later work doesn't
+rediscover them:
+
+- **System file libraries:** the System file holds its shared libraries
+  (AppearanceLib, WindowsLib, MenusLib, ControlsLib, DragLib,
+  IconServicesLib, DataBrowserLib, NavigationLib, CoreFoundationLib and
+  more) in its **data fork**. They are listed across about a dozen
+  'cfrg' resources with IDs other than 0.
+- **'fovr' resources** in the System file are newer copies of ROM
+  libraries (InterfaceLib, PrivateInterfaceLib, StdCLib,
+  NameRegistryLib...). The System's copy overrides the ROM's.
+- **'nlib' resources** hold named PEF libraries, in the System file, in
+  extensions and in the ROM. Their names come from the resource name, or
+  from tbxi's `Romfile` for the ROM.
+- **Mac OS ROM layout (tbxi dump):** Bootscript, MacOS.elf (trampoline) and
+  Parcels. Parcels hold driver and library PEFs, plus MacROM (the 4 MB
+  image). MacROM holds the NanoKernel, the 68k ROM and its resources,
+  including 'nlib' InterfaceLib (ID 5), StdCLib (ID 10) and MPLibrary (as
+  'ncod').
+- **Installer pools:** "Big System Morsels" (type 'rsrc', creator 'RSED')
+  is a resource-only pool merged into the System file. Its 'cfrg' points
+  at the System's data fork, not its own.
+- **The Finder** is a PEF fragment named `FinderLib` in the Finder file's
+  data fork. Its 68k code is limited to one LDEF and one WDEF.
+- **The eMac CD** is a bare HFS volume with no partition map. The
+  PowerBook G4 CD has an APM whose DDM declares 2048-byte blocks with a
+  512-byte map stride.
+
 ## Known issues and open questions
 
 - The WinWorld 9.2.2 PowerBook G4 image is damaged (see Current state).
-- Installer-archive fragments reported as "not PEF" may be compressed, not
-  damaged.
+- WinWorld downloads need the download page's cookie and referer, and the
+  file URL needs `curl -g` for its literal brackets.
 - The `gh` CLI in the dev workspace has no token; pushes go through the
   session's git proxy, and CI status is read from the public GitHub API.

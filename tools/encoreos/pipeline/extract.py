@@ -27,7 +27,7 @@ from ..disk.image import Image
 from ..disk.node import Node
 from ..disk.volume import Volume
 from ..mac import appledouble
-from ..mac.cfrg import parse_cfrg
+from ..mac.cfrg import all_members
 from ..mac.rsrc import ResourceFork
 from .inspect import inspect_image, version_of
 
@@ -53,14 +53,11 @@ def _sha256(data: bytes) -> str | None:
 
 def _fragments(rsrc: bytes) -> list[dict]:
     try:
-        fork = ResourceFork(rsrc)
-        res = fork.get("cfrg", 0)
-        if res is None:
-            return []
+        members, _errors = all_members(ResourceFork(rsrc))
         return [
             {"name": m.name, "arch": m.architecture, "usage": m.usage,
              "where": m.where, "offset": m.offset, "length": m.length}
-            for m in parse_cfrg(res.data)
+            for m in members
         ]
     except Exception:  # noqa: BLE001 - malformed cfrg is reported as none
         return []

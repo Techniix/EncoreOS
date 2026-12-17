@@ -70,3 +70,21 @@ def parse_cfrg(raw: bytes) -> list[FragmentMember]:
             raise ValueError("'cfrg' member size is implausible")
         pos += member_size
     return members
+
+
+def all_members(fork) -> tuple[list[FragmentMember], list[str]]:
+    """Members from every 'cfrg' resource in a resource fork.
+
+    Most files carry a single 'cfrg' 0, but the Mac OS 9 System file
+    spreads its libraries (AppearanceLib, WindowsLib, MenusLib, DragLib and
+    many more) across a dozen 'cfrg' resources with other IDs, all pointing
+    into its data fork. Returns (members, errors).
+    """
+    members: list[FragmentMember] = []
+    errors: list[str] = []
+    for res in fork.of_type("cfrg"):
+        try:
+            members.extend(parse_cfrg(res.data))
+        except ValueError as exc:
+            errors.append(f"bad 'cfrg' {res.id} ({exc})")
+    return members, errors

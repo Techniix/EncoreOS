@@ -152,3 +152,50 @@ def test_verify_clean_and_damaged(tmp_path):
     assert ("rom", "all 4096 bytes are zero") in issues
     assert ("finder", "Finder: data is not PEF") in issues
     assert main(["verify", str(image_with(bad))]) == 2
+
+
+def test_verify_ignores_cfrg_in_resource_only_files(tmp_path):
+    """Installer resource pools carry a 'cfrg' for another file's data fork."""
+    from encoreos.mac.rsrc import build_resource_fork
+    from encoreos.pipeline.verify import verify_image
+    from pef_builder import build_cfrg
+
+    files = dict(FILES)
+    t, c, _d, r = files["System Folder:Mac OS ROM"]
+    files["System Folder:Mac OS ROM"] = (t, c, b"<CHRP-BOOT>\n", r)
+    pool = build_resource_fork([("cfrg", 0, None, build_cfrg("some-driver", 0, 100, 5000))])
+    files["Installer:Big System Morsels"] = (b"rsrc", b"RSED", b"", pool)
+    entries = [Entry(p, ftype=t, creator=c, data=d, rsrc=r)
+               for p, (t, c, d, r) in files.items() if "/" not in p]
+    path = tmp_path / "pool.img"
+    path.write_bytes(build_image("Mac OS 9", entries, blessed="System Folder"))
+    with open_image(path) as image:
+        report = verify_image(image)
+    assert report.problems == []
+
+
+def test_audit_finds_system_style_libraries(tmp_path):
+    """Mac OS 9 keeps libraries in the System file's data fork under
+    'cfrg' IDs other than 0, and ROM overrides as named 'fovr' resources."""
+    from encoreos.audit.fragments import fragments_in_file, FragmentSet
+    from encoreos.mac.rsrc import build_resource_fork
+    from pef_builder import build_cfrg, build_pef
+
+    appearance = build_pef(exports=[("DrawThemeWindowFrame", 2)])
+    windows = build_pef(exports=[("NewCWindow", 2)])
+    pad = b"\0" * 64
+    data = pad + appearance + windows
+    rsrc = build_resource_fork([
+        ("cfrg", 49, None, build_cfrg("AppearanceLib", 0, len(appearance), len(pad))),
+        ("cfrg", 52, None, build_cfrg("WindowsLib", 0, len(windows), len(pad) + len(appearance))),
+        ("fovr", 35, "InterfaceLib", build_pef(exports=[("NewHandle", 2)])),
+        ("nlib", -16417, "UnicodeConverter", build_pef(exports=[("ConvertFromTextToUnicode", 2)])),
+        ("fovr", 36, None, build_pef()),          # unnamed: ignored
+    ])
+    out = FragmentSet()
+    fragments_in_file("System Folder:System", "zsys", data, rsrc, out)
+    names = {f.name: f for f in out.fragments}
+    assert set(names) == {"AppearanceLib", "WindowsLib", "InterfaceLib", "UnicodeConverter"}
+    assert names["WindowsLib"].container.exports[0].name == "NewCWindow"
+    assert "'fovr' 35" in names["InterfaceLib"].source
+    assert out.errors == []

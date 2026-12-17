@@ -14,14 +14,17 @@ GPU forwarding for OpenGL, RAVE, Glide and DrawSprocket come later, each
 checked against a real Mac OS 9 by a differential test suite.
 
 > Status: early. Milestone M1 (disc pipeline and Finder dependency audit)
-> is in place. Nothing boots yet. See [Roadmap](#roadmap) and the
+> is complete and verified on a real Mac OS 9.2.2 disc. Nothing boots yet. See [Roadmap](#roadmap) and the
 > [project tracker](docs/PROJECT.md).
 
 Beyond Mac software, EncoreOS runs modern Linux programs from Flathub in
 real Platinum windows. It also ships its own Mac apps: Backstage, a
 hardware inspector; Repertoire, an app manager; and control panels for
 things Mac OS 9 never had, such as Wi-Fi, Bluetooth and HDR. See
-[docs/design/system-apps.md](docs/design/system-apps.md).
+[docs/design/system-apps.md](docs/design/system-apps.md). Games get modern
+controllers through InputSprocket, flicker-free scaled display modes, and
+an SDL port for native apps: see
+[docs/design/games-and-input.md](docs/design/games-and-input.md).
 
 ## Repository layout
 
@@ -108,6 +111,7 @@ for the rules that keep the project's own code independent.
 | M9 Linux app integration | Firefox from Flathub runs in a Platinum window, with copy and paste to SimpleText |
 | M10 System apps and control panels | Join Wi-Fi, pair a Bluetooth controller and turn on HDR without leaving Mac OS |
 | M11 Native x86-64 apps | An x86-64 code fragment opens a Toolbox window |
+| M12 Games, controllers, SDL, media | An InputSprocket game played with a DualSense at native resolution |
 
 A performance track (direct-mapped guest memory, an OS 9-tuned JIT,
 AltiVec on SSE/AVX, API remoting) runs alongside, from M3 on.

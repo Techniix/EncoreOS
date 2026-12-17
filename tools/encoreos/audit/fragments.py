@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..mac import pef
-from ..mac.cfrg import parse_cfrg
+from ..mac.cfrg import all_members
 from ..mac.rsrc import ResourceFork
 from ..pipeline.extract import iter_extracted
 
@@ -44,6 +44,24 @@ class FragmentSet:
         return out
 
 
+# Resource types that hold a whole PEF library, named by the resource name.
+# Observed on Mac OS 9.2.2 media: the System file keeps shared libraries
+# as 'nlib' resources and replacements for ROM libraries (newer
+# InterfaceLib, StdCLib, NameRegistryLib...) as 'fovr' ("fragment
+# override") resources; extensions such as FireWire Support also use 'nlib'.
+NAMED_LIBRARY_TYPES = {"nlib", "fovr"}
+
+
+def _add_container(out: FragmentSet, name: str, source: str, usage: str,
+                   blob: bytes, file_type: str) -> None:
+    try:
+        container = pef.parse(blob)
+    except Exception as exc:  # noqa: BLE001
+        out.errors.append(f"{source}: {name!r} unparseable ({exc})")
+        return
+    out.fragments.append(Fragment(name, source, usage, container, file_type))
+
+
 def fragments_in_file(mac_path: str, file_type: str, data: bytes, rsrc: bytes,
                       out: FragmentSet) -> None:
     if not rsrc:
@@ -53,14 +71,20 @@ def fragments_in_file(mac_path: str, file_type: str, data: bytes, rsrc: bytes,
     except Exception as exc:  # noqa: BLE001
         out.errors.append(f"{mac_path}: resource fork unreadable ({exc})")
         return
-    res = fork.get("cfrg", 0)
-    if res is None:
+
+    for rtype in NAMED_LIBRARY_TYPES:
+        for res in fork.of_type(rtype):
+            if res.name and pef.is_pef(res.data):
+                _add_container(out, res.name,
+                               f"{mac_path} ['{rtype}' {res.id}]",
+                               "import library", res.data, file_type)
+
+    if not data:
+        # No data fork: any 'cfrg' here describes another file's code (for
+        # example an installer resource pool merged into the System file).
         return
-    try:
-        members = parse_cfrg(res.data)
-    except ValueError as exc:
-        out.errors.append(f"{mac_path}: bad cfrg ({exc})")
-        return
+    members, errors = all_members(fork)
+    out.errors.extend(f"{mac_path}: {e}" for e in errors)
     for m in members:
         if m.where != "data fork":
             continue  # resource-based fragments are rare on OS 9; noted later
@@ -69,13 +93,8 @@ def fragments_in_file(mac_path: str, file_type: str, data: bytes, rsrc: bytes,
         if not pef.is_pef(blob):
             out.errors.append(f"{mac_path}: fragment {m.name!r} is not PEF")
             continue
-        try:
-            container = pef.parse(blob)
-        except Exception as exc:  # noqa: BLE001
-            out.errors.append(f"{mac_path}: fragment {m.name!r} unparseable ({exc})")
-            continue
-        out.fragments.append(Fragment(m.name or mac_path.split(":")[-1], mac_path,
-                                      m.usage, container, file_type))
+        _add_container(out, m.name or mac_path.split(":")[-1], mac_path,
+                       m.usage, blob, file_type)
 
 
 def scan_extracted(extract_dir: Path) -> FragmentSet:
@@ -104,23 +123,26 @@ def scan_rom(rom_data: bytes, out: FragmentSet, tbxi: str | None = None) -> bool
             out.errors.append(f"tbxi dump failed: {res.stderr.strip()[:300]}")
             return False
         found = 0
-        for path in sorted(dump.rglob("*")):
+        # Libraries inside the 4 MB ROM image are 'nlib'/'ndrv' resources;
+        # tbxi lists each one in a Romfile with its real name, e.g.
+        #   type=nlib   id=5   name=InterfaceLib   src=Rsrc/nlib_5_InterfaceLib.pef
+        named: dict[Path, str] = {}
+        for romfile in dump.rglob("Romfile"):
+            for line in romfile.read_text(errors="replace").splitlines():
+                fields = dict(f.split("=", 1) for f in line.split() if "=" in f)
+                if fields.get("name") and fields.get("src", "").endswith(".pef"):
+                    named[(romfile.parent / fields["src"]).resolve()] = fields["name"]
+        for path in sorted(dump.rglob("*.pef")):
             if not path.is_file():
                 continue
             blob = path.read_bytes()
             if not pef.is_pef(blob):
                 continue
-            try:
-                container = pef.parse(blob)
-            except Exception as exc:  # noqa: BLE001
-                out.errors.append(f"ROM {path.name}: unparseable ({exc})")
-                continue
-            # Assumption, to confirm on a real ROM: tbxi names each dumped
-            # parcel member after the CFM library it registers (for example
-            # "NameRegistryLib"). Strip any extension it adds.
-            name = path.name.split(".")[0]
-            out.fragments.append(Fragment(name, f"Mac OS ROM:{path.relative_to(dump)}",
-                                          "import library", container, "rom"))
+            # Parcels (Parcels.src/<name>.pef) are named after the parcel;
+            # ROM resources take their Romfile name.
+            name = named.get(path.resolve(), path.name[:-len(".pef")])
+            _add_container(out, name, f"Mac OS ROM:{path.relative_to(dump)}",
+                           "import library", blob, "rom")
             found += 1
         if found == 0:
             out.errors.append("Mac OS ROM unpacked but held no PEF libraries")

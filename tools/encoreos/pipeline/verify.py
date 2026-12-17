@@ -25,7 +25,7 @@ from ..disk.image import Image
 from ..disk.node import Node
 from ..disk.volume import Volume
 from ..mac import pef
-from ..mac.cfrg import parse_cfrg
+from ..mac.cfrg import all_members
 from ..mac.rsrc import ResourceFork
 from .inspect import find_key_file
 
@@ -95,14 +95,15 @@ def check_file(vol: Volume, node: Node, report: VerifyReport,
             except Exception as exc:  # noqa: BLE001
                 problem("rsrc", f"does not parse as a resource fork ({exc})")
 
-    if fork is not None:
-        res = fork.get("cfrg", 0)
-        if res is not None:
-            try:
-                members = parse_cfrg(res.data)
-            except ValueError as exc:
-                problem("fragment", f"bad 'cfrg' ({exc})")
-                members = []
+    # A 'cfrg' in a file with no data fork describes some other file's code.
+    # Installer resource pools such as "Big System Morsels" (type 'rsrc')
+    # carry the 'cfrg' that gets merged into the System file, so there is
+    # nothing in this file to check it against.
+    if fork is not None and data:
+        members, errors = all_members(fork)
+        for err in errors:
+            problem("fragment", err)
+        if members:
             for m in members:
                 if m.where != "data fork":
                     continue
