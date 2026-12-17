@@ -65,6 +65,7 @@ encoreos audit build/os9 --interfaces multiversal/defs --rom
 # optional: also index Apple's Universal Interfaces 3.4 from your own MPW
 encoreos audit build/os9 --interfaces multiversal/defs \
     --headers "MPW/Interfaces&Libraries/Interfaces/CIncludes" --rom
+encoreos fpcensus build/os9 --rom              # FP/AltiVec use, FPSCR reads
 ```
 
 `audit` reports every library and symbol Apple's Finder imports, which

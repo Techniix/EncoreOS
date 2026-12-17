@@ -42,8 +42,13 @@ part of the work.
     QuickDraw geometry, regions, text and date utilities). They run on real
     9.2.2 in one 41 s boot and are identical across separate boots.
     Baselines are in `probe/baselines/9.2.2-emac/`.
-  - 54 tests passing; CI builds the tools, the guest apps and every probe
+  - 57 tests passing; CI builds the tools, the guest apps and every probe
     suite.
+  - **PowerPC FPU prototype** (`docs/design/ppc-fpu.md`): guarded host
+    FPU + lazy FPSCR patch for QEMU 10.2.4. Bit-identical to upstream on
+    448 M checks, FPSCR[FR] now correct, 2.5–5.3× faster on FP kernels.
+    `encoreos fpcensus` and the `fpcount` plugin measure static and
+    executed FP use.
 - **M0, M1 and the M2 gate are done.**
 - **Reference test disc:** Mac OS 9.2.2 eMac Install CD (WinWorld). It
   verifies clean. The local copy lives outside the repo.
@@ -56,6 +61,9 @@ part of the work.
 - **Damaged disc on record:** the 9.2.2 PowerBook G4 CD (WinWorld). Its
   ROM is all zeros; `verify` rejects it.
 - **Next:**
+  - FPU: run the patch in `qemu-system-ppc` against the probe suites and
+    an OS 9 boot; port `fpdiff` to a Retro68 probe for real-hardware golden
+    data.
   - More probe suites: Resource Manager, File Manager / Desktop DB,
     Appearance drawing (pixels).
   - Booted snapshots (savevm).
@@ -137,6 +145,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | Oracle results channel: USB-attached HFS volume, not serial or 9P | Serial hangs on mac99; classicvirtio's 9P needs Apple headers to build; USB storage works with the disc's own drivers |
 | 2026-12-17 | Guest apps auto-run from Startup Items instead of LaunchAPPL | Works with an unmodified System Folder plus one folder; no serial link needed |
 | 2026-12-17 | Probe cases are compiled in (generated C per suite), not read from a plan at run time | Simpler and deterministic; one app per suite, all launched from Startup Items in one boot |
+| 2026-12-17 | PPC FP: guarded host FPU with lazy FPSCR (FI/FR/FPRF deferred to readers), upstream softfloat as slow path and reference | Only non-sticky fields change in the normal FPSCR state; keeps results bit-identical while removing softfloat and 3 of 4 helper calls |
+| 2026-12-17 | Emulate FPSCR[FR] (upstream never sets it) | Real G3/G4 set it; costs nothing on the fast path; verified against the architectural definition |
+| 2026-12-17 | No host-maths replacement of MathLib/vecLib in the default build | Results must stay Apple's; MathLib already runs at host speed through the fast path |
+| 2026-12-17 | Base `macrt` on QEMU 10.2.4 (current stable) | The FPU work is done against it; the distro's 8.2.2 stays for the oracle only |
 | 2026-12-17 | Commit oracle probe results as baselines | They are behaviour, not code; native overlays (M8) can be checked against them in CI without Apple software |
 
 ## Milestones and checklist
@@ -183,7 +195,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] **Gate:** 292 probe cases, identical across two separate boots, 41 s per run (2026-12-17)
 
 ### M3 Headless Finder boot in `macrt`
-- [ ] Fork QEMU, add `paravirt` machine skeleton
+- [ ] Fork QEMU (10.2.4), add `paravirt` machine skeleton
+- [ ] Apply `research/ppc-fpu` fast-path patch; probe suites + OS 9 boot under it
 - [ ] tbxi patch set for the user's ROM
 - [ ] Remove Apple devices one at a time from `mac99`, replace with virtio
 - [ ] Framebuffer dump to PNG; trace mode (CFM binds, A-traps, Mixed Mode)
@@ -265,7 +278,16 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] **Gate:** an OS 9 InputSprocket game played with a DualSense, at native resolution, at a capped frame rate
 
 ### Performance track (alongside M3–M11)
-- [ ] PPC floating point: measure TCG FPU throughput on OS 9 workloads; add hardfloat fast paths (known weak spot in QEMU's PPC target)
+- [x] PPC floating point: measure TCG FPU throughput on OS 9 workloads; add hardfloat fast paths (2026-12-17: `docs/design/ppc-fpu.md`; 2.5–5.3×, bit-identical)
+- [x] FP census tools: `encoreos fpcensus` (static), `fpcount` TCG plugin (executed) (2026-12-17)
+- [x] Differential FPU test `fpdiff` (results + FPSCR, lazy chains, FR definition check) (2026-12-17)
+- [ ] FPU: inline TCG fast path (host SSE/FMA ops emitted inline, helper only on guard failure)
+- [ ] FPU: elide lazy records that a later FP op in the same block overwrites
+- [ ] FPU: inline `lfs`/`stfs` single↔double conversion for normal values
+- [ ] FPU: fix upstream fidelity bugs in the slow path: FX set without a 0→1 transition; compares clearing FI
+- [ ] FPU: `fpdiff` as a Retro68 probe; golden runs on real G3 (750), G4 (7400, 7450) for fres/frsqrte estimates, fctiw high word, fmuls frC precision
+- [ ] FPU: check vCPU-thread MXCSR at start-up; fall back to softfloat if not default
+- [ ] FPU: fast paths for fsqrt (G5-only, low priority), fres/frsqrte once hardware tables exist
 - [ ] P1 benchmark harness, results per commit
 - [ ] P2 direct-mapped guest memory, block chaining
 - [ ] P3 GPU API remoting options, per-game profiles (frame cap, tick pacing)
@@ -279,7 +301,9 @@ complete; "Follow-up" items also appear in the milestone checklists.
 
 | Project | Used for | Status | Follow-up |
 | --- | --- | --- | --- |
-| QEMU (`mac99`, PPC TCG) | Oracle VM; base of `macrt` | Oracle uses Ubuntu's 8.2.2. Upstream is at 10.x. | Base the `macrt` fork on current upstream, not the distro package. TCG's PowerPC FPU is slow (about 10% of a 1 GHz G4 in 2020 measurements), so hardfloat fast paths go on the performance track |
+| QEMU (`mac99`, PPC TCG) | Oracle VM; base of `macrt`; plugin API for `fpcount` | Oracle uses Ubuntu's 8.2.2. FPU work is on 10.2.4 (current stable). Upstream PPC FPU is softfloat-only, ~10% of a 1 GHz G4, and has FR/FX/FI deviations from hardware | `macrt` on 10.2.4; FPU patch prototyped and verified (`docs/design/ppc-fpu.md`); offer the bit-identical part upstream once proven in system mode |
+| Dolphin (GPL-2.0+) | Reference for the PowerPC 750 JIT: FPR allocation, bit-exact lfs/stfs, single/double pitfalls | Read, not linked | Use its conversion algorithms for the inline lfs/stfs work |
+| RPCS3 (GPL-2.0) | Reference for VMX→SSE/AVX (NJ as FTZ/DAZ, accurate NaN) and PPU LLVM AOT with caching | Read, not linked | AltiVec (P4) and PEF ahead-of-time translation |
 | Retro68 (`ghcr.io/autc04/retro68`) | Guest toolchain, classic PPC + Carbon | Current (image built 2026-12-13). Toolchain fully used; LaunchAPPL replaced by Startup Items | Re-check the image digest per milestone |
 | Multiversal | Headers for guest code; audit interface index | Missing OS 8/9 APIs (Appearance) and some driver-level declarations | Contribute missing definitions upstream instead of keeping private patches |
 | classicvirtio (MIT) | Planned virtio guest drivers (9P, input) | Not yet buildable: needs Apple Universal Interfaces declarations | Clean-room compatibility header, then upstream it; evaluate its 9P boot for `macrt` |
@@ -369,5 +393,13 @@ rediscover them:
   the user's own MPW. Needed for M5 (virtio guest drivers).
 - WinWorld downloads need the download page's cookie and referer, and the
   file URL needs `curl -g` for its literal brackets.
+- Upstream QEMU's PowerPC FPU deviates from real hardware: FR never set
+  (fixed in our patch), FX set without a 0→1 transition, compares clear
+  FI, fres/frsqrte exact instead of estimates. Real-hardware data is
+  needed for the estimates, the fctiw high word and 750-family fmuls
+  precision. Details in `docs/design/ppc-fpu.md`.
+- `fpcount` on the oracle boot: Mac OS 9 reads FPSCR ~150 times per 1000
+  executed FP arithmetic ops (MathLib's save/restore), versus 7 per 1000
+  statically. FPSCR reads must stay cheap.
 - The `gh` CLI in the dev workspace has no token; pushes go through the
   session's git proxy, and CI status is read from the public GitHub API.

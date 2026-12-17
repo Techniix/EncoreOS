@@ -1,0 +1,1067 @@
+diff --git a/linux-user/ppc/signal.c b/linux-user/ppc/signal.c
+index ab1afea..156ecc7 100644
+--- a/linux-user/ppc/signal.c
++++ b/linux-user/ppc/signal.c
+@@ -311,6 +311,7 @@ static void save_user_regs(CPUPPCState *env, struct target_mcontext *frame)
+             uint64_t *fpr = cpu_fpr_ptr(env, i);
+             __put_user(*fpr, &frame->mc_fregs[i]);
+         }
++        ppc_fpscr_sync(env);
+         __put_user((uint64_t) env->fpscr, &frame->mc_fregs[32]);
+     }
+ 
+diff --git a/target/ppc/cpu.h b/target/ppc/cpu.h
+index bbd661e..79d54e8 100644
+--- a/target/ppc/cpu.h
++++ b/target/ppc/cpu.h
+@@ -1362,6 +1362,14 @@ struct CPUArchState {
+     /* SPE and Altivec share status as they'll never be used simultaneously */
+     float_status vec_status;
+     float_status fp_status; /* Floating point execution context */
++    /*
++     * EncoreOS lazy FPSCR. The host-FPU fast path for arithmetic leaves
++     * the non-sticky FPSCR fields FI, FR and FPRF stale and records the
++     * last operation here instead; ppc_fpscr_sync() recomputes them from
++     * the record before anything reads FPSCR. 0 means nothing pending.
++     */
++    uint32_t fp_lazy_op;
++    uint64_t fp_lazy_a, fp_lazy_b, fp_lazy_c, fp_lazy_r;
+     target_ulong fpscr;     /* Floating point status and control register */
+ 
+     /* Internal devices resources */
+@@ -3026,6 +3034,16 @@ static inline int fpr_offset(int i)
+     return vsr64_offset(i, true);
+ }
+ 
++void ppc_fpscr_sync_slow(CPUPPCState *env);
++
++/* Bring FI, FR and FPRF up to date before FPSCR is read. */
++static inline void ppc_fpscr_sync(CPUPPCState *env)
++{
++    if (unlikely(env->fp_lazy_op)) {
++        ppc_fpscr_sync_slow(env);
++    }
++}
++
+ static inline uint64_t *cpu_fpr_ptr(CPUPPCState *env, int i)
+ {
+     return (uint64_t *)((uintptr_t)env + fpr_offset(i));
+diff --git a/target/ppc/fpu_helper.c b/target/ppc/fpu_helper.c
+index 850aca6..058601f 100644
+--- a/target/ppc/fpu_helper.c
++++ b/target/ppc/fpu_helper.c
+@@ -475,6 +475,7 @@ void helper_float_check_status(CPUPPCState *env)
+ 
+ void helper_reset_fpstatus(CPUPPCState *env)
+ {
++    ppc_fpscr_sync(env);
+     set_float_exception_flags(0, &env->fp_status);
+ }
+ 
+@@ -871,8 +872,8 @@ uint32_t helper_FTSQRT(uint64_t frb)
+     return 0x8 | (fg_flag ? 4 : 0) | (fe_flag ? 2 : 0);
+ }
+ 
+-void helper_FCMPU(CPUPPCState *env, uint64_t arg1, uint64_t arg2,
+-                  uint32_t crfD)
++static void do_fcmpu(CPUPPCState *env, uint64_t arg1, uint64_t arg2,
++                     uint32_t crfD, uintptr_t ra)
+ {
+     CPU_DoubleU farg1, farg2;
+     uint32_t ret = 0;
+@@ -898,12 +899,18 @@ void helper_FCMPU(CPUPPCState *env, uint64_t arg1, uint64_t arg2,
+                  && (float64_is_signaling_nan(farg1.d, &env->fp_status) ||
+                      float64_is_signaling_nan(farg2.d, &env->fp_status)))) {
+         /* sNaN comparison */
+-        float_invalid_op_vxsnan(env, GETPC());
++        float_invalid_op_vxsnan(env, ra);
+     }
+ }
+ 
+-void helper_FCMPO(CPUPPCState *env, uint64_t arg1, uint64_t arg2,
++void helper_FCMPU(CPUPPCState *env, uint64_t arg1, uint64_t arg2,
+                   uint32_t crfD)
++{
++    do_fcmpu(env, arg1, arg2, crfD, GETPC());
++}
++
++static void do_fcmpo(CPUPPCState *env, uint64_t arg1, uint64_t arg2,
++                     uint32_t crfD, uintptr_t ra)
+ {
+     CPU_DoubleU farg1, farg2;
+     uint32_t ret = 0;
+@@ -926,15 +933,21 @@ void helper_FCMPO(CPUPPCState *env, uint64_t arg1, uint64_t arg2,
+     env->fpscr |= ret << FPSCR_FPCC;
+     env->crf[crfD] = (uint32_t) ret;
+     if (unlikely(ret == 0x01UL)) {
+-        float_invalid_op_vxvc(env, 1, GETPC());
++        float_invalid_op_vxvc(env, 1, ra);
+         if (float64_is_signaling_nan(farg1.d, &env->fp_status) ||
+             float64_is_signaling_nan(farg2.d, &env->fp_status)) {
+             /* sNaN comparison */
+-            float_invalid_op_vxsnan(env, GETPC());
++            float_invalid_op_vxsnan(env, ra);
+         }
+     }
+ }
+ 
++void helper_FCMPO(CPUPPCState *env, uint64_t arg1, uint64_t arg2,
++                  uint32_t crfD)
++{
++    do_fcmpo(env, arg1, arg2, crfD, GETPC());
++}
++
+ /* Single-precision floating-point conversions */
+ static inline uint32_t efscfsi(CPUPPCState *env, uint32_t val)
+ {
+@@ -3657,3 +3670,570 @@ void helper_XVF64GERNN(CPUPPCState *env, ppc_vsr_t *a, ppc_vsr_t *b,
+     vsxger(env, a, b, at, mask, true, true, true, vsxger_mul64,
+            vsxger_muladd64, vsxger_zero64);
+ }
++
++/*
++ * EncoreOS: host-FPU fast path for PowerPC scalar arithmetic.
++ *
++ * Why QEMU's generic hardfloat never engages for PPC: FPSCR[FI] is not
++ * sticky, so the target clears the softfloat inexact flag before every
++ * operation, and hardfloat only runs when inexact is already set. On top
++ * of that each instruction costs four helper calls (reset, op, FPRF,
++ * check status).
++ *
++ * The observation this relies on: when FPSCR has no exception enabled,
++ * rounds to nearest, is not in non-IEEE mode and already has the sticky
++ * XX bit set, an operation whose result is a normal number with a normal
++ * single/double input range changes *only* the non-sticky fields FI, FR
++ * and FPRF. Nothing can trap and no sticky bit can change. So:
++ *
++ *  1. compute the result on the host FPU (SSE2, and FMA3 for fused
++ *     multiply-add, which rounds once exactly like the PowerPC);
++ *  2. accept it only if it is a normal number (or an exact zero), which
++ *     rules out NaN handling, overflow, underflow and denormal output, the
++ *     places where x86 and PowerPC differ;
++ *  3. for single-precision instructions, accept only operands that are
++ *     already single values, so computing in double and rounding once to
++ *     single is exact (Figueroa: 53 >= 2*24 + 2); for fmadds use an
++ *     error-free TwoSum and round-to-odd so the final rounding is still
++ *     correct;
++ *  4. record the operation and leave FI/FR/FPRF stale. ppc_fpscr_sync()
++ *     recomputes them with softfloat from the record, on the rare
++ *     occasions code reads FPSCR (mffs, mcrfs, mtfs*, any slow-path FP
++ *     instruction, gdb, signal frames, migration).
++ *
++ * Everything else falls back to exactly the upstream softfloat sequence,
++ * inside the same single helper call.
++ *
++ * ENCORE_FPSCR_FR: upstream never sets FPSCR[FR]. Real G3/G4 parts set it
++ * when rounding increased the magnitude. With this on, both paths set FR
++ * (found by also rounding toward zero and comparing). Off gives results
++ * bit-identical to upstream, which is how the fast path is verified.
++ */
++#ifndef ENCORE_FPSCR_FR
++#define ENCORE_FPSCR_FR 1
++#endif
++
++#include <math.h>
++
++static inline double enc_d(uint64_t v)
++{
++    double d;
++    memcpy(&d, &v, 8);
++    return d;
++}
++
++static inline uint64_t enc_u(double d)
++{
++    uint64_t v;
++    memcpy(&v, &d, 8);
++    return v;
++}
++
++/* Double result usable without softfloat: normal, and not at the bottom
++ * binade where PowerPC's tiny-before-rounding underflow could apply. */
++static inline bool enc_good_d(uint64_t r)
++{
++    unsigned e = (r >> 52) & 0x7FF;
++    return e >= 2 && e != 0x7FF;
++}
++
++/* Same for a result already rounded to single precision. */
++static inline bool enc_good_s(uint64_t r)
++{
++    unsigned e = (r >> 52) & 0x7FF;
++    return e >= 896 + 2 && e <= 896 + 254;
++}
++
++static inline bool enc_is_single(double x)
++{
++    return (double)(float)x == x;
++}
++
++static inline bool enc_zero(uint64_t r)
++{
++    return (r << 1) == 0;
++}
++
++static bool enc_have_fma;
++
++static void __attribute__((constructor)) enc_detect(void)
++{
++#if defined(__x86_64__) || defined(__i386__)
++    __builtin_cpu_init();
++    enc_have_fma = __builtin_cpu_supports("fma");
++#elif defined(__aarch64__)
++    enc_have_fma = true;
++#endif
++}
++
++#if defined(__x86_64__) || defined(__i386__)
++#define ENC_FMA_ATTR __attribute__((target("fma")))
++#else
++#define ENC_FMA_ATTR
++#endif
++
++static ENC_FMA_ATTR inline double enc_fma(double a, double b, double c)
++{
++    return __builtin_fma(a, b, c);
++}
++
++enum {
++    ENC_OP_NONE,
++    ENC_OP_FADD, ENC_OP_FADDS, ENC_OP_FSUB, ENC_OP_FSUBS,
++    ENC_OP_FMUL, ENC_OP_FMULS, ENC_OP_FDIV, ENC_OP_FDIVS,
++    ENC_OP_FMADD, ENC_OP_FMADDS, ENC_OP_FMSUB, ENC_OP_FMSUBS,
++    ENC_OP_FNMADD, ENC_OP_FNMADDS, ENC_OP_FNMSUB, ENC_OP_FNMSUBS,
++    ENC_OP_FRSP,
++};
++
++/*
++ * Instructions that set only part of FI/FR/FPRF leave "overrides" on top
++ * of the pending record, applied after it when FPSCR is synced:
++ *   compares set FPCC and (upstream) clear FI;
++ *   fctiw/fctiwz set FI (and FR) but leave FPRF alone.
++ * fp_lazy_op holds the record in bits 0-7 and overrides above that.
++ */
++#define ENC_OP_MASK      0xFFu
++#define ENC_OVR_FPCC     (1u << 8)       /* FPCC value in bits 12-15 */
++#define ENC_OVR_FI       (1u << 9)       /* FI value in bit 16 */
++#define ENC_OVR_FR       (1u << 10)      /* FR value in bit 17 */
++#define ENC_FPCC_SHIFT   12
++#define ENC_FI_VAL       (1u << 16)
++#define ENC_FR_VAL       (1u << 17)
++
++static float64 enc_softfloat_op(int op, float64 a, float64 b, float64 c,
++                                float_status *st)
++{
++    switch (op) {
++    case ENC_OP_FADD:    return float64_add(a, b, st);
++    case ENC_OP_FADDS:   return float64r32_add(a, b, st);
++    case ENC_OP_FSUB:    return float64_sub(a, b, st);
++    case ENC_OP_FSUBS:   return float64r32_sub(a, b, st);
++    case ENC_OP_FMUL:    return float64_mul(a, b, st);
++    case ENC_OP_FMULS:   return float64r32_mul(a, b, st);
++    case ENC_OP_FDIV:    return float64_div(a, b, st);
++    case ENC_OP_FDIVS:   return float64r32_div(a, b, st);
++    case ENC_OP_FMADD:   return float64_muladd(a, b, c, MADD_FLGS, st);
++    case ENC_OP_FMADDS:  return float64r32_muladd(a, b, c, MADD_FLGS, st);
++    case ENC_OP_FMSUB:   return float64_muladd(a, b, c, MSUB_FLGS, st);
++    case ENC_OP_FMSUBS:  return float64r32_muladd(a, b, c, MSUB_FLGS, st);
++    case ENC_OP_FNMADD:  return float64_muladd(a, b, c, NMADD_FLGS, st);
++    case ENC_OP_FNMADDS: return float64r32_muladd(a, b, c, NMADD_FLGS, st);
++    case ENC_OP_FNMSUB:  return float64_muladd(a, b, c, NMSUB_FLGS, st);
++    case ENC_OP_FNMSUBS: return float64r32_muladd(a, b, c, NMSUB_FLGS, st);
++    case ENC_OP_FRSP:    return helper_todouble(float64_to_float32(a, st));
++    }
++    g_assert_not_reached();
++}
++
++/* FR: did rounding increase the magnitude? Compare with round-to-zero. */
++static bool enc_fraction_rounded(int op, float64 a, float64 b, float64 c,
++                                 float64 rounded, const float_status *st)
++{
++    float_status rz = *st;
++    float64 t;
++
++    set_float_rounding_mode(float_round_to_zero, &rz);
++    set_float_exception_flags(0, &rz);
++    t = enc_softfloat_op(op, a, b, c, &rz);
++    return float64_val(t) != float64_val(rounded);
++}
++
++/*
++ * FI and FR for the common operations without softfloat, using
++ * error-free transforms on the recorded operands and result:
++ *   add/sub: TwoSum gives the exact rounding error e = exact - r;
++ *   mul:     e = fma(a, b, -r) is exact when the error cannot underflow;
++ *   div:     rem = fma(-r, b, a) is exact likewise, and exact - r has the
++ *            sign of rem/b.
++ * FI = (e != 0); FR = rounding moved r away from zero, i.e. e and r have
++ * opposite signs. Single-precision instructions round the double result
++ * t once more; double rounding is innocuous for these operations on
++ * single operands, so the exact value is t + e. Returns false when the
++ * fast method does not apply; the caller then uses softfloat.
++ */
++static bool enc_quick_fifr(int op, uint64_t a, uint64_t b, uint64_t r,
++                           bool *fi, bool *fr)
++{
++    double x = enc_d(a), y = enc_d(b), res = enc_d(r), t;
++    int err_sign;       /* sign of (exact - t): -1, 0, +1 */
++    bool single = false;
++
++    switch (op) {
++    case ENC_OP_FADDS: case ENC_OP_FSUBS:
++        single = true;
++        /* fall through */
++    case ENC_OP_FADD: case ENC_OP_FSUB: {
++        double bb, e;
++        if (op == ENC_OP_FSUB || op == ENC_OP_FSUBS) {
++            y = -y;
++        }
++        t = x + y;
++        /* TwoSum's intermediates can overflow within 2x of DBL_MAX. */
++        if (((a >> 52) & 0x7FF) >= 0x7FD || ((b >> 52) & 0x7FF) >= 0x7FD ||
++            ((enc_u(t) >> 52) & 0x7FF) >= 0x7FD) {
++            return false;
++        }
++        bb = t - x;
++        e = (x - (t - bb)) + (y - bb);
++        err_sign = (e > 0) - (e < 0);
++        break;
++    }
++    case ENC_OP_FMULS:
++        single = true;
++        /* fall through */
++    case ENC_OP_FMUL: {
++        double e;
++        t = x * y;
++        if (!enc_have_fma || ((enc_u(t) >> 52) & 0x7FF) < 110) {
++            return false;
++        }
++        e = enc_fma(x, y, -t);
++        err_sign = (e > 0) - (e < 0);
++        break;
++    }
++    case ENC_OP_FDIVS:
++        single = true;
++        /* fall through */
++    case ENC_OP_FDIV: {
++        double rem;
++        unsigned et, ey;
++        t = x / y;
++        et = (enc_u(t) >> 52) & 0x7FF;
++        ey = (enc_u(y) >> 52) & 0x7FF;
++        if (!enc_have_fma || ey == 0 || et + ey < 1080 || et + ey > 3000) {
++            return false;
++        }
++        rem = enc_fma(-t, y, x);
++        err_sign = (rem > 0) - (rem < 0);
++        if (y < 0) {
++            err_sign = -err_sign;
++        }
++        break;
++    }
++    default:
++        return false;
++    }
++
++    if (single && enc_u(t) != r) {
++        /* the second rounding (double -> single) changed the value; the
++         * exact result is within half a double ulp of t, so it is on the
++         * same side of res as t is. */
++        *fi = true;
++        *fr = fabs(res) > fabs(t);
++        return true;
++    }
++    *fi = err_sign != 0;
++    *fr = err_sign != 0 && ((err_sign < 0) != (res < 0));
++    return true;
++}
++
++void ppc_fpscr_sync_slow(CPUPPCState *env)
++{
++    uint32_t lazy = env->fp_lazy_op;
++    int op = lazy & ENC_OP_MASK;
++
++    env->fp_lazy_op = 0;
++    if (op) {
++        float_status st = env->fp_status;
++        float64 r;
++        bool inexact, rounded_up;
++
++        if (enc_quick_fifr(op, env->fp_lazy_a, env->fp_lazy_b,
++                           env->fp_lazy_r,
++                           &inexact, &rounded_up)) {
++            helper_compute_fprf_float64(env, env->fp_lazy_r);
++            env->fpscr = FIELD_DP64(env->fpscr, FPSCR, FI, inexact);
++            if (ENCORE_FPSCR_FR) {
++                env->fpscr = (env->fpscr & ~FP_FR) | (rounded_up ? FP_FR : 0);
++            }
++            goto overrides;
++        }
++
++        set_float_exception_flags(0, &st);
++        r = enc_softfloat_op(op, env->fp_lazy_a, env->fp_lazy_b,
++                             env->fp_lazy_c, &st);
++        inexact = get_float_exception_flags(&st) & float_flag_inexact;
++        helper_compute_fprf_float64(env, r);
++        env->fpscr = FIELD_DP64(env->fpscr, FPSCR, FI, inexact);
++        if (ENCORE_FPSCR_FR) {
++            bool fr = inexact && enc_fraction_rounded(op, env->fp_lazy_a,
++                                                      env->fp_lazy_b,
++                                                      env->fp_lazy_c, r, &st);
++            env->fpscr = (env->fpscr & ~FP_FR) | (fr ? FP_FR : 0);
++        }
++    }
++overrides:
++    if (lazy & ENC_OVR_FPCC) {
++        env->fpscr = (env->fpscr & ~FP_FPCC) |
++                     ((uint64_t)((lazy >> ENC_FPCC_SHIFT) & 0xF) << FPSCR_FPCC);
++    }
++    if (lazy & ENC_OVR_FI) {
++        env->fpscr = FIELD_DP64(env->fpscr, FPSCR, FI, !!(lazy & ENC_FI_VAL));
++    }
++    if (lazy & ENC_OVR_FR) {
++        env->fpscr = (env->fpscr & ~FP_FR) | ((lazy & ENC_FR_VAL) ? FP_FR : 0);
++    }
++}
++
++void helper_fpscr_sync(CPUPPCState *env)
++{
++    ppc_fpscr_sync(env);
++}
++
++/* Slow path FR, after an eager softfloat operation. */
++static void enc_slow_fr(CPUPPCState *env, int op, float64 a, float64 b,
++                        float64 c, float64 r)
++{
++    if (ENCORE_FPSCR_FR) {
++        bool inexact = get_float_exception_flags(&env->fp_status) &
++                       float_flag_inexact;
++        bool fr = inexact && enc_fraction_rounded(op, a, b, c, r,
++                                                  &env->fp_status);
++        env->fpscr = (env->fpscr & ~FP_FR) | (fr ? FP_FR : 0);
++    }
++}
++
++static inline bool enc_fast_ok(CPUPPCState *env)
++{
++    /*
++     * No enabled exceptions, RN = nearest, NI = 0, and the sticky XX and
++     * FX bits already set, so an inexact result changes no sticky bit.
++     * (Upstream sets FX on every inexact result even when XX was already
++     * set; the architecture sets it only on a 0->1 exception transition.
++     * Requiring FX keeps both behaviours identical here.)
++     */
++    return (env->fpscr & (FP_ENABLES | FP_RN | FP_NI | FP_XX | FP_FX)) ==
++           (FP_XX | FP_FX);
++}
++
++/*
++ * Single-precision fused multiply-add from single operands, correctly
++ * rounded: a*c is exact in double (48 significant bits), TwoSum gives
++ * s + e == a*c + b exactly, and setting the sticky low bit (round to odd)
++ * makes the final double->single rounding equal to one rounding of the
++ * exact value (53 >= 24 + 2).
++ */
++static inline double enc_fmadds_odd(double a, double c, double b)
++{
++    double p = a * c;
++    double s = p + b;
++    double bb = s - p;
++    double e = (p - (s - bb)) + (b - bb);
++    uint64_t sb = enc_u(s);
++
++    if (e != 0 && !enc_zero(sb)) {
++        if ((e < 0) != (s < 0)) {
++            sb -= 1;    /* s was rounded away from zero: step toward it */
++        }
++        sb |= 1;
++    }
++    return enc_d(sb);
++}
++
++#define ENC_RECORD(op_, a_, b_, c_)        \
++    do {                                   \
++        env->fp_lazy_op = (op_);           \
++        env->fp_lazy_r = tb;               \
++        env->fp_lazy_a = (a_);             \
++        env->fp_lazy_b = (b_);             \
++        env->fp_lazy_c = (c_);             \
++    } while (0)
++
++/* The upstream sequence: reset, op, FPRF, FI, deferred exceptions. */
++#define ENC_SLOW_TAIL(op_, a_, b_, c_, r_)                 \
++    do {                                                   \
++        *cpu_fpr_ptr(env, frt) = (r_);                     \
++        helper_compute_fprf_float64(env, (r_));            \
++        enc_slow_fr(env, (op_), (a_), (b_), (c_), (r_));   \
++        do_float_check_status(env, true, GETPC());         \
++    } while (0)
++
++#define ENC_BINOP(NAME, OPC, EXPR, SINGLE, ZERO_OK, SOFT, FLAGS)               \
++void helper_ENC_##NAME(CPUPPCState *env, uint64_t a, uint64_t b, uint32_t frt) \
++{                                                                              \
++    float64 r;                                                                 \
++    if (likely(enc_fast_ok(env))) {                                            \
++        double x = enc_d(a), y = enc_d(b);                                     \
++        if (!SINGLE || (enc_is_single(x) && enc_is_single(y))) {               \
++            double t = (EXPR);                                                 \
++            uint64_t tb;                                                       \
++            if (SINGLE) {                                                      \
++                t = (double)(float)t;                                          \
++            }                                                                  \
++            tb = enc_u(t);                                                     \
++            if (likely(SINGLE ? enc_good_s(tb) : enc_good_d(tb)) ||           \
++                (enc_zero(tb) && (ZERO_OK))) {                                 \
++                ENC_RECORD(OPC, a, b, 0);                                      \
++                *cpu_fpr_ptr(env, frt) = tb;                                   \
++                return;                                                        \
++            }                                                                  \
++        }                                                                      \
++    }                                                                          \
++    ppc_fpscr_sync(env);                                                       \
++    set_float_exception_flags(0, &env->fp_status);                             \
++    r = SOFT(a, b, &env->fp_status);                                           \
++    FLAGS(env, get_float_exception_flags(&env->fp_status), GETPC());           \
++    ENC_SLOW_TAIL(OPC, a, b, 0, r);                                            \
++}
++
++/* x+y and x-y are exactly zero only when exact; x*y is an exact zero when
++ * an operand is zero; x/y when the dividend is zero. */
++ENC_BINOP(FADD,  ENC_OP_FADD,  x + y, 0, 1, float64_add, addsub_flags_handler)
++ENC_BINOP(FADDS, ENC_OP_FADDS, x + y, 1, 1, float64r32_add, addsub_flags_handler)
++ENC_BINOP(FSUB,  ENC_OP_FSUB,  x - y, 0, 1, float64_sub, addsub_flags_handler)
++ENC_BINOP(FSUBS, ENC_OP_FSUBS, x - y, 1, 1, float64r32_sub, addsub_flags_handler)
++ENC_BINOP(FMUL,  ENC_OP_FMUL,  x * y, 0, (x == 0 || y == 0),
++          float64_mul, mul_flags_handler)
++ENC_BINOP(FMULS, ENC_OP_FMULS, x * y, 1, (x == 0 || y == 0),
++          float64r32_mul, mul_flags_handler)
++ENC_BINOP(FDIV,  ENC_OP_FDIV,  x / y, 0, (x == 0), float64_div, div_flags_handler)
++ENC_BINOP(FDIVS, ENC_OP_FDIVS, x / y, 1, (x == 0), float64r32_div, div_flags_handler)
++
++/*
++ * PowerPC fused multiply-add: frt = [-](fra * frc [+-] frb), one rounding,
++ * the optional negation applied to the rounded result (so it is exact).
++ */
++#define ENC_FMA(NAME, OPC, NEG_B, NEG_R, MFLAGS)                                 \
++void helper_ENC_##NAME(CPUPPCState *env, uint64_t a, uint64_t c, uint64_t b,    \
++                       uint32_t frt)                                             \
++{                                                                                \
++    float64 r;                                                                   \
++    if (likely(enc_fast_ok(env) && enc_have_fma)) {                              \
++        double x = enc_d(a), z = enc_d(c), y = enc_d(b);                         \
++        double t = enc_fma(x, z, NEG_B ? -y : y);                                \
++        uint64_t tb = enc_u(t);                                                  \
++        if (likely(enc_good_d(tb))) {                                            \
++            if (NEG_R) {                                                         \
++                tb ^= 1ull << 63;                                                \
++            }                                                                    \
++            ENC_RECORD(OPC, a, c, b);                                            \
++            *cpu_fpr_ptr(env, frt) = tb;                                         \
++            return;                                                              \
++        }                                                                        \
++    }                                                                            \
++    ppc_fpscr_sync(env);                                                         \
++    set_float_exception_flags(0, &env->fp_status);                               \
++    r = do_fmadd(env, a, c, b, MFLAGS, GETPC());                                 \
++    ENC_SLOW_TAIL(OPC, a, c, b, r);                                              \
++}                                                                                \
++void helper_ENC_##NAME##S(CPUPPCState *env, uint64_t a, uint64_t c,             \
++                          uint64_t b, uint32_t frt)                              \
++{                                                                                \
++    float64 r;                                                                   \
++    if (likely(enc_fast_ok(env))) {                                              \
++        double x = enc_d(a), z = enc_d(c), y = enc_d(b);                         \
++        if (enc_is_single(x) && enc_is_single(z) && enc_is_single(y)) {          \
++            double t = (double)(float)enc_fmadds_odd(x, z, NEG_B ? -y : y);      \
++            uint64_t tb = enc_u(t);                                              \
++            if (likely(enc_good_s(tb))) {                                        \
++                if (NEG_R) {                                                     \
++                    tb ^= 1ull << 63;                                            \
++                }                                                                \
++                ENC_RECORD(OPC##S, a, c, b);                                     \
++                *cpu_fpr_ptr(env, frt) = tb;                                     \
++                return;                                                          \
++            }                                                                    \
++        }                                                                        \
++    }                                                                            \
++    ppc_fpscr_sync(env);                                                         \
++    set_float_exception_flags(0, &env->fp_status);                               \
++    r = do_fmadds(env, a, c, b, MFLAGS, GETPC());                                \
++    ENC_SLOW_TAIL(OPC##S, a, c, b, r);                                           \
++}
++
++ENC_FMA(FMADD,  ENC_OP_FMADD,  0, 0, MADD_FLGS)
++ENC_FMA(FMSUB,  ENC_OP_FMSUB,  1, 0, MSUB_FLGS)
++ENC_FMA(FNMADD, ENC_OP_FNMADD, 0, 1, NMADD_FLGS)
++ENC_FMA(FNMSUB, ENC_OP_FNMSUB, 1, 1, NMSUB_FLGS)
++
++/*
++ * Compares. With no NaN operand there is nothing to signal: the result
++ * goes to CR and, lazily, to FPSCR[FPCC]; upstream also clears FI.
++ * (Architecturally fcmpu/fcmpo leave FI alone; see docs/design/ppc-fpu.md.)
++ */
++#define ENC_CMP(NAME, DO)                                                     \
++void helper_ENC_##NAME(CPUPPCState *env, uint64_t a, uint64_t b, uint32_t bf) \
++{                                                                             \
++    double x = enc_d(a), y = enc_d(b);                                        \
++    if (likely(!(env->fpscr & FP_ENABLES) && x == x && y == y)) {             \
++        uint32_t c = x < y ? 8 : x > y ? 4 : 2;                               \
++        env->crf[bf] = c;                                                     \
++        env->fp_lazy_op = (env->fp_lazy_op & ~(ENC_OVR_FPCC | ENC_OVR_FI |    \
++                                               ENC_FI_VAL | (0xFu << ENC_FPCC_SHIFT))) | \
++                          ENC_OVR_FPCC | (c << ENC_FPCC_SHIFT) | ENC_OVR_FI;  \
++        return;                                                               \
++    }                                                                         \
++    ppc_fpscr_sync(env);                                                      \
++    set_float_exception_flags(0, &env->fp_status);                            \
++    DO(env, a, b, bf, GETPC());                                               \
++    do_float_check_status(env, true, GETPC());                                \
++}
++
++ENC_CMP(FCMPU, do_fcmpu)
++ENC_CMP(FCMPO, do_fcmpo)
++
++/* frsp: round to single, sets FPRF/FI/FR like arithmetic. */
++void helper_ENC_FRSP(CPUPPCState *env, uint64_t a, uint32_t frt)
++{
++    uint64_t r;
++    if (likely(enc_fast_ok(env))) {
++        uint64_t tb = enc_u((double)(float)enc_d(a));
++        if (likely(enc_good_s(tb))) {
++            ENC_RECORD(ENC_OP_FRSP, a, 0, 0);
++            *cpu_fpr_ptr(env, frt) = tb;
++            return;
++        }
++    }
++    ppc_fpscr_sync(env);
++    set_float_exception_flags(0, &env->fp_status);
++    r = do_frsp(env, a, GETPC());
++    ENC_SLOW_TAIL(ENC_OP_FRSP, a, 0, 0, r);
++}
++
++/*
++ * fctiw/fctiwz with the operand comfortably inside int32 range: no
++ * invalid-operation case, FI = inexact, FR = magnitude increased, FPRF
++ * untouched (it is undefined for these instructions; upstream keeps it).
++ * The 32-bit result is sign-extended into the FPR, as upstream does.
++ */
++#define ENC_CTI(NAME, EXPR, SOFT, FR_POSSIBLE)                                \
++void helper_ENC_##NAME(CPUPPCState *env, uint64_t a, uint32_t frt)            \
++{                                                                             \
++    double x = enc_d(a);                                                      \
++    uint64_t r;                                                               \
++    if (likely(enc_fast_ok(env) && x > -2147483647.0 && x < 2147483647.0)) {  \
++        int32_t i = (EXPR);                                                   \
++        bool inexact = (double)i != x;                                        \
++        uint32_t ovr = ENC_OVR_FI | (inexact ? ENC_FI_VAL : 0);               \
++        if (ENCORE_FPSCR_FR) {                                                \
++            bool fr = FR_POSSIBLE && inexact && fabs((double)i) > fabs(x);    \
++            ovr |= ENC_OVR_FR | (fr ? ENC_FR_VAL : 0);                        \
++        }                                                                     \
++        env->fp_lazy_op = (env->fp_lazy_op &                                  \
++                           ~(ENC_OVR_FI | ENC_FI_VAL | ENC_OVR_FR | ENC_FR_VAL)) | ovr; \
++        *cpu_fpr_ptr(env, frt) = (uint64_t)(int64_t)i;                        \
++        return;                                                               \
++    }                                                                         \
++    ppc_fpscr_sync(env);                                                      \
++    set_float_exception_flags(0, &env->fp_status);                            \
++    r = SOFT(a, &env->fp_status);                                             \
++    {                                                                         \
++        int flags = get_float_exception_flags(&env->fp_status);               \
++        if (unlikely(flags & float_flag_invalid)) {                           \
++            r = float_invalid_cvt(env, flags, r, 0x80000000U, 1, GETPC());    \
++        }                                                                     \
++    }                                                                         \
++    *cpu_fpr_ptr(env, frt) = r;                                               \
++    if (ENCORE_FPSCR_FR) {                                                    \
++        bool inexact = get_float_exception_flags(&env->fp_status) &           \
++                       float_flag_inexact;                                    \
++        bool fr = FR_POSSIBLE && inexact &&                                   \
++                  fabs((double)(int32_t)r) > fabs(x);                         \
++        env->fpscr = (env->fpscr & ~FP_FR) | (fr ? FP_FR : 0);                \
++    }                                                                         \
++    do_float_check_status(env, true, GETPC());                                \
++}
++
++ENC_CTI(FCTIW, (int32_t)__builtin_lrint(x), float64_to_int32, true)
++ENC_CTI(FCTIWZ, (int32_t)x, float64_to_int32_round_to_zero, false)
+diff --git a/target/ppc/gdbstub.c b/target/ppc/gdbstub.c
+index 3b28d4e..59b3e4b 100644
+--- a/target/ppc/gdbstub.c
++++ b/target/ppc/gdbstub.c
+@@ -193,6 +193,7 @@ int ppc_cpu_gdb_read_register_apple(CPUState *cs, GByteArray *buf, int n)
+             gdb_get_reg32(buf, cpu_read_xer(env));
+             break;
+         case 70 + 32:
++            ppc_fpscr_sync(env);
+             gdb_get_reg64(buf, env->fpscr);
+             break;
+         }
+@@ -449,6 +450,7 @@ static int gdb_get_float_reg(CPUState *cs, GByteArray *buf, int n)
+         return 8;
+     }
+     if (n == 32) {
++        ppc_fpscr_sync(env);
+         gdb_get_reg32(buf, env->fpscr);
+         mem_buf = gdb_get_reg_ptr(buf, 4);
+         ppc_maybe_bswap_register(env, mem_buf, 4);
+diff --git a/target/ppc/helper.h b/target/ppc/helper.h
+index e99c8c8..df8e4d0 100644
+--- a/target/ppc/helper.h
++++ b/target/ppc/helper.h
+@@ -87,6 +87,30 @@ DEF_HELPER_FLAGS_2(brinc, TCG_CALL_NO_RWG_SE, tl, tl, tl)
+ DEF_HELPER_1(float_check_status, void, env)
+ DEF_HELPER_1(fpscr_check_status, void, env)
+ DEF_HELPER_1(reset_fpstatus, void, env)
++
++/* EncoreOS host-FPU fast path: op, write FRT, flags, all in one call. */
++DEF_HELPER_4(ENC_FADD, void, env, i64, i64, i32)
++DEF_HELPER_4(ENC_FADDS, void, env, i64, i64, i32)
++DEF_HELPER_4(ENC_FSUB, void, env, i64, i64, i32)
++DEF_HELPER_4(ENC_FSUBS, void, env, i64, i64, i32)
++DEF_HELPER_4(ENC_FMUL, void, env, i64, i64, i32)
++DEF_HELPER_4(ENC_FMULS, void, env, i64, i64, i32)
++DEF_HELPER_4(ENC_FDIV, void, env, i64, i64, i32)
++DEF_HELPER_4(ENC_FDIVS, void, env, i64, i64, i32)
++DEF_HELPER_5(ENC_FMADD, void, env, i64, i64, i64, i32)
++DEF_HELPER_5(ENC_FMADDS, void, env, i64, i64, i64, i32)
++DEF_HELPER_5(ENC_FMSUB, void, env, i64, i64, i64, i32)
++DEF_HELPER_5(ENC_FMSUBS, void, env, i64, i64, i64, i32)
++DEF_HELPER_5(ENC_FNMADD, void, env, i64, i64, i64, i32)
++DEF_HELPER_5(ENC_FNMADDS, void, env, i64, i64, i64, i32)
++DEF_HELPER_5(ENC_FNMSUB, void, env, i64, i64, i64, i32)
++DEF_HELPER_5(ENC_FNMSUBS, void, env, i64, i64, i64, i32)
++DEF_HELPER_4(ENC_FCMPU, void, env, i64, i64, i32)
++DEF_HELPER_4(ENC_FCMPO, void, env, i64, i64, i32)
++DEF_HELPER_3(ENC_FRSP, void, env, i64, i32)
++DEF_HELPER_3(ENC_FCTIW, void, env, i64, i32)
++DEF_HELPER_3(ENC_FCTIWZ, void, env, i64, i32)
++DEF_HELPER_1(fpscr_sync, void, env)
+ DEF_HELPER_2(compute_fprf_float64, void, env, i64)
+ DEF_HELPER_3(store_fpscr, void, env, i64, i32)
+ DEF_HELPER_2(fpscr_clrbit, void, env, i32)
+diff --git a/target/ppc/machine.c b/target/ppc/machine.c
+index 49cfdc6..37cf444 100644
+--- a/target/ppc/machine.c
++++ b/target/ppc/machine.c
+@@ -121,6 +121,8 @@ static int cpu_pre_save(void *opaque)
+ {
+     PowerPCCPU *cpu = opaque;
+     CPUPPCState *env = &cpu->env;
++
++    ppc_fpscr_sync(env);
+     int i;
+ 
+     env->spr[SPR_LR] = env->lr;
+diff --git a/target/ppc/translate/fp-impl.c.inc b/target/ppc/translate/fp-impl.c.inc
+index 464fb1d..70722be 100644
+--- a/target/ppc/translate/fp-impl.c.inc
++++ b/target/ppc/translate/fp-impl.c.inc
+@@ -30,74 +30,6 @@ static void gen_set_cr1_from_fpscr(DisasContext *ctx)
+ #endif
+ 
+ /***                       Floating-Point arithmetic                       ***/
+-static bool do_helper_acb(DisasContext *ctx, arg_A *a,
+-                          void (*helper)(TCGv_i64, TCGv_ptr, TCGv_i64,
+-                                         TCGv_i64, TCGv_i64))
+-{
+-    TCGv_i64 t0, t1, t2, t3;
+-    REQUIRE_INSNS_FLAGS(ctx, FLOAT);
+-    REQUIRE_FPU(ctx);
+-    t0 = tcg_temp_new_i64();
+-    t1 = tcg_temp_new_i64();
+-    t2 = tcg_temp_new_i64();
+-    t3 = tcg_temp_new_i64();
+-    gen_reset_fpstatus();
+-    get_fpr(t0, a->fra);
+-    get_fpr(t1, a->frc);
+-    get_fpr(t2, a->frb);
+-    helper(t3, tcg_env, t0, t1, t2);
+-    set_fpr(a->frt, t3);
+-    gen_compute_fprf_float64(t3);
+-    if (unlikely(a->rc)) {
+-        gen_set_cr1_from_fpscr(ctx);
+-    }
+-    return true;
+-}
+-
+-static bool do_helper_ab(DisasContext *ctx, arg_A_tab *a,
+-                         void (*helper)(TCGv_i64, TCGv_ptr, TCGv_i64,
+-                                        TCGv_i64))
+-{
+-    TCGv_i64 t0, t1, t2;
+-    REQUIRE_INSNS_FLAGS(ctx, FLOAT);
+-    REQUIRE_FPU(ctx);
+-    t0 = tcg_temp_new_i64();
+-    t1 = tcg_temp_new_i64();
+-    t2 = tcg_temp_new_i64();
+-    gen_reset_fpstatus();
+-    get_fpr(t0, a->fra);
+-    get_fpr(t1, a->frb);
+-    helper(t2, tcg_env, t0, t1);
+-    set_fpr(a->frt, t2);
+-    gen_compute_fprf_float64(t2);
+-    if (unlikely(a->rc)) {
+-        gen_set_cr1_from_fpscr(ctx);
+-    }
+-    return true;
+-}
+-
+-static bool do_helper_ac(DisasContext *ctx, arg_A_tac *a,
+-                         void (*helper)(TCGv_i64, TCGv_ptr, TCGv_i64,
+-                                        TCGv_i64))
+-{
+-    TCGv_i64 t0, t1, t2;
+-    REQUIRE_INSNS_FLAGS(ctx, FLOAT);
+-    REQUIRE_FPU(ctx);
+-    t0 = tcg_temp_new_i64();
+-    t1 = tcg_temp_new_i64();
+-    t2 = tcg_temp_new_i64();
+-    gen_reset_fpstatus();
+-    get_fpr(t0, a->fra);
+-    get_fpr(t1, a->frc);
+-    helper(t2, tcg_env, t0, t1);
+-    set_fpr(a->frt, t2);
+-    gen_compute_fprf_float64(t2);
+-    if (unlikely(a->rc)) {
+-        gen_set_cr1_from_fpscr(ctx);
+-    }
+-    return true;
+-}
+-
+ static bool do_round_convert(DisasContext *ctx, arg_X_tb_rc *a,
+                              void (*helper)(TCGv_i64, TCGv_env, TCGv_i64),
+                              bool set_fprf)
+@@ -183,24 +115,97 @@ static bool do_helper_fsqrt(DisasContext *ctx, arg_A_tb *a,
+     return true;
+ }
+ 
+-TRANS(FADD, do_helper_ab, gen_helper_FADD);
+-TRANS(FADDS, do_helper_ab, gen_helper_FADDS);
+-TRANS(FSUB, do_helper_ab, gen_helper_FSUB);
+-TRANS(FSUBS, do_helper_ab, gen_helper_FSUBS);
+-TRANS(FDIV, do_helper_ab, gen_helper_FDIV);
+-TRANS(FDIVS, do_helper_ab, gen_helper_FDIVS);
+-TRANS(FMUL, do_helper_ac, gen_helper_FMUL);
+-TRANS(FMULS, do_helper_ac, gen_helper_FMULS);
++/*
++ * EncoreOS: one helper call per arithmetic instruction. The helper writes
++ * FRT itself, runs the host-FPU fast path when FPSCR allows it and
++ * otherwise the full upstream softfloat sequence (see fpu_helper.c).
++ */
++static bool do_enc_ab(DisasContext *ctx, arg_A_tab *a,
++                      void (*helper)(TCGv_ptr, TCGv_i64, TCGv_i64, TCGv_i32))
++{
++    TCGv_i64 t0, t1;
++    REQUIRE_INSNS_FLAGS(ctx, FLOAT);
++    REQUIRE_FPU(ctx);
++    t0 = tcg_temp_new_i64();
++    t1 = tcg_temp_new_i64();
++    get_fpr(t0, a->fra);
++    get_fpr(t1, a->frb);
++    helper(tcg_env, t0, t1, tcg_constant_i32(a->frt));
++    if (unlikely(a->rc)) {
++        gen_set_cr1_from_fpscr(ctx);
++    }
++    return true;
++}
+ 
+-TRANS(FMADD, do_helper_acb, gen_helper_FMADD);
+-TRANS(FMADDS, do_helper_acb, gen_helper_FMADDS);
+-TRANS(FMSUB, do_helper_acb, gen_helper_FMSUB);
+-TRANS(FMSUBS, do_helper_acb, gen_helper_FMSUBS);
++static bool do_enc_ac(DisasContext *ctx, arg_A_tac *a,
++                      void (*helper)(TCGv_ptr, TCGv_i64, TCGv_i64, TCGv_i32))
++{
++    TCGv_i64 t0, t1;
++    REQUIRE_INSNS_FLAGS(ctx, FLOAT);
++    REQUIRE_FPU(ctx);
++    t0 = tcg_temp_new_i64();
++    t1 = tcg_temp_new_i64();
++    get_fpr(t0, a->fra);
++    get_fpr(t1, a->frc);
++    helper(tcg_env, t0, t1, tcg_constant_i32(a->frt));
++    if (unlikely(a->rc)) {
++        gen_set_cr1_from_fpscr(ctx);
++    }
++    return true;
++}
+ 
+-TRANS(FNMADD, do_helper_acb, gen_helper_FNMADD);
+-TRANS(FNMADDS, do_helper_acb, gen_helper_FNMADDS);
+-TRANS(FNMSUB, do_helper_acb, gen_helper_FNMSUB);
+-TRANS(FNMSUBS, do_helper_acb, gen_helper_FNMSUBS);
++static bool do_enc_acb(DisasContext *ctx, arg_A *a,
++                       void (*helper)(TCGv_ptr, TCGv_i64, TCGv_i64, TCGv_i64,
++                                      TCGv_i32))
++{
++    TCGv_i64 t0, t1, t2;
++    REQUIRE_INSNS_FLAGS(ctx, FLOAT);
++    REQUIRE_FPU(ctx);
++    t0 = tcg_temp_new_i64();
++    t1 = tcg_temp_new_i64();
++    t2 = tcg_temp_new_i64();
++    get_fpr(t0, a->fra);
++    get_fpr(t1, a->frc);
++    get_fpr(t2, a->frb);
++    helper(tcg_env, t0, t1, t2, tcg_constant_i32(a->frt));
++    if (unlikely(a->rc)) {
++        gen_set_cr1_from_fpscr(ctx);
++    }
++    return true;
++}
++
++static bool do_enc_cvt(DisasContext *ctx, arg_X_tb_rc *a,
++                       void (*helper)(TCGv_ptr, TCGv_i64, TCGv_i32))
++{
++    TCGv_i64 t0;
++    REQUIRE_FPU(ctx);
++    t0 = tcg_temp_new_i64();
++    get_fpr(t0, a->rb);
++    helper(tcg_env, t0, tcg_constant_i32(a->rt));
++    if (unlikely(a->rc)) {
++        gen_set_cr1_from_fpscr(ctx);
++    }
++    return true;
++}
++
++TRANS(FADD, do_enc_ab, gen_helper_ENC_FADD);
++TRANS(FADDS, do_enc_ab, gen_helper_ENC_FADDS);
++TRANS(FSUB, do_enc_ab, gen_helper_ENC_FSUB);
++TRANS(FSUBS, do_enc_ab, gen_helper_ENC_FSUBS);
++TRANS(FDIV, do_enc_ab, gen_helper_ENC_FDIV);
++TRANS(FDIVS, do_enc_ab, gen_helper_ENC_FDIVS);
++TRANS(FMUL, do_enc_ac, gen_helper_ENC_FMUL);
++TRANS(FMULS, do_enc_ac, gen_helper_ENC_FMULS);
++
++TRANS(FMADD, do_enc_acb, gen_helper_ENC_FMADD);
++TRANS(FMADDS, do_enc_acb, gen_helper_ENC_FMADDS);
++TRANS(FMSUB, do_enc_acb, gen_helper_ENC_FMSUB);
++TRANS(FMSUBS, do_enc_acb, gen_helper_ENC_FMSUBS);
++
++TRANS(FNMADD, do_enc_acb, gen_helper_ENC_FNMADD);
++TRANS(FNMADDS, do_enc_acb, gen_helper_ENC_FNMADDS);
++TRANS(FNMSUB, do_enc_acb, gen_helper_ENC_FNMSUB);
++TRANS(FNMSUBS, do_enc_acb, gen_helper_ENC_FNMSUBS);
+ 
+ TRANS_FLAGS(FLOAT_EXT, FRE, do_helper_bs, gen_helper_FRE);
+ TRANS_FLAGS(FLOAT_FRES, FRES, do_helper_bs, gen_helper_FRES);
+@@ -211,15 +216,15 @@ TRANS(FSQRT, do_helper_fsqrt, gen_helper_FSQRT);
+ TRANS(FSQRTS, do_helper_fsqrt, gen_helper_FSQRTS);
+ 
+ /***                     Floating-Point round & convert                    ***/
+-TRANS_FLAGS(FLOAT, FRSP, do_round_convert, gen_helper_FRSP, true);
++TRANS_FLAGS(FLOAT, FRSP, do_enc_cvt, gen_helper_ENC_FRSP);
+ TRANS_FLAGS(FLOAT_EXT, FRIN, do_round_convert, gen_helper_FRIN, true);
+ TRANS_FLAGS(FLOAT_EXT, FRIZ, do_round_convert, gen_helper_FRIZ, true);
+ TRANS_FLAGS(FLOAT_EXT, FRIP, do_round_convert, gen_helper_FRIP, true);
+ TRANS_FLAGS(FLOAT_EXT, FRIM, do_round_convert, gen_helper_FRIM, true);
+ 
+-TRANS_FLAGS(FLOAT, FCTIW, do_round_convert, gen_helper_FCTIW, false);
++TRANS_FLAGS(FLOAT, FCTIW, do_enc_cvt, gen_helper_ENC_FCTIW);
+ TRANS_FLAGS2(FP_CVT_ISA206, FCTIWU, do_round_convert, gen_helper_FCTIWU, false);
+-TRANS_FLAGS(FLOAT, FCTIWZ, do_round_convert, gen_helper_FCTIWZ, false);
++TRANS_FLAGS(FLOAT, FCTIWZ, do_enc_cvt, gen_helper_ENC_FCTIWZ);
+ TRANS_FLAGS2(FP_CVT_ISA206, FCTIWUZ, do_round_convert, gen_helper_FCTIWUZ, false);
+ 
+ TRANS_FLAGS2(FP_CVT_S64, FCTID, do_round_convert, gen_helper_FCTID, false);
+@@ -257,27 +262,22 @@ static bool trans_FTSQRT(DisasContext *ctx, arg_X_bf_b *a)
+ }
+ 
+ /***                         Floating-Point compare                        ***/
+-static bool do_helper_cmp(DisasContext *ctx, arg_X_bf *a,
+-                          void (*helper)(TCGv_env, TCGv_i64, TCGv_i64,
+-                                         TCGv_i32))
++static bool do_enc_cmp(DisasContext *ctx, arg_X_bf *a,
++                       void (*helper)(TCGv_ptr, TCGv_i64, TCGv_i64, TCGv_i32))
+ {
+-    TCGv_i32 crf;
+     TCGv_i64 t0, t1;
+     REQUIRE_INSNS_FLAGS(ctx, FLOAT);
+     REQUIRE_FPU(ctx);
+     t0 = tcg_temp_new_i64();
+     t1 = tcg_temp_new_i64();
+-    gen_reset_fpstatus();
+-    crf = tcg_constant_i32(a->bf);
+     get_fpr(t0, a->ra);
+     get_fpr(t1, a->rb);
+-    helper(tcg_env, t0, t1, crf);
+-    gen_helper_float_check_status(tcg_env);
++    helper(tcg_env, t0, t1, tcg_constant_i32(a->bf));
+     return true;
+ }
+ 
+-TRANS(FCMPU, do_helper_cmp, gen_helper_FCMPU);
+-TRANS(FCMPO, do_helper_cmp, gen_helper_FCMPO);
++TRANS(FCMPU, do_enc_cmp, gen_helper_ENC_FCMPU);
++TRANS(FCMPO, do_enc_cmp, gen_helper_ENC_FCMPO);
+ 
+ /***                         Floating-point move                           ***/
+ 
+@@ -372,6 +372,25 @@ static bool trans_FMRGOW(DisasContext *ctx, arg_FMRGOW *a)
+ 
+ /***                  Floating-Point status & ctrl register                ***/
+ 
++/*
++ * EncoreOS lazy FPSCR: FR, FI and FPRF live in FPSCR fields 3 and 4
++ * (nibbles 4 and 3 counting from the least significant end). An
++ * instruction that writes FPSCR with a constant field mask needs the
++ * pending record only if it touches those fields partly; if it overwrites
++ * both whole, the record is simply dropped (MathLib's FPSCR restore).
++ */
++#define ENC_LAZY_NIBBLES ((1 << 3) | (1 << 4))
++
++static void gen_fpscr_lazy_for_nibbles(uint32_t nibbles)
++{
++    if ((nibbles & ENC_LAZY_NIBBLES) == ENC_LAZY_NIBBLES) {
++        tcg_gen_st_i32(tcg_constant_i32(0), tcg_env,
++                       offsetof(CPUPPCState, fp_lazy_op));
++    } else if (nibbles & ENC_LAZY_NIBBLES) {
++        gen_helper_fpscr_sync(tcg_env);
++    }
++}
++
+ /* mcrfs */
+ static void gen_mcrfs(DisasContext *ctx)
+ {
+@@ -388,6 +407,9 @@ static void gen_mcrfs(DisasContext *ctx)
+     }
+     bfa = crfS(ctx->opcode);
+     nibble = 7 - bfa;
++    if ((1 << nibble) & ENC_LAZY_NIBBLES) {
++        gen_helper_fpscr_sync(tcg_env);
++    }
+     shift = 4 * nibble;
+     tcg_gen_shri_tl(tmp, cpu_fpscr, shift);
+     tcg_gen_trunc_tl_i32(cpu_crf[crfD(ctx->opcode)], tmp);
+@@ -566,6 +588,8 @@ static void gen_mtfsb1(DisasContext *ctx)
+         return;
+     }
+     crb = 31 - crbD(ctx->opcode);
++    gen_fpscr_lazy_for_nibbles((1 << (crb / 4)) & ENC_LAZY_NIBBLES ?
++                               (1 << (crb / 4)) : 0);
+     /* XXX: we pretend we can only do IEEE floating-point computations */
+     if (likely(crb != FPSCR_FEX && crb != FPSCR_VX && crb != FPSCR_NI)) {
+         gen_helper_fpscr_setbit(tcg_env, tcg_constant_i32(crb));
+@@ -598,10 +622,13 @@ static void gen_mtfsf(DisasContext *ctx)
+     }
+     if (!l) {
+         t0 = tcg_constant_i32(flm << (w * 8));
++        gen_fpscr_lazy_for_nibbles(flm << (w * 8));
+     } else if (ctx->insns_flags2 & PPC2_ISA205) {
+         t0 = tcg_constant_i32(0xffff);
++        gen_fpscr_lazy_for_nibbles(0xffff);
+     } else {
+         t0 = tcg_constant_i32(0xff);
++        gen_fpscr_lazy_for_nibbles(0xff);
+     }
+     t1 = tcg_temp_new_i64();
+     get_fpr(t1, rB(ctx->opcode));
+@@ -632,6 +659,7 @@ static void gen_mtfsfi(DisasContext *ctx)
+         return;
+     }
+     sh = (8 * w) + 7 - bf;
++    gen_fpscr_lazy_for_nibbles(1 << sh);
+     t0 = tcg_constant_i64(((uint64_t)FPIMM(ctx->opcode)) << (4 * sh));
+     t1 = tcg_constant_i32(1 << sh);
+     gen_helper_store_fpscr(tcg_env, t0, t1);

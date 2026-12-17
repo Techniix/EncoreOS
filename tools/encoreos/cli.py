@@ -14,6 +14,8 @@
   encoreos audit EXTRACT_DIR [--target Finder] [--interfaces DEFS]
                               [--headers DIR] [--rom]
                                           Finder dependency report
+  encoreos fpcensus EXTRACT_DIR [--rom] [--json OUT]
+                                          FP / AltiVec instruction census
 """
 
 from __future__ import annotations
@@ -127,6 +129,34 @@ def _cmd_pef(args) -> int:
     if args.symbols:
         for e in container.exports:
             print(f"    {e.name} [{e.symbol_class}] section {e.section}")
+    return 0
+
+
+def _cmd_fpcensus(args) -> int:
+    from .audit.fragments import scan_extracted, scan_rom
+    from .audit.ppcstats import census_fragments
+    from .pipeline.extract import iter_extracted
+
+    extract_dir = Path(args.extract_dir)
+    frags = scan_extracted(extract_dir)
+    if args.rom:
+        rom = next((d for e, d, _r in iter_extracted(extract_dir)
+                    if e.get("type") == "tbxi"), None)
+        if rom is not None:
+            scan_rom(rom, frags)
+    result = census_fragments(frags.fragments)
+    t = result["total"]
+    print(f"{result['fragments']} PowerPC fragments, {t['instructions']} words of code")
+    print(f"FP arithmetic {t['fp_arith']} (single {t['fp_arith_single']}, "
+          f"fused {t['fused_multiply_add']}), AltiVec {t['altivec']}")
+    print(f"FPSCR reads {t['fpscr_reads']} + record forms {t['fp_record_forms']} "
+          f"= {t['fpscr_reads_per_1000_arith']} per 1000 FP arithmetic; "
+          f"FPSCR writes {t['fpscr_writes']}")
+    for row in result["top"]:
+        print(f"  {row['fp_arith']:7d} arith {row['fpscr_reads']:4d} reads "
+              f"{row['altivec']:6d} vec  {row['fragment']}")
+    if args.json:
+        Path(args.json).write_text(json.dumps(result, indent=2) + "\n")
     return 0
 
 
@@ -293,6 +323,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--rom", action="store_true", help="also scan Mac OS ROM libraries (tbxi)")
     s.add_argument("--out")
     s.set_defaults(func=_cmd_audit)
+
+    s = sub.add_parser("fpcensus", help="FP/AltiVec instruction census of an extract")
+    s.add_argument("extract_dir")
+    s.add_argument("--rom", action="store_true", help="include Mac OS ROM libraries")
+    s.add_argument("--json", help="write the full census here")
+    s.set_defaults(func=_cmd_fpcensus)
 
     s = sub.add_parser("oracle", help="real Mac OS 9 under QEMU (reference VM)")
     osub = s.add_subparsers(dest="oracle_cmd", required=True)
