@@ -3,7 +3,7 @@ requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ninefold"
+name = "encoreos"
 version = "0.1.0"
 description = "Disc pipeline and dependency audit for running Mac OS 9 on x86-64 PCs"
 readme = "README.md"
@@ -17,10 +17,10 @@ audit = ["PyYAML>=6", "tbxi>=0.13"]
 test = ["pytest>=7"]
 
 [project.scripts]
-ninefold = "ninefold.cli:main"
+encoreos = "encoreos.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["ninefold*"]
+include = ["encoreos*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

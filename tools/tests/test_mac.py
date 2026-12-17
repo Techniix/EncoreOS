@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import pytest
 
-from ninefold.mac import appledouble, pef
-from ninefold.mac.cfrg import parse_cfrg
-from ninefold.mac.rsrc import ResourceFork, build_resource_fork
-from ninefold.mac.vers import parse_vers
+from encoreos.mac import appledouble, pef
+from encoreos.mac.cfrg import parse_cfrg
+from encoreos.mac.rsrc import ResourceFork, build_resource_fork
+from encoreos.mac.vers import parse_vers
 from pef_builder import build_cfrg, build_pef, build_vers, pef_hash_word
 
 

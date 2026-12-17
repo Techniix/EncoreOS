@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""``ninefold`` command line.
+"""``encoreos`` command line.
 
-  ninefold inspect IMAGE                  what's on the disc
-  ninefold ls IMAGE [MACPATH]             list a folder
-  ninefold extract IMAGE OUT [--all]      System Folder (or volume) to OUT
-  ninefold pef FILE                       dump a PEF container's imports/exports
-  ninefold audit EXTRACT_DIR [--target Finder] [--interfaces DEFS]
+  encoreos inspect IMAGE                  what's on the disc
+  encoreos ls IMAGE [MACPATH]             list a folder
+  encoreos verify IMAGE                   find damaged files (bad rips)
+  encoreos extract IMAGE OUT [--all]      System Folder (or volume) to OUT
+  encoreos pef FILE                       dump a PEF container's imports/exports
+  encoreos audit EXTRACT_DIR [--target Finder] [--interfaces DEFS]
                               [--headers DIR] [--rom]
                                           Finder dependency report
 """
@@ -78,6 +79,31 @@ def _cmd_extract(args) -> int:
     return 0
 
 
+def _cmd_verify(args) -> int:
+    from .pipeline.verify import verify_image
+
+    with open_image(args.image) as image:
+        report = verify_image(image, whole_volume=not args.system_folder)
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
+        return 0 if report.usable else 2
+    print(f"Checked {report.files_checked} files ({report.bytes_read:,} bytes).")
+    for p in report.key_problems:
+        print(f"KEY FILE  {p.key_file}: {p.mac_path} [{p.fork}] {p.issue}")
+    others = [p for p in report.problems if not p.key_file]
+    if others:
+        print(f"{len(others)} other damaged item(s)"
+              + ("; first 20:" if len(others) > 20 else ":"))
+        for p in others[:20]:
+            print(f"  {p.mac_path} [{p.fork}] {p.issue}")
+    if report.usable:
+        print("Result: usable" + (" (damage outside the key files)" if others else ""))
+        return 0
+    print("Result: NOT usable for EncoreOS: key boot files are damaged. "
+          "Try another copy of the disc.")
+    return 2
+
+
 def _cmd_pef(args) -> int:
     from .mac import pef
 
@@ -144,9 +170,9 @@ def _cmd_audit(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="ninefold", description=__doc__,
+    p = argparse.ArgumentParser(prog="encoreos", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--version", action="version", version=f"ninefold {__version__}")
+    p.add_argument("--version", action="version", version=f"encoreos {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("inspect", help="identify a disc image")
@@ -164,6 +190,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("out")
     s.add_argument("--all", action="store_true", help="extract the whole volume")
     s.set_defaults(func=_cmd_extract)
+
+    s = sub.add_parser("verify", help="check a disc image for damaged files")
+    s.add_argument("image")
+    s.add_argument("--system-folder", action="store_true",
+                   help="only check the System Folder")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=_cmd_verify)
 
     s = sub.add_parser("pef", help="dump a PEF container")
     s.add_argument("file")

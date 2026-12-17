@@ -22,7 +22,7 @@ jobs:
         run: pip install -e '.[audit,test]' pyflakes
       - name: Lint
         working-directory: tools
-        run: python -m pyflakes ninefold tests
+        run: python -m pyflakes encoreos tests
       - name: Test
         working-directory: tools
         run: python -m pytest -q

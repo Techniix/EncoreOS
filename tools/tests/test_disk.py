@@ -6,7 +6,7 @@ import pytest
 import fake_disc
 from fixtures import have, make_hfs_image
 from hfsplus_writer import Entry, build_image
-from ninefold.disk import open_image
+from encoreos.disk import open_image
 
 FILES = fake_disc.files()
 

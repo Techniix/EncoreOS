@@ -2,7 +2,7 @@
 """Build small synthetic PEF containers for tests (no Apple code involved).
 
 The layout follows Mac OS Runtime Architectures ch. 8, including the export
-hash words, so ``ninefold.mac.pef`` is tested against spec-shaped input.
+hash words, so ``encoreos.mac.pef`` is tested against spec-shaped input.
 """
 
 from __future__ import annotations

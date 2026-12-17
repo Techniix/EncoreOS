@@ -121,7 +121,7 @@ def extract(image: Image, out_dir: Path, whole_volume: bool = False) -> ExtractR
 
     report = inspect_image(image)
     manifest = {
-        "format": "ninefold-extract/1",
+        "format": "encoreos-extract/1",
         "disc": report.to_dict(),
         "root": vol.path_of(start) or vol.name,
         "items": items,

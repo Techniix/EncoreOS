@@ -8,10 +8,10 @@ import pytest
 import fake_disc
 from fixtures import have, make_hfs_image
 from hfsplus_writer import Entry, build_image
-from ninefold.cli import main
-from ninefold.disk import open_image
-from ninefold.pipeline.extract import extract, iter_extracted, linux_name
-from ninefold.pipeline.inspect import inspect_image
+from encoreos.cli import main
+from encoreos.disk import open_image
+from encoreos.pipeline.extract import extract, iter_extracted, linux_name
+from encoreos.pipeline.inspect import inspect_image
 
 FILES = fake_disc.files()
 
@@ -122,3 +122,33 @@ def test_audit_with_c_headers(disc, tmp_path):
     assert sym["DrawThemeWindowFrame"]["documented"] is True
     assert sym["DrawThemeWindowFrame"]["header"] == "Appearance"
     assert sym["FinderPrivateCall"]["documented"] is False
+
+
+def test_verify_clean_and_damaged(tmp_path):
+    from encoreos.pipeline.verify import verify_image
+
+    def image_with(files):
+        entries = [Entry(p, ftype=t, creator=c, data=d, rsrc=r)
+                   for p, (t, c, d, r) in files.items() if "/" not in p]
+        path = tmp_path / f"v{len(list(tmp_path.iterdir()))}.img"
+        path.write_bytes(build_image("Mac OS 9", entries, blessed="System Folder"))
+        return path
+
+    good = dict(FILES)
+    t, c, _d, r = good["System Folder:Mac OS ROM"]
+    good["System Folder:Mac OS ROM"] = (t, c, b"<CHRP-BOOT>\n" + b"x" * 100, r)
+    with open_image(image_with(good)) as image:
+        report = verify_image(image)
+    assert report.usable, report.problems
+
+    bad = dict(good)
+    bad["System Folder:Mac OS ROM"] = (t, c, b"\0" * 4096, r)          # zeroed ROM
+    ft, fc, fd, fr = bad["System Folder:Finder"]
+    bad["System Folder:Finder"] = (ft, fc, b"\0\0\x33\x33" * 64, fr)   # not PEF
+    with open_image(image_with(bad)) as image:
+        report = verify_image(image)
+    assert not report.usable
+    issues = {(p.key_file, p.issue.split(" (")[0]) for p in report.key_problems}
+    assert ("rom", "all 4096 bytes are zero") in issues
+    assert ("finder", "Finder: data is not PEF") in issues
+    assert main(["verify", str(image_with(bad))]) == 2

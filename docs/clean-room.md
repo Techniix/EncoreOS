@@ -1,6 +1,6 @@
 # Clean-room rules
 
-Ninefold runs Apple's own code from the user's disc, the same way
+EncoreOS runs Apple's own code from the user's disc, the same way
 SheepShaver and Apple's Classic environment did. Any code the project
 writes to *replace* Apple behaviour (native Toolbox overlays, shims, the
 probe's specs) must be independent of Apple's implementation. These rules
@@ -22,7 +22,7 @@ apply to every contributor, human or tool.
   Mac OS Runtime Architectures, Universal Interfaces headers).
 - Clean-room interface definitions such as Multiversal.
 - **Names and counts** from the audit: which libraries and symbols a
-  binary imports, how often a trap appears. `ninefold audit` records no
+  binary imports, how often a trap appears. `encoreos audit` records no
   code bytes or offsets for this reason.
 - **Black-box behaviour** observed by the probe suite: inputs, return
   values, error codes, struct contents and pixels, from running Apple's

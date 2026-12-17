@@ -94,7 +94,7 @@ def scan_rom(rom_data: bytes, out: FragmentSet, tbxi: str | None = None) -> bool
     if not tbxi:
         out.errors.append("tbxi not installed: ROM libraries not scanned")
         return False
-    with tempfile.TemporaryDirectory(prefix="ninefold-rom-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="encoreos-rom-") as tmp:
         rom_path = Path(tmp) / "Mac OS ROM"
         rom_path.write_bytes(rom_data)
         dump = Path(tmp) / "dump"

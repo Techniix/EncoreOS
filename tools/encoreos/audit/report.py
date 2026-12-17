@@ -84,7 +84,7 @@ def build_report(target: Fragment, frags: FragmentSet, rsrc: bytes,
 
     documented = sum(1 for s in symbols if s["documented"])
     return {
-        "format": "ninefold-imports/1",
+        "format": "encoreos-imports/1",
         "target": {"fragment": target.name, "source": target.source,
                    "architecture": target.container.architecture,
                    "current_version": target.container.current_version},

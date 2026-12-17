@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Ninefold tooling: disc readers, Mac file-format parsers, the ISO
+"""EncoreOS tooling: disc readers, Mac file-format parsers, the ISO
 pipeline and the Finder dependency audit.
 
 Nothing in this package contains or embeds Apple code or data. Every tool

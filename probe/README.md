@@ -8,7 +8,7 @@ Milestone M2. The differential API probe:
   and handle hashes, GWorld pixels);
 - a host harness that boots Mac OS 9.2.2 (installed from the user's disc)
   in QEMU `mac99` from a saved snapshot, runs the plan, and diffs the
-  results against the Ninefold runtime.
+  results against the EncoreOS runtime.
 
 Test plans are generated from YAML specs, one per function, prioritised by
-the Finder import audit (`ninefold audit`).
+the Finder import audit (`encoreos audit`).

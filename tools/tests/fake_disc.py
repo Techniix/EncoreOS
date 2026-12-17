@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import struct
 
-from ninefold.mac.rsrc import build_resource_fork
+from encoreos.mac.rsrc import build_resource_fork
 from pef_builder import build_cfrg, build_pef, build_vers
 
 FINDER_IMPORTS = {
@@ -46,7 +46,7 @@ def files() -> dict[str, tuple[bytes, bytes, bytes, bytes]]:
     return {
         "System Folder:System": (b"zsys", b"MACS", b"", system_rsrc),
         "System Folder:Finder": (b"FNDR", b"MACS", finder_pef, finder_rsrc),
-        "System Folder:Mac OS ROM": (b"tbxi", b"chrp", b"\0" * 4096, rom_rsrc),
+        "System Folder:Mac OS ROM": (b"tbxi", b"chrp", b"<CHRP-BOOT>\n" + b"\0" * 4084, rom_rsrc),
         "System Folder:Extensions:InterfaceLib": (b"shlb", b"cfrg", interface_pef, interface_rsrc),
         "System Folder:Extensions:Appearance Lib": (b"shlb", b"appr", appearance_pef, appearance_rsrc),
         "Mac OS 9 Install:Install Mac OS": (b"APPL", b"inst", b"", b""),
