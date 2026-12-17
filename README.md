@@ -1,6 +1,6 @@
-# Ninefold
+# EncoreOS
 
-Ninefold turns a Mac OS 9 install disc you own into a bootable ISO for
+EncoreOS turns a Mac OS 9 install disc you own into a bootable ISO for
 ordinary x86-64 PCs. The PC boots straight to the Platinum desktop and
 runs Apple's real Finder, System and applications.
 
@@ -14,13 +14,20 @@ GPU forwarding for OpenGL, RAVE, Glide and DrawSprocket come later, each
 checked against a real Mac OS 9 by a differential test suite.
 
 > Status: early. Milestone M1 (disc pipeline and Finder dependency audit)
-> is in place. Nothing boots yet. See [Roadmap](#roadmap).
+> is in place. Nothing boots yet. See [Roadmap](#roadmap) and the
+> [project tracker](docs/PROJECT.md).
+
+Beyond Mac software, EncoreOS runs modern Linux programs from Flathub in
+real Platinum windows. It also ships its own Mac apps: Backstage, a
+hardware inspector; Repertoire, an app manager; and control panels for
+things Mac OS 9 never had, such as Wi-Fi, Bluetooth and HDR. See
+[docs/design/system-apps.md](docs/design/system-apps.md).
 
 ## Repository layout
 
 | Path | What lives there | Milestone |
 | --- | --- | --- |
-| `tools/` | Python package `ninefold`: disc readers, Mac file-format parsers, ISO pipeline, audit | M1 |
+| `tools/` | Python package `encoreos`: disc readers, Mac file-format parsers, ISO pipeline, audit | M1 |
 | `probe/` | Retro68-built API probe app and the oracle-VM harness | M2 |
 | `macrt/` | The runtime: QEMU PowerPC TCG fork with a paravirtual machine | M3+ |
 | `guest/` | Native Mac OS drivers and shim libraries (virtio, sound, network, 3D) | M5+ |
@@ -29,7 +36,7 @@ checked against a real Mac OS 9 by a differential test suite.
 
 ## What works today
 
-The `ninefold` tool reads Apple disc images directly. It needs no root,
+The `encoreos` tool reads Apple disc images directly. It needs no root,
 loop mounts or kernel HFS drivers:
 
 - Apple Partition Map images, including CD masters whose block sizes
@@ -45,12 +52,13 @@ sidecars so resource forks survive on Linux filesystems.
 cd tools
 pip install -e '.[audit,test]'
 
-ninefold inspect "Mac OS 9.2.2.iso"          # volumes, System Folder, versions
-ninefold ls "Mac OS 9.2.2.iso" "System Folder"
-ninefold extract "Mac OS 9.2.2.iso" build/os9  # System Folder + manifest.json
-ninefold audit build/os9 --interfaces multiversal/defs --rom
+encoreos inspect "Mac OS 9.2.2.iso"          # volumes, System Folder, versions
+encoreos verify "Mac OS 9.2.2.iso"           # find damaged files before anything else
+encoreos ls "Mac OS 9.2.2.iso" "System Folder"
+encoreos extract "Mac OS 9.2.2.iso" build/os9  # System Folder + manifest.json
+encoreos audit build/os9 --interfaces multiversal/defs --rom
 # optional: also index Apple's Universal Interfaces 3.4 from your own MPW
-ninefold audit build/os9 --interfaces multiversal/defs \
+encoreos audit build/os9 --interfaces multiversal/defs \
     --headers "MPW/Interfaces&Libraries/Interfaces/CIncludes" --rom
 ```
 
@@ -78,7 +86,7 @@ software is used or needed. On Debian or Ubuntu:
 
 ## Your disc, your copy
 
-Ninefold ships no Apple code, ROMs or resources, and the repository and CI
+EncoreOS ships no Apple code, ROMs or resources, and the repository and CI
 never contain any. The build reads the disc image you point it at, on your
 machine. The `Mac OS ROM` file the runtime needs is taken from the same
 disc as the Finder and System. See [docs/clean-room.md](docs/clean-room.md)
@@ -97,7 +105,9 @@ for the rules that keep the project's own code independent.
 | M6 Bare-metal ISO generator | `make iso ISO=<disc>` boots a PC to the desktop in under 30 s |
 | M7 Networking and 3D | Classilla browses; an OpenGL game runs accelerated |
 | M8 Native Toolbox overlay | Overlays pass their probes and speed up benchmark apps |
-| M9 Native x86-64 apps | An x86-64 code fragment opens a Toolbox window |
+| M9 Linux app integration | Firefox from Flathub runs in a Platinum window, with copy and paste to SimpleText |
+| M10 System apps and control panels | Join Wi-Fi, pair a Bluetooth controller and turn on HDR without leaving Mac OS |
+| M11 Native x86-64 apps | An x86-64 code fragment opens a Toolbox window |
 
 A performance track (direct-mapped guest memory, an OS 9-tuned JIT,
 AltiVec on SSE/AVX, API remoting) runs alongside, from M3 on.

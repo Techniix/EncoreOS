@@ -1,0 +1,186 @@
+# System apps and Linux integration
+
+Status: design, not started. Tracked in [PROJECT.md](../PROJECT.md),
+milestones M9 and M10.
+
+EncoreOS ships its own Mac software alongside Apple's: a hardware
+inspector, a Linux app manager, control panels for things Mac OS 9 never
+had, and the glue that puts Linux programs in real Platinum windows. This
+document fixes how those pieces fit together.
+
+## Principles
+
+1. **Apple's panels keep working as the real thing.** Where OS 9 already
+   has a control panel (Monitors, Sound, Date & Time, Energy Saver, TCP/IP,
+   Startup Disk...), we never replace it. We make the layer underneath it
+   real: the display driver reports the PC's actual modes, the Sound
+   Manager output component lists the PC's actual audio devices, and so on.
+   Apple's panel then configures the PC without knowing it.
+2. **New settings follow OS 9 conventions.** One control panel per subject
+   in the Control Panels folder, plus Control Strip modules for quick
+   toggles, the way AirPort and the PowerBook battery worked. No catch-all
+   "Settings" app.
+3. **Everything looks native because it is native.** Our apps are Carbon
+   CFM applications built with Retro68 against CarbonLib (from the user's
+   disc), so their windows, controls and list views are drawn by Apple's
+   own Appearance Manager, and they get Data Browser list views.
+4. **The guest never gets a shell.** Guest apps call a fixed, versioned
+   set of host methods. Each method is on an allowlist, and anything
+   destructive needs a confirmation in the guest UI.
+
+## Encore Bridge: the guest-host channel
+
+```
+ Mac OS 9 (guest)                                   Linux (host)
+ ┌──────────────────────────┐                ┌───────────────────────────┐
+ │ Backstage, Repertoire,   │                │ encored (host daemon)     │
+ │ control panels, strips   │                │  hw    udev, sysfs, pci/usb│
+ │        │                 │                │  net   NetworkManager     │
+ │ EncoreBridgeLib (CFM)  ◄─┼─ virtio-vsock ─┼► bt    BlueZ              │
+ │        │                 │                │  disp  KMS properties     │
+ │ Apple events to apps     │                │  audio PipeWire           │
+ └──────────────────────────┘                │  power UPower, logind     │
+                                             │  apps  Flatpak, AppStream │
+                                             │  win   Wayland bridge     │
+                                             └───────────────────────────┘
+```
+
+- **Transport:** virtio-vsock in the paravirt machine. A small guest
+  driver exposes it to `EncoreBridgeLib`.
+- **Messages:** length-prefixed CBOR. Each message is `{v, id, method,
+  args}`, and replies or events reuse `id`. The method set is defined in one
+  schema file (`bridge/schema.yaml`), from which both the guest C stubs and
+  the host dispatch table are generated.
+- **Guest side:** `EncoreBridgeLib` is a CFM shared library. Calls are
+  asynchronous: a completion routine runs at deferred-task time, or the
+  app polls from its event loop. Host events (Wi-Fi dropped, device
+  plugged in, battery low) arrive as Apple events sent to subscribed
+  applications, which is how OS 9 apps already expect to hear about
+  changes.
+- **Host side:** `encored` is a separate Rust process, not part of
+  `macrt`. That gives crash isolation, lets it hold only the privileges it
+  needs (polkit rules per method) while `macrt` stays unprivileged, and
+  keeps D-Bus code out of the GPL-2-only runtime.
+- **Versioning:** each service has a version number. Guest apps check
+  `bridge.version` and gray out features the host lacks.
+
+## Backstage: the hardware inspector
+
+Apple System Profiler shows the Mac that OS 9 thinks it is on, which is
+the virtual machine. Backstage shows the real PC behind it.
+
+- **Window:** a Platinum window with a category list on the left and a
+  Data Browser on the right. Categories: Overview, Processor, Memory,
+  Graphics & Displays, Audio, Storage, Network, Wireless, Bluetooth, USB,
+  PCI, Input, Power & Battery, Sensors.
+- **Per device:** name, vendor, IDs, bus path, Linux driver and firmware,
+  status (active, idle, error, disabled), and the bridge to the Mac side
+  (for example "presented to Mac OS as: Display 1, EncoreOS Video NDRV").
+- **Actions, only where safe:**
+  - enable or disable a device (USB authorization, rfkill);
+  - eject or unmount storage;
+  - set the default audio device;
+  - change the power profile;
+  - rescan buses;
+  - show a device's kernel log lines;
+  - copy a hardware report to the clipboard.
+- **Never:** unbinding drivers from devices in use, or firmware flashing.
+- **Live updates:** hot-plug events arrive over the bridge, and the list
+  updates in place.
+
+## Repertoire: the Linux app manager
+
+A Flathub front end in Platinum style. Flatpak is the only package path
+for apps, because the base system is an immutable Buildroot image with no
+package manager.
+
+- **Browse and search:** Flathub's AppStream catalogue. `encored` downloads
+  it and decodes icons and screenshots into 32-bit pixmaps the guest can
+  `CopyBits` directly.
+- **Actions:** install, update, remove; show permissions from the
+  Flatpak metadata, with Flatseal-style toggles for overrides; show disk
+  usage.
+- **Installed apps** appear in the Finder as small stub applications in
+  `Applications (Linux)`, each with its real icon converted to an `icns`
+  family. Double-clicking a stub asks the host to launch the app. The stub
+  process stays alive as the app's Mac identity, so the app shows in the
+  Application menu and works with Cmd-Tab and Hide Others.
+- **AppImage** (one file, no install) gets the same stub treatment when
+  dropped on Repertoire.
+
+## Linux apps in native Platinum windows
+
+Every Linux window is a real Mac window, framed by Apple's own Platinum
+window definition procedure (WDEF). The Linux app supplies only the
+pixels inside.
+
+1. The host runs an embedded Wayland compositor inside `macrt`, with
+   Xwayland for X11 apps. It asks every client for server-side
+   decorations (`xdg-decoration`), so apps draw no title bar of their own.
+2. For each new toplevel, the host tells the app's stub process, which
+   calls `NewCWindow` with the standard document WDEF. The title, close,
+   zoom and collapse boxes and the grow box are Apple's, drawn by Apple's
+   code.
+3. The guest reports each proxy window's content rectangle and visible
+   region whenever they change. The compositor scans the Linux surface out
+   into exactly that region of the display on the GPU, with no copy
+   through the guest. Windows layer and clip correctly against Mac
+   windows, menus and dialogs.
+4. Close, zoom, collapse, drag and grow map to `xdg_toplevel` requests.
+   Keyboard focus follows the Mac's front window, and the Linux app gets
+   input while its proxy window is frontmost.
+5. Popups and menus inside Linux apps are drawn by the compositor above the
+   proxy window, clipped to the screen.
+6. **Integration:** the clipboard is bridged (Scrap Manager ↔ Wayland data
+   device; TEXT, PICT ↔ PNG, styled text ↔ HTML). File-chooser portals
+   (`xdg-desktop-portal`) open OS 9's Navigation Services dialogs, so
+   Linux apps use the Mac Open and Save dialogs. Drag and drop comes later.
+7. **Stretch:** apps that export menus over DBusMenu (most Qt and KDE apps,
+   and GTK apps through appmenu modules) get their menus in the Mac menu
+   bar.
+
+**Known limit:** apps that always draw client-side decorations (libadwaita)
+keep their own header bar inside the Platinum frame. We ship a Platinum
+GTK 3/4 and Qt theme so the inside matches the outside as far as possible.
+
+## Settings: Apple's panels, made real
+
+| Apple control panel | What makes it real |
+| --- | --- |
+| Monitors | Display NDRV reports the KMS modes of each connected display; multi-monitor arrangement maps to the KMS layout |
+| Sound | Sound Manager output and input components list the PipeWire devices; volume and mute are the device's real controls |
+| Date & Time | Guest clock syncs from the host; the network time server setting drives the host's NTP client; time zone is synced both ways |
+| Energy Saver | Sleep timers become the host's idle and suspend policy; Shut Down and Restart power off or reboot the PC |
+| Startup Disk | Lists EncoreOS installs and volumes, and sets the boot loader's default entry |
+| TCP/IP, AppleTalk | Open Transport over virtio-net; TCP/IP follows the host's network (DHCP through NAT by default, or bridged to the LAN) |
+| File Sharing | Works over the bridged network for AppleShare over IP to other Macs |
+| Modem, Remote Access | A virtual modem (tcpser style, as in MacintoshPi) dials telnet BBSes |
+| Mouse, Keyboard, Keyboard layouts | Work unchanged; the host passes raw events and the layout is synced |
+| Memory | Read-only reflection of guest RAM; changing it takes effect at the next boot |
+| Chooser | An EncoreOS printer driver lists the host's CUPS printers, including IPP Everywhere printers found on the network |
+
+Apple's Software Update panel contacts servers that no longer exist and is
+left alone. EncoreOS updates go through the EncoreOS Update panel below.
+
+## Settings OS 9 never had: new control panels
+
+Each is a small Carbon control panel built on a shared `EncoreUIKit`
+(Platinum layout helpers, Data Browser lists, bridge plumbing).
+
+| Panel | Contents | Control Strip module |
+| --- | --- | --- |
+| Wireless | Wi-Fi networks, join (WPA2/WPA3; Enterprise later), hidden networks, known networks, airplane mode | Signal strength and quick join, in the style of the AirPort module |
+| Bluetooth | Discover, pair, connect, forget; battery levels; game controllers | On or off, and connected devices |
+| Display Extras | HDR on or off, SDR brightness in HDR, VRR, refresh rate, rotation, colour temperature (night light), **scaling** (render OS 9 at 1/2 or 1/3 resolution and scale it up, so the desktop is usable on 4K screens) | Brightness |
+| Power | Battery health and time remaining, power profiles, lid action, charge limit | Battery, in the style of the PowerBook module |
+| Game Controllers | Map gamepads to InputSprocket devices for OS 9 games, and set up rumble and dead zones | none |
+| EncoreOS Update | Signed A/B system image updates, release notes, roll back to the previous image | Update available indicator |
+| EncoreOS | About, the Linux integration switches (clipboard, file chooser, window bridge), shared folders, recovery tools | none |
+
+## Open questions
+
+- Whether vsock or a dedicated virtio-serial port suits OS 9's interrupt
+  model better; to be settled in M5 with the first real guest driver.
+- How much of Flathub's catalogue to cache locally for offline browsing.
+- Whether Repertoire should also manage EncoreOS's own Mac software
+  bundles (drivers, panels), or leave that to EncoreOS Update.

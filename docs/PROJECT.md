@@ -1,0 +1,235 @@
+# EncoreOS project tracker
+
+This is the single source of truth for EncoreOS: what we decided, how we
+work, and what is done. Read it before starting work, and update it as
+part of the work.
+
+## Rules for working on EncoreOS
+
+1. **Read this file first** at the start of every session, and re-read
+   the relevant milestone before starting a task.
+2. **Mark items off as they land**: `[x]` with the commit or date, in the
+   same commit as the work. Add new items as soon as they are discovered;
+   never keep a to-do list only in a conversation.
+3. **Record decisions** in the decision log with a date and the reason. If
+   a decision is reversed, add a new entry; don't edit history.
+4. **Keep "Current state" accurate** at the end of every session: what
+   works, what's in progress, what's next.
+5. Follow the conventions below. They are not optional.
+
+## Current state
+
+*Updated 2026-12-17.*
+
+- **Works:**
+  - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`.
+  - Reads APM, HFS, HFS+ and wrapped discs, with no root needed.
+  - Parses resource forks, 'vers', 'cfrg' and PEF.
+  - Finder import audit.
+  - 36 tests passing.
+- **Tested on real media:** Mac OS 9.2.2 PowerBook G4 Install CD (WinWorld
+  download). It reads correctly, but `verify` finds it damaged: the Mac OS
+  ROM is zeros and the Finder's resource fork is corrupt (hfsutils returns
+  the same bytes). **We need a good disc image** before the M1 gate can
+  close.
+- **Next:** close M0 (Retro68 + QEMU in CI), close M1 on a good disc, start
+  M2 (oracle VM).
+
+## Project summary
+
+EncoreOS turns a user-supplied Mac OS 9 install disc into a bootable
+x86-64 ISO. The PC boots straight to the Platinum desktop and runs Apple's
+real Finder, System and apps. Apple's PowerPC code is translated to x86-64
+by a QEMU TCG-based runtime (`macrt`) inside a paravirtual Mac: one Linux
+process, virtio devices only, native OS 9 drivers. Linux underneath owns
+the hardware. Linux programs run alongside, in real Platinum windows.
+
+Full plan and research: the "Mac OS 9 on x86-64 bare metal: research and
+plan" doc (Claude Docs), mirrored here in summary.
+Design docs: [design/system-apps.md](design/system-apps.md).
+Rules for independent code: [clean-room.md](clean-room.md).
+
+## Components and names
+
+| Name | What | Where | Language |
+| --- | --- | --- | --- |
+| EncoreOS | The whole system | this repo | |
+| `encoreos` CLI | Disc pipeline, verify, audit | `tools/` | Python 3.10+ |
+| `macrt` | Runtime: QEMU PPC TCG fork, paravirt machine | `macrt/` | C (QEMU) |
+| `encored` | Host daemon behind the Encore Bridge | `host/encored/` | Rust |
+| Encore Bridge | Guest-host RPC over virtio-vsock (CBOR) | `bridge/` | schema + generated stubs |
+| EncoreBridgeLib | Guest CFM library for the bridge | `guest/bridge/` | C (Retro68) |
+| EncoreUIKit | Shared guest UI helpers for our apps | `guest/uikit/` | C (Retro68, Carbon) |
+| Backstage | Hardware inspector app | `guest/apps/backstage/` | C (Carbon) |
+| Repertoire | Flathub / Flatpak app manager | `guest/apps/repertoire/` | C (Carbon) |
+| Control panels | Wireless, Bluetooth, Display Extras, Power, Game Controllers, EncoreOS Update, EncoreOS | `guest/panels/` | C (Carbon) |
+| Guest drivers | virtio display, input, 9P, blk, snd, net, vsock | `guest/drivers/` | C (Retro68) |
+| 3D shims | OpenGL, RAVE, Glide, DrawSprocket to host GPU | `guest/shims/` | C (Retro68) |
+| Probe | Differential API probe + oracle VM harness | `probe/` | C (Retro68) + Python |
+| OS image | Buildroot config, ISO generator | `os/` | Buildroot, shell |
+
+## Conventions
+
+- **Licence:** GPL-2.0-or-later for our code (compatible with QEMU's
+  GPL-2.0-only). No GPL-3-only code may be linked into `macrt`. Every
+  source file starts with an SPDX line.
+- **Author identity:** commits, copyright lines and package metadata use
+  the handle **Techniix**, never a real name.
+- **Commit messages:** detailed. Say what changed, why, what was tested,
+  and what is not yet verified. Code comments explain the why and cite the
+  Apple documentation a format comes from.
+- **Clean room:** follow [clean-room.md](clean-room.md). No Apple binaries,
+  ROMs or resources in the repo, CI or releases. Test media lives outside
+  the repo (`/home/claude/media` in the dev workspace) and `.gitignore`
+  blocks disc image extensions.
+- **Docs tone:** professional, about the project only.
+- **Tests:** every parser or format change comes with a test. Disc fixtures
+  are synthetic, built with independent tools (hfsutils, fsck.hfsplus);
+  never commit real disc contents.
+- **Honesty in tracking:** an item is done only when tested. If something
+  was written but not run (for example, CI that hasn't run on GitHub
+  yet), it stays open with a note.
+
+## Decision log
+
+| Date | Decision | Why |
+| --- | --- | --- |
+| 2026-12-17 | Run Apple's real code via translation (paravirtual Mac), HLE only as a later speed overlay | The real Finder depends on most of OS 9; HLE projects target System 6/7 |
+| 2026-12-17 | Use the `Mac OS ROM` file from the user's own disc at build time | Needed to run the real Toolbox; ships nothing proprietary |
+| 2026-12-17 | CPU core: fork of QEMU PPC TCG (softmmu) | Has an MMU model, so 9.1–9.2.2 can work (SheepShaver stops at 9.0.4) |
+| 2026-12-17 | Primary target 9.2.2, first boot target 9.0.4 | 9.0.4 paths are proven by SheepShaver |
+| 2026-12-17 | Project name EncoreOS; repo Techniix/EncoreOS | Chosen by the project owner; plain "Encore" is crowded |
+| 2026-12-17 | Pure-Python disc readers, no kernel mounts | Builds run unprivileged; the dev workspace has no HFS+ kernel driver |
+| 2026-12-17 | Linux apps: Flatpak only, shown in native Platinum windows via an embedded Wayland compositor | Immutable base image; Apple's WDEF draws the frames |
+| 2026-12-17 | Our guest apps are Carbon CFM apps (Retro68 + CarbonLib from the disc) | Native Appearance drawing and Data Browser on OS 9 |
+| 2026-12-17 | New settings follow OS 9 style: one control panel per subject + Control Strip modules | Matches how OS 9 added AirPort and battery settings |
+| 2026-12-17 | Host services in a separate Rust daemon (`encored`), not in `macrt` | Crash isolation, least privilege, keeps D-Bus code out of the GPL-2 runtime |
+
+## Milestones and checklist
+
+### M0 Scaffolding
+- [x] Repo layout, licence (GPL-2.0-or-later), README (2026-12-17)
+- [x] Python tooling package, CLI entry point, test suite (2026-12-17)
+- [x] GitHub Actions workflow for tools (lint + tests) — written 2026-12-17
+- [ ] Confirm the tools workflow passes on GitHub
+- [ ] Retro68 toolchain container for CI (PPC + Carbon targets)
+- [ ] **Gate:** CI builds an empty Retro68 PEF app and runs it under QEMU `mac99` via LaunchAPPL
+
+### M1 Disc pipeline and static audit
+- [x] APM reader with stride and unit probing (2026-12-17)
+- [x] HFS reader, HFS+/HFSX reader, HFS wrapper detection (2026-12-17)
+- [x] Extents overflow on both formats (2026-12-17)
+- [x] Resource fork, 'vers', 'cfrg', PEF (incl. pidata) parsers (2026-12-17)
+- [x] AppleDouble sidecars; `extract` with manifest and hashes (2026-12-17)
+- [x] `inspect`: System Folder, key file versions, installer items (2026-12-17)
+- [x] `audit`: imports, providers, private calls, Multiversal + C headers, 68k trap census (2026-12-17)
+- [x] `verify`: damaged-disc detection (2026-12-17)
+- [x] Tested on a real disc: 9.2.2 PowerBook G4 CD reads correctly, verify reports it damaged (2026-12-17)
+- [ ] Get a good disc image (retail 9.2.2 Universal or 9.0.4) and run `verify`, `extract`, `audit --rom`
+- [ ] Confirm tbxi's output naming for ROM libraries (assumption in `audit/fragments.py`)
+- [ ] Decide whether "data is not PEF" inside installer archives (Big System Morsels) is damage or compression
+- [ ] `.tome` installer archive support, or document using the oracle VM installer instead
+- [ ] **Gate:** manifest + ranked Finder import list from a good disc
+
+### M2 Oracle VM and probe framework
+- [ ] Automated QEMU `mac99` install of 9.2.2 (and 9.0.4) from the user's disc
+- [ ] Booted qcow2 snapshot, 9P results channel
+- [ ] Probe app skeleton (Retro68), JSON-lines output
+- [ ] YAML spec → probe case generator; diff tool
+- [ ] First suites: Memory, Resource, File/Desktop DB, Appearance drawing
+- [ ] **Gate:** 200+ deterministic probe cases in under 5 minutes
+
+### M3 Headless Finder boot in `macrt`
+- [ ] Fork QEMU, add `paravirt` machine skeleton
+- [ ] tbxi patch set for the user's ROM
+- [ ] Remove Apple devices one at a time from `mac99`, replace with virtio
+- [ ] Framebuffer dump to PNG; trace mode (CFM binds, A-traps, Mixed Mode)
+- [ ] **Gate:** 9.0.4 then 9.2.2 reach the Finder with no Apple chip models
+
+### M4 Differential parity
+- [ ] Probe suite green against the oracle; scripted Finder sessions
+- [ ] Dynamic dependency trace dashboard
+- [ ] **Gate:** no mismatches in the top 500 Finder imports
+
+### M5 Linux front end and real settings
+- [ ] virtio-gpu → KMS scanout via Mesa; modes; hardware cursor
+- [ ] Display NDRV reports real KMS modes (Monitors panel works for real)
+- [ ] virtio-blk guest driver
+- [ ] Sound Manager component over virtio-snd → PipeWire (Sound panel works for real)
+- [ ] Date & Time ↔ host clock, NTP, time zone
+- [ ] Energy Saver → host idle/suspend; Shut Down/Restart power the PC
+- [ ] virtio-vsock guest driver (bridge transport)
+- [ ] **Gate:** Finder on a real monitor with sound
+
+### M6 Bare-metal ISO generator
+- [ ] Buildroot defconfig (kernel drivers, Mesa, libinput, PipeWire, NetworkManager, BlueZ, Flatpak)
+- [ ] UEFI + BIOS boot; KMS session starting `macrt` (MacintoshPi launcher approach)
+- [ ] Live mode and install mode; Startup Disk ↔ boot loader default
+- [ ] **Gate:** `make iso ISO=<disc>` boots a PC to the desktop in under 30 s
+
+### M7 Networking and 3D
+- [ ] Open Transport driver over virtio-net (TCP/IP panel works for real)
+- [ ] Chooser printer driver → CUPS
+- [ ] Virtual modem for Modem / Remote Access
+- [ ] OpenGL, RAVE, Glide, DrawSprocket shims → host Mesa
+- [ ] **Gate:** Classilla browses; an OpenGL game runs accelerated
+
+### M8 Native Toolbox overlay
+- [ ] Hot-path profiling; first overlays (QuickDraw blits, regions, text, Memory Manager)
+- [ ] **Gate:** overlays pass their probes and speed up benchmark apps
+
+### M9 Linux app integration
+- [ ] Embedded Wayland compositor in `macrt` (+ Xwayland)
+- [ ] Proxy windows: Apple WDEF frames, visRgn clipping, focus, input
+- [ ] Stub applications in `Applications (Linux)`; Application menu presence
+- [ ] Clipboard bridge; file-chooser portal → Navigation Services
+- [ ] Repertoire (Flathub browse, install, update, remove, permissions)
+- [ ] Platinum GTK and Qt themes
+- [ ] Stretch: DBusMenu → Mac menu bar
+- [ ] **Gate:** Firefox from Flathub runs in a Platinum window with copy and paste to SimpleText
+
+### M10 System apps and new control panels
+- [ ] Encore Bridge schema, generator, `encored` skeleton, EncoreBridgeLib
+- [ ] EncoreUIKit
+- [ ] Backstage (hardware inspector)
+- [ ] Wireless panel + Control Strip module
+- [ ] Bluetooth panel + Control Strip module
+- [ ] Display Extras (HDR, VRR, refresh, scaling, colour temperature)
+- [ ] Power panel + battery Control Strip module
+- [ ] Game Controllers (InputSprocket mapping)
+- [ ] EncoreOS Update (A/B images) and EncoreOS panel
+- [ ] **Gate:** join Wi-Fi, pair a Bluetooth controller and turn on HDR without leaving Mac OS
+
+### M11 Native x86-64 apps
+- [ ] CFM loader plug-in for x86-64 fragments; reverse Mixed Mode thunks
+- [ ] SDK: headers, linker target, samples, direct host GL/Vulkan
+- [ ] **Gate:** an x86-64 fragment opens a Toolbox window
+
+### Performance track (alongside M3–M11)
+- [ ] P1 benchmark harness, results per commit
+- [ ] P2 direct-mapped guest memory, block chaining
+- [ ] P3 GPU API remoting options, per-game profiles (frame cap, tick pacing)
+- [ ] P4 AltiVec → SSE/AVX, MP Services on host cores
+- [ ] P5 x86-64 fragment SDK performance
+
+## Reuse from other projects
+
+| Project | Licence | What we take |
+| --- | --- | --- |
+| QEMU | GPL-2.0-only | PPC TCG core, base of `macrt`; oracle VM |
+| classicvirtio (elliotnunn) | check before vendoring | virtio display, input, 9P guest drivers |
+| tbxi (elliotnunn) | MIT | ROM dump and rebuild, patching |
+| Multiversal (autc04) | MIT | Interface definitions for the audit |
+| Retro68 (autc04) | GPL-3 + runtime exceptions | Guest-side toolchain, LaunchAPPL (separate works, not linked into `macrt`) |
+| MacintoshPi (jaromaz) | GPL-2.0 | Launcher, autostart and boot-service approach; virtual modem idea |
+| Classix (zneak) | GPL-3.0 | Reference only for PEF/CFM ideas; not linkable into `macrt` |
+| machfs, Infinite Mac (mihaip) | check before vendoring | Disc-image build recipes |
+| ZacOS 9 | check before vendoring | Possible Platinum GTK/Qt theme assets |
+
+## Known issues and open questions
+
+- The WinWorld 9.2.2 PowerBook G4 image is damaged (see Current state).
+- Installer-archive fragments reported as "not PEF" may be compressed, not
+  damaged.
+- The `gh` CLI in the dev workspace has no token; pushes go through the
+  session's git proxy.
