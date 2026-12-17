@@ -55,6 +55,29 @@ extern "C" {
 #endif
 OSErr IOCommandIsComplete(IOCommandID theID, OSErr theResult);
 
+/* ---- Code Fragment Manager types used by GetDriverInformation
+ *      ("Mac OS Runtime Architectures", CFM locators) ---- */
+typedef struct OpaqueCFragConnectionID *CFragConnectionID;
+typedef struct CFragSystem7DiskFlatLocator {
+    FSSpec *fileSpec; UInt32 offset; UInt32 length;
+} CFragSystem7DiskFlatLocator;
+typedef struct CFragSystem7MemoryLocator {
+    LogicalAddress address; UInt32 length; Boolean inPlace;
+    UInt8 reservedA; UInt16 reservedB;
+} CFragSystem7MemoryLocator;
+typedef struct CFragSystem7SegmentedLocator {
+    FSSpec *fileSpec; OSType rsrcType; SInt16 rsrcID; UInt16 reservedA;
+} CFragSystem7SegmentedLocator;
+typedef struct CFragSystem7Locator {
+    SInt32 where;
+    UInt32 reserved;
+    union {
+        CFragSystem7DiskFlatLocator onDisk;
+        CFragSystem7MemoryLocator inMemory;
+        CFragSystem7SegmentedLocator inSegs;
+    } u;
+} CFragSystem7Locator;
+
 /* ---- Driver information (Device Manager, native drivers) ---- */
 typedef UInt16 UnitNumber;
 typedef UInt32 DriverOpenCount;
