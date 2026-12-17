@@ -4,4 +4,5 @@
 0004-target-ppc-AltiVec-float-ops-on-host-SSE-FMA-vperm-o.patch
 0005-target-ppc-flush-the-whole-TLB-for-BAT-changes-above.patch
 0006-accel-tcg-skip-the-SMC-slow-path-for-writes-outside-.patch
-0007-hw-ppc-add-the-EncoreOS-paravirt-machine-step-0-trim.patch
+0007-accel-tcg-target-ppc-per-page-icbi-mode-for-pages-sh.patch
+0008-hw-ppc-add-the-EncoreOS-paravirt-machine-step-0-trim.patch

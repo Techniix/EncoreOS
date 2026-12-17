@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Techniix <Techniix@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 17:28:49 -0500
-Subject: [PATCH 2/7] accel/tcg: probe the jump cache inline for indirect
+Subject: [PATCH 2/8] accel/tcg: probe the jump cache inline for indirect
  branches; use it in target/ppc
 
 EncoreOS (Techniix). translator_lookup_inline_and_goto_ptr() emits the
@@ -22,9 +22,9 @@ TVector calls 35 -> 94-103, cross-fragment calls 19-20 -> 47-62, jump
 tables 25-36 -> 108-113. All 467 probe cases unchanged.
 ---
  accel/tcg/cpu-exec.c      | 74 +++++++++++++++++++++++++++++++++++++++
- include/exec/translator.h | 11 ++++++
+ include/exec/translator.h | 13 +++++++
  target/ppc/translate.c    | 15 ++++++--
- 3 files changed, 98 insertions(+), 2 deletions(-)
+ 3 files changed, 100 insertions(+), 2 deletions(-)
 
 diff --git a/accel/tcg/cpu-exec.c b/accel/tcg/cpu-exec.c
 index ad94f96..cfbc764 100644
@@ -116,10 +116,10 @@ index ad94f96..cfbc764 100644
 +    tcg_gen_lookup_and_goto_ptr();
 +}
 diff --git a/include/exec/translator.h b/include/exec/translator.h
-index 3c32655..3dde954 100644
+index 3c32655..a417d3a 100644
 --- a/include/exec/translator.h
 +++ b/include/exec/translator.h
-@@ -159,6 +159,17 @@ void translator_loop(CPUState *cpu, TranslationBlock *tb, int *max_insns,
+@@ -159,6 +159,19 @@ void translator_loop(CPUState *cpu, TranslationBlock *tb, int *max_insns,
   */
  bool translator_use_goto_tb(DisasContextBase *db, vaddr dest);
  
@@ -130,6 +130,8 @@ index 3c32655..3dde954 100644
 + * straight to the cached translation on a hit. Misses take the usual helper
 + * path. For targets whose TB state is (pc, flags, cs_base = 0).
 + */
++struct TCGv_i64_d;
++struct TCGv_i32_d;
 +void translator_lookup_inline_and_goto_ptr(DisasContextBase *db,
 +                                           struct TCGv_i64_d *pc,
 +                                           struct TCGv_i32_d *flags);

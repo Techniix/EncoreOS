@@ -70,9 +70,9 @@ part of the work.
   - **Code/data page sharing:** CFM can put an app's globals in the same
     4 KB page as its code. QEMU then took its self-modifying-code slow
     path on every global write (one page invalidated 55 M times; calls
-    20–85× slower). A per-page code byte range skips it for writes outside
-    the code: ~8× back. Stores to such pages still trap in the soft TLB
-    (~10× slow); the `icbi`-based fix is planned (translation-roadmap.md).
+    20–85× slower). A per-page code byte range plus a per-page `icbi`
+    mode (PowerPC's own rule for code changes) bring those calls back to
+    full speed; all probes match.
 - **M0, M1 and the M2 gate are done. M3 started:** `macrt/` builds QEMU
   10.2.4 + the EncoreOS patch series; Mac OS 9.2.2 boots on the new
   `paravirt` machine with all 467 probe cases matching.
@@ -99,7 +99,6 @@ part of the work.
   - Port `fpdiff` to a Retro68 probe for real-hardware golden data.
   - More probe suites: Resource Manager, File Manager / Desktop DB,
     Appearance drawing (pixels).
-  - Stores to code/data-shared pages: per-page `icbi` mode.
   - Startup experience and Apple-tool integration designed
     (`docs/design/boot-experience.md`, `system-apps.md`); M5–M7 items.
   - M3 continues: remove Apple chips from `paravirt`
@@ -201,6 +200,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | Startup looks and sounds like a Mac: hidden loader, Happy Mac splash from the user's disc, original chime by default, Mac key combos for advanced options | Owner's request; Apple artwork stays out of the repo and the chime is Apple's trademark |
 | 2026-12-17 | New file systems and network services plug into Apple's own extension points (File System Manager, NSL, File Sharing) | They then appear in the Mac's own tools; real PC disks are kept away from Drive Setup's Initialize |
 | 2026-12-17 | macrt is a pinned upstream QEMU plus a patch series in this repo, not a vendored tree or a separate fork repo | Reviewable changes, easy rebases to new QEMU releases, no 500 MB tree in the repository |
+| 2026-12-17 | Per-page icbi mode: pages whose writes keep missing their code drop write protection; `icbi` invalidates | PowerPC software must `icbi` changed code and Mac OS 9 does; ~10× on stores near code, parity on all probes; `ENCOREOS_ICBI_MODE=0` disables |
 | 2026-12-17 | `paravirt` starts as a trimmed mac99 and loses Apple chips one at a time | Mac OS 9 boots from the first commit, so every step is checked by the probes |
 | 2026-12-17 | Oracle machine selectable with `ENCOREOS_MACHINE` (default `mac99,via=pmu`) | Same probes run on upstream mac99 and on macrt's `paravirt` |
 | 2026-12-17 | Commit oracle probe results as baselines | They are behaviour, not code; native overlays (M8) can be checked against them in CI without Apple software |
@@ -252,7 +252,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 ### M3 Headless Finder boot in `macrt`
 - [x] Fork QEMU (10.2.4) as a pinned upstream + patch series (`macrt/qemu.pin`, `macrt/patches`, `macrt/build.sh`, CI `macrt.yml`); `paravirt` machine skeleton (step 0: trimmed mac99, 32-bit G3/G4, PMU + USB input) (2026-12-17)
 - [x] Fast-path patch applied as `0001`; Mac OS 9.2.2 boots on `paravirt` and all 467 probe cases match (2026-12-17)
-- [x] Split the fast-path patch into 6 reviewable patches with full commit messages, each building on its own; `paravirt` is 0007; probes 467/467 on the result (2026-12-17)
+- [x] Split the fast-path patch into 6 reviewable patches (icbi mode added as 0007, `paravirt` now 0008) with full commit messages, each building on its own; probes 467/467 on the result (2026-12-17)
 - [ ] `paravirt` control device (paravirt requests: CPU start, NVRAM, keys held at power-on)
 - [ ] tbxi patch set for the user's ROM
 - [ ] Remove Apple devices one at a time from `mac99`, replace with virtio
@@ -367,7 +367,8 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] CPU: idle cost (~15% of a host core): jump-cache misses and TB hash lookups after timer interrupts
 - [ ] Upstream fixes to offer: BAT old-range flush uses the new size mask; range flush clears the jump cache page by page past the 64-page break-even
 - [x] CPU: skip the SMC slow path for writes outside a page's code range (CFM data next to code; ~8×) (2026-12-17)
-- [ ] CPU: stores to pages shared by code and data still go through the soft-TLB notdirty path (~10× slower in `cpubench` xfrag/toolbox when launched from the Launcher). Plan: per-page "icbi mode" after repeated data-only traps — drop write protection and invalidate on `icbi`, as PowerPC requires software to do (Dolphin model); needs parity incl. the 68k emulator and CFM loads
+- [x] CPU: per-page icbi mode for pages shared by code and data (macrt 0007): Launcher-launched cpubench xfrag 4.8→59, toolbox 2.0→25, recurse 86→140 M/s; 467/467 probes (2026-12-17)
+- [ ] Probe: code rewritten in a data-heavy page with and without `icbi` (oracle vs macrt), plus a long 68k-emulator/CFM soak, to confirm icbi mode
 - [ ] CPU: cheaper PowerPC time base (host clock reads ~5%)
 - [ ] CPU: Toolbox call cost (Mixed Mode / 68k emulator; `TickCount` barely improved)
 - [ ] MP Services probe suite, run with 1 and N CPUs (`docs/design/multicore.md`)

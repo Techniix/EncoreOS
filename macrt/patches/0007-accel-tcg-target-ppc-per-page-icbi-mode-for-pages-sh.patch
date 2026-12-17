@@ -1,0 +1,202 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 17 Dec 2026 17:37:20 -0500
+Subject: [PATCH 7/8] accel/tcg, target/ppc: per-page icbi mode for pages
+ shared by code and data
+
+EncoreOS (Techniix). After the code-range check (previous patch), stores
+to a page that holds both translated code and data no longer walk the
+TB list, but every one still leaves the inline store path: the page
+stays clean for DIRTY_MEMORY_CODE, so its TLB entries keep TLB_NOTDIRTY
+and notdirty_write runs for each store. Mac OS 9's Code Fragment
+Manager often puts an application's globals in the same 4 KB page as
+its code, so ordinary global-variable writes were ~10x slower.
+
+PowerPC requires software that writes instructions to make them
+visible with dcbst/sync/icbi/isync before running them, and Mac OS 9
+does (MakeDataExecutable, CFM, the 68k emulator). So:
+
+- tb-maint.c: each PageDesc counts writes that trapped but missed its
+  code range. At 256 the page enters icbi mode: tlb_unprotect_code()
+  marks it dirty for code, notdirty_write() then clears TLB_NOTDIRTY,
+  and tb_page_add() no longer re-protects it when new TBs are added.
+- tb_icbi_active()/tb_icbi_invalidate(): once any page is in icbi mode,
+  target/ppc's helper_icbi translates the line (probe_access as a load,
+  after the existing load that raises the architectural exceptions) and
+  invalidates the TBs translated from that instruction-cache line, if
+  its page is in icbi mode.
+- Code changed without icbi on such a page stays stale, as it could in
+  a real CPU's instruction cache. Only with single-threaded TCG; disable
+  with ENCOREOS_ICBI_MODE=0.
+
+Measured inside Mac OS 9.2.2, cpubench launched by the EncoreOS
+Launcher (code and globals sharing pages): cross-fragment calls 4.8 ->
+59 M/s, Toolbox calls 2.0 -> 25, recursion 86 -> 140; now equal to or
+better than the same binary launched at boot. All 467 probe cases match
+(snapshot runs on mac99 and normal boot on paravirt).
+---
+ accel/tcg/tb-maint.c             | 72 +++++++++++++++++++++++++++++++-
+ include/exec/translation-block.h | 10 +++++
+ target/ppc/mem_helper.c          | 19 +++++++++
+ 3 files changed, 100 insertions(+), 1 deletion(-)
+
+diff --git a/accel/tcg/tb-maint.c b/accel/tcg/tb-maint.c
+index e58feb5..f6caf16 100644
+--- a/accel/tcg/tb-maint.c
++++ b/accel/tcg/tb-maint.c
+@@ -200,6 +200,15 @@ struct PageDesc {
+      * invalidated 55 million times in a benchmark, 20-85x slower calls).
+      */
+     uint16_t code_lo, code_hi;
++    /*
++     * EncoreOS icbi mode (system emulation, single-threaded TCG). Count of
++     * writes that trapped on this page but missed its code range. When it
++     * reaches ENC_ICBI_THRESHOLD the page stops being write-protected for
++     * code; its TBs are then invalidated only by the guest's icbi (and by
++     * a full tb_flush). See tb_icbi_invalidate().
++     */
++    uint16_t data_traps;
++    bool icbi_mode;
+ };
+ 
+ void page_table_config_init(void)
+@@ -741,7 +750,11 @@ static void tb_page_add(PageDesc *p, TranslationBlock *tb, unsigned int n)
+      * protected. So we handle the case where only the first TB is
+      * allocated in a physical page.
+      */
+-    if (!page_already_protected) {
++    if (!page_already_protected
++#ifndef CONFIG_USER_ONLY
++        && !p->icbi_mode
++#endif
++        ) {
+         tlb_protect_code(tb->page_addr[n] & TARGET_PAGE_MASK);
+     }
+ }
+@@ -1242,6 +1255,52 @@ void tb_invalidate_phys_range(CPUState *cpu, tb_page_addr_t start,
+  * Called via softmmu_template.h when code areas are written to with
+  * iothread mutex not held.
+  */
++/*
++ * EncoreOS icbi mode.
++ *
++ * PowerPC requires software that writes instructions to make them visible
++ * with dcbst/sync/icbi/isync before executing them; Mac OS 9 does this
++ * (MakeDataExecutable, the Code Fragment Manager, the 68k emulator). QEMU
++ * instead write-protects every page holding translated code, so each store
++ * to such a page leaves the inline fast path. Mac OS 9 often puts an
++ * application's globals in the same page as its code, which made those
++ * stores ~10x slower even after the code-range check above.
++ *
++ * A page whose trapped writes keep missing its code switches to icbi mode:
++ * no write protection, and TBs on it are invalidated when the guest issues
++ * icbi for the line (tb_icbi_invalidate(), called from the target). Code
++ * changed without icbi stays stale, as it could in a real CPU's
++ * instruction cache. Only with single-threaded TCG; off with
++ * ENCOREOS_ICBI_MODE=0 in the environment.
++ */
++#define ENC_ICBI_THRESHOLD 256
++static int enc_icbi_pages;
++
++static bool enc_icbi_enabled(void)
++{
++    static int enabled = -1;
++
++    if (enabled < 0) {
++        const char *e = getenv("ENCOREOS_ICBI_MODE");
++        enabled = !(e && e[0] == '0');
++    }
++    return enabled && !qemu_tcg_mttcg_enabled();
++}
++
++bool tb_icbi_active(void)
++{
++    return qatomic_read(&enc_icbi_pages) != 0;
++}
++
++void tb_icbi_invalidate(CPUState *cpu, ram_addr_t start, ram_addr_t last)
++{
++    PageDesc *p = page_find(start >> TARGET_PAGE_BITS);
++
++    if (p && p->icbi_mode && p->first_tb) {
++        tb_invalidate_phys_range(cpu, start, last);
++    }
++}
++
+ void tb_invalidate_phys_range_fast(CPUState *cpu, ram_addr_t start,
+                                    unsigned len, uintptr_t ra)
+ {
+@@ -1260,6 +1319,17 @@ void tb_invalidate_phys_range_fast(CPUState *cpu, ram_addr_t start,
+             unsigned lo = start & ~TARGET_PAGE_MASK;
+             unsigned hi = last & ~TARGET_PAGE_MASK;
+             if (p->first_tb == 0 || hi < p->code_lo || lo > p->code_hi) {
++                if (enc_icbi_enabled() && ++p->data_traps >= ENC_ICBI_THRESHOLD) {
++                    /*
++                     * Mostly data in a page that also holds code: stop
++                     * write-protecting it. notdirty_write() then sees the
++                     * page dirty for code and lets this and later stores
++                     * take the fast path.
++                     */
++                    p->icbi_mode = true;
++                    qatomic_inc(&enc_icbi_pages);
++                    tlb_unprotect_code(start & TARGET_PAGE_MASK);
++                }
+                 return;
+             }
+         }
+diff --git a/include/exec/translation-block.h b/include/exec/translation-block.h
+index cdce399..f552e40 100644
+--- a/include/exec/translation-block.h
++++ b/include/exec/translation-block.h
+@@ -211,4 +211,14 @@ static inline void tb_set_page_addr1(TranslationBlock *tb,
+ void tb_invalidate_phys_range(CPUState *cpu, tb_page_addr_t start,
+                               tb_page_addr_t last);
+ 
++#ifndef CONFIG_USER_ONLY
++/*
++ * EncoreOS icbi mode (accel/tcg/tb-maint.c): true once any page has
++ * stopped being write-protected for code; then targets call
++ * tb_icbi_invalidate() for each instruction-cache line invalidation.
++ */
++bool tb_icbi_active(void);
++void tb_icbi_invalidate(CPUState *cpu, ram_addr_t start, ram_addr_t last);
++#endif
++
+ #endif /* EXEC_TRANSLATION_BLOCK_H */
+diff --git a/target/ppc/mem_helper.c b/target/ppc/mem_helper.c
+index 6ab71a6..fdcbb58 100644
+--- a/target/ppc/mem_helper.c
++++ b/target/ppc/mem_helper.c
+@@ -28,6 +28,8 @@
+ #include "accel/tcg/probe.h"
+ #include "internal.h"
+ #include "qemu/atomic128.h"
++#include "exec/translation-block.h"
++#include "exec/cpu-common.h"
+ 
+ /* #define DEBUG_OP */
+ 
+@@ -337,6 +339,23 @@ void helper_icbi(CPUPPCState *env, target_ulong addr)
+      * do the load "by hand".
+      */
+     cpu_ldl_data_ra(env, addr, GETPC());
++#if !defined(CONFIG_USER_ONLY)
++    if (tb_icbi_active()) {
++        /*
++         * EncoreOS: pages in icbi mode are not write-protected for code,
++         * so this is where stale translations of the line are dropped.
++         */
++        void *host = probe_access(env, addr, 1, MMU_DATA_LOAD,
++                                  ppc_env_mmu_index(env, false), GETPC());
++        if (host) {
++            ram_addr_t ra = qemu_ram_addr_from_host_nofail(host);
++            ram_addr_t line = env->icache_line_size;
++
++            ra &= ~(line - 1);
++            tb_icbi_invalidate(env_cpu(env), ra, ra + line - 1);
++        }
++    }
++#endif
+ }
+ 
+ void helper_icbiep(CPUPPCState *env, target_ulong addr)

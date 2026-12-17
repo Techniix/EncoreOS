@@ -14,7 +14,8 @@ GPL-3 code may be linked into macrt.
 | `patches/0004-…` | target/ppc: AltiVec float ops on SSE/FMA, vperm on SSSE3 |
 | `patches/0005-…` | target/ppc: full TLB flush for BAT changes above 16 pages |
 | `patches/0006-…` | accel/tcg: skip the SMC slow path for writes outside a page's code range |
-| `patches/0007-…` | hw/ppc: the `paravirt` machine (`hw/ppc/encore_paravirt.c`) |
+| `patches/0007-…` | accel/tcg + target/ppc: per-page icbi mode for pages shared by code and data (`ENCOREOS_ICBI_MODE=0` disables) |
+| `patches/0008-…` | hw/ppc: the `paravirt` machine (`hw/ppc/encore_paravirt.c`) |
 
 Each patch builds on its own in series order (checked when the series
 was split) and carries a full commit message with the reasoning and

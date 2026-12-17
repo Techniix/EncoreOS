@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Techniix <Techniix@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 17:29:32 -0500
-Subject: [PATCH 4/7] target/ppc: AltiVec float ops on host SSE/FMA, vperm on
+Subject: [PATCH 4/8] target/ppc: AltiVec float ops on host SSE/FMA, vperm on
  SSSE3
 
 EncoreOS (Techniix). AltiVec single-precision instructions set no status

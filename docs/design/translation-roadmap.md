@@ -145,17 +145,28 @@ holds code its TLB entry stays `TLB_NOTDIRTY`, so every store leaves the
 inline fast path for the I/O path (`physical_memory_get_dirty`,
 `bitmap_set_atomic` in the profile), whatever happens after.
 
-Fix 2 (planned): per-page "`icbi` mode". PowerPC requires software that
-writes code to flush it with `dcbst`/`sync`/`icbi`/`isync` before running
-it; Mac OS 9 does (CFM calls `MakeDataExecutable`). Dolphin relies on
-this for all code. Proposal: after a page takes N data-only traps, stop
-write-protecting it, mark it dirty for code, and invalidate its TBs on
-`icbi` instead. Pages that never trap keep QEMU's exact behaviour.
-Risks to test before adopting: Apple's 68k emulator (its own dynamic
-recompiler), CFM loading, and apps that patch code without `icbi` and
-work on hardware by cache-eviction luck (Dolphin keeps per-game hacks for
-these). Needs a probe that writes code without and with `icbi` on real
-9.2.2 under the oracle.
+Fix 2 (done, macrt patch 0007): per-page "`icbi` mode". PowerPC
+requires software that writes code to flush it with
+`dcbst`/`sync`/`icbi`/`isync` before running it; Mac OS 9 does (CFM calls
+`MakeDataExecutable`). Dolphin relies on this for all code. A page whose
+trapped writes miss its code 256 times stops being write-protected
+(`tlb_unprotect_code`), so its stores take the inline path again, and
+`helper_icbi` invalidates the TBs of the line it names when the page is
+in icbi mode. Pages that never cross the threshold keep QEMU's exact
+behaviour. Single-threaded TCG only; `ENCOREOS_ICBI_MODE=0` turns it off.
+
+Result, `cpubench` launched by the Launcher: xfrag 4.8 → 59 M/s, toolbox
+2.0 → 25, recurse 86 → 140, i.e. equal to or better than the boot-launched
+numbers. All 467 probe cases match (snapshot on mac99, normal boot on
+`paravirt`); fpdiff/vfpdiff unchanged against upstream (user mode, FR
+aside; frcheck 0 mismatches).
+
+Still to test (needs the guest toolchain): a probe that rewrites code in
+a data-heavy page with and without `icbi`, compared against the oracle,
+and long sessions with the 68k emulator and CFM loading many fragments.
+Code changed without `icbi` on an icbi-mode page stays stale, as it could
+in a real instruction cache; apps that rely on luck there would show up
+in that probe and in the compatibility database.
 
 ## The six suggestions
 
