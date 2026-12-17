@@ -24,6 +24,9 @@ qemu-system-ppc -M paravirt ... \
     -device virtio-tablet-pci
 ```
 
+With the oracle, set `ENCOREOS_NDRVLOADER=/path/to/ndrvloader` and the
+VM gets both automatically.
+
 Checked 2026-12-17 on Mac OS 9.2.2 (eMac CD) under both machines: the
 driver loads and QMP absolute pointer events place the Mac cursor where
 expected (e.g. 28000/24000 of 32767 → about 876,568 on a 1024×768 screen).

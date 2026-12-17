@@ -35,7 +35,7 @@ part of the work.
 
 - **Works:**
   - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`,
-    `oracle mkboot`, `oracle run`, `oracle snapshot`, `profile` (`ENCOREOS_QEMU` / `ENCOREOS_MACHINE` pick the emulator and machine).
+    `oracle mkboot`, `oracle run`, `oracle snapshot`, `profile` (`ENCOREOS_QEMU` / `ENCOREOS_MACHINE` pick the emulator and machine, `ENCOREOS_NDRVLOADER` adds the virtio tablet).
   - Reads APM, HFS, HFS+ and wrapped discs, with no root needed.
   - Parses resource forks, 'vers', 'cfrg' and PEF.
   - Full Finder dependency audit on real media.
@@ -199,6 +199,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | Native terminal app (Prompter, working name) over a Bridge `pty` service, with libvterm for emulation; Flathub terminals still usable via M9 | Mac-native, scriptable and available before Linux-app windowing; reuse a proven VT emulator |
 | 2026-12-17 | Oracle snapshots: QMP `migrate` to a file plus USB hot-plug, and a Mac-side Launcher app, instead of `savevm` into a qcow2 overlay | The boot image stays a read-only raw CD-ROM; the Results volume can't be in the saved state because the host rewrites it per run |
 | 2026-12-17 | Skip QEMU's SMC slow path for writes outside a page's code byte range (single-threaded TCG only) | CFM interleaves data and code in one page; parity on all 467 probe cases, ~8× on the affected calls. A per-byte bitmap was tried on top: no further gain (the remaining cost is the soft-TLB trap), so not kept |
+| 2026-12-17 | Build classicvirtio with our own clean-room declarations, not Apple's Universal Interfaces | Keeps Apple headers out of CI and the repo; Retro68's import stubs already cover the libraries |
 | 2026-12-17 | macrt keeps the 32-bit target for multicore; no `qemu-system-ppc64`, no 64-bit guest | The MTTCG flag only reflects the binary; the 32-bit `tlbie` path is unsafe for SMP in both binaries, so the fix is needed either way |
 | 2026-12-17 | Startup looks and sounds like a Mac: hidden loader, Happy Mac splash from the user's disc, original chime by default, Mac key combos for advanced options | Owner's request; Apple artwork stays out of the repo and the chime is Apple's trademark |
 | 2026-12-17 | New file systems and network services plug into Apple's own extension points (File System Manager, NSL, File Sharing) | They then appear in the Mac's own tools; real PC disks are kept away from Drive Setup's Initialize |
@@ -260,6 +261,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Split the fast-path patch into 6 reviewable patches (icbi mode added as 0007, `paravirt` now 0008) with full commit messages, each building on its own; probes 467/467 on the result (2026-12-17)
 - [ ] `paravirt` control device (paravirt requests: CPU start, NVRAM, keys held at power-on)
 - [ ] tbxi patch set for the user's ROM
+- [x] Build classicvirtio's virtio-input driver without Apple headers (clean-room `compat.h`, CI artifact); pointer works on mac99 and `paravirt` (2026-12-17)
+- [x] Oracle option `ENCOREOS_NDRVLOADER`: loads `ndrvloader` and adds `virtio-tablet-pci`; all 479 probe cases match on `paravirt` with it (2026-12-17)
+- [ ] virtio keyboard driver (EncoreOS's own; classicvirtio's handles only the pointer), then drop OHCI/USB input from `paravirt`
+- [ ] classicvirtio 9P and block drivers: extend `compat.h` (FSM, Disks, Driver Services memory calls)
 - [ ] Remove Apple devices one at a time from `mac99`, replace with virtio
 - [ ] Framebuffer dump to PNG; trace mode (CFM binds, A-traps, Mixed Mode)
 - [ ] **Gate:** 9.0.4 then 9.2.2 reach the Finder with no Apple chip models
@@ -412,7 +417,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | LLVM (Apache-2.0 with LLVM exception) | Candidate tier-1/AOT backend | Not used; licence checked: the exception was written for GPLv2 combinations such as QEMU | Decide backend when tier-1 starts |
 | Retro68 (`ghcr.io/autc04/retro68`) | Guest toolchain, classic PPC + Carbon | Current (image built 2026-12-13). Toolchain fully used; LaunchAPPL replaced by Startup Items | Re-check the image digest per milestone |
 | Multiversal | Headers for guest code; audit interface index | Missing OS 8/9 APIs (Appearance) and some driver-level declarations | Contribute missing definitions upstream instead of keeping private patches |
-| classicvirtio (MIT) | Planned virtio guest drivers (9P, input) | Not yet buildable: needs Apple Universal Interfaces declarations | Clean-room compatibility header, then upstream it; evaluate its 9P boot for `macrt` |
+| classicvirtio (MIT) | virtio-input NDRV (pointer), built in CI from a pinned commit (`guest/classicvirtio`) | Builds with Multiversal + our clean-room `compat.h`; 9P/block need more interfaces | Extend `compat.h` for 9P and block; offer `compat.h` upstream (or to Multiversal); evaluate its 9P boot for `macrt` |
 | tbxi (MIT) | ROM dump in the audit | Only `dump` used so far | Use `tbxi build` and tbxi-patches for the ROM patch set in M3 |
 | hfsutils | Writing to HFS volumes for the oracle; independent checker in tests | Works, but is an external C tool needing a private HOME per call | Keep for in-place edits of the APM boot image (machfs can't); machfs is the candidate for Results volumes; keep hfsutils in tests as the independent checker |
 | machfs (Infinite Mac) | Evaluated 2026-12-17 | Fast whole-volume read/write in Python; no partition maps, rewrites the whole volume | Results volumes; building writable boot volumes from an extract |
@@ -492,26 +497,14 @@ rediscover them:
 ## Known issues and open questions
 
 - The WinWorld 9.2.2 PowerBook G4 image is damaged (see Current state).
-- classicvirtio (MIT) doesn't build against Multiversal. A CI build
-  (branch `wip/classicvirtio`, commit fc401b4 of classicvirtio, 2026-12-17)
-  lists exactly what is missing:
-  - headers: FSM.h, Patches.h, StringCompare.h, Multiprocessing.h,
-    DriverSynchronization.h, Debugging.h, Disks.h, CodeFragments.h;
-  - Driver Services / Name Registry: MemoryBlock, IOCommandKind/ID/
-    Contents/Code, LockMemory/UnlockMemory, GetPhysical,
-    RegistryEntrySearch, kRegIterSubTrees, GetDriverInformation,
-    UnitNumber, kNdrvTypeIsGeneric;
-  - low-memory accessors LMSetRawMouseLocation, LMSetMouseTemp,
-    LMSetMouseButtonState, LMSetCursorNew; notAFileErr.
-  The input driver alone needs only a subset (DriverSynchronization,
-  Multiprocessing, Debugging, Patches, Driver Services). Open question
-  before writing the clean-room header: Retro68 resolves PEF imports
-  through import libraries generated from Multiversal, so functions in
-  DriverServicesLib/NameRegistryLib that Multiversal lacks also need
-  import stubs (library name + symbol list), not just declarations.
-  Their own CI builds with Apple's Universal Interfaces from a private
-  URL; a prebuilt `ndrvloader` is on their GitHub release page (using it
-  needs the project owner's OK, as a downloaded binary).
+- classicvirtio (MIT): its input driver now builds with Multiversal plus
+  EncoreOS's clean-room `guest/classicvirtio/compat.h` (CI, 2026-12-17).
+  The 9P and block drivers still need File System Manager (FSM.h),
+  Disks.h, Patches.h, StringCompare.h, CodeFragments.h and MemoryBlock /
+  LockMemory / GetPhysical declarations. Retro68 already ships PEF import
+  stubs for DriverServicesLib, NameRegistryLib and the other system
+  libraries, so only declarations are missing (StdCLib has no stub and
+  isn't needed).
 - WinWorld downloads need the download page's cookie and referer, and the
   file URL needs `curl -g` for its literal brackets.
 - Upstream QEMU's PowerPC FPU deviates from real hardware: FR never set

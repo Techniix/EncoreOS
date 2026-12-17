@@ -26,6 +26,10 @@ QEMU = os.environ.get("ENCOREOS_QEMU", "qemu-system-ppc")
 # Machine for the oracle VM. macrt's own machine is "paravirt" (M3); the
 # oracle reference stays upstream mac99 with the PMU and USB input.
 MACHINE = os.environ.get("ENCOREOS_MACHINE", "mac99,via=pmu")
+# classicvirtio's Open Firmware loader with EncoreOS's virtio-input driver
+# (guest/classicvirtio, CI artifact). When set, the VM gets a virtio tablet
+# and Open Firmware installs the driver before booting Mac OS.
+NDRVLOADER = os.environ.get("ENCOREOS_NDRVLOADER")
 
 
 @dataclass
@@ -87,6 +91,10 @@ def qemu_args(boot_image: Path, results_image: Path | None, qmp_path: Path,
     if results_image is not None:
         args += ["-drive", f"id=results,if=none,file={results_image},format=raw",
                  "-device", "usb-storage,drive=results"]
+    if NDRVLOADER:
+        args += ["-device", f"loader,addr=0x4000000,file={NDRVLOADER}",
+                 "-prom-env", "boot-command=init-program go",
+                 "-device", "virtio-tablet-pci"]
     # Named threads ("CPU 0/TCG", ...) make per-thread profiles readable.
     args += ["-name", "encoreos,debug-threads=on"]
     args += ["-display", "none", "-qmp", f"unix:{qmp_path},server,nowait"]
