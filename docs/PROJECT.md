@@ -115,6 +115,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | EncoreUIKit | Shared guest UI helpers for our apps | `guest/uikit/` | C (Retro68, Carbon) |
 | Backstage | Hardware inspector app | `guest/apps/backstage/` | C (Carbon) |
 | Repertoire | Flathub / Flatpak app manager | `guest/apps/repertoire/` | C (Carbon) |
+| Prompter (working name) | Terminal for the Linux base system (libvterm, Bridge `pty` service) | `guest/apps/prompter/` | C (Carbon) |
 | Control panels | Wireless, Bluetooth, Display Extras, Power, Game Controllers, EncoreOS Update, EncoreOS | `guest/panels/` | C (Carbon) |
 | Guest drivers | virtio display, input, 9P, blk, snd, net, vsock | `guest/drivers/` | C (Retro68) |
 | 3D shims | OpenGL, RAVE, Glide, DrawSprocket to host GPU | `guest/shims/` | C (Retro68) |
@@ -175,6 +176,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | Multicore: guest SMP via Apple's own nanokernel (vCPUs on host threads), not a host re-implementation of MPLibrary; blue-task code stays single-CPU | MP tasks run guest code and the system uses kernel-level MP calls; only guest CPUs can run them faithfully. See docs/design/multicore.md |
 | 2026-12-17 | Host CPU time counts as a measured gain under rule 7 | Work done while Mac OS 9 idles doesn't change wall-clock time but costs power and heat |
 | 2026-12-17 | Long-term capabilities (platform-roadmap.md) shape current milestones only through flagged decisions: multi-head display driver, L2 networking, netatalk-compatible metadata, versioned Bridge, unmodified ROM on disk | Cheapest point to keep those doors open |
+| 2026-12-17 | Native terminal app (Prompter, working name) over a Bridge `pty` service, with libvterm for emulation; Flathub terminals still usable via M9 | Mac-native, scriptable and available before Linux-app windowing; reuse a proven VT emulator |
 | 2026-12-17 | Commit oracle probe results as baselines | They are behaviour, not code; native overlays (M8) can be checked against them in CI without Apple software |
 
 ## Milestones and checklist
@@ -277,6 +279,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Encore Bridge schema, generator, `encored` skeleton, EncoreBridgeLib
 - [ ] EncoreUIKit
 - [ ] Backstage (hardware inspector)
+- [ ] Prompter terminal: `encored` pty service, libvterm port, Scrap Manager copy/paste, AppleScript `do script`, Finder drop → path, admin via polkit, "Allow Prompter" switch
 - [ ] Wireless panel + Control Strip module
 - [ ] Bluetooth panel + Control Strip module
 - [ ] Display Extras (HDR, VRR, refresh, scaling, colour temperature)
@@ -322,7 +325,8 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [x] CPU: inline jump-cache probe for indirect branches (3–4× on calls/returns/jump tables; `probe/cpubench`) (2026-12-17)
 - [x] CPU: BAT invalidation full-flush above 16 pages (~20% less host CPU per OS 9 session) (2026-12-17)
 - [ ] CPU: return-address prediction for `blr` and CFM glue (`bctr`) recognition
-- [ ] CPU: BAT-configuration address spaces (Mac OS 9 toggles BAT0/1 ~730 times/s; each change flushes TLB + jump cache; idle desktop costs ~15% of a host core) — design in translation-roadmap.md
+- [x] CPU: BAT-configuration address spaces — built, verified, measured: no idle gain, reverted; patch kept in research/ppc-cpu (2026-12-17)
+- [ ] CPU: idle cost (~15% of a host core): jump-cache misses and TB hash lookups after timer interrupts
 - [ ] Upstream fixes to offer: BAT old-range flush uses the new size mask; range flush clears the jump cache page by page past the 64-page break-even
 - [ ] CPU: cheaper PowerPC time base (host clock reads ~5%)
 - [ ] CPU: Toolbox call cost (Mixed Mode / 68k emulator; `TickCount` barely improved)
@@ -351,6 +355,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | Dolphin (GPL-2.0+) | Reference for the PowerPC 750 JIT: FPR allocation, bit-exact lfs/stfs, single/double pitfalls | Read, not linked | Use its conversion algorithms for the inline lfs/stfs work |
 | RPCS3 (GPL-2.0) | Reference for VMX→SSE/AVX (NJ as FTZ/DAZ, accurate NaN) and PPU LLVM AOT with caching | Read, not linked | AltiVec (P4) and PEF ahead-of-time translation |
 | xemu TCG floating-point WIP (2021, unmerged) | Prior art for host-FP TCG opcodes (x87 on SSE2) | Same approach taken for PowerPC in our patch | Offer our opcodes upstream with both front ends as users |
+| libvterm (MIT) | Planned: terminal emulation in Prompter | Not used yet | Port with Retro68 in M10; track upstream releases |
 | LLVM (Apache-2.0 with LLVM exception) | Candidate tier-1/AOT backend | Not used; licence checked: the exception was written for GPLv2 combinations such as QEMU | Decide backend when tier-1 starts |
 | Retro68 (`ghcr.io/autc04/retro68`) | Guest toolchain, classic PPC + Carbon | Current (image built 2026-12-13). Toolchain fully used; LaunchAPPL replaced by Startup Items | Re-check the image digest per milestone |
 | Multiversal | Headers for guest code; audit interface index | Missing OS 8/9 APIs (Appearance) and some driver-level declarations | Contribute missing definitions upstream instead of keeping private patches |

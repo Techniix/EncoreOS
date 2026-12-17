@@ -42,6 +42,7 @@ document fixes how those pieces fit together.
  └──────────────────────────┘                │  power UPower, logind     │
                                              │  apps  Flatpak, AppStream │
                                              │  win   Wayland bridge     │
+                                             │  pty   shells (Prompter)  │
                                              └───────────────────────────┘
 ```
 
@@ -107,6 +108,44 @@ package manager.
   Application menu and works with Cmd-Tab and Hide Others.
 - **AppImage** (one file, no install) gets the same stub treatment when
   dropped on Repertoire.
+
+## Prompter: a terminal for the Linux underneath
+
+Working name: *Prompter*, after the theatre prompter who works from the
+wings. A native Mac OS 9 application (Carbon, Platinum appearance) that
+opens a shell on the Linux base system.
+
+- **Shell side (`encored`, new `pty` service):** spawns the user's login
+  shell in a pseudo-terminal as the unprivileged EncoreOS user, and
+  streams bytes in both directions over the Encore Bridge. It reports
+  window size changes (`TIOCSWINSZ`), relays signals (Command-period
+  sends SIGINT, as Command-period cancels in Mac OS), and closes cleanly
+  when the window closes. Several sessions at once, one per window.
+- **Terminal side (guest app):** VT100/xterm emulation from **libvterm**
+  (MIT, plain C, builds with Retro68), not a hand-written parser (rule
+  5). It draws with QuickDraw in Monaco or any installed fixed-width
+  font, with ANSI 16/256 colours, scrollback, and a real Mac menu bar:
+  File (New Window, Save Contents), Edit (Copy and Paste through the
+  Scrap Manager), Font and Size, and a Window menu.
+- **Mac integration:**
+  - Dropping a Finder icon onto the window types its host path (the
+    filesystem bridge knows the mapping).
+  - Prompter is scriptable: AppleScript `do script "ls -l"` runs a
+    command and returns the output, so classic AppleScripts can drive
+    Linux tools.
+  - A worksheet mode in the style of MPW (Enter runs the selected
+    lines) is a stretch goal.
+- **Security:** the shell has the EncoreOS user's rights, no more.
+  Administrative commands go through polkit, whose prompt appears as a
+  Mac authentication dialog. An "Allow Prompter" switch in the EncoreOS
+  control panel can disable the service completely (for kiosks and
+  families). The Bridge `pty` service is local only, never exposed on a
+  network.
+- **Complement, not replacement:** a full Linux terminal from Flathub
+  (GNOME Console, Ptyxis and others) will also run in a Platinum window
+  once Linux apps in native windows work (M9). Prompter is the
+  Mac-native one: available as soon as the Bridge exists (M10),
+  scriptable, and in the system's own look.
 
 ## Linux apps in native Platinum windows
 

@@ -86,7 +86,8 @@ store helpers for 120 s of boot plus idle:
   whole 4096-entry cache many times over (break-even is 64 pages, not
   4096).
 
-Proposed fix (next item): **BAT-configuration address spaces.** Keep a
+Tried and measured (`research/ppc-cpu/bat-address-spaces.patch`, not
+applied): **BAT-configuration address spaces.** Keep a
 few recently used BAT configurations, each with its own MMU index (its
 own softmmu TLB) and a distinct TB flag value. Switching back to a known
 configuration then costs nothing: no TLB or jump-cache flush, and TBs for
@@ -95,6 +96,16 @@ recently used slot and flushes only that slot's MMU index. Correctness
 follows from QEMU's own keying (TB lookup includes the flags; TLBs are
 per MMU index). Verify with the probe suites plus a BAT-toggling stress
 probe, and measure idle host CPU.
+
+Result: it worked as designed. In 120 s there were 52,829 slot switches,
+one eviction and no other flushes; whole jump-cache flushes fell from
+5.2% to 0.9% of idle host time, and all 467 probe cases matched. But idle
+host CPU was unchanged (three A/B runs each with an
+`ENCOREOS_BAT_SLOTS` switch: 34.9/33.7/33.8 s with, 35.0/33.4/34.5 s
+without). The flushes were cheap; the remaining idle cost is jump-cache
+misses and TB hash lookups (~17%) after the timer interrupts that wake
+the idle loop. Reverted under rule 7. Kept as a patch because it may pay
+off once those misses are fixed, or with several vCPUs.
 
 Next general-CPU items: the remaining jump-cache misses (`qht` lookups,
 ~8%), cheaper time-base reads (~5%), return-address prediction (avoids

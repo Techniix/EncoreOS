@@ -1,0 +1,278 @@
+--- a/target/ppc/cpu.h
++++ b/target/ppc/cpu.h
+@@ -1340,8 +1340,25 @@
+     bool kvm_sw_tlb; /* non-zero if KVM SW TLB API is active */
+ #endif /* CONFIG_KVM */
+     uint32_t tlb_need_flush; /* Delayed flush needed */
++    /*
++     * EncoreOS: BAT-configuration address spaces (32-bit hash MMU).
++     * Mac OS 9 toggles BAT0/BAT1 between a few fixed configurations
++     * hundreds of times a second. Each recent configuration gets its own
++     * MMU index set (bit 2 of the index, unused on 32-bit Book S) so
++     * switching back costs no TLB or jump-cache flush. BAT stores take
++     * effect at the next context-synchronizing point, as the architecture
++     * allows; TLB refills use the active slot's snapshot.
++     */
++    struct {
++        target_ulong ibat[2][8];
++        target_ulong dbat[2][8];
++        bool valid;
++    } enc_bat_cfg[2];
++    uint8_t enc_bat_slot;
++    bool enc_bat_switched;
+ #define TLB_NEED_LOCAL_FLUSH   0x1
+ #define TLB_NEED_GLOBAL_FLUSH  0x2
++#define TLB_NEED_BAT_RESOLVE   0x4  /* EncoreOS: BATs changed since last sync */
+ #endif
+ 
+     /* Other registers */
+@@ -3044,6 +3061,8 @@
+ };
+ 
+ void ppc_fpscr_sync_slow(CPUPPCState *env);
++void ppc_enc_bat_reset(CPUPPCState *env);
++void ppc_enc_bat_prepare(CPUPPCState *env);
+ 
+ /* Bring FI, FR and FPRF up to date before FPSCR is read. */
+ static inline void ppc_fpscr_sync(CPUPPCState *env)
+--- a/target/ppc/helper_regs.c
++++ b/target/ppc/helper_regs.c
+@@ -24,6 +24,7 @@
+ #include "system/kvm.h"
+ #include "system/tcg.h"
+ #include "helper_regs.h"
++#include "exec/tb-flush.h"
+ #include "power8-pmu.h"
+ #include "cpu-models.h"
+ #include "spr_common.h"
+@@ -235,6 +236,11 @@
+         immu_idx = dmmu_idx;
+         immu_idx |= msr & (1 << MSR_IR) ? 0 : 2;
+         dmmu_idx |= msr & (1 << MSR_DR) ? 0 : 2;
++        if (env->mmu_model == POWERPC_MMU_32B && env->enc_bat_slot) {
++            /* EncoreOS: second BAT-configuration address space */
++            immu_idx |= 4;
++            dmmu_idx |= 4;
++        }
+     }
+     hflags |= immu_idx << HFLAGS_IMMU_IDX;
+     hflags |= dmmu_idx << HFLAGS_DMMU_IDX;
+@@ -372,10 +378,69 @@
+     env->spr[SPR_405_SLER] = val;
+ }
+ 
++void ppc_enc_bat_reset(CPUPPCState *env)
++{
++    memset(env->enc_bat_cfg, 0, sizeof(env->enc_bat_cfg));
++    env->enc_bat_slot = 0;
++    env->enc_bat_switched = false;
++    env->tlb_need_flush &= ~TLB_NEED_BAT_RESOLVE;
++}
++
++/* Called before a BAT register changes: pin the active slot's meaning. */
++void ppc_enc_bat_prepare(CPUPPCState *env)
++{
++    int s = env->enc_bat_slot;
++    if (!env->enc_bat_cfg[s].valid) {
++        memcpy(env->enc_bat_cfg[s].ibat, env->IBAT, sizeof(env->IBAT));
++        memcpy(env->enc_bat_cfg[s].dbat, env->DBAT, sizeof(env->DBAT));
++        env->enc_bat_cfg[s].valid = true;
++    }
++}
++
++static bool enc_bat_matches(CPUPPCState *env, int s)
++{
++    return env->enc_bat_cfg[s].valid &&
++           !memcmp(env->enc_bat_cfg[s].ibat, env->IBAT, sizeof(env->IBAT)) &&
++           !memcmp(env->enc_bat_cfg[s].dbat, env->DBAT, sizeof(env->DBAT));
++}
++
++static void enc_bat_resolve(CPUPPCState *env)
++{
++    CPUState *cs = env_cpu(env);
++    int cur = env->enc_bat_slot, other = cur ^ 1;
++
++    static int enabled = -1;
++
++    if (unlikely(enabled < 0)) {
++        /* ENCOREOS_BAT_SLOTS=0: always flush (A/B measurements) */
++        const char *v = getenv("ENCOREOS_BAT_SLOTS");
++        enabled = !(v && v[0] == '0');
++    }
++    env->tlb_need_flush &= ~TLB_NEED_BAT_RESOLVE;
++    if (enc_bat_matches(env, cur)) {
++        return;                         /* changed and changed back */
++    }
++    if (!enabled || !enc_bat_matches(env, other)) {
++        /* new configuration: recycle the other slot */
++        tlb_flush_by_mmuidx(cs, other ? 0xF0 : 0x0F);
++        tcg_flush_jmp_cache(cs);
++        memcpy(env->enc_bat_cfg[other].ibat, env->IBAT, sizeof(env->IBAT));
++        memcpy(env->enc_bat_cfg[other].dbat, env->DBAT, sizeof(env->DBAT));
++        env->enc_bat_cfg[other].valid = true;
++    }
++    env->enc_bat_slot = other;
++    env->enc_bat_switched = true;
++    hreg_compute_hflags(env);
++}
++
+ void check_tlb_flush(CPUPPCState *env, bool global)
+ {
+     CPUState *cs = env_cpu(env);
+ 
++    if (env->tlb_need_flush & TLB_NEED_BAT_RESOLVE) {
++        enc_bat_resolve(env);
++    }
++
+     /* Handle global flushes first */
+     if (global && (env->tlb_need_flush & TLB_NEED_GLOBAL_FLUSH)) {
+         env->tlb_need_flush &= ~TLB_NEED_GLOBAL_FLUSH;
+--- a/target/ppc/mmu_helper.c
++++ b/target/ppc/mmu_helper.c
+@@ -191,31 +191,29 @@
+ 
+     dump_store_bat(env, 'I', 0, nr, value);
+     if (env->IBAT[0][nr] != value) {
+-        mask = (value << 15) & 0x0FFE0000UL;
+-#if !defined(FLUSH_ALL_TLBS)
+-        do_invalidate_BAT(env, env->IBAT[0][nr], mask);
+-#endif
+         /*
+-         * When storing valid upper BAT, mask BEPI and BRPN and
+-         * invalidate all TLBs covered by this BAT
++         * EncoreOS: no immediate invalidation. The change takes effect at
++         * the next context-synchronizing point (check_tlb_flush), where
++         * the new BAT configuration selects or recycles an address space.
+          */
++        ppc_enc_bat_prepare(env);
+         mask = (value << 15) & 0x0FFE0000UL;
+         env->IBAT[0][nr] = (value & 0x00001FFFUL) |
+             (value & ~0x0001FFFFUL & ~mask);
+         env->IBAT[1][nr] = (env->IBAT[1][nr] & 0x0000007B) |
+             (env->IBAT[1][nr] & ~0x0001FFFF & ~mask);
+-#if !defined(FLUSH_ALL_TLBS)
+-        do_invalidate_BAT(env, env->IBAT[0][nr], mask);
+-#else
+-        tlb_flush(env_cpu(env));
+-#endif
++        env->tlb_need_flush |= TLB_NEED_BAT_RESOLVE;
+     }
+ }
+ 
+ void helper_store_ibatl(CPUPPCState *env, uint32_t nr, target_ulong value)
+ {
+     dump_store_bat(env, 'I', 1, nr, value);
+-    env->IBAT[1][nr] = value;
++    if (env->IBAT[1][nr] != value) {
++        ppc_enc_bat_prepare(env);
++        env->IBAT[1][nr] = value;
++        env->tlb_need_flush |= TLB_NEED_BAT_RESOLVE;
++    }
+ }
+ 
+ void helper_store_dbatu(CPUPPCState *env, uint32_t nr, target_ulong value)
+@@ -225,30 +223,28 @@
+     dump_store_bat(env, 'D', 0, nr, value);
+     if (env->DBAT[0][nr] != value) {
+         /*
+-         * When storing valid upper BAT, mask BEPI and BRPN and
+-         * invalidate all TLBs covered by this BAT
++         * EncoreOS: no immediate invalidation. The change takes effect at
++         * the next context-synchronizing point (check_tlb_flush), where
++         * the new BAT configuration selects or recycles an address space.
+          */
+-        mask = (value << 15) & 0x0FFE0000UL;
+-#if !defined(FLUSH_ALL_TLBS)
+-        do_invalidate_BAT(env, env->DBAT[0][nr], mask);
+-#endif
++        ppc_enc_bat_prepare(env);
+         mask = (value << 15) & 0x0FFE0000UL;
+         env->DBAT[0][nr] = (value & 0x00001FFFUL) |
+             (value & ~0x0001FFFFUL & ~mask);
+         env->DBAT[1][nr] = (env->DBAT[1][nr] & 0x0000007B) |
+             (env->DBAT[1][nr] & ~0x0001FFFF & ~mask);
+-#if !defined(FLUSH_ALL_TLBS)
+-        do_invalidate_BAT(env, env->DBAT[0][nr], mask);
+-#else
+-        tlb_flush(env_cpu(env));
+-#endif
++        env->tlb_need_flush |= TLB_NEED_BAT_RESOLVE;
+     }
+ }
+ 
+ void helper_store_dbatl(CPUPPCState *env, uint32_t nr, target_ulong value)
+ {
+     dump_store_bat(env, 'D', 1, nr, value);
+-    env->DBAT[1][nr] = value;
++    if (env->DBAT[1][nr] != value) {
++        ppc_enc_bat_prepare(env);
++        env->DBAT[1][nr] = value;
++        env->tlb_need_flush |= TLB_NEED_BAT_RESOLVE;
++    }
+ }
+ 
+ /*****************************************************************************/
+@@ -1356,11 +1352,20 @@
+ void helper_check_tlb_flush_local(CPUPPCState *env)
+ {
+     check_tlb_flush(env, false);
++    if (env->enc_bat_switched) {
++        /* new MMU index: re-enter at this instruction with the new flags */
++        env->enc_bat_switched = false;
++        cpu_loop_exit_restore(env_cpu(env), GETPC());
++    }
+ }
+ 
+ void helper_check_tlb_flush_global(CPUPPCState *env)
+ {
+     check_tlb_flush(env, true);
++    if (env->enc_bat_switched) {
++        env->enc_bat_switched = false;
++        cpu_loop_exit_restore(env_cpu(env), GETPC());
++    }
+ }
+ 
+ 
+--- a/target/ppc/mmu-hash32.c
++++ b/target/ppc/mmu-hash32.c
+@@ -66,6 +66,16 @@
+         BATlt = env->DBAT[1];
+         BATut = env->DBAT[0];
+     }
++    {
++        /* EncoreOS: translate with the BATs of this MMU index's slot */
++        int slot = (mmu_idx & 4) ? 1 : 0;
++        if (env->enc_bat_cfg[slot].valid) {
++            BATlt = ifetch ? env->enc_bat_cfg[slot].ibat[1]
++                           : env->enc_bat_cfg[slot].dbat[1];
++            BATut = ifetch ? env->enc_bat_cfg[slot].ibat[0]
++                           : env->enc_bat_cfg[slot].dbat[0];
++        }
++    }
+     for (i = 0; i < env->nb_BATs; i++) {
+         target_ulong batu = BATut[i];
+         target_ulong batl = BATlt[i];
+--- a/target/ppc/cpu_init.c
++++ b/target/ppc/cpu_init.c
+@@ -7249,6 +7249,9 @@
+     if (pcc->parent_phases.hold) {
+         pcc->parent_phases.hold(obj, type);
+     }
++#ifndef CONFIG_USER_ONLY
++    ppc_enc_bat_reset(env);
++#endif
+ 
+     msr = (target_ulong)0;
+     if (!(env->flags & POWERPC_FLAG_PPE42)) {
+--- a/target/ppc/machine.c
++++ b/target/ppc/machine.c
+@@ -187,6 +187,9 @@
+     CPUPPCState *env = &cpu->env;
+     int i;
+ 
++    /* EncoreOS: BAT slots are not migrated; start from slot 0 */
++    ppc_enc_bat_reset(env);
++
+     /*
+      * If we're operating in compat mode, we should be ok as long as
+      * the destination supports the same compatibility mode.
