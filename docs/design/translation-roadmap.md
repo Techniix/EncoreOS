@@ -161,9 +161,12 @@ numbers. All 467 probe cases match (snapshot on mac99, normal boot on
 `paravirt`); fpdiff/vfpdiff unchanged against upstream (user mode, FR
 aside; frcheck 0 mismatches).
 
-Still to test (needs the guest toolchain): a probe that rewrites code in
-a data-heavy page with and without `icbi`, compared against the oracle,
-and long sessions with the 68k emulator and CFM loading many fragments.
+Checked with the `codemod` probe suite (code generated at run time in
+the same page as heavily written data, made executable with
+dcbst/sync/icbi/isync, rewritten up to 200 times): 12/12 cases match the
+oracle with icbi mode on and off; instrumentation showed 10 pages entering
+icbi mode during the run and icbi invalidating translations. Still to do:
+a long session with the 68k emulator and CFM loading many fragments.
 Code changed without `icbi` on an icbi-mode page stays stale, as it could
 in a real instruction cache; apps that rely on luck there would show up
 in that probe and in the compatibility database.

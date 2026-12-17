@@ -46,13 +46,14 @@ part of the work.
   - **Booted snapshots:** `encoreos oracle snapshot` saves a VM that has
     booted to the desktop with the EncoreOS Launcher running;
     `oracle run --snapshot` restores it, hot-plugs the Results volume and
-    the Launcher runs every app in `Results:Run`. All 6 probe suites (467
-    cases) now take 6–7 s instead of 40–50 s, with identical results.
-  - **Probe framework:** 5 suites, 292 cases (fixed-point math, memory,
-    QuickDraw geometry, regions, text and date utilities). They run on real
-    9.2.2 in one 41 s boot and are identical across separate boots.
-    Baselines are in `probe/baselines/9.2.2-emac/`.
-  - 60 tests passing; CI builds the tools, the guest apps and every probe
+    the Launcher runs every app in `Results:Run`. All 7 probe suites (479
+    cases) take ~15 s instead of ~60 s, with identical results.
+  - **Probe framework:** 7 suites, 479 cases (fixed-point math, memory,
+    QuickDraw geometry, regions, text and date utilities, MathLib, run-time
+    generated code). They run on real 9.2.2 in one ~60 s boot (~15 s from a
+    snapshot) and are identical across separate boots. Baselines are in
+    `probe/baselines/9.2.2-emac/`.
+  - 67 tests passing; CI builds the tools, the guest apps and every probe
     suite.
   - **PowerPC FPU prototype** (`docs/design/ppc-fpu.md`): patch for QEMU
     10.2.4 with inline host-FP TCG ops, lazy FPSCR, translate-time
@@ -249,6 +250,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] YAML suite → C generator with table-driven `each:` cases (`encoreos probe gen`); diff tool with crash detection (`encoreos probe diff`) (2026-12-17)
 - [x] First suites: fixmath (124 cases), memory (38), qdgeom (55), regions (28, full region data), textutil (47) (2026-12-17)
 - [x] Baselines committed: `probe/baselines/9.2.2-emac/` (2026-12-17)
+- [x] Probe runtime flushes the Results volume at each case start, so a hang still shows which case it was in (runs ~1.5 s per 100 cases slower) (2026-12-17)
 - [ ] Suites still to write: Resource Manager, File Manager / Desktop DB, Appearance drawing (pixel hashes), Window/Menu/Control state
 - [x] **Gate:** 292 probe cases, identical across two separate boots, 41 s per run (2026-12-17)
 
@@ -371,7 +373,8 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] Upstream fixes to offer: BAT old-range flush uses the new size mask; range flush clears the jump cache page by page past the 64-page break-even
 - [x] CPU: skip the SMC slow path for writes outside a page's code range (CFM data next to code; ~8×) (2026-12-17)
 - [x] CPU: per-page icbi mode for pages shared by code and data (macrt 0007): Launcher-launched cpubench xfrag 4.8→59, toolbox 2.0→25, recurse 86→140 M/s; 467/467 probes (2026-12-17)
-- [ ] Probe: code rewritten in a data-heavy page with and without `icbi` (oracle vs macrt), plus a long 68k-emulator/CFM soak, to confirm icbi mode
+- [x] `codemod` probe suite (12 cases): run-time code with dcbst/sync/icbi/isync next to heavily written data; matches the oracle on macrt with icbi mode on and off (pages verified to enter icbi mode and icbi to invalidate) (2026-12-17)
+- [ ] Long 68k-emulator/CFM soak with icbi mode (many apps launched and quit)
 - [ ] CPU: cheaper PowerPC time base (host clock reads ~5%)
 - [ ] CPU: Toolbox call cost (Mixed Mode / 68k emulator; `TickCount` barely improved)
 - [ ] MP Services probe suite, run with 1 and N CPUs (`docs/design/multicore.md`)
