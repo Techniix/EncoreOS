@@ -1,3 +1,92 @@
+diff --git a/accel/tcg/cpu-exec.c b/accel/tcg/cpu-exec.c
+index ad94f96..cfbc764 100644
+--- a/accel/tcg/cpu-exec.c
++++ b/accel/tcg/cpu-exec.c
+@@ -43,6 +43,8 @@
+ #include "tcg-accel-ops.h"
+ #include "tb-jmp-cache.h"
+ #include "tb-hash.h"
++#include "tcg/tcg-op-common.h"
++#include "exec/translator.h"
+ #include "tb-context.h"
+ #include "tb-internal.h"
+ #include "internal-common.h"
+@@ -1085,3 +1087,75 @@ void tcg_exec_unrealizefn(CPUState *cpu)
+     tlb_destroy(cpu);
+     g_free_rcu(cpu->tb_jmp_cache, rcu);
+ }
++
++void translator_lookup_inline_and_goto_ptr(DisasContextBase *db,
++                                           TCGv_i64 pc, TCGv_i32 flags)
++{
++    TCGLabel *miss;
++    TCGv_ptr jc, e, tb;
++    TCGv_i64 h, t;
++    TCGv_i32 v, w;
++    const intptr_t cpu_off = -(intptr_t)sizeof(CPUState);
++
++    if (tb_cflags(db->tb) & (CF_USE_ICOUNT | CF_NO_GOTO_PTR)) {
++        tcg_gen_lookup_and_goto_ptr();
++        return;
++    }
++
++    miss = gen_new_label();
++    jc = tcg_temp_new_ptr();
++    e = tcg_temp_new_ptr();
++    tb = tcg_temp_new_ptr();
++    h = tcg_temp_new_i64();
++    t = tcg_temp_new_i64();
++    v = tcg_temp_new_i32();
++    w = tcg_temp_new_i32();
++
++    /* not while gdb single-steps (tb_lookup's callers handle that) */
++    tcg_gen_ld_i32(v, tcg_env, cpu_off + offsetof(CPUState, singlestep_enabled));
++    tcg_gen_brcondi_i32(TCG_COND_NE, v, 0, miss);
++
++    /* h = tb_jmp_cache_hash_func(pc) */
++#ifdef CONFIG_SOFTMMU
++    {
++        int sh = TARGET_PAGE_BITS - TB_JMP_PAGE_BITS;
++        tcg_gen_shri_i64(t, pc, sh);
++        tcg_gen_xor_i64(t, t, pc);              /* tmp */
++        tcg_gen_shri_i64(h, t, sh);
++        tcg_gen_andi_i64(h, h, TB_JMP_PAGE_MASK);
++        tcg_gen_andi_i64(t, t, TB_JMP_ADDR_MASK);
++        tcg_gen_or_i64(h, h, t);
++    }
++#else
++    tcg_gen_shri_i64(t, pc, TB_JMP_CACHE_BITS);
++    tcg_gen_xor_i64(h, t, pc);
++    tcg_gen_andi_i64(h, h, TB_JMP_CACHE_SIZE - 1);
++#endif
++    QEMU_BUILD_BUG_ON(sizeof(((CPUJumpCache *)0)->array[0]) != 16);
++    tcg_gen_shli_i64(h, h, 4);
++
++    tcg_gen_ld_ptr(jc, tcg_env, cpu_off + offsetof(CPUState, tb_jmp_cache));
++    tcg_gen_trunc_i64_ptr(e, h);
++    tcg_gen_add_ptr(e, e, jc);
++
++    /* entry: tb != NULL && entry.pc == pc */
++    tcg_gen_ld_ptr(tb, e, offsetof(CPUJumpCache, array[0].tb));
++    tcg_gen_brcondi_ptr(TCG_COND_EQ, tb, 0, miss);
++    tcg_gen_ld_i64(t, e, offsetof(CPUJumpCache, array[0].pc));
++    tcg_gen_brcond_i64(TCG_COND_NE, t, pc, miss);
++
++    /* tb: flags, cs_base == 0, cflags == cpu->tcg_cflags */
++    tcg_gen_ld_i32(v, tb, offsetof(TranslationBlock, flags));
++    tcg_gen_brcond_i32(TCG_COND_NE, v, flags, miss);
++    tcg_gen_ld_i64(t, tb, offsetof(TranslationBlock, cs_base));
++    tcg_gen_brcondi_i64(TCG_COND_NE, t, 0, miss);
++    tcg_gen_ld_i32(v, tb, offsetof(TranslationBlock, cflags));
++    tcg_gen_ld_i32(w, tcg_env, cpu_off + offsetof(CPUState, tcg_cflags));
++    tcg_gen_brcond_i32(TCG_COND_NE, v, w, miss);
++
++    tcg_gen_ld_ptr(e, tb, offsetof(TranslationBlock, tc.ptr));
++    tcg_gen_goto_ptr(e);
++
++    gen_set_label(miss);
++    tcg_gen_lookup_and_goto_ptr();
++}
 diff --git a/host/include/i386/host/cpuinfo.h b/host/include/i386/host/cpuinfo.h
 index 93d029d..7e16c2e 100644
 --- a/host/include/i386/host/cpuinfo.h
@@ -10,11 +99,42 @@ index 93d029d..7e16c2e 100644
  
  /* Initialized with a constructor. */
  extern unsigned cpuinfo;
+diff --git a/include/exec/translator.h b/include/exec/translator.h
+index 3c32655..3dde954 100644
+--- a/include/exec/translator.h
++++ b/include/exec/translator.h
+@@ -159,6 +159,17 @@ void translator_loop(CPUState *cpu, TranslationBlock *tb, int *max_insns,
+  */
+ bool translator_use_goto_tb(DisasContextBase *db, vaddr dest);
+ 
++/*
++ * EncoreOS: like tcg_gen_lookup_and_goto_ptr(), but first probes the vCPU's
++ * jump cache inline in the generated code (same hash and same checks as
++ * tb_lookup(): pc, flags, cs_base == 0, cflags, no single-step) and jumps
++ * straight to the cached translation on a hit. Misses take the usual helper
++ * path. For targets whose TB state is (pc, flags, cs_base = 0).
++ */
++void translator_lookup_inline_and_goto_ptr(DisasContextBase *db,
++                                           struct TCGv_i64_d *pc,
++                                           struct TCGv_i32_d *flags);
++
+ /**
+  * translator_io_start
+  * @db: Disassembly context
 diff --git a/include/tcg/tcg-op-common.h b/include/tcg/tcg-op-common.h
-index f752ef4..e7d3bc6 100644
+index f752ef4..87aa6a6 100644
 --- a/include/tcg/tcg-op-common.h
 +++ b/include/tcg/tcg-op-common.h
-@@ -211,6 +211,14 @@ void tcg_gen_clzi_i64(TCGv_i64 ret, TCGv_i64 arg1, uint64_t arg2);
+@@ -74,6 +74,8 @@ void tcg_gen_goto_tb(unsigned idx);
+  * this op is equivalent to calling tcg_gen_exit_tb() with 0 as the argument.
+  */
+ void tcg_gen_lookup_and_goto_ptr(void);
++/* EncoreOS: goto_ptr to a code pointer the caller looked up itself. */
++void tcg_gen_goto_ptr(TCGv_ptr ptr);
+ 
+ void tcg_gen_plugin_cb(unsigned from);
+ void tcg_gen_plugin_mem_cb(TCGv_i64 addr, unsigned meminfo);
+@@ -211,6 +213,14 @@ void tcg_gen_clzi_i64(TCGv_i64 ret, TCGv_i64 arg1, uint64_t arg2);
  void tcg_gen_ctzi_i64(TCGv_i64 ret, TCGv_i64 arg1, uint64_t arg2);
  void tcg_gen_clrsb_i64(TCGv_i64 ret, TCGv_i64 arg);
  void tcg_gen_ctpop_i64(TCGv_i64 a1, TCGv_i64 a2);
@@ -1043,11 +1163,59 @@ index 49cfdc6..37cf444 100644
      int i;
  
      env->spr[SPR_LR] = env->lr;
+diff --git a/target/ppc/mmu_helper.c b/target/ppc/mmu_helper.c
+index ac60705..6f15749 100644
+--- a/target/ppc/mmu_helper.c
++++ b/target/ppc/mmu_helper.c
+@@ -154,8 +154,14 @@ static inline void do_invalidate_BAT(CPUPPCState *env, target_ulong BATu,
+ 
+     base = BATu & ~0x0001FFFF;
+     end = base + mask + 0x00020000;
+-    if (((end - base) >> TARGET_PAGE_BITS) > 1024) {
+-        /* Flushing 1024 4K pages is slower than a complete flush */
++    /*
++     * EncoreOS: Mac OS 9 rewrites BATs often (boot, idle, context
++     * switches). Flushing up to 1024 4K pages one by one was ~20% of host
++     * CPU time under OS 9 (perf); a complete flush is one reset per MMU
++     * index. Above 16 pages the complete flush wins (measured as host CPU
++     * time for the same guest session).
++     */
++    if (((end - base) >> TARGET_PAGE_BITS) > 16) {
+         qemu_log_mask(CPU_LOG_MMU, "Flush all BATs\n");
+         tlb_flush(cs);
+         qemu_log_mask(CPU_LOG_MMU, "Flush done\n");
 diff --git a/target/ppc/translate.c b/target/ppc/translate.c
-index 17e6d07..6f3b6bd 100644
+index 17e6d07..c2ff09d 100644
 --- a/target/ppc/translate.c
 +++ b/target/ppc/translate.c
-@@ -5585,8 +5585,17 @@ static inline void get_fpr(TCGv_i64 dst, int regno)
+@@ -3650,6 +3650,17 @@ static inline bool use_goto_tb(DisasContext *ctx, target_ulong dest)
+     return translator_use_goto_tb(&ctx->base, dest);
+ }
+ 
++/* EncoreOS: indirect branch target lookup with the jump cache probed inline */
++static void gen_enc_lookup_and_goto_ptr(DisasContext *ctx)
++{
++    TCGv_i64 pc = tcg_temp_new_i64();
++    TCGv_i32 flags = tcg_temp_new_i32();
++
++    tcg_gen_extu_tl_i64(pc, cpu_nip);
++    tcg_gen_ld_i32(flags, tcg_env, offsetof(CPUPPCState, hflags));
++    translator_lookup_inline_and_goto_ptr(&ctx->base, pc, flags);
++}
++
+ static void gen_lookup_and_goto_ptr(DisasContext *ctx)
+ {
+     if (unlikely(ctx->singlestep_enabled)) {
+@@ -3663,7 +3674,7 @@ static void gen_lookup_and_goto_ptr(DisasContext *ctx)
+             pmu_count_insns(ctx);
+         }
+ 
+-        tcg_gen_lookup_and_goto_ptr();
++        gen_enc_lookup_and_goto_ptr(ctx);
+     }
+ }
+ 
+@@ -5585,8 +5596,17 @@ static inline void get_fpr(TCGv_i64 dst, int regno)
      tcg_gen_ld_i64(dst, tcg_env, fpr_offset(regno));
  }
  
@@ -1065,7 +1233,7 @@ index 17e6d07..6f3b6bd 100644
      tcg_gen_st_i64(src, tcg_env, fpr_offset(regno));
      /*
       * Before PowerISA v3.1 the result of doubleword 1 of the VSR
-@@ -6523,6 +6532,8 @@ static void ppc_tr_init_disas_context(DisasContextBase *dcbase, CPUState *cs)
+@@ -6523,6 +6543,8 @@ static void ppc_tr_init_disas_context(DisasContextBase *dcbase, CPUState *cs)
      CPUPPCState *env = cpu_env(cs);
      uint32_t hflags = ctx->base.tb->flags;
  
@@ -1074,6 +1242,15 @@ index 17e6d07..6f3b6bd 100644
      ctx->spr_cb = env->spr_cb;
      ctx->pr = (hflags >> HFLAGS_PR) & 1;
      ctx->mem_idx = (hflags >> HFLAGS_DMMU_IDX) & 7;
+@@ -6689,7 +6711,7 @@ static void ppc_tr_tb_stop(DisasContextBase *dcbase, CPUState *cs)
+             pmu_count_insns(ctx);
+         }
+ 
+-        tcg_gen_lookup_and_goto_ptr();
++        gen_enc_lookup_and_goto_ptr(ctx);
+         break;
+ 
+     case DISAS_EXIT_UPDATE:
 diff --git a/target/ppc/translate/fp-impl.c.inc b/target/ppc/translate/fp-impl.c.inc
 index 464fb1d..18d03fd 100644
 --- a/target/ppc/translate/fp-impl.c.inc
@@ -1754,10 +1931,25 @@ index ee27266..43bd9ae 100644
                       TCGReg a0, TCGReg a1, TCGReg a2)
  {
 diff --git a/tcg/tcg-op.c b/tcg/tcg-op.c
-index ab7b409..4eff040 100644
+index ab7b409..dcb891c 100644
 --- a/tcg/tcg-op.c
 +++ b/tcg/tcg-op.c
-@@ -3260,3 +3260,41 @@ void tcg_gen_lookup_and_goto_ptr(void)
+@@ -3245,6 +3245,14 @@ void tcg_gen_goto_tb(unsigned idx)
+     tcg_gen_op1i(INDEX_op_goto_tb, 0, idx);
+ }
+ 
++/* EncoreOS: jump to a host code pointer found by an inline lookup. */
++void tcg_gen_goto_ptr(TCGv_ptr ptr)
++{
++    tcg_debug_assert(!(tcg_ctx->gen_tb->cflags & CF_NO_GOTO_PTR));
++    plugin_gen_disable_mem_helpers();
++    tcg_gen_op1i(INDEX_op_goto_ptr, TCG_TYPE_PTR, tcgv_ptr_arg(ptr));
++}
++
+ void tcg_gen_lookup_and_goto_ptr(void)
+ {
+     TCGv_ptr ptr;
+@@ -3260,3 +3268,41 @@ void tcg_gen_lookup_and_goto_ptr(void)
      tcg_gen_op1i(INDEX_op_goto_ptr, TCG_TYPE_PTR, tcgv_ptr_arg(ptr));
      tcg_temp_free_ptr(ptr);
  }

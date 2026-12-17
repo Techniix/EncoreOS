@@ -37,6 +37,9 @@ jobs:
           cmake -S probe/fpbench -B build/fpbench \
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           cmake --build build/fpbench
+          cmake -S probe/cpubench -B build/cpubench \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake --build build/cpubench
       - uses: actions/upload-artifact@v4
         with:
           name: guest-apps
@@ -44,3 +47,4 @@ jobs:
             build/hello-*/EncoreOSHello.bin
             build/probe/probe_*.bin
             build/fpbench/EncoreOSFPBench.bin
+            build/cpubench/EncoreOSCPUBench.bin

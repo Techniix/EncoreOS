@@ -58,6 +58,10 @@ part of the work.
     the new MathLib suite); FPSCR[FR] now correct.
   - `encoreos fpcensus`, the `fpcount` plugin and `probe/fpbench` (FP
     benchmark as a Mac OS 9 app) measure static, executed and in-OS FP.
+  - **Indirect branches 3–4× faster** (inline jump-cache probe; calls,
+    TVector calls, cross-fragment calls and jump tables measured with
+    `probe/cpubench` inside Mac OS 9). BAT invalidation change: ~20% less
+    host CPU for the same OS 9 session.
 - **M0, M1 and the M2 gate are done.**
 - **Reference test disc:** Mac OS 9.2.2 eMac Install CD (WinWorld). It
   verifies clean. The local copy lives outside the repo.
@@ -70,9 +74,10 @@ part of the work.
 - **Damaged disc on record:** the 9.2.2 PowerBook G4 CD (WinWorld). Its
   ROM is all zeros; `verify` rejects it.
 - **Next:**
-  - General CPU speed under OS 9 (FP no longer dominates): return-address
-    prediction and CFM glue fusion for indirect branches (22–27% of host
-    time), cheaper time base reads. See `docs/design/translation-roadmap.md`.
+  - General CPU: jump-cache misses, cheaper time base, return prediction,
+    Toolbox/Mixed Mode call cost. See `docs/design/translation-roadmap.md`.
+  - Multicore: MP Services probe suite (1 vs N CPUs); macrt target choice
+    for MTTCG at the M3 fork. See `docs/design/multicore.md`.
   - Port `fpdiff` to a Retro68 probe for real-hardware golden data.
   - More probe suites: Resource Manager, File Manager / Desktop DB,
     Appearance drawing (pixels).
@@ -163,6 +168,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | AltiVec float and vperm on host SSE/FMA/SSSE3 inside the helpers, lane-checked | AltiVec FP sets no status bits, so only per-lane result equality matters; bit-exact in Java and non-Java mode |
 | 2026-12-17 | Rule 7: speed changes need differential parity and a measured gain; TCG remains fallback | Agreed with the project owner after reviewing an outside proposal; the BAT-flush experiment was reverted under it |
 | 2026-12-17 | Future AOT/tier-1 compiler runs as a separate program writing per-user caches | Crash isolation, ahead-of-time warming, and translated Apple code stays local (clean-room) |
+| 2026-12-17 | Multicore: guest SMP via Apple's own nanokernel (vCPUs on host threads), not a host re-implementation of MPLibrary; blue-task code stays single-CPU | MP tasks run guest code and the system uses kernel-level MP calls; only guest CPUs can run them faithfully. See docs/design/multicore.md |
+| 2026-12-17 | Host CPU time counts as a measured gain under rule 7 | Work done while Mac OS 9 idles doesn't change wall-clock time but costs power and heat |
 | 2026-12-17 | Commit oracle probe results as baselines | They are behaviour, not code; native overlays (M8) can be checked against them in CI without Apple software |
 
 ## Milestones and checklist
@@ -304,9 +311,14 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] FPU: one FPSCR fast-state check per block instead of per instruction
 - [ ] FPU: slow-path helpers return results instead of writing FRT (flag F1; needed before FPRs live in host registers)
 - [ ] AltiVec: remaining helpers (vmsum*, vsum*, saturating ops, vrefp/vrsqrtefp, vctsxs/vctuxs)
-- [ ] CPU: return-address prediction for `blr` and CFM glue (`bctr`) recognition (indirect branches are 22–27% of host time under OS 9)
-- [ ] CPU: cheaper PowerPC time base (host clock reads 4–6%)
-- [ ] CPU: BAT invalidation full-flush threshold (removes ~19% of host time in boot/idle; reverted until a workload shows a wall-clock gain)
+- [x] CPU: inline jump-cache probe for indirect branches (3–4× on calls/returns/jump tables; `probe/cpubench`) (2026-12-17)
+- [x] CPU: BAT invalidation full-flush above 16 pages (~20% less host CPU per OS 9 session) (2026-12-17)
+- [ ] CPU: return-address prediction for `blr` and CFM glue (`bctr`) recognition
+- [ ] CPU: reduce jump-cache misses (`qht` lookups ~8% of host time)
+- [ ] CPU: cheaper PowerPC time base (host clock reads ~5%)
+- [ ] CPU: Toolbox call cost (Mixed Mode / 68k emulator; `TickCount` barely improved)
+- [ ] MP Services probe suite, run with 1 and N CPUs (`docs/design/multicore.md`)
+- [ ] M3: choose qemu-system-ppc64 (MTTCG) or validate MTTCG for the 32-bit target; `paravirt` CPU start/time-base sync for N CPUs
 - [ ] Tier-1/AOT (PEF fragments, hot regions) per `docs/design/translation-roadmap.md`, with a lockstep TCG comparison mode first
 - [ ] FPU: fix upstream fidelity bugs in the slow path: FX set without a 0→1 transition; compares clearing FI
 - [ ] FPU: `fpdiff` as a Retro68 probe; golden runs on real G3 (750), G4 (7400, 7450) for fres/frsqrte estimates, fctiw high word, fmuls frC precision

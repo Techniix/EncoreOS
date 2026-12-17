@@ -33,6 +33,40 @@ patched runtime, after the FPU work:
 FP arithmetic no longer shows up. That ordering drives the priorities
 below.
 
+### Done since (2026-12-17)
+
+* **Inline jump-cache probe for indirect branches.** `blr`, `bctr` and
+  every other computed branch used to leave the generated code for
+  `helper_lookup_tb_ptr`. That meant two out-of-line calls to rebuild the
+  CPU state, a hash probe, and the jump back. The translator now emits the
+  same probe inline: hash the PC, compare the cached entry's PC, flags,
+  `cs_base` and `cflags`, check for single-step, then `goto_ptr` straight
+  to the translation. It falls back to the helper on a miss or in icount
+  mode. Generic code (`translator_lookup_inline_and_goto_ptr`), used by
+  target/ppc. Measured with `research/ppc-cpu/cpubench.c`:
+
+  | kernel | user mode, best of 7 | inside Mac OS 9.2.2 |
+  |---|---|---|
+  | direct call/return | 72 → 272 M/s (3.8×) | 40–71 → 254–299 |
+  | function pointer (TVector) | 40 → 171 (4.3×) | 35 → 94–103 |
+  | cross-fragment (MathLib) | 31 → 130 (4.2×) | 19–20 → 47–62 |
+  | jump table (switch) | 36 → 140 (3.8×) | 25–36 → 108–113 |
+  | recursion | 97 → 185 (1.9×) | 79–91 → 132–144 |
+
+  `helper_lookup_tb_ptr` fell from 22–27% to under 3% of host time.
+  Identical checksums; all 467 probe cases match. An earlier attempt
+  (reading the lookup state as scalars to avoid a suspected
+  store-forwarding stall) measured within noise and was reverted.
+* **BAT invalidation threshold 1024 → 16 pages.** Wall-clock time didn't
+  move because the cost is in boot and idle, but the same 40 s Mac OS 9
+  session now uses about 20% less host CPU (31.1–31.3 s → 24.2–25.9 s):
+  less heat and battery. Kept under rule 7 on that measurement.
+
+Next general-CPU items: the remaining jump-cache misses (`qht` lookups,
+~8%), cheaper time-base reads (~5%), return-address prediction (avoids
+even the inline probe for `blr`), and Toolbox calls (`TickCount` gained
+little; Mixed Mode switches into Apple's 68k emulator are the suspect).
+
 ## The six suggestions
 
 ### 1. Adaptive, profile-guided JIT (hot functions, loops, multi-block paths)
@@ -102,8 +136,9 @@ tractable.**
 
 **Verdict: yes, targeted at measured hot sequences.**
 
-* Highest value, matching the profile: the **CFM cross-fragment call
-  glue** (`lwz r0,0(r12); stw r2,20(r1); mtctr r0; lwz r2,4(r12); bctr`)
+* Done first, in its general form: an inline jump-cache probe for every
+  indirect branch (above). Next, matching the profile: the **CFM
+  cross-fragment call glue** (`lwz r0,0(r12); stw r2,20(r1); mtctr r0; lwz r2,4(r12); bctr`)
   and **returns** (`blr`). Recognizing the glue, and predicting returns
   with a shadow return-address stack checked inline, attacks the 22–27%
   indirect-branch cost directly. This is the next general-CPU item.
