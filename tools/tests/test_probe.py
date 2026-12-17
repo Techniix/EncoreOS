@@ -88,7 +88,9 @@ def test_diff_match_mismatch_and_crash(tmp_path):
 def test_baselines_are_complete_and_self_consistent():
     base = REPO / "probe" / "baselines" / "9.2.2-emac"
     files = sorted(base.glob("probe-*.jsonl"))
-    assert len(files) == 5
+    suites = {f.stem for f in (REPO / "probe" / "suites").glob("*.yaml")}
+    # every suite has a baseline, and every baseline belongs to a suite
+    assert {f.stem.removeprefix("probe-") for f in files} == suites
     for f in files:
         run = pdiff.load_run(f)
         assert run.crashed_in is None

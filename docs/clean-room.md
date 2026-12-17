@@ -15,6 +15,10 @@ apply to every contributor, human or tool.
   anything, including as a reference.
 - Paste disassembly, decompiler output or byte sequences from Apple code
   into source files, specs, commit messages or tickets.
+- Ship or upload translated Apple code. Any future ahead-of-time or
+  cached translation of the user's Mac OS code (see
+  `docs/design/translation-roadmap.md`) is derived from their disc and
+  stays on their machine, like the ROM.
 
 ## Allowed
 

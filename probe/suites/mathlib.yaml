@@ -1,0 +1,208 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Apple MathLib (the shared library in the user's System Folder), called
+# through Retro68's MathLib import library. Every result is recorded as
+# raw IEEE bits, so a run is a bit-exact fingerprint of MathLib executing
+# on the CPU underneath: real hardware, upstream QEMU or the EncoreOS
+# runtime. MathLib saves and restores FPSCR around its work, so this also
+# exercises lazy FPSCR handling in an emulator.
+# Reference: Inside Macintosh: PowerPC Numerics.
+suite: mathlib
+doc: Apple MathLib transcendental, power, rounding and environment functions, bit-exact.
+includes: []
+prelude: |
+  /* MathLib exports (PowerPC Numerics); declared here so no compiler
+     builtin or static libm can stand in for Apple's library. */
+  extern double sin(double), cos(double), tan(double), atan(double);
+  extern double exp(double), log(double), log10(double), sqrt(double);
+  extern double sinh(double), expm1(double), log1p(double);
+  extern double pow(double, double), atan2(double, double);
+  extern double hypot(double, double), fmod(double, double);
+  extern double remainder(double, double), nextafterd(double, double);
+  extern double rint(double), compound(double, double);
+  extern double annuity(double, double);
+  extern int fesetround(int), fegetround(void);
+  extern int feclearexcept(int), fetestexcept(int);
+
+  static void pr_d(const char *k, double x)
+  {
+      volatile double v = x;
+      PR_HEX(k, (const void *)&v, 8);
+  }
+  static double vd(double x)
+  {
+      volatile double v = x;
+      return v;
+  }
+  #define FE_ALL 0x3E000000L
+cases:
+  - id: sin
+    doc: sin over ordinary, tiny, huge and signed-zero arguments.
+    each: &unary_args
+      - ["0.5"]
+      - ["1.0"]
+      - ["-2.25"]
+      - ["3.141592653589793"]
+      - ["1e-300"]
+      - ["1e300"]
+      - ["-0.0"]
+      - ["100.5"]
+      - ["1e-5"]
+      - ["7.0e2"]
+    body: |
+      pr_d("r", sin(vd($1)));
+
+  - id: cos
+    doc: cos, same arguments as sin.
+    each: *unary_args
+    body: |
+      pr_d("r", cos(vd($1)));
+
+  - id: tan
+    doc: tan, same arguments.
+    each: *unary_args
+    body: |
+      pr_d("r", tan(vd($1)));
+
+  - id: atan
+    doc: atan, same arguments.
+    each: *unary_args
+    body: |
+      pr_d("r", atan(vd($1)));
+
+  - id: exp
+    doc: exp including overflow (1e300, 700) and underflow-side arguments.
+    each: *unary_args
+    body: |
+      pr_d("r", exp(vd($1)));
+
+  - id: log
+    doc: log including -0, negatives (NaN) and tiny arguments.
+    each: *unary_args
+    body: |
+      pr_d("r", log(vd($1)));
+
+  - id: log10
+    doc: log10, same arguments.
+    each: *unary_args
+    body: |
+      pr_d("r", log10(vd($1)));
+
+  - id: sqrt
+    doc: sqrt (software on the G4, which has no fsqrt).
+    each: *unary_args
+    body: |
+      pr_d("r", sqrt(vd($1)));
+
+  - id: sinh
+    doc: sinh, same arguments.
+    each: *unary_args
+    body: |
+      pr_d("r", sinh(vd($1)));
+
+  - id: expm1
+    doc: expm1, same arguments.
+    each: *unary_args
+    body: |
+      pr_d("r", expm1(vd($1)));
+
+  - id: log1p
+    doc: log1p, same arguments.
+    each: *unary_args
+    body: |
+      pr_d("r", log1p(vd($1)));
+
+  - id: pow
+    doc: pow over integer, fractional, negative and overflowing cases.
+    each: &binary_args
+      - ["2.0", "0.5"]
+      - ["10.0", "-3.0"]
+      - ["-8.0", "3.0"]
+      - ["-8.0", "0.333"]
+      - ["1.0000001", "1e9"]
+      - ["0.0", "-1.0"]
+      - ["1e-10", "35.0"]
+      - ["3.7", "2.9"]
+    body: |
+      pr_d("r", pow(vd($1), vd($2)));
+
+  - id: atan2
+    doc: atan2 over the four quadrants and zeros.
+    each: *binary_args
+    body: |
+      pr_d("r", atan2(vd($1), vd($2)));
+
+  - id: hypot
+    doc: hypot, same pairs.
+    each: *binary_args
+    body: |
+      pr_d("r", hypot(vd($1), vd($2)));
+
+  - id: fmod
+    doc: fmod, same pairs.
+    each: *binary_args
+    body: |
+      pr_d("r", fmod(vd($1), vd($2)));
+
+  - id: remainder
+    doc: remainder, same pairs.
+    each: *binary_args
+    body: |
+      pr_d("r", remainder(vd($1), vd($2)));
+
+  - id: nextafterd
+    doc: nextafterd steps one ulp toward the second argument.
+    each: *binary_args
+    body: |
+      pr_d("r", nextafterd(vd($1), vd($2)));
+
+  - id: compound
+    doc: compound interest (1 + rate) ^ periods, a MathLib financial routine.
+    each:
+      - ["0.05", "10.0"]
+      - ["0.0001", "3650.0"]
+      - ["-0.5", "3.0"]
+      - ["0.0", "5.0"]
+    body: |
+      pr_d("r", compound(vd($1), vd($2)));
+
+  - id: annuity
+    doc: annuity factor, a MathLib financial routine.
+    each:
+      - ["0.05", "10.0"]
+      - ["0.0001", "3650.0"]
+      - ["0.0", "5.0"]
+    body: |
+      pr_d("r", annuity(vd($1), vd($2)));
+
+  - id: rounding
+    doc: rint and 1/3 under each rounding mode set with fesetround.
+    each:
+      - ["0"]
+      - ["1"]
+      - ["2"]
+      - ["3"]
+    body: |
+      int old = fegetround();
+      fesetround($1);
+      PR_INT("mode", fegetround());
+      pr_d("third", vd(1.0) / vd(3.0));
+      pr_d("rint25", rint(vd(2.5)));
+      pr_d("rintm35", rint(vd(-3.5)));
+      fesetround(old);
+
+  - id: flags
+    doc: Exception flags raised by divide-by-zero, overflow, underflow, invalid and inexact.
+    each:
+      - ["vd(1.0) / vd(0.0)"]
+      - ["vd(1e300) * vd(1e300)"]
+      - ["vd(1e-300) * vd(1e-300)"]
+      - ["vd(0.0) / vd(0.0)"]
+      - ["vd(1.0) / vd(3.0)"]
+      - ["vd(1.0) + vd(1.0)"]
+    body: |
+      double r;
+      feclearexcept(FE_ALL);
+      r = $1;
+      pr_d("r", r);
+      PR_UINT("raised", (unsigned long)fetestexcept(FE_ALL));

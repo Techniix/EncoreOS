@@ -10,6 +10,7 @@ through writing its catalog, so a failed read just means "not yet".
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -20,7 +21,8 @@ from pathlib import Path
 
 from ..disk import open_image
 
-QEMU = "qemu-system-ppc"
+# ENCOREOS_QEMU selects another build, e.g. a patched macrt/QEMU tree.
+QEMU = os.environ.get("ENCOREOS_QEMU", "qemu-system-ppc")
 
 
 @dataclass

@@ -32,9 +32,15 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           cmake --build build/probe -j2
           ls build/probe/probe_*.bin
+      - name: Build the Mac OS 9 FP benchmark
+        run: |
+          cmake -S probe/fpbench -B build/fpbench \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake --build build/fpbench
       - uses: actions/upload-artifact@v4
         with:
           name: guest-apps
           path: |
             build/hello-*/EncoreOSHello.bin
             build/probe/probe_*.bin
+            build/fpbench/EncoreOSFPBench.bin

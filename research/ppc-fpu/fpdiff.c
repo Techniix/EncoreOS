@@ -158,6 +158,57 @@ static double op_fadd_rc(double a, double b, double c)
     return (du){ .u = r.u ^ ((uint64_t)(cr & 0x0F000000) << 8) }.d;
 }
 
+/* lfs of an arbitrary 32-bit pattern (all classes, incl. sNaN and
+ * denormals): the single->double conversion must be bit-exact. */
+static double op_lfs(double a, double b, double c)
+{
+    du in, r;
+    volatile uint32_t mem;
+    (void)c;
+    in.d = a;
+    mem = (uint32_t)(in.u ^ (in.u >> 32));
+    if ((in.u & 3) == 0) {
+        du bb;
+        bb.d = b;
+        mem = (uint32_t)(bb.u >> 32);   /* a float-looking pattern */
+    }
+    __asm__ volatile("lfs %0,0(%1)" : "=f"(r.d) : "b"(&mem) : "memory");
+    return r.d;
+}
+
+/* stfs of an arbitrary double: double->single store conversion. */
+static double op_stfs(double a, double b, double c)
+{
+    volatile uint32_t mem = 0;
+    du r;
+    (void)b; (void)c;
+    __asm__ volatile("stfs %1,0(%0)" :: "b"(&mem), "f"(a) : "memory");
+    r.u = mem;
+    return r.d;
+}
+
+/* lfs straight into single-precision arithmetic in the same block: the
+ * path where an implementation may know statically that operands are
+ * singles. Arbitrary 32-bit patterns, so NaNs, infinities and denormals
+ * are covered too. */
+static double op_lfs_chain(double a, double b, double c)
+{
+    du ua, ub, uc, r;
+    volatile uint32_t m[3];
+    ua.d = a; ub.d = b; uc.d = c;
+    m[0] = (uint32_t)(ua.u >> 32) ^ (uint32_t)ua.u;
+    m[1] = (uint32_t)(ub.u >> 32);
+    m[2] = (uint32_t)(uc.u >> 32);
+    __asm__ volatile(
+        "lfs 1,0(%1)\n\tlfs 2,4(%1)\n\tlfs 3,8(%1)\n\t"
+        "fmadds 4,1,2,3\n\tfmuls 5,4,1\n\tfadds 6,5,2\n\t"
+        "fnmsubs 7,6,3,4\n\tfdivs 8,7,2\n\tfsubs 9,8,1\n\t"
+        "fmr %0,9"
+        : "=f"(r.d) : "b"(m) : "fr1", "fr2", "fr3", "fr4", "fr5", "fr6", "fr7",
+          "fr8", "fr9", "memory");
+    return r.d;
+}
+
 struct opdef {
     const char *name;
     double (*fn)(double, double, double);
@@ -172,6 +223,7 @@ static const struct opdef ops[] = {
     { "fctiwz", op_fctiwz }, { "fres", op_fres }, { "frsqrte", op_frsqrte },
     { "fneg", op_fneg }, { "fabs", op_fabs }, { "fnabs", op_fnabs },
     { "fcmpu", op_fcmpu }, { "fcmpo", op_fcmpo }, { "fadd.", op_fadd_rc },
+    { "lfs", op_lfs }, { "stfs", op_stfs }, { "lfs+sgl", op_lfs_chain },
 };
 #define NOPS (sizeof(ops) / sizeof(ops[0]))
 

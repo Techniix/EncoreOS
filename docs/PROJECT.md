@@ -23,6 +23,11 @@ part of the work.
    below with its status and any follow-up, and re-check that table
    whenever a milestone starts.
 6. Follow the conventions below. They are not optional.
+7. **Speed changes need proof.** QEMU TCG stays the correctness baseline
+   and fallback. An optimization lands only with bit-exact differential
+   parity (`fpdiff`/`vfpdiff` against upstream, probe suites against the
+   real Mac OS 9 oracle) and a measured gain; otherwise it is reverted and
+   logged as a candidate. See `docs/design/translation-roadmap.md`.
 
 ## Current state
 
@@ -44,11 +49,15 @@ part of the work.
     Baselines are in `probe/baselines/9.2.2-emac/`.
   - 57 tests passing; CI builds the tools, the guest apps and every probe
     suite.
-  - **PowerPC FPU prototype** (`docs/design/ppc-fpu.md`): guarded host
-    FPU + lazy FPSCR patch for QEMU 10.2.4. Bit-identical to upstream on
-    448 M checks, FPSCR[FR] now correct, 2.5–5.3× faster on FP kernels.
-    `encoreos fpcensus` and the `fpcount` plugin measure static and
-    executed FP use.
+  - **PowerPC FPU prototype** (`docs/design/ppc-fpu.md`): patch for QEMU
+    10.2.4 with inline host-FP TCG ops, lazy FPSCR, translate-time
+    single-precision proofs, inline lfs/stfs, AltiVec float and vperm on
+    SSE/FMA/SSSE3. Inside real Mac OS 9.2.2: 5–8× faster FP kernels, Apple
+    MathLib 2.4–2.9×, AltiVec float 3×, vperm 2.9×. Bit-identical to
+    upstream (2 M-case scalar and AltiVec runs, all 467 probe cases incl.
+    the new MathLib suite); FPSCR[FR] now correct.
+  - `encoreos fpcensus`, the `fpcount` plugin and `probe/fpbench` (FP
+    benchmark as a Mac OS 9 app) measure static, executed and in-OS FP.
 - **M0, M1 and the M2 gate are done.**
 - **Reference test disc:** Mac OS 9.2.2 eMac Install CD (WinWorld). It
   verifies clean. The local copy lives outside the repo.
@@ -61,9 +70,10 @@ part of the work.
 - **Damaged disc on record:** the 9.2.2 PowerBook G4 CD (WinWorld). Its
   ROM is all zeros; `verify` rejects it.
 - **Next:**
-  - FPU: run the patch in `qemu-system-ppc` against the probe suites and
-    an OS 9 boot; port `fpdiff` to a Retro68 probe for real-hardware golden
-    data.
+  - General CPU speed under OS 9 (FP no longer dominates): return-address
+    prediction and CFM glue fusion for indirect branches (22–27% of host
+    time), cheaper time base reads. See `docs/design/translation-roadmap.md`.
+  - Port `fpdiff` to a Retro68 probe for real-hardware golden data.
   - More probe suites: Resource Manager, File Manager / Desktop DB,
     Appearance drawing (pixels).
   - Booted snapshots (savevm).
@@ -149,6 +159,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | Emulate FPSCR[FR] (upstream never sets it) | Real G3/G4 set it; costs nothing on the fast path; verified against the architectural definition |
 | 2026-12-17 | No host-maths replacement of MathLib/vecLib in the default build | Results must stay Apple's; MathLib already runs at host speed through the fast path |
 | 2026-12-17 | Base `macrt` on QEMU 10.2.4 (current stable) | The FPU work is done against it; the distro's 8.2.2 stays for the oracle only |
+| 2026-12-17 | Host-FP TCG opcodes (fadd/fsub/fmul/fdiv/fma_f64, fround32_f64; x86-64 AVX/FMA3 backend) with inline guarded fast paths in target/ppc | Removes the helper call from the common FP case; other hosts fall back to helpers |
+| 2026-12-17 | AltiVec float and vperm on host SSE/FMA/SSSE3 inside the helpers, lane-checked | AltiVec FP sets no status bits, so only per-lane result equality matters; bit-exact in Java and non-Java mode |
+| 2026-12-17 | Rule 7: speed changes need differential parity and a measured gain; TCG remains fallback | Agreed with the project owner after reviewing an outside proposal; the BAT-flush experiment was reverted under it |
+| 2026-12-17 | Future AOT/tier-1 compiler runs as a separate program writing per-user caches | Crash isolation, ahead-of-time warming, and translated Apple code stays local (clean-room) |
 | 2026-12-17 | Commit oracle probe results as baselines | They are behaviour, not code; native overlays (M8) can be checked against them in CI without Apple software |
 
 ## Milestones and checklist
@@ -281,9 +295,19 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [x] PPC floating point: measure TCG FPU throughput on OS 9 workloads; add hardfloat fast paths (2026-12-17: `docs/design/ppc-fpu.md`; 2.5–5.3×, bit-identical)
 - [x] FP census tools: `encoreos fpcensus` (static), `fpcount` TCG plugin (executed) (2026-12-17)
 - [x] Differential FPU test `fpdiff` (results + FPSCR, lazy chains, FR definition check) (2026-12-17)
-- [ ] FPU: inline TCG fast path (host SSE/FMA ops emitted inline, helper only on guard failure)
+- [x] FPU: inline TCG fast path (host SSE/FMA ops emitted inline, helper only on guard failure) (2026-12-17)
+- [x] FPU: translate-time proof of single-precision operands (per-block FPR mask) (2026-12-17)
+- [x] FPU: inline `lfs`/`stfs` single↔double conversion for normal values (2026-12-17)
+- [x] AltiVec float (vaddfp vsubfp vmaddfp vnmsubfp vmaxfp vminfp) on SSE/FMA; vperm on SSSE3; `vfpdiff` (2026-12-17)
+- [x] MathLib probe suite (175 cases) + `probe/fpbench` Mac OS 9 benchmark app; `ENCOREOS_QEMU` selects the oracle emulator (2026-12-17)
 - [ ] FPU: elide lazy records that a later FP op in the same block overwrites
-- [ ] FPU: inline `lfs`/`stfs` single↔double conversion for normal values
+- [ ] FPU: one FPSCR fast-state check per block instead of per instruction
+- [ ] FPU: slow-path helpers return results instead of writing FRT (flag F1; needed before FPRs live in host registers)
+- [ ] AltiVec: remaining helpers (vmsum*, vsum*, saturating ops, vrefp/vrsqrtefp, vctsxs/vctuxs)
+- [ ] CPU: return-address prediction for `blr` and CFM glue (`bctr`) recognition (indirect branches are 22–27% of host time under OS 9)
+- [ ] CPU: cheaper PowerPC time base (host clock reads 4–6%)
+- [ ] CPU: BAT invalidation full-flush threshold (removes ~19% of host time in boot/idle; reverted until a workload shows a wall-clock gain)
+- [ ] Tier-1/AOT (PEF fragments, hot regions) per `docs/design/translation-roadmap.md`, with a lockstep TCG comparison mode first
 - [ ] FPU: fix upstream fidelity bugs in the slow path: FX set without a 0→1 transition; compares clearing FI
 - [ ] FPU: `fpdiff` as a Retro68 probe; golden runs on real G3 (750), G4 (7400, 7450) for fres/frsqrte estimates, fctiw high word, fmuls frC precision
 - [ ] FPU: check vCPU-thread MXCSR at start-up; fall back to softfloat if not default
@@ -304,6 +328,8 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | QEMU (`mac99`, PPC TCG) | Oracle VM; base of `macrt`; plugin API for `fpcount` | Oracle uses Ubuntu's 8.2.2. FPU work is on 10.2.4 (current stable). Upstream PPC FPU is softfloat-only, ~10% of a 1 GHz G4, and has FR/FX/FI deviations from hardware | `macrt` on 10.2.4; FPU patch prototyped and verified (`docs/design/ppc-fpu.md`); offer the bit-identical part upstream once proven in system mode |
 | Dolphin (GPL-2.0+) | Reference for the PowerPC 750 JIT: FPR allocation, bit-exact lfs/stfs, single/double pitfalls | Read, not linked | Use its conversion algorithms for the inline lfs/stfs work |
 | RPCS3 (GPL-2.0) | Reference for VMX→SSE/AVX (NJ as FTZ/DAZ, accurate NaN) and PPU LLVM AOT with caching | Read, not linked | AltiVec (P4) and PEF ahead-of-time translation |
+| xemu TCG floating-point WIP (2021, unmerged) | Prior art for host-FP TCG opcodes (x87 on SSE2) | Same approach taken for PowerPC in our patch | Offer our opcodes upstream with both front ends as users |
+| LLVM (Apache-2.0 with LLVM exception) | Candidate tier-1/AOT backend | Not used; licence checked: the exception was written for GPLv2 combinations such as QEMU | Decide backend when tier-1 starts |
 | Retro68 (`ghcr.io/autc04/retro68`) | Guest toolchain, classic PPC + Carbon | Current (image built 2026-12-13). Toolchain fully used; LaunchAPPL replaced by Startup Items | Re-check the image digest per milestone |
 | Multiversal | Headers for guest code; audit interface index | Missing OS 8/9 APIs (Appearance) and some driver-level declarations | Contribute missing definitions upstream instead of keeping private patches |
 | classicvirtio (MIT) | Planned virtio guest drivers (9P, input) | Not yet buildable: needs Apple Universal Interfaces declarations | Clean-room compatibility header, then upstream it; evaluate its 9P boot for `macrt` |

@@ -18,4 +18,8 @@ foreach(src ${SUITE_SOURCES})
   get_filename_component(stem ${src} NAME_WE)
   add_application(${stem} ${src} ${CMAKE_CURRENT_SOURCE_DIR}/runtime/probe_rt.c CONSOLE)
   target_include_directories(${stem} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/runtime)
+  if(stem STREQUAL "probe_mathlib")
+    # Apple's MathLib from the System Folder, not a static libm
+    target_link_libraries(${stem} MathLib)
+  endif()
 endforeach()

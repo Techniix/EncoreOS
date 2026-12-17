@@ -24,16 +24,38 @@
 #include <string.h>
 #include <time.h>
 
+#ifdef ENCOREOS_MAC
+/* Mac OS 9 build (Retro68): Microseconds() clock, results also written
+ * to the oracle VM's Results volume. */
+/* InterfaceLib's Microseconds (not declared by Multiversal). */
+typedef struct { unsigned long hi, lo; } EncWide;
+extern void Microseconds(EncWide *);
+static FILE *out_file;
+
+static double now(void)
+{
+    EncWide us;
+    Microseconds(&us);
+    return (us.hi * 4294967296.0 + us.lo) * 1e-6;
+}
+#else
 static double now(void)
 {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return ts.tv_sec + ts.tv_nsec * 1e-9;
 }
+#endif
 
 static void report(const char *name, double ops, double secs, double check)
 {
     printf("%-7s %8.1f Mops/s  (%.3f s)  check=%.17g\n", name, ops / secs / 1e6, secs, check);
+#ifdef ENCOREOS_MAC
+    if (out_file) {
+        fprintf(out_file, "%-7s %8.1f Mops/s  (%.3f s)  check=%.17g\n",
+                name, ops / secs / 1e6, secs, check);
+    }
+#endif
 }
 
 static float verts[4096][4];
@@ -173,13 +195,46 @@ static void bench_copy(int reps)
     report("copy", (double)reps * 8192 * 2, now() - t0, sum);
 }
 
+#ifdef ENCOREOS_MAC
+/* Apple MathLib from the System Folder: the most "real OS 9" FP load. */
+extern double sin(double), cos(double);
+
+static void bench_mathlib(int reps)
+{
+    double t0, sum = 0, x = 0.001;
+    int r;
+    t0 = now();
+    for (r = 0; r < reps; r++) {
+        sum += sin(x) + cos(x);
+        x += 1e-4;
+    }
+    report("mathlib", (double)reps * 2, now() - t0, sum);
+}
+#endif
+
 int main(int argc, char **argv)
 {
+#ifdef ENCOREOS_MAC
+    double scale = 1.0;
+    out_file = fopen("Results:fpbench.out", "w");
+    bench_mathlib(200000);
+#else
     double scale = argc > 1 ? atof(argv[1]) : 1.0;
+#endif
     bench_xform((int)(400 * scale));
     bench_matmul((int)(40 * scale));
     bench_poly((int)(2000000 * scale));
     bench_mixed((int)(5000000 * scale));
     bench_copy((int)(400 * scale));
+#ifdef ENCOREOS_MAC
+    if (out_file) {
+        fclose(out_file);
+        out_file = fopen("Results:fpbench.done", "w");
+        if (out_file) {
+            fputs("done\n", out_file);     /* the oracle ignores empty files */
+            fclose(out_file);
+        }
+    }
+#endif
     return 0;
 }

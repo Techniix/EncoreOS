@@ -1,8 +1,22 @@
 # PowerPC floating point in macrt
 
-Status: prototype working and verified (2026-12-17). It runs as a patch on
-QEMU 10.2.4 and moves into the macrt fork in M3. Patch, tests and tools
-are in `research/ppc-fpu/`.
+Status: prototype working and verified (2026-12-17), in two rounds. It runs
+as a patch on QEMU 10.2.4 and moves into the macrt fork in M3. Patch,
+tests and tools are in `research/ppc-fpu/`.
+
+Inside real Mac OS 9.2.2 (`qemu-system-ppc`, G3 code, Microseconds
+timing, identical checksums), compared with upstream 10.2.4:
+
+| kernel | upstream | EncoreOS | speed-up |
+|---|---|---|---|
+| xform (single-precision transform) | 53 | 405–437 Mops/s | 7.6–8.2× |
+| matmul (double fmadd) | 87 | 455–499 | 5.2–5.7× |
+| poly (MathLib FPSCR pattern) | 59 | 179–217 | 3.0–3.7× |
+| mixed (adds, compares, fctiwz) | 64 | 398–413 | 6.2–6.5× |
+| Apple MathLib sin + cos | 1.4 | 3.4–4.0 M calls/s | 2.4–2.9× |
+
+All 292 M2 probe cases and the new 175-case MathLib suite give identical
+results on upstream and on the patched runtime under real 9.2.2.
 
 ## Goal
 
@@ -143,6 +157,60 @@ Mean of three runs, Mops/s, identical checksums:
 | poly (MathLib FPSCR save/restore pattern) | 65.8 | 166.5 | 2.5× |
 | mixed (adds, compares, fctiwz) | 85.3 | 341.6 | 4.0× |
 
+### 4. Round two (done)
+
+* **Host FP ops in TCG.** New TCG opcodes `fadd/fsub/fmul/fdiv/fma_f64`
+  and `fround32_f64` with an x86-64 backend (VEX SSE2 forms; FMA3 for
+  fma, runtime-detected; other hosts report them unsupported). The
+  PowerPC translator now emits the common case inline: host operation,
+  FPSCR fast-state check, result range check, lazy record stores. The
+  helper is called only when a guard fails. This matches the approach of
+  a 2021 QEMU work-in-progress (xemu, x87 on SSE2) that was never merged.
+* **`fmadds` inline.** Rounding the exact value to double and then to
+  single can only differ from one rounding when the double result sits
+  exactly halfway between two singles (low 29 fraction bits =
+  0x10000000). That is one AND and compare; the rare tie goes to the
+  helper's TwoSum path.
+* **Translate-time single-precision proof.** A per-block bit mask
+  records FPRs known to hold single values (written by `lfs` or a
+  single-precision instruction), so the run-time "operand is a single"
+  checks (three conversions per `fmadds`) disappear. The mask is
+  cleared by any other FPR write, including helpers that write FRT.
+* **`lfs`/`stfs` conversions inline** for normal numbers and zeros (they
+  were a helper call per single-precision load/store).
+* **AltiVec floats on SSE/FMA.** AltiVec FP sets no status bits, so
+  `vaddfp vsubfp vmaddfp vnmsubfp vmaxfp vminfp` run as one host vector
+  instruction for all four lanes. Vectorized lane checks send NaN/Inf,
+  non-Java-mode denormals, tiny/zero fused results and equal zeros in
+  min/max back to softfloat. Measured 380 → 1,150 Mflops.
+* **`vperm` with SSSE3** (two `pshufb` plus a blend; the index is the
+  inverted low nibble because AVRs are stored reversed on little-endian
+  hosts). Measured 55 → 161 M/s. The 2020 QEMU profile of a VMX MP3
+  encoder had `helper_vperm` at 9.5%.
+
+Verification added: `lfs`/`stfs` on every 32/64-bit class; `lfs` straight
+into single-precision chains in one block (exercises the translate-time
+proof); `vfpdiff` for the AltiVec ops in Java and non-Java mode; and
+the MathLib probe suite on real Mac OS 9.
+
+### What dominates now (system-mode profile under Mac OS 9)
+
+With FP fast, the profile of a full Mac OS 9 run is no longer about FP:
+
+| share | where | what it is |
+|---|---|---|
+| 22–27% | `helper_lookup_tb_ptr` | indirect branches (`blr`, `bctr`): CFM cross-fragment glue and every return |
+| 18.7% | `tlb_flush_page_*` | Mac OS 9 rewriting BATs; QEMU flushes up to 1,024 pages one by one before switching to a full flush |
+| 4.5–6% | `clock_gettime` | time-base reads (`mftb`, Microseconds) each asking the host clock |
+
+The BAT flush was tried: a full flush above 16 pages removes it from the
+profile, but no benchmark or boot timing showed a wall-clock gain (it
+happens in boot and idle), so it was reverted and kept as a candidate
+until a workload proves it. Return-address prediction for `blr`
+(a shadow stack checked inline, falling back to the lookup) and a
+cheaper time base are the next general-CPU items; see
+`docs/design/translation-roadmap.md`.
+
 ## Triple review
 
 ### Pass 1: correctness against the reference implementation
@@ -171,26 +239,23 @@ FPU, the best available model short of hardware.
 
 ### Pass 2: performance
 
-* Gains above come from removing softfloat and three of four helper
-  calls. Each fast instruction still pays one helper call and the TCG
-  global sync around it.
-* Next steps, in expected order of value:
-  1. **Inline fast path in TCG**: emit the host operation and the guard
-     inline, and call the helper only on guard failure. Needs float ops in
-     the macrt TCG backend (x86-64 SSE/FMA); this is where the remaining
-     several-× is.
-  2. **Record elision**: only the last FP op before a possible FPSCR reader
-     needs a record; within a translation block the translator knows which
-     those are.
-  3. **Inline `lfs`/`stfs` conversion** for normal values (currently a
-     helper call per single-precision load; loads dominate the dynamic mix).
-  4. **FPRs in host XMM registers** across a block.
-  5. **AltiVec float ops to SSE/AVX**, with VSCR[NJ] mapped to FTZ/DAZ, as
-     RPCS3 does for the PS3's PPU and SPU. vecLib and AltiVec-aware apps
-     were 367 K executed vector ops during the boot.
-  6. **Ahead-of-time translation of PEF fragments** (RPCS3-style LLVM AOT
-     with a cache keyed by fragment hash). PEF gives exact code boundaries
-     and exports, which makes this unusually tractable.
+* Round one removed softfloat and three of four helper calls; round two
+  moved the common case inline (no call at all), proved single operands
+  at translate time, inlined `lfs`/`stfs`, and moved AltiVec float and
+  `vperm` to host SIMD. Done: items 1, 3 and 5 of the round-one list.
+* Remaining FP-side ideas, in expected order of value:
+  1. **Record elision**: only the last FP op before a possible FPSCR
+     reader needs its lazy record; the translator knows which within a
+     block (saves 4–5 stores per op).
+  2. **One FPSCR fast-state check per block** instead of per instruction
+     (valid until an `mtfs*`/`mcrfs` or a failed guard).
+  3. **FPRs in host XMM registers** across a block (today every FP op
+     loads and stores its FPRs in `env`); see the residency notes in
+     `translation-roadmap.md` for what this requires of the helpers.
+  4. **Remaining AltiVec helpers**: `vmsum*`, `vsum*`, saturating
+     arithmetic, `vrefp`/`vrsqrtefp`, `vctsxs` (SAT).
+  5. **Ahead-of-time translation of PEF fragments** (RPCS3-style).
+* FP is no longer the system-level bottleneck (profile above).
 * Rejected for the default build: replacing MathLib or vecLib with host
   maths. It is faster still, but results would stop being Apple's. MathLib
   now runs as Apple's code at host speed anyway. A "turbo" tier could

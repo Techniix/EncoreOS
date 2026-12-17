@@ -1,3 +1,57 @@
+diff --git a/host/include/i386/host/cpuinfo.h b/host/include/i386/host/cpuinfo.h
+index 93d029d..7e16c2e 100644
+--- a/host/include/i386/host/cpuinfo.h
++++ b/host/include/i386/host/cpuinfo.h
+@@ -28,6 +28,7 @@
+ #define CPUINFO_AES             (1u << 18)
+ #define CPUINFO_PCLMUL          (1u << 19)
+ #define CPUINFO_GFNI            (1u << 20)
++#define CPUINFO_FMA             (1u << 21)  /* EncoreOS: FMA3 */
+ 
+ /* Initialized with a constructor. */
+ extern unsigned cpuinfo;
+diff --git a/include/tcg/tcg-op-common.h b/include/tcg/tcg-op-common.h
+index f752ef4..e7d3bc6 100644
+--- a/include/tcg/tcg-op-common.h
++++ b/include/tcg/tcg-op-common.h
+@@ -211,6 +211,14 @@ void tcg_gen_clzi_i64(TCGv_i64 ret, TCGv_i64 arg1, uint64_t arg2);
+ void tcg_gen_ctzi_i64(TCGv_i64 ret, TCGv_i64 arg1, uint64_t arg2);
+ void tcg_gen_clrsb_i64(TCGv_i64 ret, TCGv_i64 arg);
+ void tcg_gen_ctpop_i64(TCGv_i64 a1, TCGv_i64 a2);
++/* EncoreOS host floating point; check tcg_fp_supported() first. */
++bool tcg_fp_supported(bool need_fma);
++void tcg_gen_fadd_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b);
++void tcg_gen_fsub_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b);
++void tcg_gen_fmul_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b);
++void tcg_gen_fdiv_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b);
++void tcg_gen_fma_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b, TCGv_i64 c);
++void tcg_gen_fround32_f64(TCGv_i64 ret, TCGv_i64 a);
+ void tcg_gen_rotl_i64(TCGv_i64 ret, TCGv_i64 arg1, TCGv_i64 arg2);
+ void tcg_gen_rotli_i64(TCGv_i64 ret, TCGv_i64 arg1, int64_t arg2);
+ void tcg_gen_rotr_i64(TCGv_i64 ret, TCGv_i64 arg1, TCGv_i64 arg2);
+diff --git a/include/tcg/tcg-opc.h b/include/tcg/tcg-opc.h
+index e988edd..eb76c15 100644
+--- a/include/tcg/tcg-opc.h
++++ b/include/tcg/tcg-opc.h
+@@ -48,6 +48,18 @@ DEF(bswap32, 1, 1, 1, TCG_OPF_INT)
+ DEF(bswap64, 1, 1, 1, TCG_OPF_INT)
+ DEF(clz, 1, 2, 0, TCG_OPF_INT)
+ DEF(ctpop, 1, 1, 0, TCG_OPF_INT)
++/*
++ * EncoreOS: IEEE double arithmetic on 64-bit values holding the bit
++ * pattern, rounded to nearest by the host FPU. No flags are produced;
++ * front ends must guard the results they accept (see target/ppc).
++ * fround32_f64 rounds a double to single precision and back.
++ */
++DEF(fadd_f64, 1, 2, 0, TCG_OPF_INT)
++DEF(fsub_f64, 1, 2, 0, TCG_OPF_INT)
++DEF(fmul_f64, 1, 2, 0, TCG_OPF_INT)
++DEF(fdiv_f64, 1, 2, 0, TCG_OPF_INT)
++DEF(fma_f64, 1, 3, 0, TCG_OPF_INT)
++DEF(fround32_f64, 1, 1, 0, TCG_OPF_INT)
+ DEF(ctz, 1, 2, 0, TCG_OPF_INT)
+ DEF(deposit, 1, 2, 2, TCG_OPF_INT)
+ DEF(divs, 1, 2, 0, TCG_OPF_INT)
 diff --git a/linux-user/ppc/signal.c b/linux-user/ppc/signal.c
 index ab1afea..156ecc7 100644
 --- a/linux-user/ppc/signal.c
@@ -11,7 +65,7 @@ index ab1afea..156ecc7 100644
      }
  
 diff --git a/target/ppc/cpu.h b/target/ppc/cpu.h
-index bbd661e..79d54e8 100644
+index bbd661e..f965c05 100644
 --- a/target/ppc/cpu.h
 +++ b/target/ppc/cpu.h
 @@ -1362,6 +1362,14 @@ struct CPUArchState {
@@ -29,10 +83,19 @@ index bbd661e..79d54e8 100644
      target_ulong fpscr;     /* Floating point status and control register */
  
      /* Internal devices resources */
-@@ -3026,6 +3034,16 @@ static inline int fpr_offset(int i)
+@@ -3026,6 +3034,25 @@ static inline int fpr_offset(int i)
      return vsr64_offset(i, true);
  }
  
++enum {
++    ENC_OP_NONE,
++    ENC_OP_FADD, ENC_OP_FADDS, ENC_OP_FSUB, ENC_OP_FSUBS,
++    ENC_OP_FMUL, ENC_OP_FMULS, ENC_OP_FDIV, ENC_OP_FDIVS,
++    ENC_OP_FMADD, ENC_OP_FMADDS, ENC_OP_FMSUB, ENC_OP_FMSUBS,
++    ENC_OP_FNMADD, ENC_OP_FNMADDS, ENC_OP_FNMSUB, ENC_OP_FNMSUBS,
++    ENC_OP_FRSP,
++};
++
 +void ppc_fpscr_sync_slow(CPUPPCState *env);
 +
 +/* Bring FI, FR and FPRF up to date before FPSCR is read. */
@@ -47,7 +110,7 @@ index bbd661e..79d54e8 100644
  {
      return (uint64_t *)((uintptr_t)env + fpr_offset(i));
 diff --git a/target/ppc/fpu_helper.c b/target/ppc/fpu_helper.c
-index 850aca6..058601f 100644
+index 850aca6..36c3047 100644
 --- a/target/ppc/fpu_helper.c
 +++ b/target/ppc/fpu_helper.c
 @@ -475,6 +475,7 @@ void helper_float_check_status(CPUPPCState *env)
@@ -114,7 +177,7 @@ index 850aca6..058601f 100644
  /* Single-precision floating-point conversions */
  static inline uint32_t efscfsi(CPUPPCState *env, uint32_t val)
  {
-@@ -3657,3 +3670,570 @@ void helper_XVF64GERNN(CPUPPCState *env, ppc_vsr_t *a, ppc_vsr_t *b,
+@@ -3657,3 +3670,563 @@ void helper_XVF64GERNN(CPUPPCState *env, ppc_vsr_t *a, ppc_vsr_t *b,
      vsxger(env, a, b, at, mask, true, true, true, vsxger_mul64,
             vsxger_muladd64, vsxger_zero64);
  }
@@ -225,14 +288,7 @@ index 850aca6..058601f 100644
 +    return __builtin_fma(a, b, c);
 +}
 +
-+enum {
-+    ENC_OP_NONE,
-+    ENC_OP_FADD, ENC_OP_FADDS, ENC_OP_FSUB, ENC_OP_FSUBS,
-+    ENC_OP_FMUL, ENC_OP_FMULS, ENC_OP_FDIV, ENC_OP_FDIVS,
-+    ENC_OP_FMADD, ENC_OP_FMADDS, ENC_OP_FMSUB, ENC_OP_FMSUBS,
-+    ENC_OP_FNMADD, ENC_OP_FNMADDS, ENC_OP_FNMSUB, ENC_OP_FNMSUBS,
-+    ENC_OP_FRSP,
-+};
++
 +
 +/*
 + * Instructions that set only part of FI/FR/FPRF leave "overrides" on top
@@ -740,6 +796,240 @@ index e99c8c8..df8e4d0 100644
  DEF_HELPER_2(compute_fprf_float64, void, env, i64)
  DEF_HELPER_3(store_fpscr, void, env, i64, i32)
  DEF_HELPER_2(fpscr_clrbit, void, env, i32)
+diff --git a/target/ppc/int_helper.c b/target/ppc/int_helper.c
+index ef4b2e7..138bdc0 100644
+--- a/target/ppc/int_helper.c
++++ b/target/ppc/int_helper.c
+@@ -504,34 +504,173 @@ void helper_VPRTYBQ(ppc_avr_t *r, ppc_avr_t *b, uint32_t v)
+     r->VsrD(0) = 0;
+ }
+ 
+-#define VARITHFP(suffix, func)                                          \
++/*
++ * EncoreOS: AltiVec single-precision arithmetic on the host's SSE (and
++ * FMA3 for the fused forms). AltiVec float instructions set no status
++ * bits, so the only question is whether every lane's result equals
++ * softfloat's. It does when, per lane:
++ *   - no input is a NaN or an infinity (NaN propagation and default NaN
++ *     differ between x86 and PowerPC);
++ *   - in non-Java mode (VSCR[NJ] = 1, softfloat flushing inputs and
++ *     outputs) no input is denormal;
++ *   - the result is normal and not in the bottom binade (no flush or
++ *     underflow question), or, for add/sub, an exact zero;
++ *   - for vmaxfp/vminfp, the two inputs are not both zero (signed-zero
++ *     ordering differs from maxps/minps).
++ * Otherwise the vector is recomputed by the original softfloat loop.
++ */
++#if defined(__x86_64__)
++#include <immintrin.h>
++#include "host/cpuinfo.h"
++
++static inline bool enc_vnj(CPUPPCState *env)
++{
++    return (env->vscr >> VSCR_NJ) & 1;
++}
++
++/* All four lanes: no NaN/Inf, and in non-Java mode no denormal. */
++static inline bool enc_vin_ok(__m128i x, bool nj)
++{
++    const __m128i em = _mm_set1_epi32(0x7f800000);
++    __m128i e = _mm_and_si128(x, em);
++    __m128i bad = _mm_cmpeq_epi32(e, em);
++    if (nj) {
++        __m128i f = _mm_and_si128(x, _mm_set1_epi32(0x007fffff));
++        __m128i den = _mm_andnot_si128(_mm_cmpeq_epi32(f, _mm_setzero_si128()),
++                                       _mm_cmpeq_epi32(e, _mm_setzero_si128()));
++        bad = _mm_or_si128(bad, den);
++    }
++    return _mm_movemask_epi8(bad) == 0;
++}
++
++/* All four lanes normal and above the bottom binade (or exact zeros). */
++static inline bool enc_vout_ok(__m128i r, bool zero_ok)
++{
++    __m128i e = _mm_and_si128(_mm_srli_epi32(r, 23), _mm_set1_epi32(0xff));
++    __m128i good = _mm_and_si128(_mm_cmpgt_epi32(e, _mm_set1_epi32(1)),
++                                 _mm_cmplt_epi32(e, _mm_set1_epi32(255)));
++    if (zero_ok) {
++        __m128i mag = _mm_and_si128(r, _mm_set1_epi32(0x7fffffff));
++        good = _mm_or_si128(good, _mm_cmpeq_epi32(mag, _mm_setzero_si128()));
++    }
++    return _mm_movemask_epi8(good) == 0xffff;
++}
++
++static inline __m128i enc_vldi(ppc_avr_t *v)
++{
++    return _mm_loadu_si128((const __m128i *)v);
++}
++
++static bool enc_v2(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
++                   int op)
++{
++    bool nj = enc_vnj(env);
++    __m128i ia = enc_vldi(a), ib = enc_vldi(b), ir;
++    __m128 x = _mm_castsi128_ps(ia), y = _mm_castsi128_ps(ib), z;
++
++    if (!enc_vin_ok(ia, nj) || !enc_vin_ok(ib, nj)) {
++        return false;
++    }
++    if (op >= 2) {
++        /* min/max: the result is an input; only equal zeros are a problem */
++        __m128i m = _mm_set1_epi32(0x7fffffff);
++        __m128i za = _mm_cmpeq_epi32(_mm_and_si128(ia, m), _mm_setzero_si128());
++        __m128i zb = _mm_cmpeq_epi32(_mm_and_si128(ib, m), _mm_setzero_si128());
++        if (_mm_movemask_epi8(_mm_and_si128(za, zb))) {
++            return false;
++        }
++        z = op == 2 ? _mm_max_ps(x, y) : _mm_min_ps(x, y);
++        _mm_storeu_ps((float *)r, z);
++        return true;
++    }
++    z = op == 0 ? _mm_add_ps(x, y) : _mm_sub_ps(x, y);
++    ir = _mm_castps_si128(z);
++    if (!enc_vout_ok(ir, true)) {
++        return false;
++    }
++    _mm_storeu_si128((__m128i *)r, ir);
++    return true;
++}
++
++static __attribute__((target("avx,fma")))
++bool enc_vfma(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
++              ppc_avr_t *c, bool nmsub)
++{
++    bool nj = enc_vnj(env);
++    __m128i ia, ib, ic, ir;
++    __m128 z;
++
++    if (!(cpuinfo & CPUINFO_FMA)) {
++        return false;
++    }
++    ia = enc_vldi(a);
++    ib = enc_vldi(b);
++    ic = enc_vldi(c);
++    if (!enc_vin_ok(ia, nj) || !enc_vin_ok(ib, nj) || !enc_vin_ok(ic, nj)) {
++        return false;
++    }
++    /* vmaddfp: a*c + b;  vnmsubfp: -(a*c - b), negation after rounding */
++    z = nmsub ? _mm_fmsub_ps(_mm_castsi128_ps(ia), _mm_castsi128_ps(ic),
++                             _mm_castsi128_ps(ib))
++              : _mm_fmadd_ps(_mm_castsi128_ps(ia), _mm_castsi128_ps(ic),
++                             _mm_castsi128_ps(ib));
++    ir = _mm_castps_si128(z);
++    if (!enc_vout_ok(ir, false)) {
++        return false;
++    }
++    if (nmsub) {
++        ir = _mm_xor_si128(ir, _mm_set1_epi32(0x80000000));
++    }
++    _mm_storeu_si128((__m128i *)r, ir);
++    return true;
++}
++#else
++static bool enc_v2(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
++                   int op)
++{
++    return false;
++}
++static bool enc_vfma(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
++                     ppc_avr_t *c, bool nmsub)
++{
++    return false;
++}
++#endif
++
++#define VARITHFP(suffix, func, encop)                                   \
+     void helper_v##suffix(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, \
+                           ppc_avr_t *b)                                 \
+     {                                                                   \
+         int i;                                                          \
+                                                                         \
++        if (likely(enc_v2(env, r, a, b, encop))) {                      \
++            return;                                                     \
++        }                                                               \
+         for (i = 0; i < ARRAY_SIZE(r->f32); i++) {                      \
+             r->f32[i] = func(a->f32[i], b->f32[i], &env->vec_status);   \
+         }                                                               \
+     }
+-VARITHFP(addfp, float32_add)
+-VARITHFP(subfp, float32_sub)
+-VARITHFP(minfp, float32_min)
+-VARITHFP(maxfp, float32_max)
++VARITHFP(addfp, float32_add, 0)
++VARITHFP(subfp, float32_sub, 1)
++VARITHFP(minfp, float32_min, 3)
++VARITHFP(maxfp, float32_max, 2)
+ #undef VARITHFP
+ 
+-#define VARITHFPFMA(suffix, type)                                       \
++#define VARITHFPFMA(suffix, type, nmsub)                                \
+     void helper_v##suffix(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, \
+                            ppc_avr_t *b, ppc_avr_t *c)                  \
+     {                                                                   \
+         int i;                                                          \
++        if (likely(enc_vfma(env, r, a, b, c, nmsub))) {                 \
++            return;                                                     \
++        }                                                               \
+         for (i = 0; i < ARRAY_SIZE(r->f32); i++) {                      \
+             r->f32[i] = float32_muladd(a->f32[i], c->f32[i], b->f32[i], \
+                                        type, &env->vec_status);         \
+         }                                                               \
+     }
+-VARITHFPFMA(maddfp, 0);
+-VARITHFPFMA(nmsubfp, float_muladd_negate_result | float_muladd_negate_c);
++VARITHFPFMA(maddfp, 0, false);
++VARITHFPFMA(nmsubfp, float_muladd_negate_result | float_muladd_negate_c, true);
+ #undef VARITHFPFMA
+ 
+ #define VARITHSAT_CASE(type, op, cvt, element)                          \
+@@ -1234,11 +1373,47 @@ void helper_VMODUQ(ppc_avr_t *t, ppc_avr_t *a, ppc_avr_t *b)
+     }
+ }
+ 
++#if defined(__x86_64__) && !HOST_BIG_ENDIAN
++/*
++ * EncoreOS: vperm with SSSE3. The AVR bytes are stored reversed on a
++ * little-endian host (VsrB(i) == u8[15 - i]), so for host byte j the
++ * PowerPC selector s = c.u8[j] & 0x1f picks src.u8[15 - (s & 15)]:
++ * the pshufb index is (~c) & 15, and bit 4 of c chooses b over a.
++ */
++static __attribute__((target("ssse3")))
++void enc_vperm(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b, ppc_avr_t *c)
++{
++    __m128i va = _mm_loadu_si128((const __m128i *)a);
++    __m128i vb = _mm_loadu_si128((const __m128i *)b);
++    __m128i vc = _mm_loadu_si128((const __m128i *)c);
++    __m128i idx = _mm_andnot_si128(vc, _mm_set1_epi8(0x0f));
++    __m128i bit = _mm_set1_epi8(0x10);
++    __m128i selb = _mm_cmpeq_epi8(_mm_and_si128(vc, bit), bit);
++    __m128i ra = _mm_shuffle_epi8(va, idx);
++    __m128i rb = _mm_shuffle_epi8(vb, idx);
++    _mm_storeu_si128((__m128i *)r,
++                     _mm_or_si128(_mm_andnot_si128(selb, ra),
++                                  _mm_and_si128(selb, rb)));
++}
++#endif
++
+ void helper_VPERM(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b, ppc_avr_t *c)
+ {
+     ppc_avr_t result;
+     int i;
+ 
++#if defined(__x86_64__) && !HOST_BIG_ENDIAN
++    static int have_ssse3 = -1;
++    if (unlikely(have_ssse3 < 0)) {
++        __builtin_cpu_init();
++        have_ssse3 = __builtin_cpu_supports("ssse3");
++    }
++    if (likely(have_ssse3)) {
++        enc_vperm(r, a, b, c);
++        return;
++    }
++#endif
++
+     for (i = 0; i < ARRAY_SIZE(r->u8); i++) {
+         int s = c->VsrB(i) & 0x1f;
+         int index = s & 0xf;
 diff --git a/target/ppc/machine.c b/target/ppc/machine.c
 index 49cfdc6..37cf444 100644
 --- a/target/ppc/machine.c
@@ -753,8 +1043,39 @@ index 49cfdc6..37cf444 100644
      int i;
  
      env->spr[SPR_LR] = env->lr;
+diff --git a/target/ppc/translate.c b/target/ppc/translate.c
+index 17e6d07..6f3b6bd 100644
+--- a/target/ppc/translate.c
++++ b/target/ppc/translate.c
+@@ -5585,8 +5585,17 @@ static inline void get_fpr(TCGv_i64 dst, int regno)
+     tcg_gen_ld_i64(dst, tcg_env, fpr_offset(regno));
+ }
+ 
++/*
++ * EncoreOS: FPRs known, at this point of the translation block, to hold a
++ * value exactly representable in single precision (written by lfs or by a
++ * single-precision instruction). Lets the FP fast path skip run-time
++ * operand checks. Translation is per thread; reset at each block start.
++ */
++static __thread uint32_t enc_fpr_single;
++
+ static inline void set_fpr(int regno, TCGv_i64 src)
+ {
++    enc_fpr_single &= ~(1u << regno);
+     tcg_gen_st_i64(src, tcg_env, fpr_offset(regno));
+     /*
+      * Before PowerISA v3.1 the result of doubleword 1 of the VSR
+@@ -6523,6 +6532,8 @@ static void ppc_tr_init_disas_context(DisasContextBase *dcbase, CPUState *cs)
+     CPUPPCState *env = cpu_env(cs);
+     uint32_t hflags = ctx->base.tb->flags;
+ 
++    enc_fpr_single = 0;
++
+     ctx->spr_cb = env->spr_cb;
+     ctx->pr = (hflags >> HFLAGS_PR) & 1;
+     ctx->mem_idx = (hflags >> HFLAGS_DMMU_IDX) & 7;
 diff --git a/target/ppc/translate/fp-impl.c.inc b/target/ppc/translate/fp-impl.c.inc
-index 464fb1d..70722be 100644
+index 464fb1d..18d03fd 100644
 --- a/target/ppc/translate/fp-impl.c.inc
 +++ b/target/ppc/translate/fp-impl.c.inc
 @@ -30,74 +30,6 @@ static void gen_set_cr1_from_fpscr(DisasContext *ctx)
@@ -832,7 +1153,7 @@ index 464fb1d..70722be 100644
  static bool do_round_convert(DisasContext *ctx, arg_X_tb_rc *a,
                               void (*helper)(TCGv_i64, TCGv_env, TCGv_i64),
                               bool set_fprf)
-@@ -183,24 +115,97 @@ static bool do_helper_fsqrt(DisasContext *ctx, arg_A_tb *a,
+@@ -183,24 +115,239 @@ static bool do_helper_fsqrt(DisasContext *ctx, arg_A_tb *a,
      return true;
  }
  
@@ -845,70 +1166,207 @@ index 464fb1d..70722be 100644
 -TRANS(FMUL, do_helper_ac, gen_helper_FMUL);
 -TRANS(FMULS, do_helper_ac, gen_helper_FMULS);
 +/*
-+ * EncoreOS: one helper call per arithmetic instruction. The helper writes
-+ * FRT itself, runs the host-FPU fast path when FPSCR allows it and
-+ * otherwise the full upstream softfloat sequence (see fpu_helper.c).
++ * EncoreOS: arithmetic fast path.
++ *
++ * With host FP ops available in TCG (x86-64 + AVX, FMA3 for fused forms),
++ * the common case is generated inline: host operation, a check that FPSCR
++ * is in the fast state (no enabled exceptions, round to nearest, NI off,
++ * XX and FX set), a range check on the result (normal, not in the bottom
++ * binade), and the lazy FPSCR record (fpu_helper.c). Anything else
++ * branches to the out-of-line helper, which applies the same rules again
++ * and otherwise runs upstream's softfloat sequence. Without host FP ops
++ * the helper is called directly.
 + */
-+static bool do_enc_ab(DisasContext *ctx, arg_A_tab *a,
-+                      void (*helper)(TCGv_ptr, TCGv_i64, TCGv_i64, TCGv_i32))
++#define ENC_FAST_MASK  (FP_ENABLES | FP_RN | FP_NI | FP_XX | FP_FX)
++
++static void gen_enc_check_fpscr(TCGLabel *slow)
 +{
-+    TCGv_i64 t0, t1;
-+    REQUIRE_INSNS_FLAGS(ctx, FLOAT);
-+    REQUIRE_FPU(ctx);
-+    t0 = tcg_temp_new_i64();
-+    t1 = tcg_temp_new_i64();
-+    get_fpr(t0, a->fra);
-+    get_fpr(t1, a->frb);
-+    helper(tcg_env, t0, t1, tcg_constant_i32(a->frt));
-+    if (unlikely(a->rc)) {
-+        gen_set_cr1_from_fpscr(ctx);
++    TCGv t = tcg_temp_new();
++    tcg_gen_andi_tl(t, cpu_fpscr, ENC_FAST_MASK);
++    tcg_gen_brcondi_tl(TCG_COND_NE, t, FP_XX | FP_FX, slow);
++}
++
++/* Branch to slow unless r is a normal double/single not in the bottom binade. */
++static void gen_enc_check_range(TCGv_i64 r, bool single, TCGLabel *slow)
++{
++    TCGv_i64 e = tcg_temp_new_i64();
++    tcg_gen_extract_i64(e, r, 52, 11);
++    if (single) {
++        tcg_gen_subi_i64(e, e, 896 + 2);
++        tcg_gen_brcondi_i64(TCG_COND_GEU, e, 253, slow);
++    } else {
++        tcg_gen_subi_i64(e, e, 2);
++        tcg_gen_brcondi_i64(TCG_COND_GEU, e, 0x7fd, slow);
 +    }
-+    return true;
 +}
  
 -TRANS(FMADD, do_helper_acb, gen_helper_FMADD);
 -TRANS(FMADDS, do_helper_acb, gen_helper_FMADDS);
 -TRANS(FMSUB, do_helper_acb, gen_helper_FMSUB);
 -TRANS(FMSUBS, do_helper_acb, gen_helper_FMSUBS);
-+static bool do_enc_ac(DisasContext *ctx, arg_A_tac *a,
-+                      void (*helper)(TCGv_ptr, TCGv_i64, TCGv_i64, TCGv_i32))
++/* Branch to slow unless x is exactly representable in single precision. */
++static void gen_enc_check_single(TCGv_i64 x, int reg, TCGLabel *slow)
 +{
-+    TCGv_i64 t0, t1;
-+    REQUIRE_INSNS_FLAGS(ctx, FLOAT);
-+    REQUIRE_FPU(ctx);
-+    t0 = tcg_temp_new_i64();
-+    t1 = tcg_temp_new_i64();
-+    get_fpr(t0, a->fra);
-+    get_fpr(t1, a->frc);
-+    helper(tcg_env, t0, t1, tcg_constant_i32(a->frt));
-+    if (unlikely(a->rc)) {
-+        gen_set_cr1_from_fpscr(ctx);
++    TCGv_i64 t;
++    if (enc_fpr_single & (1u << reg)) {
++        return;                 /* proven at translation time */
 +    }
-+    return true;
++    t = tcg_temp_new_i64();
++    tcg_gen_fround32_f64(t, x);
++    tcg_gen_brcond_i64(TCG_COND_NE, t, x, slow);
 +}
  
 -TRANS(FNMADD, do_helper_acb, gen_helper_FNMADD);
 -TRANS(FNMADDS, do_helper_acb, gen_helper_FNMADDS);
 -TRANS(FNMSUB, do_helper_acb, gen_helper_FNMSUB);
 -TRANS(FNMSUBS, do_helper_acb, gen_helper_FNMSUBS);
-+static bool do_enc_acb(DisasContext *ctx, arg_A *a,
-+                       void (*helper)(TCGv_ptr, TCGv_i64, TCGv_i64, TCGv_i64,
-+                                      TCGv_i32))
++static void gen_enc_record(int op, TCGv_i64 a, TCGv_i64 b, TCGv_i64 c,
++                           TCGv_i64 r)
 +{
-+    TCGv_i64 t0, t1, t2;
++    tcg_gen_st_i32(tcg_constant_i32(op), tcg_env,
++                   offsetof(CPUPPCState, fp_lazy_op));
++    tcg_gen_st_i64(a, tcg_env, offsetof(CPUPPCState, fp_lazy_a));
++    tcg_gen_st_i64(b, tcg_env, offsetof(CPUPPCState, fp_lazy_b));
++    if (c) {
++        tcg_gen_st_i64(c, tcg_env, offsetof(CPUPPCState, fp_lazy_c));
++    }
++    tcg_gen_st_i64(r, tcg_env, offsetof(CPUPPCState, fp_lazy_r));
++}
++
++typedef void EncHelper2(TCGv_ptr, TCGv_i64, TCGv_i64, TCGv_i32);
++typedef void EncHelper3(TCGv_ptr, TCGv_i64, TCGv_i64, TCGv_i64, TCGv_i32);
++
++/* fadd fsub fmul fdiv, double and single */
++static bool do_enc_binary(DisasContext *ctx, int frt, int fra, int frb,
++                          bool rc, int op, bool single,
++                          void (*host)(TCGv_i64, TCGv_i64, TCGv_i64),
++                          EncHelper2 *helper)
++{
++    TCGv_i64 a, b;
 +    REQUIRE_INSNS_FLAGS(ctx, FLOAT);
 +    REQUIRE_FPU(ctx);
-+    t0 = tcg_temp_new_i64();
-+    t1 = tcg_temp_new_i64();
-+    t2 = tcg_temp_new_i64();
-+    get_fpr(t0, a->fra);
-+    get_fpr(t1, a->frc);
-+    get_fpr(t2, a->frb);
-+    helper(tcg_env, t0, t1, t2, tcg_constant_i32(a->frt));
-+    if (unlikely(a->rc)) {
++    a = tcg_temp_new_i64();
++    b = tcg_temp_new_i64();
++    get_fpr(a, fra);
++    get_fpr(b, frb);
++    if (tcg_fp_supported(false)) {
++        TCGLabel *slow = gen_new_label();
++        TCGLabel *done = gen_new_label();
++        TCGv_i64 r = tcg_temp_new_i64();
++
++        gen_enc_check_fpscr(slow);
++        if (single) {
++            gen_enc_check_single(a, fra, slow);
++            gen_enc_check_single(b, frb, slow);
++        }
++        host(r, a, b);
++        if (single) {
++            /* single operands: double op + one rounding is exact */
++            tcg_gen_fround32_f64(r, r);
++        }
++        gen_enc_check_range(r, single, slow);
++        set_fpr(frt, r);
++        gen_enc_record(op, a, b, NULL, r);
++        tcg_gen_br(done);
++        gen_set_label(slow);
++        helper(tcg_env, a, b, tcg_constant_i32(frt));
++        gen_set_label(done);
++    } else {
++        helper(tcg_env, a, b, tcg_constant_i32(frt));
++    }
++    /* the helper may write FRT behind TCG's back: update what we know */
++    enc_fpr_single &= ~(1u << frt);
++    if (single) {
++        enc_fpr_single |= 1u << frt;
++    }
++    if (unlikely(rc)) {
 +        gen_set_cr1_from_fpscr(ctx);
 +    }
 +    return true;
++}
++
++/* fmadd fmsub fnmadd fnmsub, double and single: [-](a * c [+-] b) */
++static bool do_enc_fma(DisasContext *ctx, arg_A *x, int op, bool single,
++                       bool neg_b, bool neg_r, EncHelper3 *helper)
++{
++    TCGv_i64 a, b, c;
++    REQUIRE_INSNS_FLAGS(ctx, FLOAT);
++    REQUIRE_FPU(ctx);
++    a = tcg_temp_new_i64();
++    b = tcg_temp_new_i64();
++    c = tcg_temp_new_i64();
++    get_fpr(a, x->fra);
++    get_fpr(c, x->frc);
++    get_fpr(b, x->frb);
++    if (tcg_fp_supported(true)) {
++        TCGLabel *slow = gen_new_label();
++        TCGLabel *done = gen_new_label();
++        TCGv_i64 r = tcg_temp_new_i64();
++        TCGv_i64 addend = b;
++
++        gen_enc_check_fpscr(slow);
++        if (single) {
++            gen_enc_check_single(a, x->fra, slow);
++            gen_enc_check_single(c, x->frc, slow);
++            gen_enc_check_single(b, x->frb, slow);
++        }
++        if (neg_b) {
++            addend = tcg_temp_new_i64();
++            tcg_gen_xori_i64(addend, b, INT64_MIN);
++        }
++        tcg_gen_fma_f64(r, a, c, addend);
++        if (single) {
++            /*
++             * Rounding the exact value to double and then to single can
++             * differ from one rounding only if the double result lies
++             * exactly halfway between two singles: low 29 fraction bits
++             * 0x10000000. Send that case to the helper.
++             */
++            TCGv_i64 t = tcg_temp_new_i64();
++            tcg_gen_andi_i64(t, r, 0x1fffffff);
++            tcg_gen_brcondi_i64(TCG_COND_EQ, t, 0x10000000, slow);
++            tcg_gen_fround32_f64(r, r);
++        }
++        gen_enc_check_range(r, single, slow);
++        if (neg_r) {
++            tcg_gen_xori_i64(r, r, INT64_MIN);
++        }
++        set_fpr(x->frt, r);
++        gen_enc_record(op, a, c, b, r);
++        tcg_gen_br(done);
++        gen_set_label(slow);
++        helper(tcg_env, a, c, b, tcg_constant_i32(x->frt));
++        gen_set_label(done);
++    } else {
++        helper(tcg_env, a, c, b, tcg_constant_i32(x->frt));
++    }
++    enc_fpr_single &= ~(1u << x->frt);
++    if (single) {
++        enc_fpr_single |= 1u << x->frt;
++    }
++    if (unlikely(x->rc)) {
++        gen_set_cr1_from_fpscr(ctx);
++    }
++    return true;
++}
++
++#define ENC_TRANS_AB(NAME, OP, SINGLE, HOST)                                 \
++static bool trans_##NAME(DisasContext *ctx, arg_A_tab *a)                    \
++{                                                                            \
++    return do_enc_binary(ctx, a->frt, a->fra, a->frb, a->rc, OP, SINGLE,     \
++                         HOST, gen_helper_ENC_##NAME);                       \
++}
++#define ENC_TRANS_AC(NAME, OP, SINGLE)                                       \
++static bool trans_##NAME(DisasContext *ctx, arg_A_tac *a)                    \
++{                                                                            \
++    return do_enc_binary(ctx, a->frt, a->fra, a->frc, a->rc, OP, SINGLE,     \
++                         tcg_gen_fmul_f64, gen_helper_ENC_##NAME);           \
++}
++#define ENC_TRANS_FMA(NAME, OP, SINGLE, NEG_B, NEG_R)                        \
++static bool trans_##NAME(DisasContext *ctx, arg_A *a)                        \
++{                                                                            \
++    return do_enc_fma(ctx, a, OP, SINGLE, NEG_B, NEG_R,                      \
++                      gen_helper_ENC_##NAME);                                \
 +}
 +
 +static bool do_enc_cvt(DisasContext *ctx, arg_X_tb_rc *a,
@@ -919,34 +1377,39 @@ index 464fb1d..70722be 100644
 +    t0 = tcg_temp_new_i64();
 +    get_fpr(t0, a->rb);
 +    helper(tcg_env, t0, tcg_constant_i32(a->rt));
++    /* frsp gives a single; fctiw/fctiwz an integer image */
++    enc_fpr_single &= ~(1u << a->rt);
++    if (helper == gen_helper_ENC_FRSP) {
++        enc_fpr_single |= 1u << a->rt;
++    }
 +    if (unlikely(a->rc)) {
 +        gen_set_cr1_from_fpscr(ctx);
 +    }
 +    return true;
 +}
 +
-+TRANS(FADD, do_enc_ab, gen_helper_ENC_FADD);
-+TRANS(FADDS, do_enc_ab, gen_helper_ENC_FADDS);
-+TRANS(FSUB, do_enc_ab, gen_helper_ENC_FSUB);
-+TRANS(FSUBS, do_enc_ab, gen_helper_ENC_FSUBS);
-+TRANS(FDIV, do_enc_ab, gen_helper_ENC_FDIV);
-+TRANS(FDIVS, do_enc_ab, gen_helper_ENC_FDIVS);
-+TRANS(FMUL, do_enc_ac, gen_helper_ENC_FMUL);
-+TRANS(FMULS, do_enc_ac, gen_helper_ENC_FMULS);
++ENC_TRANS_AB(FADD, ENC_OP_FADD, 0, tcg_gen_fadd_f64)
++ENC_TRANS_AB(FADDS, ENC_OP_FADDS, 1, tcg_gen_fadd_f64)
++ENC_TRANS_AB(FSUB, ENC_OP_FSUB, 0, tcg_gen_fsub_f64)
++ENC_TRANS_AB(FSUBS, ENC_OP_FSUBS, 1, tcg_gen_fsub_f64)
++ENC_TRANS_AB(FDIV, ENC_OP_FDIV, 0, tcg_gen_fdiv_f64)
++ENC_TRANS_AB(FDIVS, ENC_OP_FDIVS, 1, tcg_gen_fdiv_f64)
++ENC_TRANS_AC(FMUL, ENC_OP_FMUL, 0)
++ENC_TRANS_AC(FMULS, ENC_OP_FMULS, 1)
 +
-+TRANS(FMADD, do_enc_acb, gen_helper_ENC_FMADD);
-+TRANS(FMADDS, do_enc_acb, gen_helper_ENC_FMADDS);
-+TRANS(FMSUB, do_enc_acb, gen_helper_ENC_FMSUB);
-+TRANS(FMSUBS, do_enc_acb, gen_helper_ENC_FMSUBS);
++ENC_TRANS_FMA(FMADD, ENC_OP_FMADD, 0, 0, 0)
++ENC_TRANS_FMA(FMADDS, ENC_OP_FMADDS, 1, 0, 0)
++ENC_TRANS_FMA(FMSUB, ENC_OP_FMSUB, 0, 1, 0)
++ENC_TRANS_FMA(FMSUBS, ENC_OP_FMSUBS, 1, 1, 0)
 +
-+TRANS(FNMADD, do_enc_acb, gen_helper_ENC_FNMADD);
-+TRANS(FNMADDS, do_enc_acb, gen_helper_ENC_FNMADDS);
-+TRANS(FNMSUB, do_enc_acb, gen_helper_ENC_FNMSUB);
-+TRANS(FNMSUBS, do_enc_acb, gen_helper_ENC_FNMSUBS);
++ENC_TRANS_FMA(FNMADD, ENC_OP_FNMADD, 0, 0, 1)
++ENC_TRANS_FMA(FNMADDS, ENC_OP_FNMADDS, 1, 0, 1)
++ENC_TRANS_FMA(FNMSUB, ENC_OP_FNMSUB, 0, 1, 1)
++ENC_TRANS_FMA(FNMSUBS, ENC_OP_FNMSUBS, 1, 1, 1)
  
  TRANS_FLAGS(FLOAT_EXT, FRE, do_helper_bs, gen_helper_FRE);
  TRANS_FLAGS(FLOAT_FRES, FRES, do_helper_bs, gen_helper_FRES);
-@@ -211,15 +216,15 @@ TRANS(FSQRT, do_helper_fsqrt, gen_helper_FSQRT);
+@@ -211,15 +358,15 @@ TRANS(FSQRT, do_helper_fsqrt, gen_helper_FSQRT);
  TRANS(FSQRTS, do_helper_fsqrt, gen_helper_FSQRTS);
  
  /***                     Floating-Point round & convert                    ***/
@@ -965,7 +1428,7 @@ index 464fb1d..70722be 100644
  TRANS_FLAGS2(FP_CVT_ISA206, FCTIWUZ, do_round_convert, gen_helper_FCTIWUZ, false);
  
  TRANS_FLAGS2(FP_CVT_S64, FCTID, do_round_convert, gen_helper_FCTID, false);
-@@ -257,27 +262,22 @@ static bool trans_FTSQRT(DisasContext *ctx, arg_X_bf_b *a)
+@@ -257,27 +404,22 @@ static bool trans_FTSQRT(DisasContext *ctx, arg_X_bf_b *a)
  }
  
  /***                         Floating-Point compare                        ***/
@@ -998,7 +1461,7 @@ index 464fb1d..70722be 100644
  
  /***                         Floating-point move                           ***/
  
-@@ -372,6 +372,25 @@ static bool trans_FMRGOW(DisasContext *ctx, arg_FMRGOW *a)
+@@ -372,6 +514,25 @@ static bool trans_FMRGOW(DisasContext *ctx, arg_FMRGOW *a)
  
  /***                  Floating-Point status & ctrl register                ***/
  
@@ -1024,7 +1487,7 @@ index 464fb1d..70722be 100644
  /* mcrfs */
  static void gen_mcrfs(DisasContext *ctx)
  {
-@@ -388,6 +407,9 @@ static void gen_mcrfs(DisasContext *ctx)
+@@ -388,6 +549,9 @@ static void gen_mcrfs(DisasContext *ctx)
      }
      bfa = crfS(ctx->opcode);
      nibble = 7 - bfa;
@@ -1034,7 +1497,7 @@ index 464fb1d..70722be 100644
      shift = 4 * nibble;
      tcg_gen_shri_tl(tmp, cpu_fpscr, shift);
      tcg_gen_trunc_tl_i32(cpu_crf[crfD(ctx->opcode)], tmp);
-@@ -566,6 +588,8 @@ static void gen_mtfsb1(DisasContext *ctx)
+@@ -566,6 +730,8 @@ static void gen_mtfsb1(DisasContext *ctx)
          return;
      }
      crb = 31 - crbD(ctx->opcode);
@@ -1043,7 +1506,7 @@ index 464fb1d..70722be 100644
      /* XXX: we pretend we can only do IEEE floating-point computations */
      if (likely(crb != FPSCR_FEX && crb != FPSCR_VX && crb != FPSCR_NI)) {
          gen_helper_fpscr_setbit(tcg_env, tcg_constant_i32(crb));
-@@ -598,10 +622,13 @@ static void gen_mtfsf(DisasContext *ctx)
+@@ -598,10 +764,13 @@ static void gen_mtfsf(DisasContext *ctx)
      }
      if (!l) {
          t0 = tcg_constant_i32(flm << (w * 8));
@@ -1057,7 +1520,7 @@ index 464fb1d..70722be 100644
      }
      t1 = tcg_temp_new_i64();
      get_fpr(t1, rB(ctx->opcode));
-@@ -632,6 +659,7 @@ static void gen_mtfsfi(DisasContext *ctx)
+@@ -632,6 +801,7 @@ static void gen_mtfsfi(DisasContext *ctx)
          return;
      }
      sh = (8 * w) + 7 - bf;
@@ -1065,3 +1528,376 @@ index 464fb1d..70722be 100644
      t0 = tcg_constant_i64(((uint64_t)FPIMM(ctx->opcode)) << (4 * sh));
      t1 = tcg_constant_i32(1 << sh);
      gen_helper_store_fpscr(tcg_env, t0, t1);
+@@ -643,11 +813,57 @@ static void gen_mtfsfi(DisasContext *ctx)
+     gen_helper_fpscr_check_status(tcg_env);
+ }
+ 
++/*
++ * EncoreOS: single -> double conversion inline for normal numbers and
++ * zeros (the architecture's bit-level algorithm, as in helper_todouble);
++ * denormals, infinities and NaNs still go through the helper. lfs is the
++ * most common FP load in game and 3D code.
++ */
++static void gen_todouble_inline(TCGv_i64 dest, TCGv_i32 src)
++{
++    TCGLabel *slow = gen_new_label();
++    TCGLabel *done = gen_new_label();
++    TCGv_i32 e = tcg_temp_new_i32();
++    TCGv_i64 t = tcg_temp_new_i64();
++    TCGv_i64 u = tcg_temp_new_i64();
++
++    tcg_gen_extract_i32(e, src, 23, 8);
++    tcg_gen_extu_i32_i64(t, src);
++    /* exponent 1..254: normal */
++    tcg_gen_subi_i32(e, e, 1);
++    tcg_gen_brcondi_i32(TCG_COND_GEU, e, 254, slow);
++    /* bits 31:30 -> 63:62; (bit30 ^ 1) * 7 -> 61:59; bits 29:0 -> 58:29 */
++    tcg_gen_shri_i64(u, t, 30);
++    tcg_gen_shli_i64(dest, u, 62);
++    tcg_gen_andi_i64(u, u, 1);
++    tcg_gen_xori_i64(u, u, 1);
++    tcg_gen_muli_i64(u, u, 7);
++    tcg_gen_shli_i64(u, u, 59);
++    tcg_gen_or_i64(dest, dest, u);
++    tcg_gen_andi_i64(u, t, 0x3fffffff);
++    tcg_gen_shli_i64(u, u, 29);
++    tcg_gen_or_i64(dest, dest, u);
++    tcg_gen_br(done);
++
++    gen_set_label(slow);
++    /* +-0: just the sign */
++    tcg_gen_andi_i64(u, t, 0x7fffffff);
++    tcg_gen_shri_i64(dest, t, 31);
++    tcg_gen_shli_i64(dest, dest, 63);
++    {
++        TCGLabel *zero = gen_new_label();
++        tcg_gen_brcondi_i64(TCG_COND_EQ, u, 0, zero);
++        gen_helper_todouble(dest, src);
++        gen_set_label(zero);
++    }
++    gen_set_label(done);
++}
++
+ static void gen_qemu_ld32fs(DisasContext *ctx, TCGv_i64 dest, TCGv addr)
+ {
+     TCGv_i32 tmp = tcg_temp_new_i32();
+     tcg_gen_qemu_ld_i32(tmp, addr, ctx->mem_idx, DEF_MEMOP(MO_UL));
+-    gen_helper_todouble(dest, tmp);
++    gen_todouble_inline(dest, tmp);
+ }
+ 
+ /* lfdepx (external PID lfdx) */
+@@ -786,10 +1002,43 @@ static void glue(gen_, name##x)(DisasContext *ctx)                            \
+     gen_qemu_##stop(ctx, t0, EA);                                             \
+ }
+ 
++/*
++ * EncoreOS: double -> single for stfs inline (helper_tosingle's
++ * algorithm): exponent > 896 takes bits directly (also Inf/NaN),
++ * exponent < 874 gives a signed zero; only the single-denormal band in
++ * between calls the helper.
++ */
++static void gen_tosingle_inline(TCGv_i32 dest, TCGv_i64 src)
++{
++    TCGLabel *slow = gen_new_label();
++    TCGLabel *done = gen_new_label();
++    TCGv_i64 e = tcg_temp_new_i64();
++    TCGv_i64 hi = tcg_temp_new_i64();
++    TCGv_i64 lo = tcg_temp_new_i64();
++    TCGv_i64 sign = tcg_temp_new_i64();
++
++    tcg_gen_extract_i64(e, src, 52, 11);
++    /* fast unless 874 <= e <= 896 */
++    tcg_gen_subi_i64(hi, e, 874);
++    tcg_gen_brcondi_i64(TCG_COND_LEU, hi, 896 - 874, slow);
++    tcg_gen_extract_i64(hi, src, 62, 2);
++    tcg_gen_shli_i64(hi, hi, 30);
++    tcg_gen_extract_i64(lo, src, 29, 30);
++    tcg_gen_or_i64(hi, hi, lo);
++    tcg_gen_extract_i64(sign, src, 63, 1);
++    tcg_gen_shli_i64(sign, sign, 31);
++    tcg_gen_movcond_i64(TCG_COND_GTU, hi, e, tcg_constant_i64(896), hi, sign);
++    tcg_gen_extrl_i64_i32(dest, hi);
++    tcg_gen_br(done);
++    gen_set_label(slow);
++    gen_helper_tosingle(dest, src);
++    gen_set_label(done);
++}
++
+ static void gen_qemu_st32fs(DisasContext *ctx, TCGv_i64 src, TCGv addr)
+ {
+     TCGv_i32 tmp = tcg_temp_new_i32();
+-    gen_helper_tosingle(tmp, src);
++    gen_tosingle_inline(tmp, src);
+     tcg_gen_qemu_st_i32(tmp, addr, ctx->mem_idx, DEF_MEMOP(MO_UL));
+ }
+ 
+@@ -914,6 +1163,9 @@ static bool do_lsfpsd(DisasContext *ctx, int rt, int ra, TCGv displ,
+             gen_qemu_ld64_i64(ctx, t0, ea);
+         }
+         set_fpr(rt, t0);
++        if (single) {
++            enc_fpr_single |= 1u << rt;     /* lfs result is a single */
++        }
+     }
+     if (update) {
+         tcg_gen_mov_tl(cpu_gpr[ra], ea);
+diff --git a/target/ppc/translate/vsx-impl.c.inc b/target/ppc/translate/vsx-impl.c.inc
+index 00ad57c..4ce98b7 100644
+--- a/target/ppc/translate/vsx-impl.c.inc
++++ b/target/ppc/translate/vsx-impl.c.inc
+@@ -7,6 +7,9 @@ static inline void get_cpu_vsr(TCGv_i64 dst, int n, bool high)
+ 
+ static inline void set_cpu_vsr(int n, TCGv_i64 src, bool high)
+ {
++    if (n < 32) {
++        enc_fpr_single &= ~(1u << n);
++    }
+     tcg_gen_st_i64(src, tcg_env, vsr64_offset(n, high));
+ }
+ 
+diff --git a/tcg/i386/tcg-target-has.h b/tcg/i386/tcg-target-has.h
+index 42647fa..de660f2 100644
+--- a/tcg/i386/tcg-target-has.h
++++ b/tcg/i386/tcg-target-has.h
+@@ -12,6 +12,8 @@
+ #define have_bmi1         (cpuinfo & CPUINFO_BMI1)
+ #define have_popcnt       (cpuinfo & CPUINFO_POPCNT)
+ #define have_avx1         (cpuinfo & CPUINFO_AVX1)
++#define have_fma3         (cpuinfo & CPUINFO_FMA)
++#define TCG_TARGET_HAS_FP_OPS 1
+ #define have_avx2         (cpuinfo & CPUINFO_AVX2)
+ #define have_movbe        (cpuinfo & CPUINFO_MOVBE)
+ 
+diff --git a/tcg/i386/tcg-target.c.inc b/tcg/i386/tcg-target.c.inc
+index ee27266..43bd9ae 100644
+--- a/tcg/i386/tcg-target.c.inc
++++ b/tcg/i386/tcg-target.c.inc
+@@ -2887,6 +2887,79 @@ static const TCGOutOpUnary outop_ctpop = {
+     .out_rr = tgen_ctpop,
+ };
+ 
++/*
++ * EncoreOS host floating point: scalar double ops on XMM registers holding
++ * 64-bit values (the register allocator moves them from/to GPRs with movq).
++ * VEX three-operand forms, so AVX is required; fma also needs FMA3.
++ */
++#define OPC_VADDSD      (0x58 | P_EXT | P_SIMDF2)
++#define OPC_VMULSD      (0x59 | P_EXT | P_SIMDF2)
++#define OPC_VSUBSD      (0x5c | P_EXT | P_SIMDF2)
++#define OPC_VDIVSD      (0x5e | P_EXT | P_SIMDF2)
++#define OPC_VCVTSD2SS   (0x5a | P_EXT | P_SIMDF2)
++#define OPC_VCVTSS2SD   (0x5a | P_EXT | P_SIMDF3)
++#define OPC_VFMADD213SD (0xa9 | P_EXT38 | P_DATA16 | P_VEXW)
++
++static TCGConstraintSetIndex cset_fp_binary(TCGType type, unsigned flags)
++{
++    return type == TCG_TYPE_I64 && have_avx1 ? C_O1_I2(x, x, x)
++                                             : C_NotImplemented;
++}
++
++static TCGConstraintSetIndex cset_fp_unary(TCGType type, unsigned flags)
++{
++    return type == TCG_TYPE_I64 && have_avx1 ? C_O1_I1(x, x)
++                                             : C_NotImplemented;
++}
++
++static TCGConstraintSetIndex cset_fp_fma(TCGType type, unsigned flags)
++{
++    return type == TCG_TYPE_I64 && have_avx1 && have_fma3 ? C_O1_I3(x, 0, x, x)
++                                                          : C_NotImplemented;
++}
++
++#define FP_BINARY(NAME, OPC)                                              \
++static void tgen_##NAME(TCGContext *s, TCGType type,                      \
++                        TCGReg a0, TCGReg a1, TCGReg a2)                  \
++{                                                                         \
++    tcg_out_vex_modrm(s, OPC, a0, a1, a2);                                \
++}                                                                         \
++static const TCGOutOpBinary outop_##NAME = {                              \
++    .base.static_constraint = C_Dynamic,                                  \
++    .base.dynamic_constraint = cset_fp_binary,                            \
++    .out_rrr = tgen_##NAME,                                               \
++};
++
++FP_BINARY(fadd_f64, OPC_VADDSD)
++FP_BINARY(fsub_f64, OPC_VSUBSD)
++FP_BINARY(fmul_f64, OPC_VMULSD)
++FP_BINARY(fdiv_f64, OPC_VDIVSD)
++
++static void tgen_fma_f64(TCGContext *s, TCGType type,
++                         TCGReg a0, TCGReg a1, TCGReg a2, TCGReg a3)
++{
++    /* a0 == a1: a0 = a2 * a0 + a3 = a1 * a2 + a3, one rounding */
++    tcg_out_vex_modrm(s, OPC_VFMADD213SD, a0, a2, a3);
++}
++
++static const TCGOutOpTernary outop_fma_f64 = {
++    .base.static_constraint = C_Dynamic,
++    .base.dynamic_constraint = cset_fp_fma,
++    .out_rrrr = tgen_fma_f64,
++};
++
++static void tgen_fround32_f64(TCGContext *s, TCGType type, TCGReg a0, TCGReg a1)
++{
++    tcg_out_vex_modrm(s, OPC_VCVTSD2SS, a0, a1, a1);
++    tcg_out_vex_modrm(s, OPC_VCVTSS2SD, a0, a0, a0);
++}
++
++static const TCGOutOpUnary outop_fround32_f64 = {
++    .base.static_constraint = C_Dynamic,
++    .base.dynamic_constraint = cset_fp_unary,
++    .out_rr = tgen_fround32_f64,
++};
++
+ static void tgen_ctz(TCGContext *s, TCGType type,
+                      TCGReg a0, TCGReg a1, TCGReg a2)
+ {
+diff --git a/tcg/tcg-op.c b/tcg/tcg-op.c
+index ab7b409..4eff040 100644
+--- a/tcg/tcg-op.c
++++ b/tcg/tcg-op.c
+@@ -3260,3 +3260,41 @@ void tcg_gen_lookup_and_goto_ptr(void)
+     tcg_gen_op1i(INDEX_op_goto_ptr, TCG_TYPE_PTR, tcgv_ptr_arg(ptr));
+     tcg_temp_free_ptr(ptr);
+ }
++
++/* EncoreOS host floating point ops (x86-64 with AVX; FMA3 for fma). */
++bool tcg_fp_supported(bool need_fma)
++{
++    return TCG_TARGET_REG_BITS == 64 &&
++           tcg_op_supported(INDEX_op_fadd_f64, TCG_TYPE_I64, 0) &&
++           (!need_fma || tcg_op_supported(INDEX_op_fma_f64, TCG_TYPE_I64, 0));
++}
++
++void tcg_gen_fadd_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b)
++{
++    tcg_gen_op3_i64(INDEX_op_fadd_f64, ret, a, b);
++}
++
++void tcg_gen_fsub_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b)
++{
++    tcg_gen_op3_i64(INDEX_op_fsub_f64, ret, a, b);
++}
++
++void tcg_gen_fmul_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b)
++{
++    tcg_gen_op3_i64(INDEX_op_fmul_f64, ret, a, b);
++}
++
++void tcg_gen_fdiv_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b)
++{
++    tcg_gen_op3_i64(INDEX_op_fdiv_f64, ret, a, b);
++}
++
++void tcg_gen_fma_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b, TCGv_i64 c)
++{
++    tcg_gen_op4_i64(INDEX_op_fma_f64, ret, a, b, c);
++}
++
++void tcg_gen_fround32_f64(TCGv_i64 ret, TCGv_i64 a)
++{
++    tcg_gen_op2_i64(INDEX_op_fround32_f64, ret, a);
++}
+diff --git a/tcg/tcg.c b/tcg/tcg.c
+index fbf09f5..4f0b8f1 100644
+--- a/tcg/tcg.c
++++ b/tcg/tcg.c
+@@ -1087,6 +1087,13 @@ typedef struct TCGOutOpUnary {
+     void (*out_rr)(TCGContext *s, TCGType type, TCGReg a0, TCGReg a1);
+ } TCGOutOpUnary;
+ 
++/* EncoreOS: three register inputs (fma_f64). */
++typedef struct TCGOutOpTernary {
++    TCGOutOp base;
++    void (*out_rrrr)(TCGContext *s, TCGType type,
++                     TCGReg a0, TCGReg a1, TCGReg a2, TCGReg a3);
++} TCGOutOpTernary;
++
+ typedef struct TCGOutOpSetcond {
+     TCGOutOp base;
+     void (*out_rrr)(TCGContext *s, TCGType type, TCGCond cond,
+@@ -1177,6 +1184,22 @@ static const TCGOutOpLoad outop_ld = {
+  * This verifies that V is of type T, otherwise give a nice compiler error.
+  * This prevents trivial mistakes within each arch/tcg-target.c.inc.
+  */
++#ifndef TCG_TARGET_HAS_FP_OPS
++/* Hosts without EncoreOS FP ops: front ends fall back to helpers. */
++static const TCGOutOpBinary outop_fadd_f64 = {
++    .base.static_constraint = C_NotImplemented };
++static const TCGOutOpBinary outop_fsub_f64 = {
++    .base.static_constraint = C_NotImplemented };
++static const TCGOutOpBinary outop_fmul_f64 = {
++    .base.static_constraint = C_NotImplemented };
++static const TCGOutOpBinary outop_fdiv_f64 = {
++    .base.static_constraint = C_NotImplemented };
++static const TCGOutOpTernary outop_fma_f64 = {
++    .base.static_constraint = C_NotImplemented };
++static const TCGOutOpUnary outop_fround32_f64 = {
++    .base.static_constraint = C_NotImplemented };
++#endif
++
+ #define OUTOP(O, T, V)  [O] = _Generic(V, T: &V.base)
+ 
+ /* Register allocation descriptions for every TCGOpcode. */
+@@ -1194,6 +1217,12 @@ static const TCGOutOp * const all_outop[NB_OPS] = {
+     OUTOP(INDEX_op_bswap32, TCGOutOpBswap, outop_bswap32),
+     OUTOP(INDEX_op_clz, TCGOutOpBinary, outop_clz),
+     OUTOP(INDEX_op_ctpop, TCGOutOpUnary, outop_ctpop),
++    OUTOP(INDEX_op_fadd_f64, TCGOutOpBinary, outop_fadd_f64),
++    OUTOP(INDEX_op_fsub_f64, TCGOutOpBinary, outop_fsub_f64),
++    OUTOP(INDEX_op_fmul_f64, TCGOutOpBinary, outop_fmul_f64),
++    OUTOP(INDEX_op_fdiv_f64, TCGOutOpBinary, outop_fdiv_f64),
++    OUTOP(INDEX_op_fma_f64, TCGOutOpTernary, outop_fma_f64),
++    OUTOP(INDEX_op_fround32_f64, TCGOutOpUnary, outop_fround32_f64),
+     OUTOP(INDEX_op_ctz, TCGOutOpBinary, outop_ctz),
+     OUTOP(INDEX_op_deposit, TCGOutOpDeposit, outop_deposit),
+     OUTOP(INDEX_op_divs, TCGOutOpBinary, outop_divs),
+@@ -5628,6 +5657,10 @@ static void tcg_reg_alloc_op(TCGContext *s, const TCGOp *op)
+     case INDEX_op_shl:
+     case INDEX_op_shr:
+     case INDEX_op_xor:
++    case INDEX_op_fadd_f64:
++    case INDEX_op_fsub_f64:
++    case INDEX_op_fmul_f64:
++    case INDEX_op_fdiv_f64:
+         {
+             const TCGOutOpBinary *out =
+                 container_of(all_outop[op->opc], TCGOutOpBinary, base);
+@@ -5696,6 +5729,7 @@ static void tcg_reg_alloc_op(TCGContext *s, const TCGOp *op)
+     case INDEX_op_ctpop:
+     case INDEX_op_neg:
+     case INDEX_op_not:
++    case INDEX_op_fround32_f64:
+         {
+             const TCGOutOpUnary *out =
+                 container_of(all_outop[op->opc], TCGOutOpUnary, base);
+@@ -5706,6 +5740,16 @@ static void tcg_reg_alloc_op(TCGContext *s, const TCGOp *op)
+         }
+         break;
+ 
++    case INDEX_op_fma_f64:
++        {
++            const TCGOutOpTernary *out = &outop_fma_f64;
++            tcg_debug_assert(!const_args[1] && !const_args[2] &&
++                             !const_args[3]);
++            out->out_rrrr(s, type, new_args[0], new_args[1],
++                          new_args[2], new_args[3]);
++        }
++        break;
++
+     case INDEX_op_bswap16:
+     case INDEX_op_bswap32:
+         {
+diff --git a/util/cpuinfo-i386.c b/util/cpuinfo-i386.c
+index f4c5b6f..c1cc36e 100644
+--- a/util/cpuinfo-i386.c
++++ b/util/cpuinfo-i386.c
+@@ -51,6 +51,7 @@ unsigned __attribute__((constructor)) cpuinfo_init(void)
+                 info |= CPUINFO_AVX1;
+                 info |= (b7 & bit_AVX2 ? CPUINFO_AVX2 : 0);
+                 info |= (c7 & bit_GFNI ? CPUINFO_GFNI : 0);
++                info |= (c & bit_FMA ? CPUINFO_FMA : 0);
+ 
+                 if ((bv & 0xe0) == 0xe0) {
+                     info |= (b7 & bit_AVX512F ? CPUINFO_AVX512F : 0);
