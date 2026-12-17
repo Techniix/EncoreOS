@@ -101,6 +101,20 @@ docker run --rm -v "$PWD:/src" ghcr.io/autc04/retro68 sh -c \
   'cmake -S /src/probe/hello -B /tmp/b -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake && cmake --build /tmp/b'
 ```
 
+### Probes
+
+Probe suites (`probe/suites/*.yaml`) are small C snippets that call
+Toolbox routines with fixed inputs and record the results. They run on
+real Mac OS in the oracle and become the baselines EncoreOS must match:
+
+```sh
+encoreos probe gen probe/suites/*.yaml -o build/probe-src
+# build with Retro68 (see .github/workflows/guest.yml), then:
+encoreos oracle run oracle.img build/probe/probe_*.bin \
+    --expect probe-regions.done --collect run/
+encoreos probe diff probe/baselines/9.2.2-emac/probe-regions.jsonl run/probe-regions.jsonl
+```
+
 ### Tests
 
 ```sh

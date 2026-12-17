@@ -31,8 +31,13 @@ part of the work.
     `mac99`, runs our Retro68-built apps from Startup Items, and collects
     their results from a USB-attached HFS volume. About 40 s per run on
     2 cores. Classic PPC and Carbon builds both run.
-  - 44 tests passing; CI builds the tools and the guest apps.
-- **M0 and M1 are closed. M2 is underway.**
+  - **Probe framework:** 5 suites, 292 cases (fixed-point math, memory,
+    QuickDraw geometry, regions, text and date utilities). They run on real
+    9.2.2 in one 41 s boot and are identical across separate boots.
+    Baselines are in `probe/baselines/9.2.2-emac/`.
+  - 54 tests passing; CI builds the tools, the guest apps and every probe
+    suite.
+- **M0, M1 and the M2 gate are done.**
 - **Reference test disc:** Mac OS 9.2.2 eMac Install CD (WinWorld). It
   verifies clean. The local copy lives outside the repo.
 - **Reference audit (eMac 9.2.2):** the Finder's fragment is `FinderLib`.
@@ -43,8 +48,11 @@ part of the work.
     ContextualMenu, FileSharingLib, DiskProxyLib.
 - **Damaged disc on record:** the 9.2.2 PowerBook G4 CD (WinWorld). Its
   ROM is all zeros; `verify` rejects it.
-- **Next:** the probe framework (M2): a probe app that reads a test plan
-  from the Results volume, and the YAML → probe generator and diff tool.
+- **Next:**
+  - More probe suites: Resource Manager, File Manager / Desktop DB,
+    Appearance drawing (pixels).
+  - Booted snapshots (savevm).
+  - Then M3: the `macrt` fork of QEMU with a `paravirt` machine.
 
 ## Project summary
 
@@ -121,6 +129,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | M0 gate split: CI builds guest apps; running them is local-only (`encoreos oracle run`) | Running needs Mac OS from the user's disc, which may never enter CI |
 | 2026-12-17 | Oracle results channel: USB-attached HFS volume, not serial or 9P | Serial hangs on mac99; classicvirtio's 9P needs Apple headers to build; USB storage works with the disc's own drivers |
 | 2026-12-17 | Guest apps auto-run from Startup Items instead of LaunchAPPL | Works with an unmodified System Folder plus one folder; no serial link needed |
+| 2026-12-17 | Probe cases are compiled in (generated C per suite), not read from a plan at run time | Simpler and deterministic; one app per suite, all launched from Startup Items in one boot |
+| 2026-12-17 | Commit oracle probe results as baselines | They are behaviour, not code; native overlays (M8) can be checked against them in CI without Apple software |
 
 ## Milestones and checklist
 
@@ -157,10 +167,12 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] 9.0.4 disc image and oracle run
 - [ ] Driver partitions without a second disc (e.g. from Drive Setup's resources on the same disc)
 - [ ] Booted snapshot (QEMU savevm) to skip the 40 s boot per run
-- [ ] Probe app skeleton (Retro68), JSON-lines output
-- [ ] YAML spec → probe case generator; diff tool
-- [ ] First suites: Memory, Resource, File/Desktop DB, Appearance drawing
-- [ ] **Gate:** 200+ deterministic probe cases in under 5 minutes
+- [x] Probe runtime (`probe/runtime/probe_rt.c`): JSON lines to `Results:probe-<suite>.jsonl`, a start marker per case for crash location, a `.done` file at the end (2026-12-17)
+- [x] YAML suite → C generator with table-driven `each:` cases (`encoreos probe gen`); diff tool with crash detection (`encoreos probe diff`) (2026-12-17)
+- [x] First suites: fixmath (124 cases), memory (38), qdgeom (55), regions (28, full region data), textutil (47) (2026-12-17)
+- [x] Baselines committed: `probe/baselines/9.2.2-emac/` (2026-12-17)
+- [ ] Suites still to write: Resource Manager, File Manager / Desktop DB, Appearance drawing (pixel hashes), Window/Menu/Control state
+- [x] **Gate:** 292 probe cases, identical across two separate boots, 41 s per run (2026-12-17)
 
 ### M3 Headless Finder boot in `macrt`
 - [ ] Fork QEMU, add `paravirt` machine skeleton
@@ -304,6 +316,12 @@ rediscover them:
   `usb-storage` mounts under 9.2.2 with the disc's USB Device Extension.
 - **Startup Items:** the eMac CD has none; creating the folder is enough
   for the Finder to launch its contents at boot.
+- **PowerPC InterfaceLib doesn't export HiWord/LoWord** (68k inline
+  routines), so PPC code can't call them.
+- **StringToNum doesn't validate:** "12a" gives 121, because non-digits are
+  folded in arithmetically. Reimplementations must copy quirks like this,
+  and the probes record them.
+- **NewHandle(-1)** fails with MemError -116 (memSCErr).
 - **CarbonLib** is on the eMac CD (as an INIT), and Carbon apps built with
   Retro68 run under the oracle.
 - **The eMac CD** is a bare HFS volume with no partition map. The

@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# QuickDraw regions: construction, set operations and queries.
+# Reference: Inside Macintosh: Imaging With QuickDraw, ch. 2
+# ("Creating and Managing Regions", "Calculations With Regions").
+# The full region data (size, bounding box and the private scan-line
+# encoding) is recorded as hex. It is exactly what a reimplementation must
+# reproduce for drawing, clipping and hit-testing to match pixel for pixel.
+suite: regions
+doc: Region creation, set operations, offsets, insets, point and rect tests, and drawn shapes.
+includes: [Quickdraw.h, MacMemory.h]
+prelude: |
+  static RgnHandle rectrgn(short t, short l, short b, short r)
+  {
+      RgnHandle g = NewRgn(); SetRectRgn(g, l, t, r, b); return g;
+  }
+  static void dump(const char *k, RgnHandle g)
+  {
+      char key[32];
+      PR_INT(k, (*g)->rgnSize);
+      sprintf(key, "%s_bbox", k); pr_rect(key, &(*g)->rgnBBox);
+      sprintf(key, "%s_data", k); PR_HEX(key, *g, (*g)->rgnSize);
+  }
+cases:
+  - id: rect-region
+    each: [[0, 0, 10, 10], [5, 5, 5, 5], [10, 10, 0, 0], [-3, -4, 7, 9]]
+    body: |
+      RgnHandle g = rectrgn($1, $2, $3, $4);
+      dump("g", g);
+      PR_BOOL("empty", EmptyRgn(g));
+      DisposeRgn(g);
+
+  - id: rectrgn-vs-setrectrgn
+    body: |
+      RgnHandle a = NewRgn(), b = rectrgn(1, 2, 30, 40);
+      Rect r; SetRect(&r, 2, 1, 40, 30);
+      RectRgn(a, &r);
+      PR_BOOL("equal", EqualRgn(a, b));
+      DisposeRgn(a); DisposeRgn(b);
+
+  - id: setops
+    doc: Union, intersection, difference and xor of two rect regions.
+    each:
+      - [0, 0, 20, 20, 10, 10, 30, 30]
+      - [0, 0, 20, 20, 30, 30, 40, 40]
+      - [0, 0, 20, 20, 5, 5, 15, 15]
+      - [0, 0, 20, 20, 0, 10, 20, 30]
+      - [0, 0, 20, 20, 0, 0, 20, 20]
+      - [0, 0, 10, 40, 0, 10, 40, 20]
+    body: |
+      RgnHandle a = rectrgn($1, $2, $3, $4), b = rectrgn($5, $6, $7, $8), d = NewRgn();
+      UnionRgn(a, b, d);  dump("union", d);
+      SectRgn(a, b, d);   dump("sect", d);
+      DiffRgn(a, b, d);   dump("diff", d);
+      XorRgn(a, b, d);    dump("xor", d);
+      DisposeRgn(a); DisposeRgn(b); DisposeRgn(d);
+
+  - id: offset-inset
+    each: [[5, 5], [-5, -5], [10, 0], [0, 11], [-3, 2]]
+    body: |
+      RgnHandle a = rectrgn(0, 0, 20, 20), b = rectrgn(10, 10, 30, 30), u = NewRgn();
+      UnionRgn(a, b, u);
+      OffsetRgn(u, 7, -3);
+      dump("offset", u);
+      InsetRgn(u, $1, $2);
+      dump("inset", u);
+      DisposeRgn(a); DisposeRgn(b); DisposeRgn(u);
+
+  - id: ptinrgn-grid
+    doc: Hit-test an L-shaped region on a grid of points.
+    body: |
+      RgnHandle a = rectrgn(0, 0, 10, 30), b = rectrgn(0, 0, 30, 10), u = NewRgn();
+      short v, h;
+      char hits[64]; int n = 0;
+      Point p;
+      UnionRgn(a, b, u);
+      for (v = -1; v <= 31; v += 4)
+        for (h = -1; h <= 31; h += 4) {
+          SetPt(&p, h, v);
+          hits[n++] = PtInRgn(p, u) ? '1' : '0';
+        }
+      hits[n] = 0;
+      PR_STR("hits", hits);
+      DisposeRgn(a); DisposeRgn(b); DisposeRgn(u);
+
+  - id: rectinrgn
+    each: [[0, 0, 5, 5], [20, 20, 25, 25], [8, 8, 12, 12], [25, 0, 29, 9], [11, 11, 29, 29]]
+    body: |
+      RgnHandle a = rectrgn(0, 0, 10, 30), b = rectrgn(0, 0, 30, 10), u = NewRgn();
+      Rect r; SetRect(&r, $2, $1, $4, $3);
+      UnionRgn(a, b, u);
+      PR_BOOL("hit", RectInRgn(&r, u));
+      DisposeRgn(a); DisposeRgn(b); DisposeRgn(u);
+
+  - id: copy-empty
+    body: |
+      RgnHandle a = rectrgn(1, 2, 3, 4), b = NewRgn();
+      CopyRgn(a, b);
+      PR_BOOL("equal_after_copy", EqualRgn(a, b));
+      SetEmptyRgn(b);
+      PR_BOOL("empty_after_set", EmptyRgn(b));
+      dump("emptied", b);
+      DisposeRgn(a); DisposeRgn(b);
+
+  - id: drawn-shape
+    doc: OpenRgn records the outline of shapes framed while it is open.
+    each:
+      - ["FrameOval(&r)", 0, 0, 20, 20]
+      - ["FrameOval(&r)", 0, 0, 7, 31]
+      - ["FrameRect(&r)", 0, 0, 10, 10]
+      - ["FrameRoundRect(&r, 8, 8)", 0, 0, 24, 40]
+      - ["FrameOval(&r)", 3, 5, 4, 6]
+    body: |
+      RgnHandle g = NewRgn();
+      Rect r;
+      SetRect(&r, $3, $2, $5, $4);
+      OpenRgn();
+      $1;
+      CloseRgn(g);
+      dump("shape", g);
+      DisposeRgn(g);

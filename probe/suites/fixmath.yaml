@@ -1,0 +1,182 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Fixed-point math and bit utilities.
+# Reference: Inside Macintosh: Operating System Utilities, ch. 3
+# ("Mathematical and Logical Utilities"). Fixed is 16.16, Fract is 2.30.
+# These routines are pure, so every result is exact and repeatable, and
+# saturation and rounding at the edges are spelled out in the book.
+# HiWord and LoWord are not probed: PowerPC InterfaceLib doesn't export
+# them (they were 68k inline routines), so PPC code can't call them.
+suite: fixmath
+doc: FixMath and ToolUtils arithmetic, rounding, saturation and bit operations.
+includes: [FixMath.h, ToolUtils.h]
+cases:
+  - id: fixmul
+    doc: FixMul multiplies two Fixed values, rounding, saturating on overflow.
+    each:
+      - [0x00010000, 0x00010000]
+      - [0x00020000, 0x00008000]
+      - [0xFFFF0000, 0x00010000]
+      - [0xFFFF0000, 0xFFFF0000]
+      - [0x00018000, 0x00018000]
+      - [0x00000001, 0x00000001]
+      - [0x00000001, 0x00008000]
+      - [0x00000001, 0xFFFF8000]
+      - [0x7FFFFFFF, 0x00020000]
+      - [0x80000000, 0x00020000]
+      - [0x80000000, 0xFFFF0000]
+      - [0x12345678, 0x00031415]
+      - [0x0000FFFF, 0x0000FFFF]
+      - [0, 0x7FFFFFFF]
+      - [0x00640000, 0x00640000]
+    body: |
+      PR_INT("r", FixMul((Fixed)$1, (Fixed)$2));
+
+  - id: fixdiv
+    doc: FixDiv divides Fixed by Fixed; division by zero saturates.
+    each:
+      - [0x00010000, 0x00010000]
+      - [0x00010000, 0x00030000]
+      - [0xFFFF0000, 0x00030000]
+      - [0x00010000, 0]
+      - [0xFFFF0000, 0]
+      - [0, 0]
+      - [0x7FFFFFFF, 0x00008000]
+      - [0x80000000, 0x00008000]
+      - [0x00000001, 0x00020000]
+      - [0x00000003, 0x00020000]
+      - [0x12345678, 0x00031415]
+    body: |
+      PR_INT("r", FixDiv((Fixed)$1, (Fixed)$2));
+
+  - id: fixratio
+    doc: FixRatio returns numer/denom as Fixed from two shorts.
+    each:
+      - [1, 3]
+      - [2, 3]
+      - [-1, 3]
+      - [1, -3]
+      - [32767, 1]
+      - [-32768, 1]
+      - [1, 0]
+      - [-1, 0]
+      - [0, 0]
+      - [100, 7]
+    body: |
+      PR_INT("r", FixRatio((short)$1, (short)$2));
+
+  - id: fixround
+    doc: FixRound rounds a Fixed to the nearest integer.
+    each:
+      - [0x00008000]
+      - [0x00007FFF]
+      - [0x00018000]
+      - [0xFFFF8000]
+      - [0xFFFE8000]
+      - [0x7FFFFFFF]
+      - [0x80000000]
+      - [0]
+    body: |
+      PR_INT("r", FixRound((Fixed)$1));
+
+  - id: fix2long
+    doc: Fix2Long converts Fixed to long, rounding.
+    each: [[0x00018000], [0xFFFE8000], [0x7FFFFFFF], [0x80000000], [0x0000C000], [0xFFFF4000]]
+    body: |
+      PR_INT("r", Fix2Long((Fixed)$1));
+
+  - id: long2fix
+    doc: Long2Fix converts long to Fixed, saturating outside -32768..32767.
+    each: [[0], [1], [-1], [32767], [-32768], [32768], [-32769], [0x7FFFFFFF], [-2147483647]]
+    body: |
+      PR_INT("r", Long2Fix((long)$1));
+
+  - id: fracmul
+    doc: FracMul multiplies Fract values (2.30).
+    each:
+      - [0x40000000, 0x40000000]
+      - [0x20000000, 0x40000000]
+      - [0xC0000000, 0x40000000]
+      - [0x7FFFFFFF, 0x7FFFFFFF]
+      - [0x80000000, 0x80000000]
+      - [0x2D413CCD, 0x2D413CCD]
+    body: |
+      PR_INT("r", FracMul((Fract)$1, (Fract)$2));
+
+  - id: fracdiv
+    doc: FracDiv divides Fract values; division by zero saturates.
+    each:
+      - [0x40000000, 0x40000000]
+      - [0x20000000, 0x40000000]
+      - [0x40000000, 0x20000000]
+      - [0x40000000, 0]
+      - [0xC0000000, 0]
+      - [0x10000000, 0x30000000]
+    body: |
+      PR_INT("r", FracDiv((Fract)$1, (Fract)$2));
+
+  - id: fracsqrt
+    doc: FracSqrt takes an unsigned Fract and returns its square root.
+    each: [[0], [0x40000000], [0x10000000], [0x80000000], [0xFFFFFFFF], [0x20000000], [1]]
+    body: |
+      PR_UINT("r", (unsigned long)FracSqrt((Fract)$1));
+
+  - id: fracsin
+    doc: FracSin of a Fixed angle in radians.
+    each: [[0], [0x00010000], [0x0001921F], [0x0003243F], [0xFFFF0000], [0x00064880], [0x00320000]]
+    body: |
+      PR_INT("r", FracSin((Fixed)$1));
+
+  - id: fraccos
+    doc: FracCos of a Fixed angle in radians.
+    each: [[0], [0x00010000], [0x0001921F], [0x0003243F], [0xFFFF0000], [0x00064880], [0x00320000]]
+    body: |
+      PR_INT("r", FracCos((Fixed)$1));
+
+  - id: fixatan2
+    doc: FixATan2(x, y) returns the angle in Fixed radians.
+    each:
+      - [1, 0]
+      - [0, 1]
+      - [-1, 0]
+      - [0, -1]
+      - [1, 1]
+      - [-1, -1]
+      - [3, 4]
+      - [0, 0]
+      - [100000, 1]
+    body: |
+      PR_INT("r", FixATan2((long)$1, (long)$2));
+
+  - id: fix2frac
+    doc: Fix2Frac and Frac2Fix convert between 16.16 and 2.30, saturating.
+    each: [[0x00010000], [0x00008000], [0x00020000], [0xFFFF0000], [0x00028000], [0xFFFD0000]]
+    body: |
+      PR_INT("frac", Fix2Frac((Fixed)$1));
+      PR_INT("back", Frac2Fix(Fix2Frac((Fixed)$1)));
+
+  - id: bitops
+    doc: BitAnd, BitOr, BitXor and BitNot on 32-bit values.
+    each: [[0x12345678, 0x0F0F0F0F], [0xFFFFFFFF, 0], [0x80000001, 0x80000001], [0, 0]]
+    body: |
+      PR_UINT("and", (unsigned long)BitAnd((long)$1, (long)$2));
+      PR_UINT("or", (unsigned long)BitOr((long)$1, (long)$2));
+      PR_UINT("xor", (unsigned long)BitXor((long)$1, (long)$2));
+      PR_UINT("not", (unsigned long)BitNot((long)$1));
+
+  - id: bitshift
+    doc: BitShift shifts left for positive counts, right for negative (modulo 32).
+    each: [[1, 4], [0x80000000, -4], [0x12345678, 0], [0x12345678, 31], [0x12345678, 32], [0x12345678, -33], [0xF0000000, -1]]
+    body: |
+      PR_UINT("r", (unsigned long)BitShift((long)$1, (short)$2));
+
+  - id: bittst-set-clr
+    doc: BitTst, BitSet and BitClr number bits from the high bit of the first byte.
+    each: [[0], [7], [8], [15], [31], [12]]
+    body: |
+      unsigned char bytes[4] = { 0x00, 0xFF, 0x0F, 0xA5 };
+      PR_BOOL("tst_before", BitTst(bytes, $1));
+      BitSet(bytes, $1);
+      PR_HEX("after_set", bytes, 4);
+      BitClr(bytes, $1);
+      PR_HEX("after_clr", bytes, 4);

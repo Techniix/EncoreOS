@@ -23,7 +23,18 @@ jobs:
             cmake --build build/hello-$tc
             test -s build/hello-$tc/EncoreOSHello.bin
           done
+      - name: Generate and build the probe suites
+        run: |
+          set -e
+          apt-get update -qq && apt-get install -y -qq python3-yaml >/dev/null
+          PYTHONPATH=tools python3 -m encoreos probe gen probe/suites/*.yaml -o build/probe-src
+          cmake -S probe -B build/probe -DPROBE_GEN_DIR=$PWD/build/probe-src \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake --build build/probe -j2
+          ls build/probe/probe_*.bin
       - uses: actions/upload-artifact@v4
         with:
           name: guest-apps
-          path: build/hello-*/EncoreOSHello.bin
+          path: |
+            build/hello-*/EncoreOSHello.bin
+            build/probe/probe_*.bin

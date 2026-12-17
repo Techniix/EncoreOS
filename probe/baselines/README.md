@@ -1,0 +1,19 @@
+# Probe baselines
+
+Results of running the probe suites on real Mac OS under the oracle VM
+(`encoreos oracle run`). Each `.jsonl` file holds one line per case: the
+inputs are fixed by the suite, and the recorded fields are the values Mac
+OS returned.
+
+| Folder | System | Disc | Notes |
+| --- | --- | --- | --- |
+| `9.2.2-emac/` | Mac OS 9.2.2 | eMac Install CD, booted from its own System Folder | 292 cases; identical across two separate boots (2026-12-17) |
+
+These files are observed behaviour (return values, error codes, structure
+contents and region data for given inputs) and contain no Apple code. They
+are what EncoreOS's own implementations must reproduce. See
+[../../docs/clean-room.md](../../docs/clean-room.md).
+
+Compare a new run against a baseline with:
+
+    encoreos probe diff probe/baselines/9.2.2-emac/probe-regions.jsonl run/probe-regions.jsonl

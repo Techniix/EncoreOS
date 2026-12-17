@@ -165,3 +165,22 @@ def _ppm_to_png(ppm: Path, png: Path) -> None:
         shutil.copyfile(ppm, png.with_suffix(".ppm"))
         return
     Image.open(ppm).save(png)
+
+
+def collect(results_image: Path, dest: Path) -> list[Path]:
+    """Copy every file at the root of the Results volume into ``dest``."""
+    from ..pipeline.extract import linux_name
+
+    dest.mkdir(parents=True, exist_ok=True)
+    written = []
+    with open_image(results_image) as image:
+        vol = image.boot_volume
+        if vol is None:
+            return written
+        for node in vol.children(vol.root.cnid):
+            if node.is_dir or node.name in ("Desktop DB", "Desktop DF"):
+                continue
+            path = dest / linux_name(node.name)
+            path.write_bytes(vol.read_data(node))
+            written.append(path)
+    return written

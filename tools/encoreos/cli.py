@@ -9,6 +9,8 @@
   encoreos oracle mkboot DISC OUT [--drivers-from DISC2]
   encoreos oracle run BOOT APP.bin... --expect FILE
                                           real Mac OS 9 under QEMU, run apps
+  encoreos probe gen SUITE.yaml... -o DIR  generate probe app sources
+  encoreos probe diff EXPECTED.jsonl ACTUAL.jsonl
   encoreos audit EXTRACT_DIR [--target Finder] [--interfaces DEFS]
                               [--headers DIR] [--rom]
                                           Finder dependency report
@@ -208,17 +210,44 @@ def _cmd_oracle_run(args) -> int:
         print(f"Booting (timeout {args.timeout}s)...")
         res = qemu.run(image, results, args.expect, timeout=args.timeout,
                        screenshot=Path(args.screenshot) if args.screenshot else None)
+        if args.collect:
+            qemu.collect(results, Path(args.collect))
     finally:
         _shutil.rmtree(work, ignore_errors=True)
     print(f"Finished in {res.elapsed:.0f}s" + (" (timed out)" if res.timed_out else ""))
     for name, data in res.found.items():
         print(f"--- {name} ---")
         print(data.decode("mac_roman", "replace").rstrip())
+    if args.collect:
+        print(f"Collected the Results volume's files into {args.collect}")
     missing = [n for n in args.expect if n not in res.found]
     if missing:
         print("Missing results: " + ", ".join(missing), file=sys.stderr)
         return 1
     return 0
+
+
+def _cmd_probe_gen(args) -> int:
+    from .probe.gen import SpecError, generate, load
+
+    try:
+        written = generate([Path(p) for p in args.specs], Path(args.out))
+    except SpecError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    total = sum(len(load(Path(p)).cases) for p in args.specs)
+    for path in written:
+        print(f"wrote {path}")
+    print(f"{len(written)} suite(s), {total} case(s)")
+    return 0
+
+
+def _cmd_probe_diff(args) -> int:
+    from .probe.diff import diff, format_report, load_run
+
+    report = diff(load_run(Path(args.expected)), load_run(Path(args.actual)))
+    print(format_report(report))
+    return 0 if report.clean else 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -281,7 +310,19 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("--results", help="keep the Results volume image at this path")
     o.add_argument("--results-mb", type=int, default=16)
     o.add_argument("--screenshot", help="save a PNG of the screen at the end")
+    o.add_argument("--collect", help="copy every file on the Results volume into this folder")
     o.set_defaults(func=_cmd_oracle_run)
+
+    s = sub.add_parser("probe", help="differential API probes")
+    psub = s.add_subparsers(dest="probe_cmd", required=True)
+    o = psub.add_parser("gen", help="generate probe app sources from YAML suites")
+    o.add_argument("specs", nargs="+")
+    o.add_argument("-o", "--out", required=True)
+    o.set_defaults(func=_cmd_probe_gen)
+    o = psub.add_parser("diff", help="compare two probe runs (.jsonl)")
+    o.add_argument("expected")
+    o.add_argument("actual")
+    o.set_defaults(func=_cmd_probe_diff)
 
     args = p.parse_args(argv)
     return args.func(args)

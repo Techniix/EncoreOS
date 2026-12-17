@@ -14,6 +14,7 @@ dependencies = []
 
 [project.optional-dependencies]
 audit = ["PyYAML>=6", "tbxi>=0.13"]
+probe = ["PyYAML>=6"]
 test = ["pytest>=7"]
 
 [project.scripts]

@@ -26,7 +26,8 @@ apply to every contributor, human or tool.
   code bytes or offsets for this reason.
 - **Black-box behaviour** observed by the probe suite: inputs, return
   values, error codes, struct contents and pixels, from running Apple's
-  code on the user's own disc in a VM.
+  code on the user's own disc in a VM. Probe results may be committed as
+  baselines (`probe/baselines/`): they are facts about behaviour, not code.
 
 ## Two roles
 

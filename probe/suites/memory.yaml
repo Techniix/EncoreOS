@@ -1,0 +1,205 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Memory Manager behaviour that doesn't depend on heap layout.
+# Reference: Inside Macintosh: Memory, ch. 2 ("Memory Manager") and
+# Inside Macintosh: Operating System Utilities, ch. 3 (Munger, etc.).
+# Never records addresses; only sizes, contents, states and error codes.
+suite: memory
+doc: Handles and pointers - sizes, contents, states, errors, and the handle utilities.
+includes: [MacMemory.h, ToolUtils.h]
+prelude: |
+  static Handle hfrom(const char *text)
+  {
+      Handle h = NewHandle((Size)strlen(text));
+      if (h) BlockMoveData(text, *h, (Size)strlen(text));
+      return h;
+  }
+cases:
+  - id: newhandle-size
+    doc: NewHandle returns a handle of exactly the requested size.
+    each: [[0], [1], [16], [1000], [65536]]
+    body: |
+      Handle h = NewHandle($1);
+      PR_INT("err", MemError());
+      PR_BOOL("nonnull", h != NULL);
+      if (h) { PR_INT("size", GetHandleSize(h)); DisposeHandle(h); }
+      PR_INT("dispose_err", MemError());
+
+  - id: newhandle-negative
+    doc: NewHandle with a negative size fails and sets MemError.
+    body: |
+      Handle h = NewHandle(-1);
+      PR_INT("err", MemError());
+      PR_BOOL("nonnull", h != NULL);
+      if (h) DisposeHandle(h);
+
+  - id: newhandleclear
+    doc: NewHandleClear zero-fills.
+    each: [[1], [17], [256]]
+    body: |
+      Handle h = NewHandleClear($1);
+      long i, nonzero = 0;
+      PR_INT("err", MemError());
+      if (h) {
+        for (i = 0; i < GetHandleSize(h); i++) if ((*h)[i]) nonzero++;
+        PR_INT("nonzero", nonzero);
+        DisposeHandle(h);
+      }
+
+  - id: sethandlesize
+    doc: SetHandleSize keeps existing contents when growing or shrinking.
+    each: [[4], [10], [64], [0]]
+    body: |
+      Handle h = hfrom("ABCDEFGH");
+      SetHandleSize(h, $1);
+      PR_INT("err", MemError());
+      PR_INT("size", GetHandleSize(h));
+      PR_HEX("head", *h, GetHandleSize(h) < 8 ? GetHandleSize(h) : 8);
+      DisposeHandle(h);
+
+  - id: hstate
+    doc: HGetState reflects HLock, HPurge and HSetResourceBit-free handles.
+    body: |
+      Handle h = NewHandle(8);
+      PR_INT("initial", HGetState(h) & 0xE0);
+      HLock(h);
+      PR_INT("locked", HGetState(h) & 0xE0);
+      HPurge(h);
+      PR_INT("locked_purgeable", HGetState(h) & 0xE0);
+      HUnlock(h);
+      PR_INT("purgeable", HGetState(h) & 0xE0);
+      HNoPurge(h);
+      PR_INT("plain", HGetState(h) & 0xE0);
+      HSetState(h, 0x80);
+      PR_INT("set_locked", HGetState(h) & 0xE0);
+      HSetState(h, 0);
+      DisposeHandle(h);
+
+  - id: newptr-size
+    doc: NewPtr and GetPtrSize.
+    each: [[1], [16], [4096]]
+    body: |
+      Ptr p = NewPtr($1);
+      PR_INT("err", MemError());
+      if (p) { PR_INT("size", GetPtrSize(p)); DisposePtr(p); }
+
+  - id: newptrclear
+    doc: NewPtrClear zero-fills.
+    body: |
+      Ptr p = NewPtrClear(100);
+      long i, nonzero = 0;
+      for (i = 0; p && i < 100; i++) if (p[i]) nonzero++;
+      PR_INT("nonzero", nonzero);
+      if (p) DisposePtr(p);
+
+  - id: setptrsize-shrink
+    doc: Shrinking a pointer block always succeeds.
+    body: |
+      Ptr p = NewPtr(64);
+      SetPtrSize(p, 16);
+      PR_INT("err", MemError());
+      PR_INT("size", GetPtrSize(p));
+      DisposePtr(p);
+
+  - id: recoverhandle
+    doc: RecoverHandle maps a master pointer back to its handle.
+    body: |
+      Handle h = NewHandle(32);
+      HLock(h);
+      PR_BOOL("same", RecoverHandle(*h) == h);
+      HUnlock(h);
+      DisposeHandle(h);
+
+  - id: emptyhandle
+    doc: EmptyHandle frees the block but keeps the master pointer.
+    body: |
+      Handle h = NewHandle(32);
+      EmptyHandle(h);
+      PR_INT("err", MemError());
+      PR_BOOL("deref_nil", *h == NULL);
+      PR_INT("size", GetHandleSize(h));
+      PR_INT("size_err", MemError());
+      ReallocateHandle(h, 8);
+      PR_INT("realloc_err", MemError());
+      PR_INT("realloc_size", GetHandleSize(h));
+      DisposeHandle(h);
+
+  - id: ptrtohand
+    doc: PtrToHand copies bytes into a new handle.
+    body: |
+      Handle h = NULL;
+      OSErr err = PtrToHand("hello", &h, 5);
+      PR_INT("err", err);
+      PR_INT("size", GetHandleSize(h));
+      PR_HEX("data", *h, 5);
+      DisposeHandle(h);
+
+  - id: handtohand
+    doc: HandToHand replaces the handle variable with a copy.
+    body: |
+      Handle orig = hfrom("copy me");
+      Handle h = orig;
+      OSErr err = HandToHand(&h);
+      PR_INT("err", err);
+      PR_BOOL("new_handle", h != orig);
+      PR_HEX("data", *h, GetHandleSize(h));
+      DisposeHandle(h);
+      DisposeHandle(orig);
+
+  - id: handandhand
+    doc: HandAndHand appends one handle's contents to another.
+    body: |
+      Handle a = hfrom("abc"), b = hfrom("XYZ12");
+      OSErr err = HandAndHand(a, b);
+      PR_INT("err", err);
+      PR_HEX("b", *b, GetHandleSize(b));
+      DisposeHandle(a); DisposeHandle(b);
+
+  - id: ptrandhand
+    doc: PtrAndHand appends bytes to a handle.
+    body: |
+      Handle h = hfrom("start");
+      OSErr err = PtrAndHand("-end", h, 4);
+      PR_INT("err", err);
+      PR_HEX("h", *h, GetHandleSize(h));
+      DisposeHandle(h);
+
+  - id: munger
+    doc: "Munger: find, replace, insert and delete inside a handle."
+    each:
+      - ['"brown"', 5, '"red"', 3]
+      - ['"brown"', 5, 'NULL', 0]
+      - ['"quick"', 5, '"QUICKEST"', 8]
+      - ['"absent"', 6, '"x"', 1]
+      - ['NULL', 0, '"++"', 2]
+    body: |
+      Handle h = hfrom("the quick brown fox");
+      long r = Munger(h, 0, (Ptr)$1, $2, (Ptr)$3, $4);
+      PR_INT("r", r);
+      PR_HEX("h", *h, GetHandleSize(h));
+      DisposeHandle(h);
+
+  - id: munger-search-only
+    doc: Munger with a NULL replacement pointer only searches.
+    each: [[0], [5], [12], [19]]
+    body: |
+      Handle h = hfrom("the quick brown fox");
+      PR_INT("r", Munger(h, $1, (Ptr)"o", 1, NULL, 1));
+      PR_INT("size", GetHandleSize(h));
+      DisposeHandle(h);
+
+  - id: blockmove-overlap
+    doc: BlockMove handles overlapping ranges in both directions.
+    each: [[0, 2, 6], [2, 0, 6], [1, 1, 4]]
+    body: |
+      char buf[12] = "0123456789A";
+      BlockMove(buf + $1, buf + $2, $3);
+      PR_HEX("buf", buf, 11);
+
+  - id: dispose-null
+    doc: DisposeHandle and DisposePtr of NULL are harmless.
+    body: |
+      DisposeHandle(NULL);
+      PR_INT("handle_err", MemError());
+      DisposePtr(NULL);
+      PR_INT("ptr_err", MemError());

@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# QuickDraw rectangle and point arithmetic.
+# Reference: Inside Macintosh: Imaging With QuickDraw, ch. 2
+# ("Basic QuickDraw"), "Calculations With Rectangles" and "Points".
+# Rect is {top, left, bottom, right}; results print in that order.
+suite: qdgeom
+doc: Rect and Point utilities - set, offset, inset, intersect, union, containment, angles.
+includes: [Quickdraw.h]
+prelude: |
+  static Rect mk(short t, short l, short b, short r) { Rect x; SetRect(&x, l, t, r, b); return x; }
+  static Point pt(short v, short h) { Point p; SetPt(&p, h, v); return p; }
+cases:
+  - id: setrect
+    doc: SetRect takes (left, top, right, bottom).
+    body: |
+      Rect r;
+      SetRect(&r, 1, 2, 3, 4);
+      PR_RECT("r", r);
+
+  - id: offsetrect
+    each: [[10, 20], [-5, 0], [0, -32768], [32767, 1]]
+    body: |
+      Rect r = mk(10, 20, 30, 40);
+      OffsetRect(&r, $1, $2);
+      PR_RECT("r", r);
+
+  - id: insetrect
+    doc: InsetRect shrinks for positive deltas and grows for negative; collapsing gives an empty rect.
+    each: [[2, 3], [-2, -3], [10, 0], [11, 0], [0, 25], [100, 100]]
+    body: |
+      Rect r = mk(10, 20, 30, 40);
+      InsetRect(&r, $1, $2);
+      PR_RECT("r", r);
+      PR_BOOL("empty", EmptyRect(&r));
+
+  - id: sectrect
+    doc: SectRect returns whether the rects intersect, and the intersection (or an empty rect).
+    each:
+      - [0, 0, 10, 10, 5, 5, 15, 15]
+      - [0, 0, 10, 10, 10, 10, 20, 20]
+      - [0, 0, 10, 10, 2, 2, 4, 4]
+      - [0, 0, 10, 10, 20, 20, 30, 30]
+      - [0, 0, 0, 0, 0, 0, 5, 5]
+      - [-10, -10, 10, 10, -5, -20, 5, 20]
+    body: |
+      Rect a = mk($1, $2, $3, $4), b = mk($5, $6, $7, $8), d;
+      PR_BOOL("hit", SectRect(&a, &b, &d));
+      PR_RECT("d", d);
+
+  - id: unionrect
+    each:
+      - [0, 0, 10, 10, 5, 5, 15, 15]
+      - [0, 0, 10, 10, 20, 20, 30, 30]
+      - [0, 0, 0, 0, 5, 5, 6, 6]
+      - [-10, -10, -5, -5, 5, 5, 10, 10]
+    body: |
+      Rect a = mk($1, $2, $3, $4), b = mk($5, $6, $7, $8), d;
+      UnionRect(&a, &b, &d);
+      PR_RECT("d", d);
+
+  - id: ptinrect
+    doc: PtInRect includes the top and left edges but not the bottom and right.
+    each: [[10, 20], [29, 39], [30, 39], [29, 40], [9, 20], [20, 30], [10, 40]]
+    body: |
+      Rect r = mk(10, 20, 30, 40);
+      PR_BOOL("in", PtInRect(pt($1, $2), &r));
+
+  - id: equal-empty
+    each: [[0, 0, 0, 0], [0, 0, 1, 1], [5, 5, 4, 10], [5, 5, 10, 4], [1, 2, 3, 4]]
+    body: |
+      Rect a = mk($1, $2, $3, $4), b = mk(1, 2, 3, 4);
+      PR_BOOL("empty", EmptyRect(&a));
+      PR_BOOL("equal_1234", EqualRect(&a, &b));
+
+  - id: pt2rect
+    doc: Pt2Rect builds the smallest rect enclosing two points.
+    each: [[0, 0, 10, 20], [10, 20, 0, 0], [5, 0, 0, 5], [3, 3, 3, 3]]
+    body: |
+      Rect r;
+      Pt2Rect(pt($1, $2), pt($3, $4), &r);
+      PR_RECT("r", r);
+
+  - id: addsubpt
+    each: [[1, 2, 3, 4], [-5, 10, 5, -10], [32767, 0, 1, 0]]
+    body: |
+      Point a = pt($1, $2), b = pt($3, $4), s = b, d = b;
+      AddPt(a, &s);
+      SubPt(a, &d);
+      PR_POINT("add", s);
+      PR_POINT("sub", d);
+      PR_BOOL("equal", EqualPt(a, b));
+
+  - id: deltapoint
+    doc: DeltaPoint returns (a - b) packed as a long, v in the high word.
+    each: [[10, 20, 3, 4], [0, 0, 1, 1], [-1, 5, 2, -7]]
+    body: |
+      PR_INT("r", DeltaPoint(pt($1, $2), pt($3, $4)));
+
+  - id: pttoangle
+    doc: PtToAngle measures clockwise from 12 o'clock around the rect's centre, scaled to the rect's aspect.
+    each:
+      - [0, 50]
+      - [50, 100]
+      - [100, 50]
+      - [50, 0]
+      - [0, 100]
+      - [100, 100]
+      - [25, 75]
+      - [50, 50]
+    body: |
+      Rect r = mk(0, 0, 100, 100);
+      short angle = -1;
+      PtToAngle(&r, pt($1, $2), &angle);
+      PR_INT("angle", angle);
+
+  - id: pttoangle-wide
+    each: [[0, 200], [50, 200], [0, 0], [100, 400]]
+    body: |
+      Rect r = mk(0, 0, 100, 400);
+      short angle = -1;
+      PtToAngle(&r, pt($1, $2), &angle);
+      PR_INT("angle", angle);

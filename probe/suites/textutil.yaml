@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# String and number utilities and calendar conversion.
+# Reference: Inside Macintosh: Text, ch. 5 ("Text Utilities") and
+# Inside Macintosh: Operating System Utilities, ch. 4 ("Date, Time, and
+# Measurement Utilities"). Results depend on the system's script and
+# region (US English on the reference disc), which is deterministic for a
+# given disc.
+suite: textutil
+doc: NumToString, StringToNum, string comparison and case folding, and date conversion.
+includes: [TextUtils.h, NumberFormatting.h, OSUtils.h, Strings.h]
+prelude: |
+  static void p(const char *c, Str255 out) { pr_c2p(c, out); }
+cases:
+  - id: numtostring
+    each: [[0], [1], [-1], [12345], [2147483647], [-2147483647], [-2147483648], [1000000]]
+    body: |
+      Str255 s;
+      NumToString((long)$1, s);
+      PR_PSTR("s", s);
+
+  - id: stringtonum
+    doc: StringToNum parses an optional sign and digits, without range checking.
+    each: [['"123"'], ['"-45"'], ['"+7"'], ['"007"'], ['"12a"'], ['""'], ['"99999999999"'], ['"-"'], ['" 5"']]
+    body: |
+      Str255 s;
+      long n = -999;
+      p($1, s);
+      StringToNum(s, &n);
+      PR_INT("n", n);
+
+  - id: equalstring
+    doc: EqualString with every combination of case and diacritical sensitivity.
+    each:
+      - ['"apple"', '"Apple"']
+      - ['"apple"', '"apple"']
+      - ['"r\x8Esum\x8E"', '"resume"']
+      - ['"R\x83SUM\x83"', '"r\x8Esum\x8E"']
+      - ['"abc"', '"abcd"']
+      - ['""', '""']
+    body: |
+      Str255 a, b;
+      p($1, a); p($2, b);
+      PR_BOOL("cs0_ds0", EqualString(a, b, false, false));
+      PR_BOOL("cs1_ds0", EqualString(a, b, true, false));
+      PR_BOOL("cs0_ds1", EqualString(a, b, false, true));
+      PR_BOOL("cs1_ds1", EqualString(a, b, true, true));
+
+  - id: relstring
+    doc: RelString orders strings (-1, 0, 1).
+    each:
+      - ['"apple"', '"banana"']
+      - ['"banana"', '"apple"']
+      - ['"Apple"', '"apple"']
+      - ['"abc"', '"abcd"']
+      - ['"\x8E" "a"', '"eb"']
+      - ['"Z"', '"a"']
+    body: |
+      Str255 a, b;
+      p($1, a); p($2, b);
+      PR_INT("cs0_ds0", RelString(a, b, false, false));
+      PR_INT("cs1_ds0", RelString(a, b, true, false));
+      PR_INT("cs0_ds1", RelString(a, b, false, true));
+      PR_INT("cs1_ds1", RelString(a, b, true, true));
+
+  - id: upperstring
+    doc: UpperString upper-cases, optionally stripping diacriticals.
+    each: [['"hello"'], ['"r\x8Esum\x8E"'], ['"MiXeD 123"'], ['"\x8A\x8C\x9A\x9F"']]
+    body: |
+      Str255 s;
+      p($1, s); UpperString(s, false); PR_PSTR("keep_marks", s);
+      p($1, s); UpperString(s, true);  PR_PSTR("strip_marks", s);
+
+  - id: secondstodate
+    doc: SecondsToDate for fixed points in time (seconds since 1 Jan 1904).
+    each: [[0], [86399], [86400], [126230400], [2082844800], [3029529600], [4294967295], [1462060800]]
+    body: |
+      DateTimeRec d;
+      SecondsToDate((unsigned long)$1, &d);
+      PR_INT("year", d.year); PR_INT("month", d.month); PR_INT("day", d.day);
+      PR_INT("hour", d.hour); PR_INT("minute", d.minute); PR_INT("second", d.second);
+      PR_INT("dayOfWeek", d.dayOfWeek);
+
+  - id: datetoseconds
+    doc: DateToSeconds, including out-of-range fields, which it normalises.
+    each:
+      - [1904, 1, 1, 0, 0, 0]
+      - [2000, 2, 29, 12, 30, 15]
+      - [1999, 13, 1, 0, 0, 0]
+      - [2001, 1, 32, 0, 0, 0]
+      - [2001, 1, 1, 25, 61, 61]
+      - [2040, 2, 6, 6, 28, 15]
+    body: |
+      DateTimeRec d;
+      unsigned long secs = 0;
+      d.year = $1; d.month = $2; d.day = $3; d.hour = $4; d.minute = $5; d.second = $6;
+      d.dayOfWeek = 0;
+      DateToSeconds(&d, &secs);
+      PR_UINT("secs", secs);
