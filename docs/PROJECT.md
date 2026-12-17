@@ -489,11 +489,26 @@ rediscover them:
 ## Known issues and open questions
 
 - The WinWorld 9.2.2 PowerBook G4 image is damaged (see Current state).
-- classicvirtio (MIT) doesn't build against Multiversal: it needs Apple
-  Universal Interfaces declarations (CodeFragments.h, Disks.h,
-  LockMemory/MemoryBlock, LM accessors, kNdrvTypeIsGeneric). Options: a
-  small clean-room compatibility header, or building with interfaces from
-  the user's own MPW. Needed for M5 (virtio guest drivers).
+- classicvirtio (MIT) doesn't build against Multiversal. A CI build
+  (branch `wip/classicvirtio`, commit fc401b4 of classicvirtio, 2026-12-17)
+  lists exactly what is missing:
+  - headers: FSM.h, Patches.h, StringCompare.h, Multiprocessing.h,
+    DriverSynchronization.h, Debugging.h, Disks.h, CodeFragments.h;
+  - Driver Services / Name Registry: MemoryBlock, IOCommandKind/ID/
+    Contents/Code, LockMemory/UnlockMemory, GetPhysical,
+    RegistryEntrySearch, kRegIterSubTrees, GetDriverInformation,
+    UnitNumber, kNdrvTypeIsGeneric;
+  - low-memory accessors LMSetRawMouseLocation, LMSetMouseTemp,
+    LMSetMouseButtonState, LMSetCursorNew; notAFileErr.
+  The input driver alone needs only a subset (DriverSynchronization,
+  Multiprocessing, Debugging, Patches, Driver Services). Open question
+  before writing the clean-room header: Retro68 resolves PEF imports
+  through import libraries generated from Multiversal, so functions in
+  DriverServicesLib/NameRegistryLib that Multiversal lacks also need
+  import stubs (library name + symbol list), not just declarations.
+  Their own CI builds with Apple's Universal Interfaces from a private
+  URL; a prebuilt `ndrvloader` is on their GitHub release page (using it
+  needs the project owner's OK, as a downloaded binary).
 - WinWorld downloads need the download page's cookie and referer, and the
   file URL needs `curl -g` for its literal brackets.
 - Upstream QEMU's PowerPC FPU deviates from real hardware: FR never set
