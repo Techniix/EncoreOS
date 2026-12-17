@@ -57,7 +57,7 @@ prelude: |
       return f();
   }
 
-  static long dbg_fn(void) { return 77; }
+  static long fixed_fn(void) { return 77; }
 
   /* Calls a compiled function through a TVector copied at run time. */
   static long call_tv(long (*fn)(void))
@@ -75,17 +75,17 @@ prelude: |
       for (i = 0; i < n; i++) d[i & 511] = (unsigned long)i;
   }
 cases:
-  - id: dbg-write-only
-    doc: (debug) write and flush, no call.
+  - id: encode-li-blr
+    doc: The generated words are li r3,5 and blr.
     body: |
       write_const_fn(code_at(), 5);
       PR_UINT("w0", code_at()[0]);
       PR_UINT("w1", code_at()[1]);
 
-  - id: dbg-call-static
-    doc: (debug) call a compiled function through a TVector built at run time.
+  - id: call-through-tvector
+    doc: A compiled function called through a TVector copied at run time (the calling convention the generated-code cases use).
     body: |
-      PR_INT("ret", call_tv(&dbg_fn));
+      PR_INT("ret", call_tv(&fixed_fn));
 
   - id: write-and-run
     doc: Code written and flushed runs and returns its constant.
