@@ -82,6 +82,12 @@ static const uint8_t linux_to_mac[256] = {
     [183] = 0x69, [184] = 0x6B, [185] = 0x71,     /* F13 F14 F15 */
 };
 
+/* Event-record modifier bits (Inside Macintosh: Toolbox Essentials) */
+enum {
+    kModCmd = 0x0100, kModShift = 0x0200, kModAlphaLock = 0x0400,
+    kModOption = 0x0800, kModControl = 0x1000
+};
+
 enum {
     kVKCommand = 0x37, kVKShift = 0x38, kVKCapsLock = 0x39,
     kVKOption = 0x3A, kVKControl = 0x3B
@@ -106,11 +112,11 @@ static void set_key(int vk, int down)
 static uint16_t modifier_bit(int vk)
 {
     switch (vk) {
-    case kVKCommand:  return cmdKey;
-    case kVKShift:    return shiftKey;
-    case kVKCapsLock: return alphaLock;
-    case kVKOption:   return optionKey;
-    case kVKControl:  return controlKey;
+    case kVKCommand:  return kModCmd;
+    case kVKShift:    return kModShift;
+    case kVKCapsLock: return kModAlphaLock;
+    case kVKOption:   return kModOption;
+    case kVKControl:  return kModControl;
     }
     return 0;
 }
@@ -145,8 +151,8 @@ void KeyEvent(int code, int value)
         if (vk == kVKCapsLock) {
             /* Caps Lock locks: toggle on press, as the Mac key does. */
             if (!up) {
-                modifiers ^= alphaLock;
-                set_key(vk, (modifiers & alphaLock) != 0);
+                modifiers ^= kModAlphaLock;
+                set_key(vk, (modifiers & kModAlphaLock) != 0);
             }
         } else {
             set_key(vk, !up);
