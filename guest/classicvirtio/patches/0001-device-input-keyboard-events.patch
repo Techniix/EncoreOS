@@ -1,0 +1,23 @@
+--- a/device-input.c	2026-12-17 18:51:24.846766802 -0500
++++ b/device-input.c	2026-12-17 18:51:24.899314957 -0500
+@@ -17,6 +17,7 @@
+ #include "panic.h"
+ #include "transport.h"
+ #include "scrollwheel.h"
++#include "keyboard.h"
+ #include "virtqueue.h"
+ 
+ #include "device.h"
+@@ -145,6 +146,12 @@
+ 	// type=EV_KEY code=BTN_GEAR_DOWN/BTN_GEAR_UP value=0
+ 	// But actually I would prefer the new-ish "REL_WHEEL_HI_RES"!
+ 
++	// EncoreOS: keyboard keys (codes below the mouse buttons)
++	if (e.type == EV_KEY && e.code < 256) {
++		KeyEvent(e.code, e.value);
++		return;
++	}
++
+ 	if (e.type == EV_ABS && e.code == ABS_X) {
+ 		knowpos = true;
+ 		x = e.value;
