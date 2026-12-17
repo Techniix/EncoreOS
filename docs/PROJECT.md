@@ -15,7 +15,14 @@ part of the work.
    a decision is reversed, add a new entry; don't edit history.
 4. **Keep "Current state" accurate** at the end of every session: what
    works, what's in progress, what's next.
-5. Follow the conventions below. They are not optional.
+5. **Reuse first.** Before writing anything, look for an existing project
+   that does it, and take as much as licences allow. For everything we
+   use, check that it's the best available option, the current version,
+   and used completely (no half-adopted features). Adapt it properly
+   rather than wrapping it awkwardly. Record each one in "Reuse audit"
+   below with its status and any follow-up, and re-check that table
+   whenever a milestone starts.
+6. Follow the conventions below. They are not optional.
 
 ## Current state
 
@@ -166,6 +173,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Automated full install of 9.2.2 to a hard-disk image (needed for Finder parity tests outside the CD's System Folder)
 - [ ] 9.0.4 disc image and oracle run
 - [ ] Driver partitions without a second disc (e.g. from Drive Setup's resources on the same disc)
+- [ ] Evaluate machfs to replace hfsutils for oracle image writes (reuse audit)
 - [ ] Booted snapshot (QEMU savevm) to skip the 40 s boot per run
 - [x] Probe runtime (`probe/runtime/probe_rt.c`): JSON lines to `Results:probe-<suite>.jsonl`, a start marker per case for crash location, a `.done` file at the end (2026-12-17)
 - [x] YAML suite → C generator with table-driven `each:` cases (`encoreos probe gen`); diff tool with crash detection (`encoreos probe diff`) (2026-12-17)
@@ -257,11 +265,34 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] **Gate:** an OS 9 InputSprocket game played with a DualSense, at native resolution, at a capped frame rate
 
 ### Performance track (alongside M3–M11)
+- [ ] PPC floating point: measure TCG FPU throughput on OS 9 workloads; add hardfloat fast paths (known weak spot in QEMU's PPC target)
 - [ ] P1 benchmark harness, results per commit
 - [ ] P2 direct-mapped guest memory, block chaining
 - [ ] P3 GPU API remoting options, per-game profiles (frame cap, tick pacing)
 - [ ] P4 AltiVec → SSE/AVX, MP Services on host cores
 - [ ] P5 x86-64 fragment SDK performance
+
+## Reuse audit
+
+Last reviewed 2026-12-17. "Status" says whether our use is optimal and
+complete; "Follow-up" items also appear in the milestone checklists.
+
+| Project | Used for | Status | Follow-up |
+| --- | --- | --- | --- |
+| QEMU (`mac99`, PPC TCG) | Oracle VM; base of `macrt` | Oracle uses Ubuntu's 8.2.2. Upstream is at 10.x. | Base the `macrt` fork on current upstream, not the distro package. TCG's PowerPC FPU is slow (about 10% of a 1 GHz G4 in 2020 measurements), so hardfloat fast paths go on the performance track |
+| Retro68 (`ghcr.io/autc04/retro68`) | Guest toolchain, classic PPC + Carbon | Current (image built 2026-12-13). Toolchain fully used; LaunchAPPL replaced by Startup Items | Re-check the image digest per milestone |
+| Multiversal | Headers for guest code; audit interface index | Missing OS 8/9 APIs (Appearance) and some driver-level declarations | Contribute missing definitions upstream instead of keeping private patches |
+| classicvirtio (MIT) | Planned virtio guest drivers (9P, input) | Not yet buildable: needs Apple Universal Interfaces declarations | Clean-room compatibility header, then upstream it; evaluate its 9P boot for `macrt` |
+| tbxi (MIT) | ROM dump in the audit | Only `dump` used so far | Use `tbxi build` and tbxi-patches for the ROM patch set in M3 |
+| hfsutils | Writing to HFS volumes for the oracle; independent checker in tests | Works, but is an external C tool needing a private HOME per call | Evaluate replacing writes with machfs (pure Python, already a dependency); keep hfsutils in tests as the independent checker |
+| machfs (Infinite Mac) | Not yet used | Reads and writes whole HFS volumes in Python | See hfsutils row; also for building writable boot volumes from an extract |
+| Infinite Mac | Reference for disc-image build pipelines | Not used directly | Borrow its import-disks approach when building install volumes |
+| fsck.hfsplus (hfsprogs) | Independent validation of test HFS+ images | Complete for our use | none |
+| SheepShaver (kanjitalk755) | Design reference | Not used yet | Mine ROM patches, NQD acceleration and host driver designs in M3/M5 |
+| MacintoshPi (GPL-2) | Planned boot/launcher approach | Not used yet | Adopt the launcher and boot-service design in M6 |
+| Classix (GPL-3) | Reference only | Can't be linked into `macrt` | none |
+| SDL3, sdl2-compat, sdl12-compat | Planned (M12) | Not used yet | none |
+| Wayland, Xwayland, Flatpak, NetworkManager, BlueZ, PipeWire, CUPS, SANE, FluidSynth | Planned host stack (M5–M12) | Not used yet | Prefer their stable D-Bus/library APIs; no reimplementation |
 
 ## Reuse from other projects
 

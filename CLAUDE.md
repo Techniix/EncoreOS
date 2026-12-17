@@ -9,6 +9,11 @@ While working:
 - Mark checklist items `[x]` (with the date) in the same commit as the
   work, and add newly discovered tasks immediately.
 - Log decisions in the decision log with a reason.
+- **Reuse first:** before building anything, look for an existing project
+  that already does it and use as much of it as licences allow. Keep the
+  "Reuse audit" table in `docs/PROJECT.md` current: for each project we
+  use, check that we use the best option, the latest version, and its full
+  feature set, adapted properly to EncoreOS.
 - Update "Current state" before ending a session.
 - Follow `docs/clean-room.md`: no Apple binaries, ROMs, resources or
   disassembly in the repository, ever.
