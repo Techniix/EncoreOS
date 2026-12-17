@@ -110,8 +110,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 ### M0 Scaffolding
 - [x] Repo layout, licence (GPL-2.0-or-later), README (2026-12-17)
 - [x] Python tooling package, CLI entry point, test suite (2026-12-17)
-- [x] GitHub Actions workflow for tools (lint + tests) — written 2026-12-17
-- [ ] Confirm the tools workflow passes on GitHub
+- [x] GitHub Actions workflow for tools (lint + tests) (2026-12-17)
+- [x] Confirm the tools workflow passes on GitHub (2026-12-17, run 50113578289, Python 3.10 + 3.13)
 - [ ] Retro68 toolchain container for CI (PPC + Carbon targets)
 - [ ] **Gate:** CI builds an empty Retro68 PEF app and runs it under QEMU `mac99` via LaunchAPPL
 
@@ -232,4 +232,4 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - Installer-archive fragments reported as "not PEF" may be compressed, not
   damaged.
 - The `gh` CLI in the dev workspace has no token; pushes go through the
-  session's git proxy.
+  session's git proxy, and CI status is read from the public GitHub API.
