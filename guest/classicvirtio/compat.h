@@ -14,6 +14,16 @@
 #define ENCORE_CLASSICVIRTIO_COMPAT_H
 
 #include <MacTypes.h>
+
+/* Universal Interfaces' name for "compiling for the PowerPC runtime";
+ * EncoreOS builds these drivers for PowerPC only. */
+#ifndef GENERATINGCFM
+#define GENERATINGCFM 1
+#endif
+#ifndef GENERATINGPOWERPC
+#define GENERATINGPOWERPC 1
+#endif
+
 #include <Devices.h>
 #include <NameRegistry.h>
 
