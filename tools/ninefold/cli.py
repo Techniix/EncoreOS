@@ -1,0 +1,188 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""``ninefold`` command line.
+
+  ninefold inspect IMAGE                  what's on the disc
+  ninefold ls IMAGE [MACPATH]             list a folder
+  ninefold extract IMAGE OUT [--all]      System Folder (or volume) to OUT
+  ninefold pef FILE                       dump a PEF container's imports/exports
+  ninefold audit EXTRACT_DIR [--target Finder] [--interfaces DEFS]
+                              [--headers DIR] [--rom]
+                                          Finder dependency report
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from . import __version__
+from .disk import open_image
+
+
+def _cmd_inspect(args) -> int:
+    from .pipeline.inspect import inspect_image
+
+    with open_image(args.image) as image:
+        report = inspect_image(image)
+    if args.json:
+        print(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
+        return 0
+    print(f"Image:   {report.image} (layout: {report.layout})")
+    for v in report.volumes:
+        print(f"Volume:  {v['name']!r} {v['kind']}, {v['files']} files, "
+              f"{v['folders']} folders, blessed: {v['blessed']}")
+    if report.system_folder:
+        print(f"System Folder: {report.system_folder}")
+    for k in report.key_files:
+        print(f"  {k.role:7} {k.mac_path}  {k.version or '?'}"
+              + (f"  ({k.long_version})" if k.long_version else ""))
+    for item in report.installer_items[:20]:
+        print(f"Installer item: {item}")
+    for note in report.notes:
+        print(f"Note: {note}")
+    return 0
+
+
+def _cmd_ls(args) -> int:
+    with open_image(args.image) as image:
+        vol = image.boot_volume
+        if vol is None:
+            print("no Mac volume found", file=sys.stderr)
+            return 1
+        node = vol.lookup(args.path or "")
+        if node is None:
+            print(f"not found: {args.path}", file=sys.stderr)
+            return 1
+        items = vol.children(node.cnid) if node.is_dir else [node]
+        for n in items:
+            if n.is_dir:
+                print(f"{'folder':>10}  {'':4} {'':4}  {n.name}/")
+            else:
+                size = (n.data.size if n.data else 0)
+                rsize = (n.rsrc.size if n.rsrc else 0)
+                print(f"{size:>10}  {n.file_type:4} {n.creator:4}  {n.name}"
+                      + (f"  [rsrc {rsize}]" if rsize else ""))
+    return 0
+
+
+def _cmd_extract(args) -> int:
+    from .pipeline.extract import extract
+
+    out = Path(args.out)
+    with open_image(args.image) as image:
+        result = extract(image, out, whole_volume=args.all)
+    print(f"Extracted {result.items} items ({result.bytes_written:,} bytes) to {out}")
+    print(f"Manifest: {out / 'manifest.json'}")
+    return 0
+
+
+def _cmd_pef(args) -> int:
+    from .mac import pef
+
+    container = pef.parse(Path(args.file).read_bytes())
+    print(f"Architecture: {container.architecture}, version {container.current_version:#x}")
+    for s in container.sections:
+        print(f"  section {s.index}: {s.kind:14} {s.name or '':10} "
+              f"size {s.total_size:#x} packed {s.packed_size:#x}")
+    for lib in container.libraries:
+        flags = " (weak)" if lib.weak else ""
+        print(f"import {lib.name}{flags}: {len(lib.symbols)} symbols")
+        if args.symbols:
+            for sym in lib.symbols:
+                print(f"    {sym.name} [{sym.symbol_class}{', weak' if sym.weak else ''}]")
+    print(f"exports: {len(container.exports)}")
+    if args.symbols:
+        for e in container.exports:
+            print(f"    {e.name} [{e.symbol_class}] section {e.section}")
+    return 0
+
+
+def _cmd_audit(args) -> int:
+    from .audit.fragments import scan_extracted, scan_rom
+    from .audit.interfaces import InterfaceIndex
+    from .audit.report import build_report, markdown_summary
+    from .pipeline.extract import iter_extracted
+
+    extract_dir = Path(args.extract_dir)
+    frags = scan_extracted(extract_dir)
+    if args.rom:
+        rom = next(((d, r) for e, d, r in iter_extracted(extract_dir)
+                    if e.get("type") == "tbxi"), None)
+        if rom is None:
+            frags.errors.append("no Mac OS ROM file in the extract")
+        else:
+            scan_rom(rom[0], frags)
+    interfaces = None
+    if args.interfaces or args.headers:
+        interfaces = (InterfaceIndex.load(Path(args.interfaces)) if args.interfaces
+                      else InterfaceIndex())
+        if args.headers:
+            from .audit.interfaces import add_c_headers
+            add_c_headers(interfaces, Path(args.headers))
+
+    want = args.target.casefold()
+    target = next((f for f in frags.fragments
+                   if f.name.casefold() == want
+                   or f.source.split(":")[-1].casefold() == want), None)
+    if target is None:
+        print(f"no fragment named {args.target!r}; found: "
+              + ", ".join(sorted({f.name for f in frags.fragments})[:40]), file=sys.stderr)
+        return 1
+    target_rsrc = next((r for e, _d, r in iter_extracted(extract_dir)
+                        if e["mac_path"] == target.source), b"")
+    report = build_report(target, frags, target_rsrc, interfaces)
+    out = Path(args.out or extract_dir / "audit")
+    out.mkdir(parents=True, exist_ok=True)
+    stem = target.name.replace(" ", "_")
+    (out / f"{stem}.imports.json").write_text(json.dumps(report, indent=2) + "\n")
+    (out / f"{stem}.imports.md").write_text(markdown_summary(report))
+    print(markdown_summary(report))
+    print(f"Wrote {out / (stem + '.imports.json')}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    p = argparse.ArgumentParser(prog="ninefold", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--version", action="version", version=f"ninefold {__version__}")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("inspect", help="identify a disc image")
+    s.add_argument("image")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(func=_cmd_inspect)
+
+    s = sub.add_parser("ls", help="list a folder on the disc")
+    s.add_argument("image")
+    s.add_argument("path", nargs="?", default="")
+    s.set_defaults(func=_cmd_ls)
+
+    s = sub.add_parser("extract", help="extract the System Folder")
+    s.add_argument("image")
+    s.add_argument("out")
+    s.add_argument("--all", action="store_true", help="extract the whole volume")
+    s.set_defaults(func=_cmd_extract)
+
+    s = sub.add_parser("pef", help="dump a PEF container")
+    s.add_argument("file")
+    s.add_argument("--symbols", action="store_true")
+    s.set_defaults(func=_cmd_pef)
+
+    s = sub.add_parser("audit", help="Finder dependency audit of an extract")
+    s.add_argument("extract_dir")
+    s.add_argument("--target", default="Finder")
+    s.add_argument("--interfaces", help="Multiversal defs/ folder")
+    s.add_argument("--headers", help="C interface headers to index too "
+                   "(e.g. Universal Interfaces 3.4 from your MPW install)")
+    s.add_argument("--rom", action="store_true", help="also scan Mac OS ROM libraries (tbxi)")
+    s.add_argument("--out")
+    s.set_defaults(func=_cmd_audit)
+
+    args = p.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

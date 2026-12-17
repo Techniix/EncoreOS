@@ -1,0 +1,28 @@
+name: tools
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install HFS tools used to build test discs
+        run: sudo apt-get update && sudo apt-get install -y hfsutils hfsprogs
+      - name: Install package
+        working-directory: tools
+        run: pip install -e '.[audit,test]' pyflakes
+      - name: Lint
+        working-directory: tools
+        run: python -m pyflakes ninefold tests
+      - name: Test
+        working-directory: tools
+        run: python -m pytest -q

@@ -1,0 +1,41 @@
+# Clean-room rules
+
+Ninefold runs Apple's own code from the user's disc, the same way
+SheepShaver and Apple's Classic environment did. Any code the project
+writes to *replace* Apple behaviour (native Toolbox overlays, shims, the
+probe's specs) must be independent of Apple's implementation. These rules
+apply to every contributor, human or tool.
+
+## Never
+
+- Commit Apple binaries, ROM images, resources, fonts, sounds or icons, or
+  anything extracted from them, to the repository, CI artifacts, issues or
+  releases.
+- Use leaked Mac OS source code (the "SuperMario" tree and similar) for
+  anything, including as a reference.
+- Paste disassembly, decompiler output or byte sequences from Apple code
+  into source files, specs, commit messages or tickets.
+
+## Allowed
+
+- Published Apple documentation (Inside Macintosh, Technical Notes,
+  Mac OS Runtime Architectures, Universal Interfaces headers).
+- Clean-room interface definitions such as Multiversal.
+- **Names and counts** from the audit: which libraries and symbols a
+  binary imports, how often a trap appears. `ninefold audit` records no
+  code bytes or offsets for this reason.
+- **Black-box behaviour** observed by the probe suite: inputs, return
+  values, error codes, struct contents and pixels, from running Apple's
+  code on the user's own disc in a VM.
+
+## Two roles
+
+When a native replacement for a Toolbox function is written:
+
+1. A *spec author* may look at traces, the audit and probe results, and
+   writes a prose specification plus probe cases.
+2. An *implementer* works only from that specification and the probe
+   results, never from traces of Apple's code or from disassembly.
+
+The probe suite is the acceptance test: a native overlay is switched on
+only when it matches Apple's behaviour on every probe case.

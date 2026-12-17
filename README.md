@@ -1,0 +1,109 @@
+# Ninefold
+
+Ninefold turns a Mac OS 9 install disc you own into a bootable ISO for
+ordinary x86-64 PCs. The PC boots straight to the Platinum desktop and
+runs Apple's real Finder, System and applications.
+
+It does this without re-implementing Mac OS. Apple's own PowerPC code from
+your disc is translated to x86-64 by a binary translator built on QEMU's
+TCG, inside a *paravirtual Mac*: one Linux process with no emulated Apple
+chips. Every device OS 9 sees is a small virtio device with a native
+Mac OS driver, backed by Linux (DRM/KMS with Mesa, libinput, PipeWire,
+files and networking). Native fast paths for hot Toolbox calls and
+GPU forwarding for OpenGL, RAVE, Glide and DrawSprocket come later, each
+checked against a real Mac OS 9 by a differential test suite.
+
+> Status: early. Milestone M1 (disc pipeline and Finder dependency audit)
+> is in place. Nothing boots yet. See [Roadmap](#roadmap).
+
+## Repository layout
+
+| Path | What lives there | Milestone |
+| --- | --- | --- |
+| `tools/` | Python package `ninefold`: disc readers, Mac file-format parsers, ISO pipeline, audit | M1 |
+| `probe/` | Retro68-built API probe app and the oracle-VM harness | M2 |
+| `macrt/` | The runtime: QEMU PowerPC TCG fork with a paravirtual machine | M3+ |
+| `guest/` | Native Mac OS drivers and shim libraries (virtio, sound, network, 3D) | M5+ |
+| `os/` | Buildroot configuration and the bootable ISO generator | M6 |
+| `docs/` | Design notes, clean-room rules | |
+
+## What works today
+
+The `ninefold` tool reads Apple disc images directly. It needs no root,
+loop mounts or kernel HFS drivers:
+
+- Apple Partition Map images, including CD masters whose block sizes
+  disagree with their partition map;
+- HFS volumes, HFS+ / HFSX volumes, and HFS wrappers around HFS+;
+- data and resource forks, with extents-overflow files on both formats.
+
+It understands resource forks, `vers`, `cfrg` and PEF containers
+(imports, exports and pattern-initialized data), and it writes AppleDouble
+sidecars so resource forks survive on Linux filesystems.
+
+```sh
+cd tools
+pip install -e '.[audit,test]'
+
+ninefold inspect "Mac OS 9.2.2.iso"          # volumes, System Folder, versions
+ninefold ls "Mac OS 9.2.2.iso" "System Folder"
+ninefold extract "Mac OS 9.2.2.iso" build/os9  # System Folder + manifest.json
+ninefold audit build/os9 --interfaces multiversal/defs --rom
+# optional: also index Apple's Universal Interfaces 3.4 from your own MPW
+ninefold audit build/os9 --interfaces multiversal/defs \
+    --headers "MPW/Interfaces&Libraries/Interfaces/CIncludes" --rom
+```
+
+`audit` reports every library and symbol Apple's Finder imports, which
+library on your disc provides it, which imports are missing from their
+provider (private calls), which ones are documented in
+[Multiversal](https://github.com/autc04/multiversal) or in C headers you
+supply (Multiversal stops short of OS 8/9 APIs like the Appearance
+Manager), and a heuristic count
+of the 68k traps in its code resources. With `--rom`, the libraries inside
+the `Mac OS ROM` file are unpacked with
+[tbxi](https://github.com/elliotnunn/tbxi) and included.
+
+### Tests
+
+```sh
+cd tools && python -m pytest
+```
+
+The suite builds synthetic discs. HFS images come from hfsutils, an
+independent implementation. HFS+ images come from a test-only writer and
+are checked by `fsck.hfsplus` before the reader sees them. No Apple
+software is used or needed. On Debian or Ubuntu:
+`apt install hfsutils hfsprogs`.
+
+## Your disc, your copy
+
+Ninefold ships no Apple code, ROMs or resources, and the repository and CI
+never contain any. The build reads the disc image you point it at, on your
+machine. The `Mac OS ROM` file the runtime needs is taken from the same
+disc as the Finder and System. See [docs/clean-room.md](docs/clean-room.md)
+for the rules that keep the project's own code independent.
+
+## Roadmap
+
+| Milestone | Gate |
+| --- | --- |
+| M0 Scaffolding | CI builds a Retro68 PEF app and runs it under QEMU `mac99` |
+| M1 Disc pipeline and static audit | Manifest of the System Folder and a ranked Finder import list from a real disc |
+| M2 Oracle VM and probe framework | 200+ probe cases run deterministically on Mac OS 9.2.2 under QEMU |
+| M3 Headless Finder boot in `macrt` | Finder desktop with no Apple chip models in the machine |
+| M4 Differential parity | No probe mismatches in the top 500 Finder imports |
+| M5 Linux front end | Finder on a real monitor with sound |
+| M6 Bare-metal ISO generator | `make iso ISO=<disc>` boots a PC to the desktop in under 30 s |
+| M7 Networking and 3D | Classilla browses; an OpenGL game runs accelerated |
+| M8 Native Toolbox overlay | Overlays pass their probes and speed up benchmark apps |
+| M9 Native x86-64 apps | An x86-64 code fragment opens a Toolbox window |
+
+A performance track (direct-mapped guest memory, an OS 9-tuned JIT,
+AltiVec on SSE/AVX, API remoting) runs alongside, from M3 on.
+
+## Licence
+
+GPL-2.0-or-later (see `COPYING`), which keeps the project compatible with
+QEMU's GPL-2.0-only code in `macrt/`. Code that runs inside Mac OS
+(`guest/`, `probe/`) is built with Retro68 and is a separate work.

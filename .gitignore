@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+# User media and anything extracted from it never belongs in the repo.
+*.iso
+*.img
+*.toast
+*.dmg
+*.hfs
+*.hfsp
+/extract/
