@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <stdio.h>
+#include <Processes.h>
 #include <string.h>
 
 #include "probe_rt.h"
@@ -63,6 +64,9 @@ void pr_close(int cases_run)
         fprintf(done, "{\"suite\":\"%s\",\"cases\":%d}\n", g_suite, cases_run);
         fclose(done);
     }
+    /* Quit for real, so the EncoreOS Launcher can start the next suite
+     * (a console app may otherwise stay open after main returns). */
+    ExitToShell();
 }
 
 void pr_begin(const char *case_id)

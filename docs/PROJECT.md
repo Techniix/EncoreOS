@@ -35,7 +35,7 @@ part of the work.
 
 - **Works:**
   - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`,
-    `oracle mkboot`, `oracle run`.
+    `oracle mkboot`, `oracle run`, `oracle snapshot`.
   - Reads APM, HFS, HFS+ and wrapped discs, with no root needed.
   - Parses resource forks, 'vers', 'cfrg' and PEF.
   - Full Finder dependency audit on real media.
@@ -43,11 +43,16 @@ part of the work.
     `mac99`, runs our Retro68-built apps from Startup Items, and collects
     their results from a USB-attached HFS volume. About 40 s per run on
     2 cores. Classic PPC and Carbon builds both run.
+  - **Booted snapshots:** `encoreos oracle snapshot` saves a VM that has
+    booted to the desktop with the EncoreOS Launcher running;
+    `oracle run --snapshot` restores it, hot-plugs the Results volume and
+    the Launcher runs every app in `Results:Run`. All 6 probe suites (467
+    cases) now take 6–7 s instead of 40–50 s, with identical results.
   - **Probe framework:** 5 suites, 292 cases (fixed-point math, memory,
     QuickDraw geometry, regions, text and date utilities). They run on real
     9.2.2 in one 41 s boot and are identical across separate boots.
     Baselines are in `probe/baselines/9.2.2-emac/`.
-  - 57 tests passing; CI builds the tools, the guest apps and every probe
+  - 60 tests passing; CI builds the tools, the guest apps and every probe
     suite.
   - **PowerPC FPU prototype** (`docs/design/ppc-fpu.md`): patch for QEMU
     10.2.4 with inline host-FP TCG ops, lazy FPSCR, translate-time
@@ -62,6 +67,12 @@ part of the work.
     TVector calls, cross-fragment calls and jump tables measured with
     `probe/cpubench` inside Mac OS 9). BAT invalidation change: ~20% less
     host CPU for the same OS 9 session.
+  - **Code/data page sharing:** CFM can put an app's globals in the same
+    4 KB page as its code. QEMU then took its self-modifying-code slow
+    path on every global write (one page invalidated 55 M times; calls
+    20–85× slower). A per-page code byte range skips it for writes outside
+    the code: ~8× back. Stores to such pages still trap in the soft TLB
+    (~10× slow); the `icbi`-based fix is planned (translation-roadmap.md).
 - **M0, M1 and the M2 gate are done.**
 - **Reference test disc:** Mac OS 9.2.2 eMac Install CD (WinWorld). It
   verifies clean. The local copy lives outside the repo.
@@ -85,7 +96,8 @@ part of the work.
   - Port `fpdiff` to a Retro68 probe for real-hardware golden data.
   - More probe suites: Resource Manager, File Manager / Desktop DB,
     Appearance drawing (pixels).
-  - Booted snapshots (savevm).
+  - PPC32 MTTCG investigation (`docs/design/multicore.md`).
+  - Stores to code/data-shared pages: per-page `icbi` mode.
   - Then M3: the `macrt` fork of QEMU with a `paravirt` machine.
 
 ## Project summary
@@ -177,6 +189,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | Host CPU time counts as a measured gain under rule 7 | Work done while Mac OS 9 idles doesn't change wall-clock time but costs power and heat |
 | 2026-12-17 | Long-term capabilities (platform-roadmap.md) shape current milestones only through flagged decisions: multi-head display driver, L2 networking, netatalk-compatible metadata, versioned Bridge, unmodified ROM on disk | Cheapest point to keep those doors open |
 | 2026-12-17 | Native terminal app (Prompter, working name) over a Bridge `pty` service, with libvterm for emulation; Flathub terminals still usable via M9 | Mac-native, scriptable and available before Linux-app windowing; reuse a proven VT emulator |
+| 2026-12-17 | Oracle snapshots: QMP `migrate` to a file plus USB hot-plug, and a Mac-side Launcher app, instead of `savevm` into a qcow2 overlay | The boot image stays a read-only raw CD-ROM; the Results volume can't be in the saved state because the host rewrites it per run |
+| 2026-12-17 | Skip QEMU's SMC slow path for writes outside a page's code byte range (single-threaded TCG only) | CFM interleaves data and code in one page; parity on all 467 probe cases, ~8× on the affected calls. A per-byte bitmap was tried on top: no further gain (the remaining cost is the soft-TLB trap), so not kept |
 | 2026-12-17 | Commit oracle probe results as baselines | They are behaviour, not code; native overlays (M8) can be checked against them in CI without Apple software |
 
 ## Milestones and checklist
@@ -214,7 +228,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] 9.0.4 disc image and oracle run
 - [ ] Driver partitions without a second disc (e.g. from Drive Setup's resources on the same disc)
 - [ ] Evaluate machfs to replace hfsutils for oracle image writes (reuse audit)
-- [ ] Booted snapshot (QEMU savevm) to skip the 40 s boot per run
+- [x] Booted snapshot to skip the 40 s boot per run: `oracle snapshot` + `oracle run --snapshot`, EncoreOS Launcher app; 467 probe cases in 6–7 s (2026-12-17)
+- [ ] Contribute `launchNoFileFlags` to Multiversal (missing from its Processes interface)
 - [x] Probe runtime (`probe/runtime/probe_rt.c`): JSON lines to `Results:probe-<suite>.jsonl`, a start marker per case for crash location, a `.done` file at the end (2026-12-17)
 - [x] YAML suite → C generator with table-driven `each:` cases (`encoreos probe gen`); diff tool with crash detection (`encoreos probe diff`) (2026-12-17)
 - [x] First suites: fixmath (124 cases), memory (38), qdgeom (55), regions (28, full region data), textutil (47) (2026-12-17)
@@ -328,6 +343,8 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [x] CPU: BAT-configuration address spaces — built, verified, measured: no idle gain, reverted; patch kept in research/ppc-cpu (2026-12-17)
 - [ ] CPU: idle cost (~15% of a host core): jump-cache misses and TB hash lookups after timer interrupts
 - [ ] Upstream fixes to offer: BAT old-range flush uses the new size mask; range flush clears the jump cache page by page past the 64-page break-even
+- [x] CPU: skip the SMC slow path for writes outside a page's code range (CFM data next to code; ~8×) (2026-12-17)
+- [ ] CPU: stores to pages shared by code and data still go through the soft-TLB notdirty path (~10× slower in `cpubench` xfrag/toolbox when launched from the Launcher). Plan: per-page "icbi mode" after repeated data-only traps — drop write protection and invalidate on `icbi`, as PowerPC requires software to do (Dolphin model); needs parity incl. the 68k emulator and CFM loads
 - [ ] CPU: cheaper PowerPC time base (host clock reads ~5%)
 - [ ] CPU: Toolbox call cost (Mixed Mode / 68k emulator; `TickCount` barely improved)
 - [ ] MP Services probe suite, run with 1 and N CPUs (`docs/design/multicore.md`)

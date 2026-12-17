@@ -38,6 +38,7 @@ static unsigned long TickCount(void)
 #else
 typedef struct { unsigned long hi, lo; } EncWide;
 extern void Microseconds(EncWide *);
+extern void ExitToShell(void);
 extern unsigned long TickCount(void);
 extern double fabs(double), copysign(double, double);
 
@@ -168,5 +169,8 @@ int main(void)
             fclose(out_file);
         }
     }
+#ifndef __linux__
+    ExitToShell();   /* quit so the EncoreOS Launcher moves on */
+#endif
     return 0;
 }

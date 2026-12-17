@@ -27,6 +27,7 @@
 #ifdef ENCOREOS_MAC
 /* Mac OS 9 build (Retro68): Microseconds() clock, results also written
  * to the oracle VM's Results volume. */
+extern void ExitToShell(void);
 /* InterfaceLib's Microseconds (not declared by Multiversal). */
 typedef struct { unsigned long hi, lo; } EncWide;
 extern void Microseconds(EncWide *);
@@ -235,6 +236,7 @@ int main(int argc, char **argv)
             fclose(out_file);
         }
     }
+    ExitToShell();   /* quit so the EncoreOS Launcher moves on */
 #endif
     return 0;
 }

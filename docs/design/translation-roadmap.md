@@ -112,6 +112,51 @@ Next general-CPU items: the remaining jump-cache misses (`qht` lookups,
 even the inline probe for `blr`), and Toolbox calls (`TickCount` gained
 little; Mixed Mode switches into Apple's 68k emulator are the suspect).
 
+### Code and data in one page (found by the snapshot Launcher, 2026-12-17)
+
+`cpubench` launched by the EncoreOS Launcher from the Results volume ran
+20–85× slower on calls than the same binary launched by the Finder at
+boot (xfrag 0.66 vs 59 M/s, toolbox 0.27 vs 8.5, recurse 28 vs 132).
+Probe results were unaffected; only speed.
+
+Cause: the Code Fragment Manager placed the app's data section (stdio
+state, strings, import names) at the start of the 4 KB page whose rest
+held code. QEMU write-protects pages that hold translated code; every
+global-variable store took `notdirty_write` →
+`tb_invalidate_phys_range_fast` → `page_collection_lock` and a walk of
+the page's TB list. One page (0x1ECBC000) went through that path
+55,016,745 times in a single run. The layout depends on free memory when
+the app loads, so ordinary Finder launches after boot can hit it too.
+This is a real EncoreOS risk, not a harness artefact.
+
+Fix 1 (kept): each `PageDesc` records the byte range its TBs cover
+(`code_lo`..`code_hi`, widened as TBs are added, reset when the page
+loses its last TB). A single-page write outside that range returns before
+locking. Single-threaded TCG only: under MTTCG another vCPU may be adding
+a TB to the page at the same moment. Results: xfrag 5.36, toolbox 2.17,
+recurse 98.6 M/s (~8×); all 467 probe cases match through snapshot runs;
+the boot-launched numbers are unchanged or slightly up (xfrag 60.4,
+toolbox 9.1, recurse 137).
+
+Tried on top (not kept): a per-byte code bitmap per page, so writes
+inside the range but between TBs also return early. No gain (xfrag 4.78,
+toolbox 2.02). The remaining cost is the trap itself: while the page
+holds code its TLB entry stays `TLB_NOTDIRTY`, so every store leaves the
+inline fast path for the I/O path (`physical_memory_get_dirty`,
+`bitmap_set_atomic` in the profile), whatever happens after.
+
+Fix 2 (planned): per-page "`icbi` mode". PowerPC requires software that
+writes code to flush it with `dcbst`/`sync`/`icbi`/`isync` before running
+it; Mac OS 9 does (CFM calls `MakeDataExecutable`). Dolphin relies on
+this for all code. Proposal: after a page takes N data-only traps, stop
+write-protecting it, mark it dirty for code, and invalidate its TBs on
+`icbi` instead. Pages that never trap keep QEMU's exact behaviour.
+Risks to test before adopting: Apple's 68k emulator (its own dynamic
+recompiler), CFM loading, and apps that patch code without `icbi` and
+work on hardware by cache-eviction luck (Dolphin keeps per-game hacks for
+these). Needs a probe that writes code without and with `icbi` on real
+9.2.2 under the oracle.
+
 ## The six suggestions
 
 ### 1. Adaptive, profile-guided JIT (hot functions, loops, multi-block paths)

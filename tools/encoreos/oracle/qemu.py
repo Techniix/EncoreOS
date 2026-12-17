@@ -70,18 +70,96 @@ class QMP:
             pass
 
 
-def qemu_args(boot_image: Path, results_image: Path, qmp_path: Path,
-              memory_mb: int = 512) -> list[str]:
-    return [
+def qemu_args(boot_image: Path, results_image: Path | None, qmp_path: Path,
+              memory_mb: int = 512, incoming: Path | None = None) -> list[str]:
+    """Command line for the oracle VM. Without ``results_image`` no USB disk
+    is attached at start (snapshots hot-plug it later). ``incoming`` restores
+    a saved VM state instead of booting."""
+    args = [
         QEMU, "-M", "mac99,via=pmu", "-cpu", "g4", "-m", str(memory_mb),
         "-g", "1024x768x32",
         "-drive", f"file={boot_image},format=raw,media=cdrom,readonly=on",
         "-boot", "d",
-        "-drive", f"id=results,if=none,file={results_image},format=raw",
-        "-device", "usb-storage,drive=results",
-        "-display", "none",
-        "-qmp", f"unix:{qmp_path},server,nowait",
     ]
+    if results_image is not None:
+        args += ["-drive", f"id=results,if=none,file={results_image},format=raw",
+                 "-device", "usb-storage,drive=results"]
+    args += ["-display", "none", "-qmp", f"unix:{qmp_path},server,nowait"]
+    if incoming is not None:
+        args += ["-incoming", f"file:{incoming}"]
+    return args
+
+
+def _wait_restored(qmp: "QMP", timeout: float = 60) -> None:
+    """After -incoming: wait for the state to load, then resume the VM (it
+    was saved stopped)."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        status = qmp.command("query-status")["return"]["status"]
+        if status == "running":
+            return
+        if status in ("paused", "postmigrate"):
+            mig = qmp.command("query-migrate")["return"].get("status")
+            if mig in (None, "completed"):
+                qmp.command("cont")
+                continue
+        time.sleep(0.1)
+    raise RuntimeError("restoring the oracle snapshot timed out")
+
+
+def _hotplug_results(qmp: "QMP", results_image: Path) -> None:
+    reply = qmp.command("blockdev-add", driver="raw", **{
+        "node-name": "results",
+        "file": {"driver": "file", "filename": str(results_image)}})
+    if "error" in reply:
+        raise RuntimeError(f"blockdev-add: {reply['error']}")
+    reply = qmp.command("device_add", driver="usb-storage", drive="results",
+                        id="results-dev")
+    if "error" in reply:
+        raise RuntimeError(f"device_add: {reply['error']}")
+
+
+def snapshot(boot_image: Path, state: Path, wait: float = 60,
+             memory_mb: int = 512) -> float:
+    """Boot ``boot_image`` (with the EncoreOS Launcher in Startup Items),
+    let Mac OS settle for ``wait`` seconds, then save the stopped VM state to
+    ``state``. Returns the seconds it took."""
+    if shutil.which(QEMU) is None:
+        raise RuntimeError(f"{QEMU} is not installed (apt install qemu-system-ppc)")
+    tmp = Path(tempfile.mkdtemp(prefix="encoreos-snap-"))
+    qmp_path = tmp / "qmp.sock"
+    start = time.monotonic()
+    proc = subprocess.Popen(qemu_args(boot_image, None, qmp_path, memory_mb),
+                            stdout=subprocess.DEVNULL, stderr=subprocess.STDOUT,
+                            stdin=subprocess.DEVNULL)
+    qmp = None
+    try:
+        qmp = QMP(qmp_path)
+        time.sleep(wait)
+        qmp.command("stop")
+        reply = qmp.command("migrate", uri=f"file:{state}")
+        if "error" in reply:
+            raise RuntimeError(f"migrate: {reply['error']}")
+        while True:
+            mig = qmp.command("query-migrate")["return"]
+            if mig.get("status") == "completed":
+                break
+            if mig.get("status") == "failed":
+                raise RuntimeError(f"saving VM state failed: {mig.get('error-desc')}")
+            time.sleep(0.2)
+    finally:
+        if qmp is not None and proc.poll() is None:
+            try:
+                qmp.command("quit")
+            except OSError:
+                pass
+            qmp.close()
+        try:
+            proc.wait(timeout=20)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        shutil.rmtree(tmp, ignore_errors=True)
+    return time.monotonic() - start
 
 
 def _read_results(results_image: Path, names: list[str]) -> dict[str, bytes]:
@@ -102,9 +180,11 @@ def _read_results(results_image: Path, names: list[str]) -> dict[str, bytes]:
 
 def run(boot_image: Path, results_image: Path, expect: list[str],
         timeout: float = 600, poll: float = 10, screenshot: Path | None = None,
-        memory_mb: int = 512) -> RunResult:
-    """Boot, wait until every file in ``expect`` exists on the Results volume
-    (or ``timeout``), optionally save a screenshot, then stop QEMU."""
+        memory_mb: int = 512, state: Path | None = None) -> RunResult:
+    """Boot (or, with ``state``, restore a booted snapshot and hot-plug the
+    Results volume), wait until every file in ``expect`` exists on the
+    Results volume (or ``timeout``), optionally save a screenshot, then stop
+    QEMU."""
     if shutil.which(QEMU) is None:
         raise RuntimeError(f"{QEMU} is not installed (apt install qemu-system-ppc)")
     tmp = Path(tempfile.mkdtemp(prefix="encoreos-oracle-"))
@@ -113,12 +193,16 @@ def run(boot_image: Path, results_image: Path, expect: list[str],
     result = RunResult()
     start = time.monotonic()
     with open(log_path, "w") as log:
-        proc = subprocess.Popen(qemu_args(boot_image, results_image, qmp_path, memory_mb),
-                                stdout=log, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL)
+        proc = subprocess.Popen(
+            qemu_args(boot_image, None if state else results_image, qmp_path,
+                      memory_mb, incoming=state),
+            stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     qmp = None
     try:
         qmp = QMP(qmp_path)
+        if state is not None:
+            _wait_restored(qmp)
+            _hotplug_results(qmp, results_image)
         while True:
             time.sleep(poll)
             if proc.poll() is not None:

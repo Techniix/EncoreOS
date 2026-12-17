@@ -7,7 +7,10 @@
   encoreos extract IMAGE OUT [--all]      System Folder (or volume) to OUT
   encoreos pef FILE                       dump a PEF container's imports/exports
   encoreos oracle mkboot DISC OUT [--drivers-from DISC2]
+  encoreos oracle snapshot BOOT LAUNCHER.bin OUT
+                                          boot once, save a booted snapshot
   encoreos oracle run BOOT APP.bin... --expect FILE
+  encoreos oracle run --snapshot OUT APP.bin... --expect FILE
                                           real Mac OS 9 under QEMU, run apps
   encoreos probe gen SUITE.yaml... -o DIR  generate probe app sources
   encoreos probe diff EXPECTED.jsonl ACTUAL.jsonl
@@ -224,22 +227,48 @@ def _cmd_oracle_run(args) -> int:
     from .mac import macbinary
     from .oracle import hfsutil, qemu
 
-    boot = Path(args.boot)
+    if args.snapshot and args.boot:
+        args.apps.insert(0, args.boot)     # no boot image in snapshot mode
+        args.boot = None
+    if not args.snapshot and not args.boot:
+        print("give a boot image or --snapshot", file=sys.stderr)
+        return 2
     work = Path(_tempfile.mkdtemp(prefix="encoreos-run-"))
+    state = None
+    expect = list(args.expect)
     try:
-        image = work / "boot.img"
-        _shutil.copyfile(boot, image)
-        with hfsutil.HFSSession(image, hfsutil.hfs_partition_number(image)) as hfs:
-            hfs.mkdirs("System Folder:Startup Items")
-            for app in args.apps:
-                blob = Path(app).read_bytes()
-                hfs.put_macbinary("System Folder:Startup Items", blob)
-                print(f"Added {macbinary.decode(blob).name} to Startup Items")
         results = Path(args.results) if args.results else work / "results.hfs"
         hfsutil.make_volume(results, "Results", args.results_mb)
-        print(f"Booting (timeout {args.timeout}s)...")
-        res = qemu.run(image, results, args.expect, timeout=args.timeout,
-                       screenshot=Path(args.screenshot) if args.screenshot else None)
+        if args.snapshot:
+            # Booted snapshot: apps go to Results:Run for the EncoreOS Launcher
+            snap = Path(args.snapshot)
+            image, state = snap / "boot.img", snap / "vm.state"
+            meta = json.loads((snap / "snapshot.json").read_text())
+            if meta.get("qemu") != qemu.QEMU:
+                print(f"warning: snapshot made with {meta.get('qemu')}, running {qemu.QEMU}",
+                      file=sys.stderr)
+            with hfsutil.HFSSession(results) as hfs:
+                hfs.mkdirs("Run")
+                for app in args.apps:
+                    blob = Path(app).read_bytes()
+                    hfs.put_macbinary("Run", blob)
+                    print(f"Added {macbinary.decode(blob).name} to Results:Run")
+            if "launcher.done" not in expect:
+                expect.append("launcher.done")
+        else:
+            image = work / "boot.img"
+            _shutil.copyfile(Path(args.boot), image)
+            with hfsutil.HFSSession(image, hfsutil.hfs_partition_number(image)) as hfs:
+                hfs.mkdirs("System Folder:Startup Items")
+                for app in args.apps:
+                    blob = Path(app).read_bytes()
+                    hfs.put_macbinary("System Folder:Startup Items", blob)
+                    print(f"Added {macbinary.decode(blob).name} to Startup Items")
+        print(("Restoring snapshot" if state else "Booting") + f" (timeout {args.timeout}s)...")
+        res = qemu.run(image, results, expect, timeout=args.timeout,
+                       poll=1 if state else 10,
+                       screenshot=Path(args.screenshot) if args.screenshot else None,
+                       state=state)
         if args.collect:
             qemu.collect(results, Path(args.collect))
     finally:
@@ -248,12 +277,36 @@ def _cmd_oracle_run(args) -> int:
     for name, data in res.found.items():
         print(f"--- {name} ---")
         print(data.decode("mac_roman", "replace").rstrip())
-    if args.collect:
-        print(f"Collected the Results volume's files into {args.collect}")
-    missing = [n for n in args.expect if n not in res.found]
-    if missing:
-        print("Missing results: " + ", ".join(missing), file=sys.stderr)
-        return 1
+    return 1 if res.timed_out else 0
+
+
+def _cmd_oracle_snapshot(args) -> int:
+    import hashlib
+    import shutil as _shutil
+
+    from .mac import macbinary
+    from .oracle import hfsutil, qemu
+
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    image = out / "boot.img"
+    _shutil.copyfile(Path(args.boot), image)
+    with hfsutil.HFSSession(image, hfsutil.hfs_partition_number(image)) as hfs:
+        hfs.mkdirs("System Folder:Startup Items")
+        blob = Path(args.launcher).read_bytes()
+        hfs.put_macbinary("System Folder:Startup Items", blob)
+        print(f"Added {macbinary.decode(blob).name} to Startup Items")
+    print(f"Booting and waiting {args.wait:.0f}s for Mac OS to settle...")
+    secs = qemu.snapshot(image, out / "vm.state", wait=args.wait, memory_mb=args.memory)
+    meta = {
+        "qemu": qemu.QEMU,
+        "memory_mb": args.memory,
+        "boot_sha256": hashlib.sha256(image.read_bytes()).hexdigest(),
+        "wait_s": args.wait,
+    }
+    (out / "snapshot.json").write_text(json.dumps(meta, indent=2) + "\n")
+    print(f"Saved {out / 'vm.state'} in {secs:.0f}s; "
+          f"use: encoreos oracle run --snapshot {out} APP.bin ...")
     return 0
 
 
@@ -337,8 +390,16 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("out")
     o.add_argument("--drivers-from", help="a second disc of yours with driver partitions")
     o.set_defaults(func=_cmd_oracle_mkboot)
-    o = osub.add_parser("run", help="boot, run guest apps from Startup Items, collect results")
+    o = osub.add_parser("snapshot", help="boot once with the EncoreOS Launcher and save the VM state")
     o.add_argument("boot", help="image from 'oracle mkboot'")
+    o.add_argument("launcher", help="EncoreOSLauncher.bin (probe/launcher)")
+    o.add_argument("out", help="snapshot folder (boot.img, vm.state, snapshot.json)")
+    o.add_argument("--wait", type=float, default=60, help="seconds to let Mac OS settle")
+    o.add_argument("--memory", type=int, default=512)
+    o.set_defaults(func=_cmd_oracle_snapshot)
+
+    o = osub.add_parser("run", help="boot (or restore a snapshot), run guest apps, collect results")
+    o.add_argument("boot", nargs="?", help="image from 'oracle mkboot' (not with --snapshot)")
     o.add_argument("apps", nargs="+", help="MacBinary (.bin) guest applications")
     o.add_argument("--expect", action="append", default=[],
                    help="result file the apps write to the Results volume (repeatable)")
@@ -347,6 +408,7 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("--results-mb", type=int, default=16)
     o.add_argument("--screenshot", help="save a PNG of the screen at the end")
     o.add_argument("--collect", help="copy every file on the Results volume into this folder")
+    o.add_argument("--snapshot", help="folder from 'oracle snapshot': restore instead of booting")
     o.set_defaults(func=_cmd_oracle_run)
 
     s = sub.add_parser("probe", help="differential API probes")

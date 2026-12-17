@@ -116,6 +116,19 @@ encoreos oracle run oracle.img build/probe/probe_*.bin \
 encoreos probe diff probe/baselines/9.2.2-emac/probe-regions.jsonl run/probe-regions.jsonl
 ```
 
+Booting takes 40 s or more. To skip it, save a booted VM once with the
+EncoreOS Launcher (`probe/launcher`) in Startup Items, then run apps
+against the snapshot. The Launcher waits for the Results volume and
+runs every app in its `Run` folder:
+
+```sh
+encoreos oracle snapshot oracle.img EncoreOSLauncher.bin snap/
+encoreos oracle run --snapshot snap/ build/probe/probe_*.bin \
+    --expect probe-regions.done --collect run/
+```
+
+A snapshot only restores with the QEMU build that saved it.
+
 ### Tests
 
 ```sh

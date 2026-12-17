@@ -99,3 +99,39 @@ def test_qemu_args_attach_results_volume_over_usb(tmp_path):
     joined = " ".join(args)
     assert "mac99,via=pmu" in joined and "usb-storage,drive=results" in joined
     assert "media=cdrom,readonly=on" in joined
+
+
+def test_qemu_args_snapshot_restore_has_no_usb_and_incoming(tmp_path):
+    from encoreos.oracle.qemu import qemu_args
+    args = qemu_args(tmp_path / "b.img", None, tmp_path / "q.sock",
+                     incoming=tmp_path / "vm.state")
+    assert "usb-storage,drive=results" not in " ".join(args)
+    assert args[args.index("-incoming") + 1] == f"file:{tmp_path / 'vm.state'}"
+
+
+class _FakeQMP:
+    def __init__(self, statuses):
+        self.statuses = list(statuses)
+        self.sent = []
+
+    def command(self, name, **kw):
+        self.sent.append(name)
+        if name == "query-status":
+            return {"return": {"status": self.statuses.pop(0)}}
+        if name == "query-migrate":
+            return {"return": {"status": "completed"}}
+        return {"return": {}}
+
+
+def test_wait_restored_resumes_a_vm_saved_stopped():
+    from encoreos.oracle.qemu import _wait_restored
+    q = _FakeQMP(["inmigrate", "postmigrate", "running"])
+    _wait_restored(q, timeout=5)
+    assert "cont" in q.sent
+
+
+def test_hotplug_adds_block_node_then_usb_device(tmp_path):
+    from encoreos.oracle.qemu import _hotplug_results
+    q = _FakeQMP([])
+    _hotplug_results(q, tmp_path / "r.hfs")
+    assert q.sent[:2] == ["blockdev-add", "device_add"]
