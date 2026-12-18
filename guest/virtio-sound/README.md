@@ -35,9 +35,15 @@ used after a restart"):
 - After Special > Restart the component is registered (and captures the
   built-in 'awgc'), and alerts still play through virtio-sound.
 
-Still to do: remove the per-call debug logging, check volume and mute
-from the Sound panel and a game's own sound channel, and make "Virtual
-Sound" the default on a first boot without the user choosing it.
+First boot (fresh 9.2.2 disk): the first accRun, and so the
+registration, only comes when the Finder starts; the Sound Manager has
+opened "Built-in" by then, so alerts are silent although the Output tab
+shows only "Virtual Sound" (the built-in one is captured). Clicking
+"Virtual Sound" once makes sound play, and the choice holds after a
+Restart. To do: make it the default without that click (register
+earlier, or set the Sound preference at install time); check volume and
+mute and a game's own sound channel. Per-call tracing is off unless
+built with -DSND_TRACE=1.
 
 ## Tried (2026-12-18)
 
