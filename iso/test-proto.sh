@@ -28,6 +28,7 @@ for media in $medias; do
             echo "ok   $media $mode"
         else
             echo "FAIL $media $mode"; fail=1
+            echo "$out" | tail -n 15 | sed 's/^/    /'
         fi
     done
 done
