@@ -32,8 +32,9 @@ cd "$src"
 CDEFS="-DTYPE_BOOL -Dbool=_Bool -Dtrue=1 -Dfalse=0 -Wno-scalar-storage-order -Wall"
 INC="-I$here/include -include $here/compat.h"
 DEVICES=${DEVICES:-input}
-ALLSUPPORT=$(ls *.c | grep -v -e '^device-' -e '^standalone-' -e '^ndrvloader.c$' -e '-classic.c$' | tr '\n' ' ')
-# The input driver builds from a known subset; others need all support files.
+ALLSUPPORT=$(ls *.c | grep -v -e '^device-' -e '^standalone-' -e '^ndrvloader.c$' -e '-classic.c$' -e '^profile.c$' | tr '\n' ' ')
+# The input driver builds from a known subset; others need all support
+# files except profile.c (CPU profiling, only with INSTRUMENT=1).
 INPUTSUPPORT="keyboard.c transport-ndrv.c virtqueue.c allocator-ndrv.c runtime-ndrv.c log-ndrv.c log.c printf.c panic.c interruptmask.c scrollwheel.c cleanup.c"
 
 : > "$out/allndrv"

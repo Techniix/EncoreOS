@@ -43,6 +43,19 @@
 #ifndef REGISTER_RESULT_LOCATION
 #define REGISTER_RESULT_LOCATION(whichReg) ((ProcInfoType)(whichReg) << 6)
 #endif
+/* A routine descriptor for a native (PowerPC) procedure, callable from
+ * 68k code through the Mixed Mode trap $AAFE: descriptor version 7, one
+ * routine record, ISA PowerPC (1), flags "use native ISA" (4). */
+#ifndef BUILD_ROUTINE_DESCRIPTOR
+#define BUILD_ROUTINE_DESCRIPTOR(procInfo, procedure) {                \
+    .goMixedModeTrap = 0xAAFE, .version = 7,                           \
+    .routineDescriptorFlags = 0, .reserved1 = 0, .reserved2 = 0,       \
+    .selectorInfo = 0, .routineCount = 0,                              \
+    .routineRecords = { { .procInfo = (procInfo), .reserved1 = 0,      \
+        .ISA = 1, .routineFlags = 4,                                   \
+        .procDescriptor = (ProcPtr)(procedure),                        \
+        .reserved2 = 0, .selector = 0 } } }
+#endif
 #ifndef REGISTER_ROUTINE_PARAMETER
 #define REGISTER_ROUTINE_PARAMETER(whichParam, whichReg, sizeCode) \
     ((((ProcInfoType)(sizeCode)) | ((ProcInfoType)(whichReg) << 2)) \
