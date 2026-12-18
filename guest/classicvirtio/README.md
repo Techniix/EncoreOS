@@ -17,11 +17,20 @@ copy of Apple's Universal Interfaces.
 
 The 9P and block drivers need File Manager declarations that Multiversal
 lacks, and getting their layouts wrong could corrupt files, so they are
-built with Apple's Universal Interfaces in CI only: the `universal` job
-runs when the repository secret `INTERFACESFILE` holds a URL to a
-MacBinary DiskCopy image of them (for example from MPW 3.5 Golden
-Master), the way classicvirtio's own CI works. The interfaces are used to
-compile and are never copied into the repository or artifacts.
+built with Apple's Universal Interfaces in the Retro68 container on the
+build machine, from the owner's MPW 3.5 Golden Master image:
+
+```sh
+docker run --rm -v "$PWD:/src" -v /path/to/mpw-gm.img.bin:/mpw.bin:ro \
+  -e INTERFACES=universal -e INTERFACESFILE=/mpw.bin ghcr.io/autc04/retro68 \
+  sh -c 'export PATH=/Retro68-build/toolchain/bin:$PATH;
+         /src/guest/classicvirtio/build-universal.sh /src/ext/classicvirtio /src/build/cv'
+```
+
+The interfaces are used to compile and are never copied into the
+repository. The `universal` CI job does the same on GitHub only if a
+repository secret `INTERFACESFILE` (a direct-download URL) is ever
+added; it is optional and skips itself otherwise.
 
 CI (`.github/workflows/classicvirtio.yml`) builds a pinned classicvirtio
 commit and uploads `ndrvloader` and `ndrv-input` as the `classicvirtio`
