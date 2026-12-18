@@ -45,6 +45,6 @@ doc = "The PC's disks the installer may show (internal and USB; not CD drives, R
 args = {}
 returns = { disks = "array<text>" }
 [services.disks.methods.info]
-doc = "One disk: size in MB, model, whether it is removable, and the systems found on its partitions (Windows, Linux, EncoreOS, Mac) so the installer can protect them; read-only"
+doc = "One disk: size in MB, model, whether it is removable, the systems found on its partitions (Windows, Linux, EncoreOS, Mac) so the installer can protect them, and the largest unpartitioned space in MB (where EncoreOS can go next to them); read-only"
 args = { disk = "text" }
-returns = { size_mb = "uint", model = "text", removable = "uint", systems = "array<text>" }
+returns = { size_mb = "uint", model = "text", removable = "uint", systems = "array<text>", free_mb = "uint" }

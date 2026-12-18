@@ -107,6 +107,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                     ("model", text(&i.model)),
                     ("removable", Value::Integer(u64::from(i.removable).into())),
                     ("systems", Value::Array(i.systems.iter().map(|s| text(s)).collect())),
+                    ("free_mb", Value::Integer(i.free_mb.into())),
                 ])),
                 None => reply_err(&id, "not-found", "no such disk"),
             },
@@ -258,6 +259,9 @@ mod tests {
         std::fs::write(sys.join("nvme0n1/size"), "1000215216\n").unwrap();
         std::fs::write(sys.join("nvme0n1/removable"), "0\n").unwrap();
         std::fs::write(sys.join("nvme0n1/device/model"), "Example SSD 512GB   \n").unwrap();
+        // Windows in the first 200 GiB; the rest of the disk is free
+        std::fs::write(sys.join("nvme0n1/nvme0n1p3/start"), "2048\n").unwrap();
+        std::fs::write(sys.join("nvme0n1/nvme0n1p3/size"), format!("{}\n", 200u64 * 1024 * 1024 * 2)).unwrap();
         std::fs::create_dir_all(root.join("dev")).unwrap();
         let mut ntfs = vec![0u8; 4096];
         ntfs[3..11].copy_from_slice(b"NTFS    ");
@@ -267,11 +271,24 @@ mod tests {
         st.dev = root.join("dev");
         let r = call(&mut st, "disks.list", Value::Map(vec![]));
         assert_eq!(get(get(&r, "ok").unwrap(), "disks"), Some(&Value::Array(vec![text("nvme0n1")])));
+        // (vdb is added below, after the list check)
         let r = call(&mut st, "disks.info", map(vec![("disk", text("nvme0n1"))]));
         let ok = get(&r, "ok").unwrap();
         assert_eq!(get(ok, "size_mb"), Some(&Value::Integer(488386u64.into())));
         assert_eq!(get(ok, "model"), Some(&text("Example SSD 512GB")));
         assert_eq!(get(ok, "systems"), Some(&Value::Array(vec![text("Windows")])));
+        // (1000215216 - 34 - (2048 + 419430400)) sectors * 512 / 1 MiB
+        assert_eq!(get(ok, "free_mb"), Some(&Value::Integer(283585u64.into())));
+        // a disk without partitions holding a file system has no free space
+        std::fs::create_dir_all(sys.join("vdb")).unwrap();
+        std::fs::write(sys.join("vdb/size"), "41943040\n").unwrap();
+        let mut ext4 = vec![0u8; 4096];
+        ext4[1080] = 0x53; ext4[1081] = 0xef;
+        std::fs::write(root.join("dev/vdb"), ext4).unwrap();
+        let r = call(&mut st, "disks.info", map(vec![("disk", text("vdb"))]));
+        let ok = get(&r, "ok").unwrap();
+        assert_eq!(get(ok, "systems"), Some(&Value::Array(vec![text("Linux")])));
+        assert_eq!(get(ok, "free_mb"), Some(&Value::Integer(0u64.into())));
         // only listed disks: no reading arbitrary device paths
         let r = call(&mut st, "disks.info", map(vec![("disk", text("../etc/shadow"))]));
         assert_eq!(get(get(&r, "error").unwrap(), "code"), Some(&text("not-found")));

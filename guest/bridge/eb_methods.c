@@ -168,7 +168,7 @@ static CborError eb_disks_info_encode(CborEncoder *m, const void *user)
     e |= cbor_encode_text_stringz(m, a->disk);
     return e;
 }
-int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, size_t model_size, uint32_t *removable, void (*systems_each)(void *user, const char *item), void *systems_user)
+int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, size_t model_size, uint32_t *removable, void (*systems_each)(void *user, const char *item), void *systems_user, uint32_t *free_mb)
 {
     CborParser p;
     CborValue ok, v;
@@ -200,6 +200,11 @@ int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, 
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (systems_each) systems_each(systems_user, k);
         }
+    }
+    if (eb_map_find(&ok, "free_mb", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (free_mb) *free_mb = (uint32_t)x;
     }
     return EB_OK;
 }

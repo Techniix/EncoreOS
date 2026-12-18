@@ -36,6 +36,10 @@ pub struct Info {
     pub model: String,
     pub removable: bool,
     pub systems: Vec<String>,
+    /// largest gap not covered by a partition, in MB (a whole empty disk
+    /// counts as one gap; the first MiB and the GPT's backup at the end
+    /// are left out)
+    pub free_mb: u64,
 }
 
 fn read_trim(p: PathBuf) -> String {
@@ -73,7 +77,37 @@ pub fn info(sysfs: &Path, dev: &Path, disk: &str) -> Option<Info> {
             .filter(|n| n.starts_with(disk) && n.len() > disk.len()).collect())
         .unwrap_or_default();
     parts.sort();
+    // partitions as (start, length) in 512-byte sectors, from sysfs
+    let mut used: Vec<(u64, u64)> = parts.iter()
+        .filter_map(|p| {
+            let start = read_trim(blk.join(p).join("start")).parse().ok()?;
+            let len = read_trim(blk.join(p).join("size")).parse().ok()?;
+            Some((start, len))
+        })
+        .collect();
+    used.sort();
+    let (mut at, mut gap) = (2048u64, 0u64);               // after the first MiB
+    let end = sectors.saturating_sub(34);                  // before the backup GPT
+    for (s, l) in &used {
+        if *s > at { gap = gap.max(s - at); }
+        at = at.max(s + l);
+    }
+    if end > at { gap = gap.max(end - at); }
     let mut systems: Vec<String> = Vec::new();
+    if parts.is_empty() {
+        // no partition table: a file system may fill the whole disk
+        let mut head = vec![0u8; 4096];
+        if File::open(dev.join(disk)).and_then(|mut f| f.read_exact(&mut head)).is_ok() {
+            if let Some(s) = system_on(&head) {
+                systems.push(s.to_string());
+                gap = 0;
+            } else if head.iter().any(|&b| b != 0) {
+                gap = 0;    // something unknown is there: not free space
+            }
+        } else {
+            gap = 0;        // cannot look: never offer it as free
+        }
+    }
     for p in parts {
         let mut head = vec![0u8; 4096];
         let ok = File::open(dev.join(&p)).and_then(|mut f| f.read_exact(&mut head)).is_ok();
@@ -82,7 +116,7 @@ pub fn info(sysfs: &Path, dev: &Path, disk: &str) -> Option<Info> {
             systems.push(s.to_string());
         }
     }
-    Some(Info { size_mb: sectors * 512 / (1024 * 1024), model, removable, systems })
+    Some(Info { size_mb: sectors * 512 / (1024 * 1024), model, removable, systems, free_mb: gap * 512 / (1024 * 1024) })
 }
 
 #[cfg(test)]

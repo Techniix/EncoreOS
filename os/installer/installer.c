@@ -166,32 +166,52 @@ static void LoadDestinations(void)
     gDiskCount = 0;
     if (eb_disks_list(&c, AddDisk, NULL) != EB_OK || !gDiskCount) return;
     for (i = 0; i < gDiskCount && n < kMaxDest; i++) {
-        uint32_t mb = 0, removable = 0;
-        char model[48] = "", size[16];
+        uint32_t mb = 0, removable = 0, free_mb = 0;
+        char model[48] = "", size[16], label[64];
         struct Destination *d = &gDest[n];
         gSystems[0] = 0;
         if (eb_disks_info(&c, gDiskNames[i], &mb, model, sizeof model, &removable,
-                          AddSystem, NULL) != EB_OK)
+                          AddSystem, NULL, &free_mb) != EB_OK)
             continue;
         if (mb < 1024) continue;            /* too small to show (EncoreOS needs a few GB) */
-        SizeText(mb, size);
-        strcpy(d->name, model[0] ? model : (removable ? "USB disk" : "Disk"));
-        if (strlen(d->name) + strlen(gDiskNames[i]) + 4 < sizeof d->name) {
-            strcat(d->name, " (");
-            strcat(d->name, gDiskNames[i]);
-            strcat(d->name, ")");
+        strcpy(label, model[0] ? model : (removable ? "USB disk" : "Disk"));
+        if (strlen(label) + strlen(gDiskNames[i]) + 4 < sizeof label) {
+            strcat(label, " (");
+            strcat(label, gDiskNames[i]);
+            strcat(label, ")");
         }
+        if (gSystems[0]) {
+            /* another system: the disk itself is kept; its free space, if
+               there is enough, is a destination of its own */
+            Boolean two = strstr(gSystems, " and ") != NULL;
+            strcpy(d->name, label);
+            SizeText(mb, size);
+            strcpy(d->detail, size);
+            strcat(d->detail, two ? "; " : "; ");
+            strcat(d->detail, gSystems);
+            strcat(d->detail, two ? " are here and are kept" : " is here and is kept");
+            d->usable = false;
+            n++;
+            if (free_mb >= 8192 && n < kMaxDest) {
+                d = &gDest[n];
+                strcpy(d->name, "Free space on ");
+                if (strlen(d->name) + strlen(label) < sizeof d->name) strcat(d->name, label);
+                SizeText(free_mb, size);
+                strcpy(d->detail, size);
+                strcat(d->detail, " available; ");
+                strcat(d->detail, gSystems);
+                strcat(d->detail, two ? " stay as they are" : " stays as it is");
+                d->usable = true;
+                n++;
+            }
+            continue;
+        }
+        strcpy(d->name, label);
+        SizeText(mb, size);
         strcpy(d->detail, size);
         if (removable) strcat(d->detail, ", removable");
-        if (gSystems[0]) {
-            strcat(d->detail, "; ");
-            strcat(d->detail, gSystems);
-            strcat(d->detail, " is here and is kept");
-        } else {
-            strcat(d->detail, ", no other system found");
-        }
-        d->usable = !gSystems[0] && mb >= 8192;   /* room for Mac OS, apps and Linux apps */
-        if (!gSystems[0] && mb < 8192) strcpy(strstr(d->detail, ", no other") ? strstr(d->detail, ", no other") : d->detail + strlen(d->detail), ", too small (8 GB needed)");
+        strcat(d->detail, mb >= 8192 ? ", no other system found" : ", too small (8 GB needed)");
+        d->usable = mb >= 8192;     /* room for Mac OS, apps and Linux apps */
         n++;
     }
     if (n) { kDestCount = n; gDemo = false; }

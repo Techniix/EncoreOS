@@ -68,13 +68,14 @@ int main(int argc, char **argv)
     printf("disks.list: %d, first %s\n", r, first_disk[0] ? first_disk : "(none)");
     bad |= r != EB_OK;
     if (first_disk[0]) {
-        uint32_t mb = 0, removable = 0;
+        uint32_t mb = 0, removable = 0, free_mb = 0;
         char model[64] = "";
-        r = eb_disks_info(&c, first_disk, &mb, model, sizeof model, &removable, item, "system");
-        printf("disks.info %s: %d, %u MB, model \"%s\", removable %u\n", first_disk, r, mb, model, removable);
+        r = eb_disks_info(&c, first_disk, &mb, model, sizeof model, &removable, item, "system", &free_mb);
+        printf("disks.info %s: %d, %u MB, model \"%s\", removable %u, free %u MB\n", first_disk, r, mb, model,
+               removable, free_mb);
         bad |= r != EB_OK || mb == 0;
     }
-    r = eb_disks_info(&c, "../etc/passwd", NULL, NULL, 0, NULL, NULL, NULL);
+    r = eb_disks_info(&c, "../etc/passwd", NULL, NULL, 0, NULL, NULL, NULL, NULL);
     printf("disks.info bad name: %d (%s)\n", r, c.error);
     bad |= r != EB_ERR_HOST || strcmp(c.error, "not-found");
 
