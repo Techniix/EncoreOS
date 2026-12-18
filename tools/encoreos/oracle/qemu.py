@@ -117,7 +117,10 @@ def qemu_args(boot_image: Path, results_image: Path | None, qmp_path: Path,
         args += ["-drive", f"id=results,if=none,file={results_image},format=raw",
                  "-device", "usb-storage,drive=results"]
     if FIRMWARE:
-        args += ["-bios", FIRMWARE, "-device", "virtio-tablet-pci"]
+        # Mac OS keeps local time in its clock chip (its Date & Time panel
+        # holds the time zone); QEMU's default is UTC
+        args += ["-bios", FIRMWARE, "-device", "virtio-tablet-pci",
+                 "-rtc", "base=localtime"]
         if STARTUP_KEYS:
             args += ["-device", "virtio-keyboard-pci", "-fw_cfg",
                      f"name=opt/encoreos/startup-keys,string={STARTUP_KEYS}"]

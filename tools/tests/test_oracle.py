@@ -171,6 +171,7 @@ def test_qemu_args_encoreos_firmware(tmp_path, monkeypatch):
     assert m == "paravirt,usb-input=off,macos-rom=/x/rom,ndrvloader=/x/ndrvloader"
     assert args[args.index("-bios") + 1] == "/x/fw.elf"
     assert "loader,addr=0x4000000,file=/x/ndrvloader" not in " ".join(args)
+    assert args[args.index("-rtc") + 1] == "base=localtime"
 
 
 def test_qemu_args_encoreos_firmware_needs_rom(tmp_path, monkeypatch):

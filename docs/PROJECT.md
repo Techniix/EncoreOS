@@ -361,7 +361,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Display NDRV reports real KMS modes (Monitors panel works for real)
 - [x] virtio-blk guest driver (classicvirtio's block NDRV with EncoreOS patches; installed disks boot from it, 2026-12-18)
 - [ ] Sound Manager component over virtio-snd → PipeWire (Sound panel works for real) — guest side done 2026-12-18 (`guest/virtio-sound`); host PipeWire output in `encored`
-- [ ] Date & Time ↔ host clock, NTP, time zone
+- [ ] Date & Time ↔ host clock, NTP, time zone — the clock chip now runs in local time on the EncoreOS path (`-rtc base=localtime`; Mac OS keeps local time there, QEMU defaulted to UTC, so the menu bar was hours off), checked 2026-12-18; NTP and the time zone from Date & Time still to do
 - [ ] Energy Saver → host idle/suspend; Shut Down/Restart power the PC
 - [ ] virtio-vsock guest driver (bridge transport)
 - [ ] Display NDRV: N heads and host-supplied mode lists from the first version (platform-roadmap.md ⚑4)
