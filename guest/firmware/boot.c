@@ -91,6 +91,8 @@ void fw_exception(uint32_t vec, uint32_t *frame)
                srr1, frame[56 / 4]);
     }
     fw_log("fw: stopped\n");
+    console_mark();
+    fw_log("The computer stopped at address %x (%s).\n", srr0, vector_name(vec));
     console_alert("EncoreOS firmware: unexpected exception");
     for (;;) ;
 }
@@ -282,6 +284,7 @@ static void startup_keys(void)
 int boot_rom_file(uint32_t addr)
 {
     const char *f = (const char *)addr;
+    console_mark();
     if (fw_strncmp(f, "<CHRP-BOOT>", 11)) {
         fw_log("boot: no Mac OS ROM file at %x\n", addr);
         fw_log("Give the machine the Mac OS ROM file\n");

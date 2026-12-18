@@ -42,6 +42,8 @@ void log_serial(uint32_t macio)
     for (const char *p = (const char *)LOG_ADDR; p < pos; p++) serial_put(*p);
 }
 
+const char *log_position(void) { return pos; }
+
 static void put(char c)
 {
     if (pos < (char *)LOG_ADDR + LOG_SIZE - 1) { *pos++ = c; *pos = 0; }

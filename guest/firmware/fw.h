@@ -60,6 +60,7 @@ void build_tree(struct pci_fn *fns, int n);
 
 void fw_log(const char *fmt, ...);
 void log_serial(uint32_t macio);
+const char *log_position(void);
 
 /* pci.c */
 struct pci_bar { uint32_t addr, size; uint8_t io, mem64, prefetch, reg; };
@@ -111,3 +112,4 @@ void drivers_install(struct pci_fn *fns, int nfn, uint32_t loader, uint32_t load
 /* console.c */
 void console_init(uint32_t addr, uint32_t w, uint32_t h, uint32_t d, uint32_t lb);
 void console_alert(const char *title);
+void console_mark(void);

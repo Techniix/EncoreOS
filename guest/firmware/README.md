@@ -68,9 +68,13 @@ serial port, because Mac OS reuses that RAM. Build options (via
 before booting.
 
 7. **Error console** (`console.c`): when Mac OS cannot be started, or an
-   exception hits before Mac OS takes over, a Mac-style alert on the boot
-   framebuffer shows the title and the last log lines (public-domain 8x8
-   font, `font8x8.h`, drawn at 2x; origin in `UPSTREAM.font8x8`).
+   exception hits before Mac OS takes over, a Mac OS 9 Platinum alert on
+   the boot framebuffer (grey bevelled box, caution icon, bold title,
+   default-button ring) shows the messages from the boot step on, sized
+   to the text. The proportional font (`font_sys.c`) is rasterised from
+   Fira Sans (SIL OFL) by `tools/gen_font.py`, 2-bit coverage blended
+   onto the grey; regenerate with
+   `tools/gen_font.py > font_sys.c`.
 
 ## Next
 
