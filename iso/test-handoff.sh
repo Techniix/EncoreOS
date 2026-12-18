@@ -34,7 +34,7 @@ mksquashfs "$t/r" "$t/rootfs.squashfs" -noappend -quiet -comp xz >/dev/null
 # as modules (the EncoreOS kernel has them built in): take them with their
 # dependencies, in load order, from modprobe
 mods=""
-for name in isofs overlay ata_piix ahci sd_mod xhci_pci usb_storage virtio_blk; do
+for name in isofs vfat nls_cp437 nls_iso8859_1 overlay ata_piix ahci sd_mod xhci_pci usb_storage virtio_blk; do
     modprobe -S "${KVER:-$(uname -r)}" --show-depends "$name" 2>/dev/null | sed -n 's/^insmod \([^ ]*\).*/\1/p'
 done | awk '!seen[$0]++' > "$t/modlist"
 while read -r f; do
