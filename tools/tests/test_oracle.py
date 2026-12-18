@@ -158,3 +158,27 @@ def test_qemu_args_share_adds_9p(tmp_path, monkeypatch):
     args = " ".join(qemu.qemu_args(tmp_path / "b.img", None, tmp_path / "q.sock"))
     assert "local,id=hostfs,security_model=none,path=/srv/mac" in args
     assert "virtio-9p-pci,fsdev=hostfs,mount_tag=Host Files" in args
+
+
+def test_qemu_args_encoreos_firmware(tmp_path, monkeypatch):
+    from encoreos.oracle import qemu
+    monkeypatch.setattr(qemu, "MACHINE", "paravirt,usb-input=off")
+    monkeypatch.setattr(qemu, "NDRVLOADER", "/x/ndrvloader")
+    monkeypatch.setattr(qemu, "MACOS_ROM", "/x/rom")
+    monkeypatch.setattr(qemu, "FIRMWARE", "/x/fw.elf")
+    args = qemu.qemu_args(tmp_path / "b.img", None, tmp_path / "q.sock")
+    m = args[args.index("-M") + 1]
+    assert m == "paravirt,usb-input=off,macos-rom=/x/rom,ndrvloader=/x/ndrvloader"
+    assert args[args.index("-bios") + 1] == "/x/fw.elf"
+    assert "loader,addr=0x4000000,file=/x/ndrvloader" not in " ".join(args)
+
+
+def test_qemu_args_encoreos_firmware_needs_rom(tmp_path, monkeypatch):
+    import pytest
+    from encoreos.oracle import qemu
+    monkeypatch.setattr(qemu, "MACHINE", "paravirt")
+    monkeypatch.setattr(qemu, "NDRVLOADER", "/x/ndrvloader")
+    monkeypatch.setattr(qemu, "MACOS_ROM", None)
+    monkeypatch.setattr(qemu, "FIRMWARE", "/x/fw.elf")
+    with pytest.raises(RuntimeError):
+        qemu.qemu_args(tmp_path / "b.img", None, tmp_path / "q.sock")

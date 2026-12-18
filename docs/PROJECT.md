@@ -36,8 +36,9 @@ part of the work.
 - **Works:**
   - **EncoreOS firmware** (`guest/firmware`, 2026-12-18): Mac OS 9.2.2
     boots from a virtio disk to the Finder on `paravirt` with no OpenBIOS;
-    Restart comes back to the Finder and Shut Down powers off. Not yet
-    the default (probes, CD and 9P boot still on OpenBIOS).
+    Restart comes back to the Finder and Shut Down powers off; the install
+    CD boots too, and all 7 probe suites match (479/479) on it. Not yet
+    the default; 9P boot still needs OpenBIOS.
   - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`,
     `oracle mkboot`, `oracle run`, `oracle snapshot`, `profile` (`ENCOREOS_QEMU` / `ENCOREOS_MACHINE` pick the emulator and machine, `ENCOREOS_NDRVLOADER` adds the virtio tablet).
   - Reads APM, HFS, HFS+ and wrapped discs, with no root needed.
@@ -317,8 +318,11 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Firmware piece 3: device tree built from fixed data (generated from the OpenBIOS tree), fw_cfg and the PCI scan; matches the OpenBIOS tree apart from run-time state (2026-12-18)
   - [x] Firmware pieces 4–6: client interface, memory/MMU model with a lazily filled hashed page table, NDRV install (virtio NDRVs taken from the loader image, display NDRV from fw_cfg), VBE display set-up, Mac OS ROM file boot. **Mac OS 9.2.2 boots to the Finder without OpenBIOS; Restart and Shut Down work** (2026-12-18)
   - [ ] Firmware piece 7: on-screen error console
-  - [ ] Run the probe suites on the EncoreOS firmware; then make it the default for `paravirt` and drop OpenBIOS-only workarounds
-  - [ ] EncoreOS firmware: boot from a CD image (installer) and from 9P
+  - [x] Run the probe suites on the EncoreOS firmware: 479/479 match, booting the eMac install CD from IDE (2026-12-18; `ENCOREOS_FIRMWARE` + `ENCOREOS_MACOS_ROM` in the oracle)
+  - [ ] Make the EncoreOS firmware the default for `paravirt` (machine default `-bios`, CI build of the firmware) and drop OpenBIOS-only workarounds
+  - [ ] EncoreOS firmware: find the CD's ATA bus and unit instead of assuming the first bus (`bootpath` fallback today)
+  - [x] EncoreOS firmware: boot from a CD image — the eMac install CD boots to its Finder (2026-12-18; ROM file from `macos-rom=`, Mac OS's own ATA driver reads the CD)
+  - [ ] EncoreOS firmware: boot from 9P
   - [ ] EncoreOS firmware: hand the ROM file size over fw_cfg instead of finding the file's end in zeroed RAM
   - [ ] Pieces 4–7: client interface (/chosen, MMU state), driver install, ROM boot, console
 - [x] virtio-net Open Transport (DLPI) driver to replace sungem (2026-12-18: `guest/virtio-net`, SheepShaver's DLPI code + classicvirtio transport; AppleTalk out, TCP/IP DHCP/ARP/DNS/HTTP in IE 5 checked)

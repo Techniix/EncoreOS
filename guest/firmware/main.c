@@ -41,6 +41,7 @@ void fw_main(void)
     mmu_reserve(0, 0x4000);                      /* exception vectors */
     mmu_reserve(HEAP_ADDR, 0x00f00000 - HEAP_ADDR);   /* firmware heap, log, stacks, data */
     mmu_reserve(0x04000000, 0x00800000);         /* load area (the ROM file) */
+    options_from_nvram();
     drivers_install(fns, n, 0x04000000, 0x00400000);
     if (STOP_AFTER_DRIVERS) for (;;) ;
     cif_init();

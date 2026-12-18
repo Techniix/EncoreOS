@@ -34,6 +34,13 @@ NDRVLOADER = os.environ.get("ENCOREOS_NDRVLOADER")
 # classicvirtio's 9P driver (needs ENCOREOS_NDRVLOADER from the full
 # driver build and a QEMU with VirtFS).
 SHARE = os.environ.get("ENCOREOS_SHARE")
+# EncoreOS's own firmware for the paravirt machine (guest/firmware) in
+# place of OpenBIOS, with the user's "Mac OS ROM" file, which that
+# firmware starts directly (it has no disk or file-system code of its own).
+# Needs ENCOREOS_MACHINE=paravirt... and ENCOREOS_NDRVLOADER (the virtio
+# drivers are taken from the loader image).
+FIRMWARE = os.environ.get("ENCOREOS_FIRMWARE")
+MACOS_ROM = os.environ.get("ENCOREOS_MACOS_ROM")
 
 
 @dataclass
@@ -86,8 +93,14 @@ def qemu_args(boot_image: Path, results_image: Path | None, qmp_path: Path,
     """Command line for the oracle VM. Without ``results_image`` no USB disk
     is attached at start (snapshots hot-plug it later). ``incoming`` restores
     a saved VM state instead of booting."""
+    machine = MACHINE
+    if FIRMWARE:
+        if not (MACOS_ROM and NDRVLOADER and MACHINE.startswith("paravirt")):
+            raise RuntimeError("ENCOREOS_FIRMWARE needs ENCOREOS_MACOS_ROM, "
+                               "ENCOREOS_NDRVLOADER and the paravirt machine")
+        machine += f",macos-rom={MACOS_ROM},ndrvloader={NDRVLOADER}"
     args = [
-        QEMU, "-M", MACHINE, "-cpu", "g4", "-m", str(memory_mb),
+        QEMU, "-M", machine, "-cpu", "g4", "-m", str(memory_mb),
         "-g", "1024x768x32",
         "-drive", f"file={boot_image},format=raw,media=cdrom,readonly=on",
         "-boot", "d",
@@ -100,7 +113,9 @@ def qemu_args(boot_image: Path, results_image: Path | None, qmp_path: Path,
     if results_image is not None:
         args += ["-drive", f"id=results,if=none,file={results_image},format=raw",
                  "-device", "usb-storage,drive=results"]
-    if NDRVLOADER:
+    if FIRMWARE:
+        args += ["-bios", FIRMWARE, "-device", "virtio-tablet-pci"]
+    elif NDRVLOADER:
         args += ["-device", f"loader,addr=0x4000000,file={NDRVLOADER}",
                  "-prom-env", "boot-command=init-program go",
                  "-device", "virtio-tablet-pci"]

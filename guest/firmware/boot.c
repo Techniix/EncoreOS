@@ -173,9 +173,16 @@ static struct dt_node *find_virtio_blk(struct dt_node *n)
 static void set_bootpath(void)
 {
     struct dt_node *disk = find_virtio_blk(dt_root);
-    if (!disk) { fw_log("boot: no virtio disk for bootpath\n"); return; }
     char path[300];
-    int l = dt_path(disk, path, 280);
+    int l;
+    if (disk) {
+        l = dt_path(disk, path, 280);
+    } else {
+        /* no virtio disk: a CD on MacIO's first ATA bus (experimental) */
+        static const char cd[] = "/pci@f2000000/mac-io@c/ata-3@20000/cd@0";
+        memcpy(path, cd, sizeof cd);
+        l = sizeof cd - 1;
+    }
     memcpy(path + l, ":,\\\\:tbxi", 10);
     dt_prop_str(dt_find("/chosen"), "bootpath", path);
     fw_log("boot: bootpath %s\n", path);

@@ -110,6 +110,38 @@ static void display_init(struct pci_fn *f, struct dt_node *n)
     fw_log("display: %dx%dx%d at %x\n", w, h, d, fb);
 }
 
+/* ---- options from NVRAM ----
+ *
+ * QEMU writes -prom-env settings into NVRAM as an Open Firmware "system"
+ * partition (signature 0x70, 16-byte header, then "name=value" strings
+ * ending with an empty one). The firmware applies them to /options, so
+ * e.g. vga-ndrv?=false works as it did under OpenBIOS. The NVRAM's bytes
+ * sit every second address (MacIO NVRAM, it_shift 1).
+ */
+static uint8_t nv(uint32_t i) { return *(volatile uint8_t *)(0xfff04000u + (i << 1)); }
+
+void options_from_nvram(void)
+{
+    struct dt_node *opt = dt_find("/options");
+    if (!opt) return;
+    dt_prop_str(opt, "vga-ndrv?", "true");       /* default, as OpenBIOS */
+    if (nv(0) != 0x70) return;
+    uint32_t len = (nv(2) << 8 | nv(3)) * 16;
+    char buf[256];
+    for (uint32_t i = 16; i < len && i < 0x1000; ) {
+        uint32_t k = 0;
+        while (i < len && k < sizeof buf - 1 && (buf[k] = nv(i++))) k++;
+        buf[k] = 0;
+        if (!k) break;
+        char *eq = buf;
+        while (*eq && *eq != '=') eq++;
+        if (!*eq) continue;
+        *eq = 0;
+        dt_prop_str(opt, buf, eq + 1);
+        fw_log("options: %s=%s\n", buf, eq + 1);
+    }
+}
+
 /* ---- NDRVs ---- */
 
 struct ndrv { const uint8_t *data; uint32_t len; const char *name; };
@@ -212,7 +244,8 @@ void drivers_install(struct pci_fn *fns, int nfn, uint32_t loader, uint32_t load
     uint32_t vlen = 0;
     uint8_t *vga = NULL;
     uint16_t key = fwcfg_file("ndrv/qemu_vga.ndrv", &vlen);
-    if (key && vlen) {
+    struct dt_prop *o = dt_find_prop(dt_find("/options"), "vga-ndrv?");
+    if (key && vlen && (!o || !fw_strcmp(o->data, "true"))) {
         vga = fw_alloc(vlen);
         fwcfg_select(key);
         fwcfg_read(vga, vlen);

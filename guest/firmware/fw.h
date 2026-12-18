@@ -105,4 +105,5 @@ int boot_rom_file(uint32_t addr);
 void cache_sync(uint32_t addr, uint32_t len);
 
 /* drivers.c */
+void options_from_nvram(void);
 void drivers_install(struct pci_fn *fns, int nfn, uint32_t loader, uint32_t loader_size);

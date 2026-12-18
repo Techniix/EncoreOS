@@ -54,7 +54,9 @@ PowerPC cross compiler (`gcc-powerpc-linux-gnu`):
    compatibility `copyright` property, and starts the client.
 
 Result (2026-12-18): Mac OS 9.2.2 starts from a virtio disk to the Finder
-with no OpenBIOS; **Restart works** (the firmware starts cleanly from
+with no OpenBIOS, and from the install CD on IDE (bootpath falls back to
+the first ATA bus); all 7 probe suites match (479/479) on it, run with
+`ENCOREOS_FIRMWARE=fw.elf ENCOREOS_MACOS_ROM=rom` in the oracle; **Restart works** (the firmware starts cleanly from
 reset, which OpenBIOS could not) and **Shut Down powers the machine off**.
 
 Run it with the same machine properties as before (`macos-rom=`,
@@ -69,8 +71,12 @@ before booting.
 
 7. Error console on the screen (a font; messages like "no Mac OS ROM
    file" visible without a serial log).
-8. Switch the oracle and probes to this firmware once the probe suites
-   pass on it; then the OpenBIOS-only workarounds go (`vga-ndrv?`,
+8. Make this firmware the machine's default; then the OpenBIOS-only
+   workarounds go (`vga-ndrv?`,
    `no_cdrom` where it was for OpenBIOS, host relaunch on restart).
-9. Booting from a CD image (installer) and from 9P, which today rely on
-   OpenBIOS's disk and file-system code or the loader.
+9. Booting from 9P, and finding the CD's ATA bus instead of assuming the
+   first one.
+
+`-prom-env` settings reach the firmware the way they reached OpenBIOS:
+QEMU writes them into NVRAM's "system" partition and the firmware copies
+them to /options (`vga-ndrv?=false` keeps the Open Firmware mode).
