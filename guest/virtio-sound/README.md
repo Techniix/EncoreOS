@@ -31,6 +31,23 @@ Sound"), on classicvirtio's transport. MIT licence; our code.
 - Restart (Special > Restart) on `paravirt` ends at a black screen; only
   Shut Down plus a new boot works (separate issue, tracked).
 
+## Tried (2026-12-18)
+
+- Selecting "Virtual Sound" in the Sound control panel, shutting down and
+  booting again: alerts still go to "Built-in"; the component is not even
+  opened when an alert plays.
+- Capturing the built-in output device ('sdev'/'awgc', the one
+  SheepShaver patches) with CaptureComponent right after registering:
+  succeeds, but still no calls: the Sound Manager seems to have opened the
+  built-in device before the component is registered (first accRun,
+  during the startup disk check). The capture is kept in the code because
+  it is needed once registration happens earlier.
+- Registering in DriverStart (before the Component Manager is ready) hung
+  the boot. Next idea: register from a point that is earlier than the
+  Sound Manager's first use but after the Component Manager is up, e.g. a
+  notification or a tiny system extension that only calls into the
+  driver.
+
 ## Notes
 
 - SoundLib is looked up at run time (GetSharedLibrary/FindSymbol): a

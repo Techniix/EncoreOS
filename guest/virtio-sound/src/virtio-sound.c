@@ -414,6 +414,27 @@ static void register_component(void)
 	upp = NewComponentRoutineUPP(sdev_dispatch);
 	Component c = RegisterComponent(&cd, upp, registerComponentGlobal, name, NULL, NULL);
 	printf("sdev component %s\n", c ? "registered" : "NOT registered");
+	if (!c) return;
+
+	/*
+	 * Take over the existing output devices ("Built-in" on these machines,
+	 * which has no hardware behind it): the Sound Manager's default device
+	 * is chosen early in startup and stays the built-in one, so a new
+	 * device alone was never used. CaptureComponent redirects clients of
+	 * the captured component to this one, which is what SheepShaver
+	 * achieves by patching the built-in component's code.
+	 */
+	ComponentDescription any = {kSoundOutputDeviceType, 0, 0, 0, 0};
+	Component other = NULL;
+	while ((other = FindNextComponent(other, &any)) != NULL) {
+		if (other == c) continue;
+		ComponentDescription od;
+		GetComponentInfo(other, &od, NULL, NULL, NULL);
+		Component cap = CaptureComponent(other, c);
+		printf("captured sdev '%.4s' by '%.4s': %s\n",
+			(char *)&od.componentSubType, (char *)&od.componentManufacturer,
+			cap ? "yes" : "no");
+	}
 }
 
 /* ---- driver entry points (classicvirtio runtime-ndrv.c) ---- */
