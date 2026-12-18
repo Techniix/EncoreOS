@@ -1,4 +1,5 @@
 [Unit]
+WantsMountsFor=/var/lib/encoreos
 Description=EncoreOS: Mac OS 9 on this PC
 After=systemd-user-sessions.service encored.service sound.target network.target
 Wants=encored.service

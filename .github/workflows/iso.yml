@@ -19,7 +19,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends grub-pc-bin \
             grub-efi-amd64-bin grub-common xorriso mtools cpio busybox-static python3-pil \
-            qemu-system-x86 ovmf gdisk dosfstools grub2-common >/dev/null
+            qemu-system-x86 ovmf gdisk dosfstools grub2-common squashfs-tools zstd e2fsprogs >/dev/null
       - name: Build
         run: |
           sudo cp /boot/vmlinuz-$(uname -r) vmlinuz && sudo chmod a+r vmlinuz
@@ -30,6 +30,8 @@ jobs:
         run: sudo iso/install-disk-proto.sh disk.img 512 ./vmlinuz && sudo chmod a+r disk.img
       - name: Boot the disk, BIOS and UEFI
         run: iso/test-proto.sh --disk disk.img
+      - name: Hand-off to the EncoreOS system root (test root on CD/USB/disk, BIOS and UEFI)
+        run: sudo iso/test-handoff.sh ./vmlinuz
       - name: EncoreOS base image for the Media Creator (appended disc partition)
         run: |
           DISC_PARTITION_MB=1024 iso/build-proto.sh encoreos-base.img ./vmlinuz
