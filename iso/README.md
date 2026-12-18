@@ -12,11 +12,21 @@ both (`.github/workflows/iso.yml`).
   instant (`timeout 0`, no menu). Holding **Option (Alt)** while it
   starts shows the menu, the PC counterpart of the Mac startup picker
   (`keystatus` works on BIOS and on most UEFI firmware).
+- **Look:** the menu is a Mac OS 9 Platinum "Startup Disk" window (rule 8
+  in PROJECT.md): `theme/make-theme.py` draws the desktop colour, the
+  window with its pinstriped title bar, the list frame, the lavender
+  selection, drive icons and the Restart / Start Up buttons, all original
+  drawing, and converts Fira Sans (SIL OFL) to GRUB fonts. Build with
+  `SHOW_MENU=1` to see it without holding Option.
+- **Internal disks:** `install-disk-proto.sh DISK.img SIZE_MB` lays out
+  GPT with a BIOS boot partition and a FAT32 EFI system partition, GRUB
+  for both (image files only).
 - **Kernel:** the build host's for now; **initramfs:** busybox and a
   10-line `init` that says whether the PC booted through BIOS or UEFI,
   then powers off. Buildroot (kernel, Mesa, PipeWire, ...) and the KMS
   session that starts `macrt` replace these next (PROJECT.md, M6).
 
 Checked 2026-12-18: CD/BIOS, CD/UEFI, USB/BIOS, USB/UEFI all reach the
-init. Not yet: Secure Boot (needs signed shim + GRUB, as distributions
-ship), installing to an internal disk, and real PCs.
+init, and the internal-disk image boots under BIOS and UEFI (CI). Not
+yet: Secure Boot (needs signed shim + GRUB, as distributions ship) and
+real PCs.

@@ -18,7 +18,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends grub-pc-bin \
-            grub-efi-amd64-bin grub-common xorriso mtools cpio busybox-static \
+            grub-efi-amd64-bin grub-common xorriso mtools cpio busybox-static python3-pil \
             qemu-system-x86 ovmf gdisk dosfstools grub2-common >/dev/null
       - name: Build
         run: |

@@ -26,6 +26,11 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/root/boot/grub"
 cp "$kernel" "$work/root/boot/vmlinuz"
 cp "$work/initrd.gz" "$work/root/boot/initrd.gz"
-cp "$here/grub.cfg" "$work/root/boot/grub/grub.cfg"
+python3 "$here/theme/make-theme.py" "$work/root/boot/grub/theme"
+if [ -n "${SHOW_MENU:-}" ]; then
+    sed 's/^#@SHOW_MENU@$/set timeout=-1; set timeout_style=menu/' "$here/grub.cfg"
+else
+    cat "$here/grub.cfg"
+fi > "$work/root/boot/grub/grub.cfg"
 grub-mkrescue -o "$out" "$work/root" -- -volid ENCOREOS >/dev/null 2>&1
 echo "built $out"

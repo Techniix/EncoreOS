@@ -41,6 +41,7 @@ mkdir -p "$mnt/boot/grub"
 cp "$kernel" "$mnt/boot/vmlinuz"
 "$here/mkinitrd-proto.sh" "$mnt/boot/initrd.gz"
 cp "$here/grub.cfg" "$mnt/boot/grub/grub.cfg"
+python3 "$here/theme/make-theme.py" "$mnt/boot/grub/theme"
 # The ESP is its own loop device here, so GRUB cannot see that it is a
 # GPT partition of the disk: name the modules the BIOS core needs.
 grub-install --target=i386-pc --modules="part_gpt fat search search_fs_uuid" \
