@@ -34,8 +34,15 @@ jobs:
         run: sudo iso/test-handoff.sh ./vmlinuz
       - name: Startup chime from the initramfs (HD Audio recorded to WAV)
         run: |
-          sudo apt-get install -y -qq linux-modules-extra-$(uname -r) >/dev/null 2>&1 || true
-          iso/test-chime.sh ./vmlinuz
+          # the runner's cloud kernel has no sound drivers: use Ubuntu's
+          # generic kernel and its modules, unpacked (not installed)
+          v=$(apt-cache depends linux-image-generic | sed -n 's/.*Depends: linux-image-\(.*-generic\)$/\1/p' | head -n 1)
+          mkdir -p gk && cd gk
+          apt-get download linux-image-unsigned-$v linux-modules-$v linux-modules-extra-$v >/dev/null
+          for d in *.deb; do dpkg -x "$d" root; done
+          depmod -b root "$v"
+          cd ..
+          KVER=$v MODROOT=gk/root iso/test-chime.sh gk/root/boot/vmlinuz-$v
       - name: EncoreOS base image for the Media Creator (appended disc partition)
         run: |
           DISC_PARTITION_MB=1024 iso/build-proto.sh encoreos-base.img ./vmlinuz
