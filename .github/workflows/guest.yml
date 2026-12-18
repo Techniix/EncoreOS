@@ -35,6 +35,12 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           cmake --build build/controlpanel
           test -s build/controlpanel/EncoreOSPanel.bin
+      - name: Build EncoreBridgeLib (guest side of the Encore Bridge)
+        run: |
+          cmake -S guest/bridge -B build/bridge \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake --build build/bridge
+          test -s build/bridge/libEncoreBridge.a
       - name: Build the EncoreOS Media Creator for Mac OS 9
         run: |
           cmake -S os/mediacreator/macos9 -B build/mc9 \

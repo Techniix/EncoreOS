@@ -528,7 +528,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 
 ### M10 System apps and new control panels
 - [x] Encore Bridge schema (`bridge/schema.toml`) and `encored` skeleton (`host/encored`, Rust): length-prefixed CBOR over vsock or a Unix socket; `bridge.version`, `prefs.get/set` (known keys only, now vs at-restart), `icons.for_app` (classic icons with the switches); a test keeps dispatch and schema in step; CI `host.yml` (2026-12-18)
-- [ ] Bridge: stub generator from the schema, virtio-vsock guest driver, EncoreBridgeLib (CFM), the EncoreOS control panel and installer calling it; encored runs as the EncoreOS user with polkit per method
+- [x] Bridge guest side: EncoreBridgeLib core (`guest/bridge`, TinyCBOR 7.1) and typed calls generated from the schema (`encoreos bridge-gen`); tested on Linux against a live encored (all methods, host errors), built for PowerPC with Retro68; CI checks the generated files and runs the test (2026-12-18)
+- [ ] Bridge: virtio-vsock guest driver (transport), asynchronous calls, EncoreBridgeLib as a CFM shared library; the EncoreOS control panel and installer calling it; encored runs as the EncoreOS user with polkit per method
 - [ ] EncoreUIKit
 - [ ] Backstage (hardware inspector)
 - [ ] Prompter terminal: `encored` pty service, libvterm port, Scrap Manager copy/paste, AppleScript `do script`, Finder drop → path, admin via polkit, "Allow Prompter" switch
@@ -633,6 +634,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | SheepShaver (kanjitalk755) | Design reference | Not used yet | Mine ROM patches, NQD acceleration and host driver designs in M3/M5 |
 | GRUB 2 (GPL-3.0+, Ubuntu packages) | PC boot loader: one image for BIOS and UEFI, CD and USB (`iso/`) | Used through `grub-mkrescue`; menu hidden; theme, keystatus | Chosen over Limine (2026-12-18); Secure Boot through signed shim |
 | Raspberry Pi Imager drivelist (Apache-2.0, 5970238) | Media Creator: USB stick listing on Windows and Mac OS X | Windows and macOS enumeration, display sanitising | Linux path (Qt/lsblk) not used: own sysfs code; Media Creator binaries become GPL-3.0+ |
+| TinyCBOR 7.1 (MIT) | EncoreBridgeLib CBOR encoding/parsing on Mac OS 9 | Encoder and parser, unchanged | — |
 | ciborium 0.2 (Apache-2.0/MIT), vsock 0.5 (Apache-2.0), toml (MIT/Apache-2.0) | encored: CBOR framing, virtio-vsock listener, schema check in tests | Used as libraries | — |
 | SDL2 2.32.10 (zlib) | Media Creator window, input and drag and drop on Windows, Mac OS X, Linux | Video, events, hit testing, file drop | Latest 2.x; SDL3 when its Mac OS X range suits |
 | Limine 11.4.1 (BSD-2-Clause) | Compared as the boot loader (`iso/limine/`) | Linux protocol, hybrid ISO, bios-install | Not used; kept as a re-runnable comparison |

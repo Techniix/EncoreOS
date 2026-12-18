@@ -1,0 +1,5 @@
+TinyCBOR (Intel), MIT
+Upstream: https://github.com/intel/tinycbor
+Tag: v7.1 (da6421f)
+Files: the encoder and parser from src/, unchanged; tinycbor-version.h and tinycbor-export.h made from their .in templates (version 7.1, no export attributes).
+Used by: ../../eb.c (EncoreBridgeLib)

@@ -32,6 +32,7 @@
                                           start Mac OS with those settings
                                           (ENCOREOS_QEMU, ENCOREOS_MACOS_ROM,
                                           ENCOREOS_NDRVLOADER, ENCOREOS_DISPLAY_NDRV)
+  encoreos bridge-gen SCHEMA OUT_DIR      EncoreBridgeLib calls from bridge/schema.toml
   encoreos splash-art ROM OUT_DIR [--preview]
                                           Happy Mac from the user's Mac OS ROM file
                                           EncoreOS's generic classic icons
@@ -494,6 +495,14 @@ def _cmd_launch(args) -> int:
     return subprocess.call(cmd)
 
 
+def _cmd_bridge_gen(args) -> int:
+    from .bridge_gen import write
+
+    for p in write(Path(args.schema), Path(args.out_dir)):
+        print(p)
+    return 0
+
+
 def _cmd_splash_art(args) -> int:
     from .pipeline.splash_art import happy_mac, to_raw
 
@@ -653,6 +662,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--dry-run", action="store_true", help="print the command instead")
     s.add_argument("qemu_args", nargs="*", help="extra QEMU arguments (after --)")
     s.set_defaults(func=_cmd_launch)
+
+    s = sub.add_parser("bridge-gen", help="generate EncoreBridgeLib's calls from bridge/schema.toml")
+    s.add_argument("schema")
+    s.add_argument("out_dir")
+    s.set_defaults(func=_cmd_bridge_gen)
 
     s = sub.add_parser("splash-art", help="startup artwork from the user's Mac OS ROM file")
     s.add_argument("rom", help="the 'Mac OS ROM' file from the user's disc")

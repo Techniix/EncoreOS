@@ -4,9 +4,9 @@ name: host
 # the check that its dispatch table matches bridge/schema.toml.
 on:
   push:
-    paths: ["host/**", "bridge/**", ".github/workflows/host.yml"]
+    paths: ["host/**", "bridge/**", "guest/bridge/**", "tools/encoreos/bridge_gen.py", ".github/workflows/host.yml"]
   pull_request:
-    paths: ["host/**", "bridge/**"]
+    paths: ["host/**", "bridge/**", "guest/bridge/**"]
 
 jobs:
   encored:
@@ -19,3 +19,18 @@ jobs:
           cargo test --locked
           cargo build --release --locked
           cargo clippy --locked -- -D warnings || true
+      - name: Generated guest calls are up to date with the schema
+        run: |
+          PYTHONPATH=tools python3 -m encoreos bridge-gen bridge/schema.toml /tmp/gen
+          diff -u guest/bridge/eb_methods.h /tmp/gen/eb_methods.h
+          diff -u guest/bridge/eb_methods.c /tmp/gen/eb_methods.c
+      - name: EncoreBridgeLib against encored (Unix socket)
+        run: |
+          cd guest/bridge
+          gcc -std=gnu99 -O2 -Wall -Ivendor/tinycbor -o ebtest tests/ebtest.c eb.c eb_methods.c \
+            vendor/tinycbor/cborencoder.c vendor/tinycbor/cborencoder_close_container_checked.c \
+            vendor/tinycbor/cborparser.c vendor/tinycbor/cborparser_dup_string.c vendor/tinycbor/cborerrorstrings.c
+          ENCORED_STATE=$RUNNER_TEMP/state ../../host/encored/target/release/encored --unix $RUNNER_TEMP/eb.sock &
+          sleep 1
+          ./ebtest $RUNNER_TEMP/eb.sock noicons
+
