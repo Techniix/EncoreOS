@@ -26,6 +26,12 @@
   encoreos icon app APP OUT.icns [--cache DIR] [--preview P.png]
                                           find a Linux app's icon and convert it
   encoreos icon generic OUT_DIR [--preview]
+  encoreos settings DISK                  EncoreOS Preferences on a Mac disk and the
+                                          machine they ask for (applied at start)
+  encoreos launch DISK [--dry-run] [-- QEMU ARGS]
+                                          start Mac OS with those settings
+                                          (ENCOREOS_QEMU, ENCOREOS_MACOS_ROM,
+                                          ENCOREOS_NDRVLOADER, ENCOREOS_DISPLAY_NDRV)
   encoreos splash-art ROM OUT_DIR [--preview]
                                           Happy Mac from the user's Mac OS ROM file
                                           EncoreOS's generic classic icons
@@ -450,6 +456,44 @@ def _cmd_icon_app(args) -> int:
     return 0
 
 
+def _cmd_settings(args) -> int:
+    from .settings import machine_from, read_prefs
+
+    prefs = read_prefs(Path(args.disk))
+    if not prefs:
+        print("no EncoreOS Preferences on this disk: defaults apply")
+    for k, v in prefs.items():
+        print(f"{k}={v}")
+    m = machine_from(prefs)
+    print(f"machine: {m.memory_mb} MB, cpu {m.cpu}, network {m.net}")
+    for n in m.notes:
+        print(f"note: {n}")
+    print("qemu: " + " ".join(m.qemu_args()))
+    return 0
+
+
+def _cmd_launch(args) -> int:
+    import os
+    import subprocess
+
+    from .settings import launch_args
+
+    env = os.environ
+    missing = [v for v in ("ENCOREOS_MACOS_ROM", "ENCOREOS_NDRVLOADER") if not env.get(v)]
+    if missing:
+        print("set " + " and ".join(missing))
+        return 2
+    cmd, m = launch_args(Path(args.disk), env.get("ENCOREOS_QEMU", "qemu-system-ppc"),
+                         env["ENCOREOS_MACOS_ROM"], env["ENCOREOS_NDRVLOADER"],
+                         env.get("ENCOREOS_DISPLAY_NDRV"), extra=args.qemu_args)
+    for n in m.notes:
+        print(f"note: {n}")
+    if args.dry_run:
+        print(" ".join(cmd))
+        return 0
+    return subprocess.call(cmd)
+
+
 def _cmd_splash_art(args) -> int:
     from .pipeline.splash_art import happy_mac, to_raw
 
@@ -599,6 +643,16 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("out_dir")
     o.add_argument("--preview", action="store_true", help="also write PNG strips")
     o.set_defaults(func=_cmd_icon_generic)
+
+    s = sub.add_parser("settings", help="EncoreOS Preferences on a Mac disk and the machine they ask for")
+    s.add_argument("disk", help="Mac OS disk image (HFS or HFS+, bare or partitioned)")
+    s.set_defaults(func=_cmd_settings)
+
+    s = sub.add_parser("launch", help="start Mac OS from an EncoreOS disk with its saved machine settings")
+    s.add_argument("disk")
+    s.add_argument("--dry-run", action="store_true", help="print the command instead")
+    s.add_argument("qemu_args", nargs="*", help="extra QEMU arguments (after --)")
+    s.set_defaults(func=_cmd_launch)
 
     s = sub.add_parser("splash-art", help="startup artwork from the user's Mac OS ROM file")
     s.add_argument("rom", help="the 'Mac OS ROM' file from the user's disc")

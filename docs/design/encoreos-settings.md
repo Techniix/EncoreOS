@@ -48,7 +48,11 @@ to change how EncoreOS behaves.
 | Startup | Play the startup sound | `startup-sound` | on | boot splash / macrt | next PC start |
 
 Values are stored in "EncoreOS Preferences" (Preferences folder) as
-`key=value` lines. `encored` reads the file over the Bridge when Mac OS
+`key=value` lines. Today the machine settings are applied by the
+launcher (`encoreos launch DISK`, `tools/encoreos/settings.py`), which
+reads the file from the Mac disk before starting Mac OS: setting Memory
+to 1 GB in the panel and restarting shows "Built-in Memory: 1 GB" in
+About This Computer. `encored` reads the file over the Bridge when Mac OS
 starts and when the panel changes it, applies what can be applied at
 once, and passes the rest to `macrt` and the boot loader configuration
 for the next start. Memory choices above what the PC can spare are

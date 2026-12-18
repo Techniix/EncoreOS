@@ -1,0 +1,43 @@
+"""EncoreOS Preferences -> machine settings (encoreos.settings)."""
+
+from encoreos.settings import machine_from, parse_prefs
+
+
+def test_parse_cr_lines_and_comments():
+    p = parse_prefs("# EncoreOS settings\rmac-memory-mb=1024\rmac-processor=g3\r\rbad line\r")
+    assert p == {"mac-memory-mb": "1024", "mac-processor": "g3"}
+
+
+def test_defaults_and_args():
+    m = machine_from({}, host_mb=16384)
+    assert (m.memory_mb, m.cpu, m.net) == (512, "g4", "nat")
+    args = m.qemu_args()
+    assert args[:4] == ["-cpu", "g4", "-m", "512"]
+    assert "virtio-net-pci,netdev=net0" in args
+
+
+def test_memory_limits():
+    assert machine_from({"mac-memory-mb": "1024"}, host_mb=16384).memory_mb == 1024
+    assert machine_from({"mac-memory-mb": "9999"}, host_mb=16384).memory_mb == 1536
+    assert machine_from({"mac-memory-mb": "64"}, host_mb=16384).memory_mb == 128
+    small = machine_from({"mac-memory-mb": "1536"}, host_mb=2048)
+    assert small.memory_mb == 1024 and any("half" in n for n in small.notes)
+    bad = machine_from({"mac-memory-mb": "lots"}, host_mb=16384)
+    assert bad.memory_mb == 512 and bad.notes
+
+
+def test_processor_and_network():
+    assert machine_from({"mac-processor": "g3"}, host_mb=8192).cpu == "750"
+    m = machine_from({"net-mode": "bridged", "mac-translation": "compatible"}, host_mb=8192)
+    assert m.net == "nat" and len(m.notes) == 2
+
+
+def test_launch_args_apply_settings(tmp_path):
+    from encoreos.settings import launch_args
+
+    cmd, m = launch_args(tmp_path / "hd.img", "qemu", "rom", "ldr", "vga.ndrv",
+                         prefs={"mac-memory-mb": "768", "mac-processor": "g3"}, extra=["-S"])
+    assert cmd[0] == "qemu" and cmd[-1] == "-S"
+    assert "paravirt,usb-input=off,macos-rom=rom,ndrvloader=ldr,display-ndrv=vga.ndrv" in cmd
+    assert cmd[cmd.index("-m") + 1] == str(m.memory_mb)
+    assert cmd[cmd.index("-cpu") + 1] == "750"
