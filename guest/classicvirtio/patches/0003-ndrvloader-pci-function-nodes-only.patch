@@ -1,0 +1,22 @@
+diff --git a/ndrvloader.c b/ndrvloader.c
+index 83d0c7f..838faa5 100644
+--- a/ndrvloader.c
++++ b/ndrvloader.c
+@@ -187,6 +187,17 @@ void putNDRVs(void) {
+ 		int vid = virtiotype(deviceid);
+ 		if (vendorid != 0x1af4 || vid == 0) continue;
+ 
++		// EncoreOS: only the PCI function node itself. OpenBIOS's own
++		// virtio-blk support gives the device a child node that inherits
++		// vendor-id and device-id; installing the NDRV there too started
++		// two drivers on one virtqueue (two drives for one disk, boot hung).
++		// PCI function nodes carry "assigned-addresses"; children don't.
++		long aalen = -1;
++		of("getproplen",
++			2, ph, "assigned-addresses",
++			1, &aalen);
++		if (aalen <= 0) continue;
++
+ 		if (supported[vid].ndrv) {
+ 			long len = 0;
+ 			of("setprop",

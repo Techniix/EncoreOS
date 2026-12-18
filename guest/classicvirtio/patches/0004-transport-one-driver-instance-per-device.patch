@@ -1,0 +1,35 @@
+diff --git a/transport-ndrv.c b/transport-ndrv.c
+index 8864c0b..d9d8b86 100644
+--- a/transport-ndrv.c
++++ b/transport-ndrv.c
+@@ -36,6 +36,10 @@ static void removeInterrupt(void);
+ static InterruptMemberNumber interrupt(InterruptSetMember ist, void *refCon, uint32_t intCount);
+ static void findLogicalBARs(RegEntryID *pciDevice, void *barArray[6]);
+ 
++static void clearActiveMark(void) {
++	RegistryPropertyDelete(&dev, "EncoreOS,driver-active");
++}
++
+ // Leave the device in DRIVER status.
+ bool VInit(short refNum) {
+ 	GetDriverInformation(refNum,
+@@ -49,6 +53,19 @@ bool VInit(short refNum) {
+ 		(DriverEntryPointPtr []){NULL}, // junk
+ 		(DriverDescription []){{}});    // junk
+ 
++	// EncoreOS: Mac OS 9 can start a second instance of a disk driver
++	// for the same device (seen with the block driver, likely as the boot
++	// driver). Two instances sharing one virtqueue steal each other's
++	// completions and hang the machine. The first instance marks the
++	// device in the Name Registry; later ones decline.
++	{
++		static const uint32_t mark = 1;
++		if (RegistryPropertyCreate(&dev, "EncoreOS,driver-active", &mark, sizeof mark) != noErr) {
++			return false;
++		}
++		RegisterCleanup(clearActiveMark);
++	}
++
+ 	void *bars[6];
+ 	findLogicalBARs(&dev, bars);
+ 

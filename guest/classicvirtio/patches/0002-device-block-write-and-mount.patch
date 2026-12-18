@@ -1,0 +1,93 @@
+diff --git a/device-block.c b/device-block.c
+index d06a91a..147a092 100644
+--- a/device-block.c
++++ b/device-block.c
+@@ -201,7 +201,14 @@ int DriverStart(short refNum) {
+ 	installDrive();
+ 	RegisterCleanup(removeDrive);
+ 
+-	PostEvent(diskEvt, dqe.dQDrive); // might be worth re-posting with accRun
++	PostEvent(diskEvt, dqe.dQDrive);
++
++	// EncoreOS: a diskEvt posted this early in boot is lost (the event
++	// queue is flushed before the Finder runs), so the volume never
++	// mounted. Ask for accRun time and re-post until it is mounted,
++	// as TN1189 advises (classicvirtio's 9P driver does the same).
++	(*GetDCtlEntry(drvrRefNum))->dCtlFlags |= dNeedTimeMask;
++	(*GetDCtlEntry(drvrRefNum))->dCtlDelay = 60; // ticks between accRun calls
+ 
+ 	printf("Ready\n");
+ 	return noErr;
+@@ -255,10 +262,50 @@ int DriverRead(IOParam *pb) {
+ 	return err;
+ }
+ 
++// EncoreOS: writes (VIRTIO_BLK_T_OUT), the mirror image of DriverRead:
++// the request header and the data are device-readable, the status byte
++// device-writable.
+ int DriverWrite(IOParam *pb) {
+-	return writErr;
++	if (LogEnable) printf("%s", PBPrint(pb, pb->ioTrap|0xa000, 1));
++	if (dqe.writeProt) return wPrErr;
++
++	MemoryBlock memblocks[1+MAXBUFFERS] = {{pb->ioBuffer, pb->ioReqCount}};
++	LockMemory(pb->ioBuffer, pb->ioReqCount);
++	pb->ioActCount = 0;
++	fixedbuf->request.type = 1; // VIRTIO_BLK_T_OUT
++
++	while (pb->ioActCount != pb->ioReqCount) {
++		fixedbuf->request.sector = firstblock + (pb->ioPosOffset+pb->ioActCount)/512;
++
++		unsigned long n = buffers - 2;
++		GetPhysical((LogicalToPhysicalTable *)memblocks, &n);
++		uint32_t phys[MAXBUFFERS] = {pfixedbuf + offsetof(struct fixedbuf, request)};
++		uint32_t size[MAXBUFFERS] = {sizeof fixedbuf->request};
++		for (int i=1; i<=n; i++) {
++			phys[i] = (uint32_t)memblocks[i].address;
++			size[i] = (uint32_t)memblocks[i].count;
++		}
++		phys[1+n] = pfixedbuf + offsetof(struct fixedbuf, reply);
++		size[1+n] = sizeof(fixedbuf->reply);
++
++		QSend(0, n+1/*n_out*/, 1/*n_in*/, phys, size, NULL, true/*wait*/);
++
++		if (fixedbuf->reply != 0) {
++			panic("bad reply");
++		}
++
++		for (int i=1; i<=n; i++) {
++			pb->ioActCount += memblocks[i].count;
++		}
++	}
++	UnlockMemory(pb->ioBuffer, pb->ioReqCount);
++	fixedbuf->request.type = 0;
++
++	if (LogEnable) printf("%s", PBPrint(pb, pb->ioTrap|0xa000, noErr));
++	return noErr;
+ }
+ 
++
+ static void installDrive(void) {
+ 	short driveNum = 8; // conventional lowest number for HD
+ 	while (findDrive(driveNum) != NULL) driveNum++;
+@@ -475,7 +522,19 @@ int DriverCtl(CntrlParam *pb) {
+ 	if (LogEnable) printf("%s", PBPrint(pb, pb->ioTrap|0xa000, 1));
+ 
+ 	int err = controlErr;
+-	if (pb->csCode == kDriveIcon) {
++	if (pb->csCode == accRun) {
++		// EncoreOS: re-post the disk-inserted event a limited number of
++		// times (once mounted, MountVol just answers volOnLinErr). The VCB
++		// queue is not walked here: accRun can come before the File
++		// Manager's queue is valid.
++		static int posts;
++		if (++posts > 40) {
++			(*GetDCtlEntry(drvrRefNum))->dCtlFlags &= ~dNeedTimeMask;
++		} else {
++			PostEvent(diskEvt, dqe.dQDrive);
++		}
++		err = noErr;
++	} else if (pb->csCode == kDriveIcon) {
+ 		err = cIcon(pb);
+ 	} else if (pb->csCode == kMediaIcon) {
+ 		err = cIcon(pb);

@@ -10,7 +10,7 @@ copy of Apple's Universal Interfaces.
 | `build.sh SRC OUT` | Compiles the input NDRV and the Open Firmware loader (`ndrvloader`) from a classicvirtio checkout |
 | `compat.h` | Clean-room declarations Multiversal lacks: Driver Services I/O command types and constants, `GetDriverInformation`, CFM locator types, `RegistryEntrySearch`, Mixed Mode procinfo macros, four low-memory setters. Written from Apple's published documentation, not from Apple's header files |
 | `src/keyboard.c` | EncoreOS's keyboard support (MIT, like the driver): Linux key codes → Mac virtual key codes, KeyMap ($174), keyDown/keyUp events with the character from the current 'KCHR' via KeyTranslate, modifier keys, Caps Lock |
-| `patches/` | Small patches applied to the classicvirtio copy before building (hooks `KeyEvent` into `device-input.c`) |
+| `patches/` | EncoreOS patches applied to the classicvirtio copy before building: 0001 keyboard hook in `device-input.c`; 0002 block driver writes and reliable mounting; 0003 loader only touches PCI function nodes; 0004 one driver instance per device |
 | `include/` | Minimal `DriverSynchronization.h`, `Multiprocessing.h`, `Debugging.h` |
 
 | `build-universal.sh SRC OUT` | Builds all drivers (input, 9P, block) with classicvirtio's own Makefile and Apple's Universal Interfaces, plus our keyboard support |
@@ -82,8 +82,22 @@ Checked with the result:
   `Desktop Folder`, `Trash` and `TheVolumeSettingsFolder` on the host).
 - **Input:** pointer and keyboard (with EncoreOS's keyboard support) on
   `paravirt,usb-input=off`; all 479 probe cases match there.
-- **Block:** built, not tested yet (upstream notes it as read-only and
-  freezing on PowerPC).
+- **Block (virtio-blk):** works read-write after EncoreOS patches:
+  - 0002 adds writes (VIRTIO_BLK_T_OUT, the mirror of the read path)
+    and makes the volume mount: the driver's early diskEvt was lost, so
+    it now asks for accRun time (every 60 ticks) and re-posts the event
+    40 times. A first version that walked the VCB queue at accRun time
+    hung startup (the queue isn't valid that early); it doesn't now.
+  - 0004: Mac OS started a second instance of the block driver for the
+    same device; two instances on one virtqueue steal each other's
+    completions. The first instance now marks the device in the Name
+    Registry (`EncoreOS,driver-active`) and later ones decline.
+  - 0003 makes the loader skip device-tree nodes without
+    `assigned-addresses` (defensive; the second instance did not come
+    from there).
+  Checked: a 32 MB HFS image on virtio-blk mounts as "VDisk"; the Finder
+  duplicated a folder on it and put it away, and on the host the image
+  holds "Stuff copy". All 479 probe cases match with these drivers.
 
 QEMU needs VirtFS: macrt's build.sh now configures `--enable-virtfs`
 (needs libattr headers).
