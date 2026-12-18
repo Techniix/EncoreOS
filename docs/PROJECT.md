@@ -43,6 +43,9 @@ part of the work.
     ROM-file boots (macrt builds install it). Startup keys (Shift =
     extensions off) reach Mac OS through it. Booting from a System
     Folder on 9P is untested.
+  - **Sound** (`guest/virtio-sound`, 2026-12-18): Mac OS 9 alerts play
+    through virtio-sound once "Virtual Sound" is chosen in the Sound
+    control panel (one click on a fresh disk; it holds after Restart).
   - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`,
     `oracle mkboot`, `oracle run`, `oracle snapshot`, `profile` (`ENCOREOS_QEMU` / `ENCOREOS_MACHINE` pick the emulator and machine, `ENCOREOS_NDRVLOADER` adds the virtio tablet).
   - Reads APM, HFS, HFS+ and wrapped discs, with no root needed.
