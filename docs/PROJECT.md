@@ -302,6 +302,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | Bridge transport: a modern-only virtio console instead of virtio-vsock | vsock needs the host's vhost-vsock module (absent in many setups, including this workspace); a console works in every QEMU and the Bridge needs only one stream, since messages carry ids. Modern-only, because classicvirtio's debug log writes to transitional consoles |
 | 2026-12-18 | Linux app icons are converted automatically and the originals are never shown; one switch turns it off (owner) | Owner request: everything should look like Mac OS 9; the switch is for users who prefer the apps' own icons |
 | 2026-12-18 | Base system: Buildroot 2026.11 external tree with the Bootlin bleeding-edge glibc toolchain, systemd and Buildroot's own QEMU package pointed at the macrt source | Buildroot already packages everything the base needs except Flatpak, builds a small read-only root in one command, and its QEMU package only needs its source swapped; the stable Bootlin toolchain's 5.10 kernel headers are too old for systemd |
+| 2026-12-18 | Modern TLS done on the Linux side (gateway for old programs, EncoreTLS over the Bridge for new ones), KernelExEx's fixed policy; Protoweb on by default for plain HTTP/FTP only, falling back to the live web | Native-speed crypto and an up-to-date trust store instead of TLS through PowerPC translation; one policy for everything; Protoweb never breaks normal browsing and never sees HTTPS |
 | 2026-12-18 | Blank Mac OS disk at first start: own `mkhfs` (C, from the published HFS format) instead of packaging hfsutils | Only a blank volume is needed; hfsutils' 1998 autoconf build does not cross-compile cleanly and fails under modern C; our output is checked byte for byte against hfsutils' hformat in CI |
 | 2026-12-18 | Install from the disc at first start: the user's disc starts in macrt with C held next to a blank Macintosh HD, as on a real Mac | Exactly the Mac experience; Apple's own installer makes the bootable System (the CD's System refuses to run from anything else). Automating it through the Install EncoreOS app comes next |
 
@@ -509,6 +510,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] **Gate:** `make iso ISO=<disc>` boots a PC to the desktop in under 30 s
 
 ### M7 Networking and 3D
+- [ ] Modern TLS and Protoweb (`docs/design/secure-networking.md`, owner requirement 2026-12-18): a Linux-side gateway for old Mac programs (HTTPS for them, KernelExEx's fixed TLS policy), EncoreTLS over the Bridge for new programs, Protoweb on by default for plain HTTP/FTP with live-web fallback, never HTTPS through Protoweb
 - [x] Open Transport driver over virtio-net (TCP/IP panel works for real) (2026-12-18, done early in M3; see above)
 - [ ] Chooser printer driver → CUPS
 - [ ] NSL plug-in: SMB shares and DNS-SD services in Network Browser (`docs/design/system-apps.md`, Disks, networks and sharing)
@@ -681,6 +683,8 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | Buildroot 2026.11 (GPL-2) | Base system for PCs (`os/buildroot`): toolchain, kernel, firmware, Mesa, SDL2, PipeWire, NetworkManager, BlueZ, QEMU package for macrt | Latest release (2026.11); external tree, no fork | Add Flatpak as our own package; LLVM for radeonsi/llvmpipe; follow each release |
 | hfsutils 3.2.6 (GPL-2) | Test oracle for `mkhfs` (blank HFS volumes) and the host-side install pipeline | Debian package in CI; not shipped in the image | Keep as oracle |
 | tinyalsa 2.0.0 (BSD-3) | Startup chime playback in the initramfs (`iso/chime/vendor/tinyalsa`, PCM + mixer, no plugins) | Latest release, vendored unchanged | Follow releases; plugins not needed |
+| WebOne 0.19.1 (BSD-3) | Candidate for the old-browser HTTPS gateway (`docs/design/secure-networking.md`) | Evaluating (C#/.NET 10, self-contained build) | Prototype, measure size and start time vs a Rust gateway |
+| Mbed TLS 3.6 LTS (as in KernelExEx) | Fallback guest-side TLS for Mac OS 9 without the Bridge | Planned, later | Same config and tests as KernelExEx |
 | MacintoshPi (GPL-2) | Planned boot/launcher approach | Not used yet | Adopt the launcher and boot-service design in M6 |
 | Classix (GPL-3) | Reference only | Can't be linked into `macrt` | none |
 | SDL3, sdl2-compat, sdl12-compat | Planned (M12) | Not used yet | none |
