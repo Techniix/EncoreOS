@@ -24,8 +24,17 @@ both (`.github/workflows/iso.yml`).
   their own menu while Shift is held. Checked in QEMU with held keys
   (monitor `sendkey` with a hold time): BIOS Shift through GRUB, BIOS
   Option shows the chooser, UEFI Shift through the kernel fallback when
-  the keyboard repeats (as real keyboards do); UEFI Option is not seen
-  by GRUB on OVMF, so the chooser there needs another trigger (to do).
+  the keyboard repeats (as real keyboards do). UEFI Option is not seen
+  by GRUB on OVMF, so the initramfs shows the same chooser itself:
+  `chooser/chooser.c` draws the theme's window (written as raw pixels by
+  `make-theme.py`), the entries in the firmware's UI font
+  (`guest/firmware/font_sys.c`) and the drive icon, and takes arrows and
+  Return from the kernel's input devices (checked under OVMF: Option
+  held, Down, Return picks the second entry). simpledrm only shows a
+  dumb buffer's later changes after DRM_IOCTL_MODE_DIRTYFB, which the
+  chooser calls after each redraw. (QEMU's HMP `sendkey` holds keys
+  well but its arrow and Return presses did not arrive at Linux here;
+  QMP input events did.)
 - **Look:** the menu is a Mac OS 9 Platinum "Startup Disk" window (rule 8
   in PROJECT.md): `theme/make-theme.py` draws the desktop colour, the
   window with its pinstriped title bar, the list frame, the lavender

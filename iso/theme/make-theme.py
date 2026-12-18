@@ -101,6 +101,10 @@ def background(out, font):
     left = button(lx1, by, "Start Up", default=True)
     button(left - 16, by, "Restart")
     im.save(os.path.join(out, "background.png"))
+    # the same picture as raw pixels for the Linux-side chooser
+    # (chooser/chooser.c): B, G, R, A bytes per pixel
+    with open(os.path.join(out, "chooser.bgra"), "wb") as f:
+        f.write(im.convert("RGBA").tobytes("raw", "BGRA"))
 
 
 def list_pieces(out):
@@ -135,7 +139,10 @@ def drive_icon(path, size=32, cd=False):
         for k in range(4):
             x = s * (.34 + k * .08)
             d.line((x, s * .5, x, s * .66), fill=(0x88, 0x88, 0x88), width=4)
-    im.resize((size, size), Image.LANCZOS).save(path)
+    small = im.resize((size, size), Image.LANCZOS)
+    small.save(path)
+    with open(path[:-4] + ".bgra", "wb") as f:
+        f.write(small.tobytes("raw", "BGRA"))
 
 
 def theme_txt(out):

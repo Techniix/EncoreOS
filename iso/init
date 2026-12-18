@@ -14,6 +14,7 @@ for vt in /sys/class/vtconsole/vtcon*; do
     grep -q "frame buffer" "$vt/name" 2>/dev/null && echo 0 > "$vt/bind"
 done
 /bin/splash 2>/dev/ttyS0 &
+splash_pid=$!
 # keys held at power-on (from the boot loader), for macrt's
 # -fw_cfg name=opt/encoreos/startup-keys,string=...
 keys=""
@@ -23,6 +24,16 @@ done
 # the boot loader cannot see modifiers on many UEFI PCs: ask the kernel
 [ -n "$keys" ] || keys=$(/bin/keys 500)
 [ -n "$keys" ] && echo "EncoreOS startup keys: $keys" > /dev/ttyS0
+# Option held but the boot loader could not show the chooser (UEFI PCs
+# that hide modifiers from it): show it from here
+case ",$keys," in *,option,*)
+    if [ -z "$ENCOREOS_CHOSEN" ]; then
+        kill $splash_pid 2>/dev/null; wait $splash_pid 2>/dev/null
+        /bin/chooser /theme/chooser.bgra 1024 768 /theme/encoreos.bgra \
+            "EncoreOS" "EncoreOS (verbose start)" 2>/dev/ttyS0
+        echo "EncoreOS chooser: entry $? chosen" > /dev/ttyS0
+    fi ;;
+esac
 if [ -d /sys/firmware/efi ]; then mode=UEFI; else mode="legacy BIOS"; fi
 echo "EncoreOS boot prototype: kernel $(uname -r), started by $mode" > /dev/ttyS0
 sleep ${ENCOREOS_HOLD:-1}

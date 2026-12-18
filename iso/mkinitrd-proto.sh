@@ -11,6 +11,14 @@ for c in sh mount echo cat poweroff sleep uname; do ln -s busybox "$work/bin/$c"
 cp "$here/init" "$work/init"
 # the startup splash, a small static program (splash/splash.c)
 ${CC:-gcc} -O2 -static -o "$work/bin/splash" "$here/splash/splash.c"
+# the Linux-side Startup Disk chooser (chooser/chooser.c), with the
+# firmware's UI font and the theme's pixels
+fw="$here/../guest/firmware"
+${CC:-gcc} -O2 -static -I"$fw" -o "$work/bin/chooser" "$here/chooser/chooser.c" "$fw/font_sys.c"
+mkdir -p "$work/theme"
+python3 "$here/theme/make-theme.py" "$work/theme.tmp" >/dev/null
+cp "$work/theme.tmp/chooser.bgra" "$work/theme.tmp/icons/encoreos.bgra" "$work/theme/"
+rm -rf "$work/theme.tmp"
 # startup keys held now, from the kernel's input devices (keys/keys.c)
 ${CC:-gcc} -O2 -static -o "$work/bin/keys" "$here/keys/keys.c"
 chmod +x "$work/init"

@@ -401,7 +401,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Keys held for Mac OS 9's own startup checks: the host passes them (`-fw_cfg name=opt/encoreos/startup-keys,string=shift`; oracle `ENCOREOS_STARTUP_KEYS`), the firmware puts them in /chosen, the virtio keyboard driver holds them in KeyMap (re-set every 100 ms, because the Event Manager clears KeyMap after the driver starts) until the first host key/button or 15 s. Shift gives an extensions-off boot (2026-12-18)
   - [x] The host side, boot part: keys held at power-on are read by GRUB on BIOS PCs and by `iso/keys` (kernel input devices) on UEFI PCs, and reach the initramfs (checked in QEMU with held keys, 2026-12-18)
   - [ ] Hand them to macrt (`-fw_cfg opt/encoreos/startup-keys`) once the KMS session starts macrt
-  - [ ] Option chooser on UEFI PCs whose firmware hides modifiers from GRUB (OVMF): another trigger (e.g. the kernel-side check and a reboot into the chooser via a one-shot GRUB variable)
+  - [x] Option chooser on UEFI PCs whose firmware hides modifiers from GRUB (OVMF): the initramfs draws the same Platinum chooser itself (`iso/chooser`), keyboard from evdev (2026-12-18)
+  - [ ] Act on the chooser's choice (verbose start, other OSes through BootNext + restart)
 - [ ] `macrt`: keys held at power-on, shared NVRAM file, keep the splash's KMS mode
 - [ ] Hardware out of the box: current stable kernel, full linux-firmware and microcode; release checklist tests one Wi-Fi card per family (Intel BE200, MediaTek MT7925, Qualcomm WCN785x, Realtek rtw89) (`docs/design/linux-integration-extras.md`)
 - [ ] Proprietary drivers as signed systemd-sysext images per kernel (NVIDIA user-space, Broadcom wl), installed on request
