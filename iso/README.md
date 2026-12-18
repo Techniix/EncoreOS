@@ -70,3 +70,18 @@ Checked 2026-12-18: CD/BIOS, CD/UEFI, USB/BIOS, USB/UEFI all reach the
 init, and the internal-disk image boots under BIOS and UEFI (CI). Not
 yet: Secure Boot (needs signed shim + GRUB, as distributions ship) and
 real PCs.
+
+## Install media from the Media Creator
+
+`DISC_PARTITION_MB=1024 ./build-proto.sh base.iso` adds an appended
+partition (MBR entry 4 and a GPT entry, type 0x83, zeros) after the
+ISO 9660 image. The Media Creator (`os/mediacreator`) writes the user's
+Mac OS disc image into that partition unchanged, so the same file works
+as a CD/DVD image and, written to a stick, as a USB disk, with BIOS and
+UEFI, and nothing in the image has to be rebuilt or patched on the
+user's computer. At start the initramfs's `macdisc` (`macdisc/macdisc.c`,
+using the Media Creator's own disc check) reads MBR entry 4 on each
+whole disk itself, because Linux doesn't scan partition tables on
+optical drives, and reports the disc. Checked: eMac 9.2.2 disc found on
+/dev/sr0 (CD, BIOS and UEFI) and /dev/sda (USB, BIOS); a base image
+without a disc starts as before.

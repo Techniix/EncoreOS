@@ -24,6 +24,10 @@ cp "$work/theme.tmp/chooser.bgra" "$work/theme.tmp/icons/encoreos.bgra" "$work/t
 rm -rf "$work/theme.tmp"
 # the UEFI boot entries (efiboot/efiboot.c)
 ${CC:-gcc} -O2 -static -o "$work/bin/efiboot" "$here/efiboot/efiboot.c"
+# the user's Mac OS disc on the install media (macdisc/macdisc.c, with
+# the Media Creator's disc check)
+mc="$here/../os/mediacreator/core"
+${CC:-gcc} -O2 -static -o "$work/bin/macdisc" "$here/macdisc/macdisc.c" "$mc/disc.c"
 # startup keys held now, from the kernel's input devices (keys/keys.c)
 ${CC:-gcc} -O2 -static -o "$work/bin/keys" "$here/keys/keys.c"
 if [ -n "${HAPPY_MAC:-}" ]; then

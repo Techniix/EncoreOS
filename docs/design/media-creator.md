@@ -27,25 +27,28 @@ Windows wizard or a GTK dialog.
    boot-menu key; on EncoreOS media hold Option for the Startup Disk
    chooser).
 
-### What goes on the stick
+### What goes on the media
 
-The stick is laid out like `iso/install-disk-proto.sh` does for an
-internal disk: GPT with a protective MBR, a BIOS boot partition, a FAT32
-EFI system partition with GRUB for BIOS and UEFI, the kernel and
-initramfs, and a data partition holding:
+Two outputs, chosen on the destination pane (owner request,
+2026-12-18):
 
-- the **EncoreOS base**: everything of ours (macrt, firmware, drivers,
-  apps), identical for every user, built by CI and downloaded by the
-  creator or shipped next to it, with its checksum checked;
-- the **user's disc image, copied unchanged**, and a small manifest
-  (disc name, version, checksum).
+- **Bootable USB stick:** the image below written to the stick, then
+  **verified** by reading the whole stick back and comparing its SHA-256
+  with the hash computed while writing (as Raspberry Pi Imager and
+  balenaEtcher do). A mismatch says which part failed and offers to try
+  again.
+- **ISO image file:** the same bytes saved to a file, for burning to a
+  DVD, for a virtual machine, or for writing with another tool.
 
-Nothing of Apple's is in what we publish; the user's disc only ever
-moves from their computer to their own stick. On the first start the PC
-installs Mac OS 9 from that image with the scripted installs EncoreOS
-already uses, and takes the Happy Mac from its ROM (`encoreos
-splash-art`). So the creator does no Mac-specific processing beyond
-checking the disc, which keeps it small enough to run on Mac OS 9.
+The image is one hybrid file that boots from CD/DVD and from USB, on
+BIOS and UEFI PCs (`iso/README.md`): the **EncoreOS base**, built by CI,
+identical for every user and with no Apple data, whose last partition
+(MBR entry 4 and a GPT entry, 1 GiB of zeros) receives **the user's disc
+image, unchanged**. Nothing has to be rebuilt or patched on the user's
+computer, so the creator only copies bytes — easy to do the same way on
+all four systems and easy to verify. On the first start the PC finds the
+disc there (`iso/macdisc`), installs Mac OS 9 from it with the scripted
+installs EncoreOS already uses, and takes the Happy Mac from its ROM.
 
 ## How it is built
 
@@ -58,10 +61,8 @@ platform-specific code), compiled unchanged for all four systems:
   the System Folder and "Mac OS ROM", the System file's 'vers'
   resource (small purpose-written reader; the existing Python reader in
   `tools/encoreos/mac` is the reference and test oracle);
-- the stick layout: GPT/MBR writer and FAT32 formatter. Reuse: **FatFs**
-  (ChaN, 1-clause BSD-style licence; portable C used in countless
-  embedded and desktop tools) for formatting and writing the FAT32
-  partitions through a block-device callback;
+- the image assembly (base + disc at the partition's offset, read from
+  MBR entry 4) and SHA-256;
 - the copy loop with progress and verification (read-back checksum).
 
 A **platform layer** per system for what cannot be portable:
@@ -74,6 +75,15 @@ A **platform layer** per system for what cannot be portable:
 | Package | single .exe | .app bundle (universal) | AppImage | Retro68 PEF application |
 
 ### The Platinum renderer (Windows, Mac OS X, Linux)
+
+**The window keeps its Mac OS 9 title bar and frame on every system**
+(owner requirement, 2026-12-18): the host's title bar, borders and
+window buttons are always turned off (a borderless SDL window) and the
+Platinum frame, pinstriped title bar and close box are drawn by us. The
+host only moves the window when our title bar is dragged. No Windows,
+GNOME/KDE or Aqua decoration may ever appear around it; dialogs (Choose
+a File, alerts) are drawn inside the same way, never as host dialogs.
+
 
 Native widgets would make the creator look like each host system, so on
 modern systems it draws its own Mac OS 9 window into a borderless SDL2
@@ -105,9 +115,17 @@ Appearance Manager, sharing `panes.c` and the core.
 - **Electron/Qt (Etcher, Raspberry Pi Imager):** large, and their
   widgets would have to be restyled anyway. Their device-writing code
   (Apache-2.0) is the reference for the platform layer.
-- **writing the user's disc into a hybrid ISO:** needs mkisofs-class code
-  on every platform; a copied image file on a FAT32/exFAT partition does
-  the same job with far less code.
+- **building or patching an ISO on the user's computer:** needs
+  mkisofs-class code (or ISO 9660, Joliet, HFS+, APM and GPT patching) on
+  every platform; the appended partition makes it a plain copy.
+- **balenaEtcher's or Raspberry Pi Imager's whole program:** Electron
+  and Qt/QML; their widgets would have to be hidden anyway. Reused
+  instead: Raspberry Pi Imager's drive enumeration
+  (`src/drivelist/`, Apache-2.0, maintained in 2026: Windows SetupAPI,
+  macOS DiskArbitration, no Qt in those two files) behind a C wrapper,
+  and its write-then-read-back-hash verification approach. Apache-2.0
+  code makes the Media Creator binary GPL-3.0-or-later as a whole, which
+  EncoreOS's GPL-2.0-or-later code allows.
 
 ## Supported systems
 

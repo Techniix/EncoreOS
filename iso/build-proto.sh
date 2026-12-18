@@ -32,5 +32,14 @@ if [ -n "${SHOW_MENU:-}" ]; then
 else
     cat "$here/grub.cfg"
 fi > "$work/root/boot/grub/grub.cfg"
-grub-mkrescue -o "$out" "$work/root" -- -volid ENCOREOS >/dev/null 2>&1
+# DISC_PARTITION_MB=N (the Media Creator's base image): an appended
+# partition of N MiB, MBR entry 4 / GPT entry, type 0x83, all zeros; the
+# Media Creator writes the user's Mac OS disc image into it unchanged and
+# the initramfs finds it there (macdisc/macdisc.c)
+extra=""
+if [ -n "${DISC_PARTITION_MB:-}" ]; then
+    truncate -s "${DISC_PARTITION_MB}M" "$work/disc-partition.img"
+    extra="-append_partition 4 0x83 $work/disc-partition.img"
+fi
+grub-mkrescue -o "$out" "$work/root" -- -volid ENCOREOS $extra >/dev/null 2>&1
 echo "built $out"

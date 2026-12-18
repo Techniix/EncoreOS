@@ -22,6 +22,13 @@ done
 # the boot loader cannot see modifiers on many UEFI PCs: ask the kernel
 [ -n "$keys" ] || keys=$(/bin/keys 500)
 [ -n "$keys" ] && echo "EncoreOS startup keys: $keys" > /dev/ttyS0
+# the user's Mac OS disc, when this is install media from the Media
+# Creator (appended partition, iso/build-base.sh)
+for i in 1 2 3 4 5; do
+    disc=$(/bin/macdisc) && break
+    sleep 0.3
+done
+[ -n "$disc" ] && echo "EncoreOS Mac OS disc: $disc" > /dev/ttyS0
 # Option held but the boot loader could not show the chooser (UEFI PCs
 # that hide modifiers from it): show it from here
 case ",$keys," in *,option,*)
