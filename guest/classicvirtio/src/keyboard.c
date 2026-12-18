@@ -22,12 +22,23 @@
  *    the host's own repeats (value 2) are ignored;
  *  - dead keys compose across events (Option-E, E gives an e with acute).
  *
+ *  - startup keys: the EncoreOS firmware can name keys to hold while Mac
+ *    OS starts (/chosen "encoreos,startup-keys", e.g. "shift" to turn
+ *    extensions off), because keys held on the host before the driver
+ *    starts never reach it (virtio-input reports changes, not state).
+ *    They are set in KeyMap when the driver starts and set again every
+ *    100 ms (the Event Manager clears KeyMap when it starts, after this
+ *    driver), until the first key or mouse-button event from the host or
+ *    15 seconds after the driver started.
+ *
  * Not done yet: the keypad/function keys' special cases beyond what
  * KeyTranslate gives.
  */
 
 #include <Events.h>
 #include <OSUtils.h>
+#include <NameRegistry.h>
+#include <DriverServices.h>
 #include <stdint.h>
 
 /* Script Manager (Inside Macintosh: Text): Multiversal has no Script.h.
@@ -37,6 +48,7 @@ long GetScriptManagerVariable(short selector);
 #define ENCORE_smKCHRCache 38
 
 #include "keyboard.h"
+#include "printf.h"
 
 /* Linux input key code -> Mac virtual key code (Apple Extended Keyboard,
  * US layout positions). 0xFF = no Mac key. */
@@ -173,10 +185,131 @@ static void post_key(short what, int vk, uint8_t ch)
     }
 }
 
+/* ---- startup keys ---- */
+
+/* Name Registry (Inside Macintosh: Designing PCI Cards and Drivers for
+ * Power Macintosh Computers), in NameRegistryLib */
+OSStatus RegistryCStrEntryLookup(const RegEntryID *searchPointID,
+                                 const char *pathName, RegEntryID *foundEntry);
+OSStatus RegistryPropertyGetSize(const RegEntryID *entryID,
+                                 const char *propertyName,
+                                 RegPropertyValueSize *propertySize);
+
+static const struct { const char *name; uint8_t vk; } startup_names[] = {
+    {"shift", kVKShift}, {"command", kVKCommand}, {"option", kVKOption},
+    {"control", kVKControl}, {"space", 0x31},
+    {"c", 0x08}, {"d", 0x02}, {"n", 0x2D}, {"p", 0x23}, {"r", 0x0F},
+    {"t", 0x11}, {"v", 0x09}, {"x", 0x07}, {"z", 0x06},
+};
+static uint8_t startup_held[8];
+static int startup_count;
+static AbsoluteTime startup_deadline;
+
+static void startup_assert(void)
+{
+    int i;
+    for (i = 0; i < startup_count; i++) {
+        set_key(startup_held[i], 1);
+        modifiers |= modifier_bit(startup_held[i]);
+    }
+}
+
+static int abs_before(AbsoluteTime a, AbsoluteTime b)
+{
+    return a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo);
+}
+
+/* secondary interrupt: hold the keys again, re-arm until released */
+static OSStatus startup_timer(void *p1, void *p2)
+{
+    TimerID id;
+    AbsoluteTime next;
+    (void)p1; (void)p2;
+    if (!startup_count) return noErr;
+    if (!abs_before(UpTime(), startup_deadline)) {
+        KeyStartupRelease();
+        return noErr;
+    }
+    startup_assert();
+    next = AddAbsoluteToAbsolute(UpTime(), DurationToAbsolute(100));
+    SetInterruptTimer(&next, startup_timer, NULL, &id);
+    return noErr;
+}
+
+static int name_eq(const char *a, int alen, const char *b)
+{
+    int i;
+    for (i = 0; i < alen && b[i]; i++) {
+        char c = a[i];
+        if (c >= 'A' && c <= 'Z') c += 32;
+        if (c != b[i]) return 0;
+    }
+    return i == alen && b[i] == 0;
+}
+
+void KeyStartupInit(void)
+{
+    RegEntryID chosen;
+    char keys[64];
+    RegPropertyValueSize size = 0;
+    int i, j;
+
+    OSStatus err = RegistryCStrEntryLookup(NULL, "Devices:device-tree:chosen", &chosen);
+    printf("Startup keys: chosen lookup %d\n", (int)err);
+    if (err != noErr)
+        return;
+    err = RegistryPropertyGetSize(&chosen, "encoreos,startup-keys", &size);
+    printf("Startup keys: property %d size %d\n", (int)err, (int)size);
+    if (err == noErr &&
+            size > 0 && size < sizeof keys &&
+            RegistryPropertyGet(&chosen, "encoreos,startup-keys", keys, &size) == noErr) {
+        keys[size] = 0;
+        for (i = 0; keys[i]; ) {
+            while (keys[i] == ' ' || keys[i] == ',') i++;
+            j = i;
+            while (keys[j] && keys[j] != ' ' && keys[j] != ',') j++;
+            if (j > i) {
+                unsigned k;
+                for (k = 0; k < sizeof startup_names / sizeof startup_names[0]; k++) {
+                    if (!name_eq(keys + i, j - i, startup_names[k].name)) continue;
+                    if (startup_count < (int)sizeof startup_held) {
+                        int vk = startup_names[k].vk;
+                        startup_held[startup_count++] = (uint8_t)vk;
+                        set_key(vk, 1);
+                        modifiers |= modifier_bit(vk);
+                    }
+                    break;
+                }
+            }
+            i = j;
+        }
+    }
+    RegistryEntryIDDispose(&chosen);
+    if (startup_count) {
+        TimerID id;
+        AbsoluteTime next = AddAbsoluteToAbsolute(UpTime(), DurationToAbsolute(100));
+        startup_deadline = AddAbsoluteToAbsolute(UpTime(), DurationToAbsolute(15000));
+        SetInterruptTimer(&next, startup_timer, NULL, &id);
+    }
+}
+
+void KeyStartupRelease(void)
+{
+    int i;
+    for (i = 0; i < startup_count; i++) {
+        int vk = startup_held[i];
+        set_key(vk, 0);
+        modifiers &= (uint16_t)~modifier_bit(vk);
+    }
+    startup_count = 0;
+}
+
 void KeyEvent(int code, int value)
 {
     int vk, up;
     uint16_t bit;
+
+    if (startup_count) KeyStartupRelease();
 
     if (code < 0 || code > 255 || value == 2)  /* 2 = host auto-repeat */
         return;

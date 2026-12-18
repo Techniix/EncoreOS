@@ -213,6 +213,28 @@ static void insert_copyright(void)
     dt_prop_str(dt_root, "copyright", t);
 }
 
+/*
+ * Keys to hold while Mac OS starts, from the host: QEMU's
+ * -fw_cfg name=opt/encoreos/startup-keys,string="shift" (names: shift,
+ * command, option, control, space and some letters). Keys held on the
+ * host before Mac OS's keyboard driver starts never reach it, so the
+ * firmware passes them in /chosen "encoreos,startup-keys" and the
+ * EncoreOS virtio keyboard driver holds them until the first real key or
+ * button (guest/classicvirtio/src/keyboard.c).
+ */
+static void startup_keys(void)
+{
+    uint32_t size = 0;
+    uint16_t key = fwcfg_file("opt/encoreos/startup-keys", &size);
+    if (!key || !size || size > 63) return;
+    char keys[64];
+    fwcfg_select(key);
+    fwcfg_read(keys, size);
+    keys[size] = 0;
+    dt_prop_str(dt_find("/chosen"), "encoreos,startup-keys", keys);
+    fw_log("boot: startup keys \"%s\"\n", keys);
+}
+
 #define LOAD_BASE  0x04000000u
 #define LOAD_SIZE  0x00800000u
 #define CLIENT_STACK 0x40000u
@@ -305,6 +327,7 @@ int boot_rom_file(uint32_t addr)
     }
 
     set_bootpath();
+    startup_keys();
     insert_copyright();
     uint32_t stack = cif_claim(0, CLIENT_STACK, 0x1000);
     fw_log("boot: entering the Trampoline at %x, stack %x\n", eh->entry, stack);

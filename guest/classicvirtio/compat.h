@@ -141,6 +141,10 @@ OSStatus RegistryPropertyDelete(const RegEntryID *entryID,
                                 const RegPropertyName *propertyName);
 /* Used by patch 0004's VInitEntry. */
 OSStatus RegistryEntryIDCopy(const RegEntryID *src, RegEntryID *dst);
+/* DriverServicesLib time arithmetic (Inside Macintosh: Designing PCI
+ * Cards and Drivers); used by src/keyboard.c's startup-key timer. */
+AbsoluteTime AddAbsoluteToAbsolute(AbsoluteTime absoluteTime1,
+                                   AbsoluteTime absoluteTime2);
 #ifdef __cplusplus
 }
 #endif

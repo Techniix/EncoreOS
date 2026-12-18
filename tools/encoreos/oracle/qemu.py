@@ -41,6 +41,9 @@ SHARE = os.environ.get("ENCOREOS_SHARE")
 # drivers are taken from the loader image).
 FIRMWARE = os.environ.get("ENCOREOS_FIRMWARE")
 MACOS_ROM = os.environ.get("ENCOREOS_MACOS_ROM")
+# Keys to hold while Mac OS starts (EncoreOS firmware and virtio keyboard
+# driver), e.g. "shift" to start with extensions off.
+STARTUP_KEYS = os.environ.get("ENCOREOS_STARTUP_KEYS")
 
 
 @dataclass
@@ -115,6 +118,9 @@ def qemu_args(boot_image: Path, results_image: Path | None, qmp_path: Path,
                  "-device", "usb-storage,drive=results"]
     if FIRMWARE:
         args += ["-bios", FIRMWARE, "-device", "virtio-tablet-pci"]
+        if STARTUP_KEYS:
+            args += ["-device", "virtio-keyboard-pci", "-fw_cfg",
+                     f"name=opt/encoreos/startup-keys,string={STARTUP_KEYS}"]
     elif NDRVLOADER:
         args += ["-device", f"loader,addr=0x4000000,file={NDRVLOADER}",
                  "-prom-env", "boot-command=init-program go",

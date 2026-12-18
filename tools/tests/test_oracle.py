@@ -182,3 +182,15 @@ def test_qemu_args_encoreos_firmware_needs_rom(tmp_path, monkeypatch):
     monkeypatch.setattr(qemu, "FIRMWARE", "/x/fw.elf")
     with pytest.raises(RuntimeError):
         qemu.qemu_args(tmp_path / "b.img", None, tmp_path / "q.sock")
+
+
+def test_qemu_args_startup_keys(tmp_path, monkeypatch):
+    from encoreos.oracle import qemu
+    monkeypatch.setattr(qemu, "MACHINE", "paravirt")
+    monkeypatch.setattr(qemu, "NDRVLOADER", "/x/ndrvloader")
+    monkeypatch.setattr(qemu, "MACOS_ROM", "/x/rom")
+    monkeypatch.setattr(qemu, "FIRMWARE", "/x/fw.elf")
+    monkeypatch.setattr(qemu, "STARTUP_KEYS", "shift")
+    args = qemu.qemu_args(tmp_path / "b.img", None, tmp_path / "q.sock")
+    assert args[args.index("-fw_cfg") + 1] == "name=opt/encoreos/startup-keys,string=shift"
+    assert "virtio-keyboard-pci" in args

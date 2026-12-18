@@ -1,5 +1,7 @@
---- a/device-input.c	2026-12-17 18:51:24.846766802 -0500
-+++ b/device-input.c	2026-12-17 18:51:24.899314957 -0500
+diff --git a/device-input.c b/device-input.c
+index 16851d3..bb3eb97 100644
+--- a/device-input.c
++++ b/device-input.c
 @@ -17,6 +17,7 @@
  #include "panic.h"
  #include "transport.h"
@@ -8,10 +10,23 @@
  #include "virtqueue.h"
  
  #include "device.h"
-@@ -145,6 +146,12 @@
+@@ -91,6 +92,9 @@ int DriverStart(short refNum) {
+ 
+ 	ScrollInit();
+ 
++	// EncoreOS: keys the firmware says to hold during startup
++	KeyStartupInit();
++
+ 	printf("Ready\n");
+ 	return noErr;
+ openErr:
+@@ -145,6 +149,15 @@ static void handleEvent(struct event e) {
  	// type=EV_KEY code=BTN_GEAR_DOWN/BTN_GEAR_UP value=0
  	// But actually I would prefer the new-ish "REL_WHEEL_HI_RES"!
  
++	// EncoreOS: a mouse button ends any startup keys
++	if (e.type == EV_KEY && e.code >= 256) KeyStartupRelease();
++
 +	// EncoreOS: keyboard keys (codes below the mouse buttons)
 +	if (e.type == EV_KEY && e.code < 256) {
 +		KeyEvent(e.code, e.value);

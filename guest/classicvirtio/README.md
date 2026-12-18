@@ -146,3 +146,17 @@ from a Name Registry entry, which is what Open Transport passes to
 `device_type "network"` on the virtio-net node. `build-universal.sh` calls
 `guest/virtio-net/build.sh`, which appends `ndrv-net` to the loader's
 driver set.
+
+## Startup keys
+
+Keys held on the host before Mac OS's keyboard driver starts never reach
+it (virtio-input reports key changes, not which keys are down), so Mac
+OS 9's startup checks (Shift for extensions off, and others) would never
+see them. The EncoreOS firmware passes keys the host names
+(`-fw_cfg name=opt/encoreos/startup-keys,string=shift`) in /chosen
+"encoreos,startup-keys"; `src/keyboard.c` holds them in KeyMap from the
+driver's start, setting them again every 100 ms from an interrupt timer
+(the Event Manager clears KeyMap when it starts, after the driver), until
+the first key or mouse button from the host or 15 seconds. Names: shift,
+command, option, control, space, c, d, n, p, r, t, v, x, z. Checked:
+"shift" boots with extensions off (no extension icons, no Control Strip).
