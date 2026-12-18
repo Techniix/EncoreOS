@@ -111,6 +111,22 @@ typedef struct CFragSystem7Locator {
     } u;
 } CFragSystem7Locator;
 
+/* ---- Driver Services memory calls (Designing PCI Cards and Drivers,
+ *      "Memory Management Services") ---- */
+typedef struct MemoryBlock {
+    void *address;
+    ByteCount count;
+} MemoryBlock;
+OSStatus LockMemory(void *address, ByteCount count);
+OSStatus UnlockMemory(void *address, ByteCount count);
+/* addresses: a logical range followed by room for the physical ranges */
+OSStatus GetPhysical(void *addresses, unsigned long *physicalEntryCount);
+
+/* File Manager result code (Inside Macintosh: Files) */
+#ifndef notAFileErr
+enum { notAFileErr = -1302 };
+#endif
+
 /* ---- Driver information (Device Manager, native drivers) ---- */
 typedef UInt16 UnitNumber;
 typedef UInt32 DriverOpenCount;
