@@ -37,7 +37,7 @@ jobs:
       - name: Install host tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-powerpc-linux-gnu build-essential bc cpio rsync unzip file wget python3 libncurses-dev >/dev/null
+          sudo apt-get install -y -qq gcc-powerpc-linux-gnu build-essential bc cpio rsync unzip file wget python3 libncurses-dev meson >/dev/null
       - name: Build the PowerPC payload (EncoreOS firmware)
         run: |
           guest/firmware/build.sh out/guest
