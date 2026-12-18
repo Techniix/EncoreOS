@@ -17,9 +17,13 @@
  *    comes from the current keyboard layout ('KCHR') via KeyTranslate,
  *    and the event's modifiers from the modifier keys held.
  *
- * Not done yet: auto-repeat (held keys post one keyDown), dead keys
- * across events, and the keypad/function keys' special cases beyond
- * what KeyTranslate gives.
+ *  - held keys repeat through the Event Manager's own autoKey mechanism
+ *    (KeyLast/KeyTime), at the rate set in the Keyboard control panel;
+ *    the host's own repeats (value 2) are ignored;
+ *  - dead keys compose across events (Option-E, E gives an e with acute).
+ *
+ * Not done yet: the keypad/function keys' special cases beyond what
+ * KeyTranslate gives.
  */
 
 #include <Events.h>
@@ -121,23 +125,58 @@ static uint16_t modifier_bit(int vk)
     return 0;
 }
 
-static uint8_t translate(int vk, int up)
+/*
+ * Auto-repeat. The Event Manager makes autoKey events itself when the
+ * key that posted the last keyDown is still held: it compares Ticks
+ * with KeyTime against KeyThresh/KeyRepThresh (Keyboard control panel)
+ * and repeats KeyLast. A keyboard driver only has to record the key in
+ * KeyLast and the time in KeyTime on keyDown and clear KeyLast when
+ * that key goes up (Inside Macintosh: Macintosh Toolbox Essentials,
+ * Event Manager; low-memory globals KeyLast $184 word, KeyTime $186
+ * long, Ticks $16A long).
+ */
+#define LM_TICKS    (*(volatile uint32_t *)0x16A)
+#define LM_KEYLAST  (*(volatile uint16_t *)0x184)
+#define LM_KEYTIME  (*(volatile uint32_t *)0x186)
+
+static int repeat_vk = -1;   /* key whose message is in KeyLast */
+
+/*
+ * Translate a key with the current 'KCHR'. Key-down uses the persistent
+ * dead-key state so that accents compose (Option-E then E gives é); key-up
+ * uses a scratch state so releasing a key never disturbs a pending accent.
+ * Returns KeyTranslate's result: up to two characters, low byte last.
+ */
+static UInt32 translate(int vk, int up)
 {
     Ptr kchr = (Ptr)GetScriptManagerVariable(ENCORE_smKCHRCache);
-    UInt32 r;
+    UInt32 scratch = 0;
 
     if (kchr == NULL)
         return 0;
-    r = KeyTranslate(kchr, (UInt16)((modifiers & 0xFF00) | (up ? 0x80 : 0) | vk),
-                     &dead_state);
-    return (uint8_t)(r & 0xFF);
+    return KeyTranslate(kchr, (UInt16)((modifiers & 0xFF00) | (up ? 0x80 : 0) | vk),
+                        up ? &scratch : &dead_state);
+}
+
+static void post_key(short what, int vk, uint8_t ch)
+{
+    EvQEl *q = NULL;
+    long message = ((long)vk << 8) | ch;
+
+    PPostEvent(what, message, &q);
+    if (q)
+        q->evtQModifiers = modifiers;
+    if (what == keyDown) {
+        LM_KEYLAST = (uint16_t)message;
+        LM_KEYTIME = LM_TICKS;
+        repeat_vk = vk;
+    }
 }
 
 void KeyEvent(int code, int value)
 {
     int vk, up;
     uint16_t bit;
-    EvQEl *q = NULL;
 
     if (code < 0 || code > 255 || value == 2)  /* 2 = host auto-repeat */
         return;
@@ -164,10 +203,30 @@ void KeyEvent(int code, int value)
     if (up && !is_down(vk))
         return;
     set_key(vk, !up);
+
+    if (up) {
+        if (vk == repeat_vk) {      /* stop the Event Manager repeating it */
+            LM_KEYLAST = 0;
+            repeat_vk = -1;
+        }
+        post_key(keyUp, vk, (uint8_t)translate(vk, 1));
+        return;
+    }
+
     {
-        long message = ((long)vk << 8) | translate(vk, up);
-        PPostEvent(up ? keyUp : keyDown, message, &q);
-        if (q)
-            q->evtQModifiers = modifiers;
+        UInt32 r = translate(vk, 0);
+        uint8_t first = (uint8_t)(r >> 16), last = (uint8_t)r;
+
+        /*
+         * A dead key (Option-E, Option-U, ...) gives no character: post
+         * nothing, KeyTranslate keeps the accent in dead_state. A key that
+         * cannot take the accent gives two characters (the accent, then the
+         * key); post both so no keystroke is lost.
+         */
+        if (last == 0 && dead_state != 0)
+            return;
+        if (first)
+            post_key(keyDown, vk, first);
+        post_key(keyDown, vk, last);
     }
 }

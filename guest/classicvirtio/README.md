@@ -56,8 +56,12 @@ With `-device virtio-keyboard-pci` the same driver now also handles the
 keyboard (EncoreOS's `keyboard.c`). Checked on mac99 and on `paravirt`
 (macrt build with screendump support): with the
 pointer-only build, QMP key events did nothing; with keyboard support,
-typing "t" in the Finder selected the Trash and Command-O opened it. Not
-yet done: auto-repeat, dead keys across events. Mac OS 9 did not finish
+typing "t" in the Finder selected the Trash and Command-O opened it.
+Held keys repeat through the Event Manager (KeyLast/KeyTime, rate from
+the Keyboard control panel) and dead keys compose: in Stickies on the
+installed 9.2.2 disk, holding X for 2.5 s gave 24 x's, Option-E E gave
+é, Option-U O gave ö, and Option-N T gave the tilde followed by t (the
+accent cannot combine with t, so both are posted, as on a real Mac). Mac OS 9 did not finish
 booting with USB switched off (`usb=off`), so the USB controller stays
 for now even when input is all virtio. The 9P and block drivers need the File System
 Manager and Disks interfaces and are not built yet.
