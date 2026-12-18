@@ -305,6 +305,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] `paravirt` machine options `macos-rom` / `ndrvloader` replace the loader devices and boot-command (2026-12-17)
 - [x] Trace the Open Firmware client-interface services and device-tree properties the Mac OS ROM trampoline uses (names/counts only) (2026-12-17: `research/ofw/ciftrace.c`; ~25 standard services, mostly a tree walk; `docs/design/paravirt-machine.md`)
 - [ ] Minimal EncoreOS firmware providing those services from a QEMU-generated device tree; first test whether NVRAM, `power-mgt` and `/rtas` can be refused (plan and reuse check in `paravirt-machine.md`, 2026-12-18: small C firmware + libfdt; OpenBIOS stays selectable)
+  - [x] Firmware pieces 1–2: reset entry and PCI enumeration/BAR assignment (`guest/firmware`, 2026-12-18; same functions and addresses as OpenBIOS)
+  - [ ] Pieces 3–7: device tree, client interface, driver install, ROM boot, console
 - [x] virtio-net Open Transport (DLPI) driver to replace sungem (2026-12-18: `guest/virtio-net`, SheepShaver's DLPI code + classicvirtio transport; AppleTalk out, TCP/IP DHCP/ARP/DNS/HTTP in IE 5 checked)
 - [x] `paravirt`: virtio-net as the default NIC, drop sungem; re-run the probes (2026-12-18: default NIC is virtio-net-pci, `-nic model=sungem` still works; all 479 probe cases match; IE loads an HTTP page with no NIC options)
 - [ ] virtio-net: device multicast filtering (control queue), link state, Apple System Profiler info
