@@ -15,7 +15,9 @@ MEMORY {
 
 SECTIONS {
     .vectors 0xfff00000 : { KEEP(*(.vectors)) } > rom
-    .text : { *(.text .text.*) } > rom
+    /* 0xfff04000-0xfff08000 is the MacIO NVRAM, which the machine maps
+       over the ROM (as on mac99): code starts above it */
+    .text 0xfff08000 : { *(.text .text.*) } > rom
     .rodata : { *(.rodata .rodata.*) . = ALIGN(4); } > rom
     _data_load = LOADADDR(.data);
     .data : { _data_start = .; *(.data .data.* .sdata .sdata.*) _data_end = .; } > ram AT > rom

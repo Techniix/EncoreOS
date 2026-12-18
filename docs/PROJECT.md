@@ -34,6 +34,10 @@ part of the work.
 *Updated 2026-12-18.*
 
 - **Works:**
+  - **EncoreOS firmware** (`guest/firmware`, 2026-12-18): Mac OS 9.2.2
+    boots from a virtio disk to the Finder on `paravirt` with no OpenBIOS;
+    Restart comes back to the Finder and Shut Down powers off. Not yet
+    the default (probes, CD and 9P boot still on OpenBIOS).
   - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`,
     `oracle mkboot`, `oracle run`, `oracle snapshot`, `profile` (`ENCOREOS_QEMU` / `ENCOREOS_MACHINE` pick the emulator and machine, `ENCOREOS_NDRVLOADER` adds the virtio tablet).
   - Reads APM, HFS, HFS+ and wrapped discs, with no root needed.
@@ -230,6 +234,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | virtio-net driver: reuse SheepShaver's DLPI code unmodified, compiled as native PowerPC, with our own virtio device layer | It is a complete, proven OT Ethernet DLPI implementation (framing, SAP/SNAP, multicast); only the emulator thunks needed replacing, and GPL-2.0-or-later suits a guest driver |
 | 2026-12-18 | Bundle ZeroTier's client (MPL-2.0 since 1.16), not its controller | The controller is under a commercial licence; joining networks needs only the client |
 | 2026-12-18 | Proprietary drivers as signed per-kernel system extensions, installed on request | The base image is immutable; a Mint-style driver panel keeps licences visible and the default image free |
+| 2026-12-18 | The EncoreOS firmware adds the root `copyright` property Mac OS 9 checks for, with OpenBIOS's text (stored rot13 as in OpenBIOS) | An interoperability key, not Apple code or a resource: without it the Trampoline stops ("Official Apple copyright message missing"); OpenBIOS (GPL) does exactly this |
+| 2026-12-18 | The firmware takes the virtio NDRVs out of the existing driver loader image instead of a new channel | Reuse: nothing changes in the driver build or the machine; the loader becomes a container. A fw_cfg file per driver can replace it later |
+| 2026-12-18 | Firmware log mirrored to the MacIO ESCC (first serial port) | Mac OS reuses the RAM log within a second; serial survives and costs nothing |
+| 2026-12-18 | Firmware gives client virtual claims addresses below 2 GiB | The first version gave 0xfffc0000, over the firmware's own ROM; OpenBIOS gave 0x7fd50000 |
 
 ## Milestones and checklist
 
@@ -307,6 +315,11 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Minimal EncoreOS firmware providing those services from a QEMU-generated device tree; first test whether NVRAM, `power-mgt` and `/rtas` can be refused (plan and reuse check in `paravirt-machine.md`, 2026-12-18: small C firmware + libfdt; OpenBIOS stays selectable)
   - [x] Firmware pieces 1–2: reset entry and PCI enumeration/BAR assignment (`guest/firmware`, 2026-12-18; same functions and addresses as OpenBIOS)
   - [x] Firmware piece 3: device tree built from fixed data (generated from the OpenBIOS tree), fw_cfg and the PCI scan; matches the OpenBIOS tree apart from run-time state (2026-12-18)
+  - [x] Firmware pieces 4–6: client interface, memory/MMU model with a lazily filled hashed page table, NDRV install (virtio NDRVs taken from the loader image, display NDRV from fw_cfg), VBE display set-up, Mac OS ROM file boot. **Mac OS 9.2.2 boots to the Finder without OpenBIOS; Restart and Shut Down work** (2026-12-18)
+  - [ ] Firmware piece 7: on-screen error console
+  - [ ] Run the probe suites on the EncoreOS firmware; then make it the default for `paravirt` and drop OpenBIOS-only workarounds
+  - [ ] EncoreOS firmware: boot from a CD image (installer) and from 9P
+  - [ ] EncoreOS firmware: hand the ROM file size over fw_cfg instead of finding the file's end in zeroed RAM
   - [ ] Pieces 4–7: client interface (/chosen, MMU state), driver install, ROM boot, console
 - [x] virtio-net Open Transport (DLPI) driver to replace sungem (2026-12-18: `guest/virtio-net`, SheepShaver's DLPI code + classicvirtio transport; AppleTalk out, TCP/IP DHCP/ARP/DNS/HTTP in IE 5 checked)
 - [x] `paravirt`: virtio-net as the default NIC, drop sungem; re-run the probes (2026-12-18: default NIC is virtio-net-pci, `-nic model=sungem` still works; all 479 probe cases match; IE loads an HTTP page with no NIC options)
@@ -338,7 +351,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Display NDRV offers host-supplied modes (2026-12-18: QEMU's own `qemu_vga.ndrv` rebuilt from source with EDID detailed timings, a single default mode and a 60 Hz rate; `paravirt,display-ndrv=`; boots at 1920×1080; `guest/qemu-vga`)
 - [ ] Live resize: host window size → EDID preferred mode → driver re-reads and switches
 - [ ] Sound: virtio-sound driver + 'sdev' component (`guest/virtio-sound`, in progress 2026-12-18: device and component work, Sound panel lists "Virtual Sound", stream runs; the Sound Manager does not route sounds to it yet)
-- [ ] Restart: after Mac OS has run, a reset leaves OpenBIOS looping (upstream `mac99` too, so not ours; NIP fff2xxxx with MSR 0 and the time base not reset). Clearing RAM or reformatting NVRAM at reset did not help (tried 2026-12-18, reverted). Plan: the host runs QEMU with `-no-reboot` and relaunches it on a guest restart (M5 `encored`); the EncoreOS firmware (M3) should reset cleanly
+- [ ] Restart: fixed on the EncoreOS firmware (2026-12-18: Restart returns to the Finder, Shut Down powers off); stays open until that firmware is the default. After Mac OS has run, a reset leaves OpenBIOS looping (upstream `mac99` too, so not ours; NIP fff2xxxx with MSR 0 and the time base not reset). Clearing RAM or reformatting NVRAM at reset did not help (tried 2026-12-18, reverted). Plan: the host runs QEMU with `-no-reboot` and relaunches it on a guest restart (M5 `encored`); the EncoreOS firmware (M3) should reset cleanly
 - [ ] **Gate:** Finder on a real monitor with sound
 
 ### M6 Bare-metal ISO generator

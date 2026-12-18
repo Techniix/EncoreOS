@@ -33,11 +33,44 @@ PowerPC cross compiler (`gcc-powerpc-linux-gnu`):
    `available`/`translations` (piece 4), the PCI host's `available`,
    phandle values, 64-bit BAR addresses, and OpenBIOS's own packages.
 
-Output goes to a text log in RAM at 0x00d00000, read with QMP
-`pmemsave` until there is a console.
+4. **Client interface and memory** (`cif.c`, `mmu.c`, `exc.S`): the
+   services the 9.2.2 Trampoline uses (recorded with
+   `research/ofw/ciftrace.c` in `full=` mode), /chosen instance handles,
+   `/memory` and MMU `available`/`translations` kept current. Client
+   claims are identity-mapped top-down; the client runs with translation
+   on over a 64 KiB hashed page table at the top of RAM, filled lazily by
+   the DSI/ISI handlers (vector stubs copied to low RAM, `ba` into the
+   firmware). The firmware itself runs untranslated.
+5. **Drivers** (`drivers.c`): the virtio NDRVs are taken from the EncoreOS
+   driver loader the machine places at 0x4000000 (PEF containers, matched
+   by their `pci1af4,DDDD` driver description) and set as
+   `driver,AAPL,MacOS,PowerPC` on the PCI function nodes; the display
+   NDRV comes from fw_cfg `ndrv/qemu_vga.ndrv`. The standard VGA is put
+   in the host's mode through its Bochs VBE registers (MMIO BAR 2).
+6. **ROM boot** (`boot.c`): reads the offset/size constants from the
+   Mac OS ROM file's boot script, checks its Adler-32, copies the
+   compressed Toolbox to 4 MiB-aligned memory and publishes it in
+   `/rom/macos`, loads the Trampoline ELF, sets `bootpath` and the
+   compatibility `copyright` property, and starts the client.
+
+Result (2026-12-18): Mac OS 9.2.2 starts from a virtio disk to the Finder
+with no OpenBIOS; **Restart works** (the firmware starts cleanly from
+reset, which OpenBIOS could not) and **Shut Down powers the machine off**.
+
+Run it with the same machine properties as before (`macos-rom=`,
+`ndrvloader=`) plus `-bios OUT/encoreos-fw.elf -serial file:LOG`. The
+log goes to RAM at 0x00d00000 and, once MacIO is placed, to the first
+serial port, because Mac OS reuses that RAM. Build options (via
+`EXTRA_CFLAGS`): `-DCIF_TRACE=1` logs every client-interface call,
+`-DDUMP_TREE=1` dumps the device tree, `-DSTOP_AFTER_DRIVERS=1` stops
+before booting.
 
 ## Next
 
-4. The client-interface services from the trace, /chosen, MMU state.
-5. Driver install (the classicvirtio loader's job today), 6. ROM boot,
-7. error console.
+7. Error console on the screen (a font; messages like "no Mac OS ROM
+   file" visible without a serial log).
+8. Switch the oracle and probes to this firmware once the probe suites
+   pass on it; then the OpenBIOS-only workarounds go (`vga-ndrv?`,
+   `no_cdrom` where it was for OpenBIOS, host relaunch on restart).
+9. Booting from a CD image (installer) and from 9P, which today rely on
+   OpenBIOS's disk and file-system code or the loader.

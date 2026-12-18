@@ -18,14 +18,6 @@ struct static_prop { const char *name; uint32_t len; const uint8_t *data; };
 struct static_node { const char *path; const struct static_prop *props; };
 extern const struct static_node static_tree[];
 
-#define FW_CFG_RAM_SIZE      0x03
-#define FW_CFG_ARCH_LOCAL    0x8000
-#define FW_CFG_PPC_WIDTH     (FW_CFG_ARCH_LOCAL + 0x00)
-#define FW_CFG_PPC_HEIGHT    (FW_CFG_ARCH_LOCAL + 0x01)
-#define FW_CFG_PPC_DEPTH     (FW_CFG_ARCH_LOCAL + 0x02)
-#define FW_CFG_PPC_TBFREQ    (FW_CFG_ARCH_LOCAL + 0x03)
-#define FW_CFG_PPC_CLOCKFREQ (FW_CFG_ARCH_LOCAL + 0x04)
-#define FW_CFG_PPC_BUSFREQ   (FW_CFG_ARCH_LOCAL + 0x09)
 
 #define PCI_HOST_PATH "/pci@f2000000"
 #define PIC_PATH "/pci@f2000000/mac-io@c/interrupt-controller@40000"

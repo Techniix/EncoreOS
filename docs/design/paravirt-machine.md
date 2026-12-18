@@ -158,6 +158,10 @@ SPRG0 = the page table address. So the firmware must run the client with
 a hashed page table holding the mappings it reports in `translations`;
 that table and the claim/map/translate bookkeeping are piece 4's core.
 
+Status 2026-12-18: pieces 1–6 done in `guest/firmware` (see its
+README); Mac OS 9.2.2 boots to the Finder on it, and Restart and Shut
+Down work. Piece 7 (console) and the switch-over remain.
+
 Decision: a small C firmware (GPL-2.0-or-later or MIT, ours), with
 libfdt; OpenBIOS stays selectable until the probes and the installed-disk
 boot pass on the new firmware.

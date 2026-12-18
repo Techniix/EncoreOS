@@ -12,6 +12,12 @@
  * is a string (finddevice, getprop, getproplen, nextprop, setprop,
  * interpret, open, call-method, canon), it records that string too.
  * Names and counts only, no code or data from the firmware or the ROM.
+ *
+ * Optional full log: full=OUT,from=ADDR,lo=ADDR,hi=ADDR. Once the
+ * instruction at `from` has run (e.g. the Trampoline's entry), every call
+ * is written to OUT with all its argument cells, the string for string
+ * arguments, and its return cells. Returns are caught at the caller's LR,
+ * which must lie in [lo, hi) (the client's code range).
  */
 #include <glib.h>
 #include <inttypes.h>
@@ -28,6 +34,12 @@ static GMutex lock;
 static struct qemu_plugin_register *r3;
 static GString *sequence;   /* first calls in order, for reading the flow */
 static unsigned seqn;
+static uint64_t from, lo, hi;
+static FILE *full;
+static bool started;
+static uint64_t pend_args, pend_lr;
+static uint32_t pend_nargs, pend_nret;
+static struct qemu_plugin_register *lr;
 
 static uint32_t rd32(uint64_t va, bool *ok)
 {
@@ -84,6 +96,39 @@ static void on_entry(unsigned int vcpu, void *udata)
     char *svc = rdstr(namep);
     char *key;
     int which;
+    if (full && started) {
+        uint32_t nargs = rd32(args + 4, &ok), nret = rd32(args + 8, &ok);
+        fprintf(full, "%s(", svc);
+        for (uint32_t i = 0; i < nargs && i < 12; i++) {
+            uint32_t a = rd32(args + 12 + 4 * i, &ok);
+            fprintf(full, "%s%x", i ? " " : "", a);
+            int w;
+            if (string_arg(svc, &w) && (int)i == w) {
+                char *t = rdstr(a); fprintf(full, "=\"%s\"", t); g_free(t);
+            }
+        }
+        fprintf(full, ")");
+        GByteArray *lb = g_byte_array_new();
+        int ln = qemu_plugin_read_register(lr, lb);
+        uint64_t l = 0;
+        for (int i = 0; i < ln; i++) l = (l << 8) | lb->data[i];
+        g_byte_array_free(lb, TRUE);
+        pend_args = args; pend_lr = l & 0xffffffffu; pend_nargs = nargs; pend_nret = nret;
+        if (strcmp(svc, "write") == 0 || strcmp(svc, "read") == 0) {
+            /* show the text of a console write */
+            uint32_t bp = rd32(args + 16, &ok), len = rd32(args + 20, &ok);
+            if (!strcmp(svc, "write")) {
+                fprintf(full, " text=\"");
+                for (uint32_t i = 0; i < len && i < 80; i++) {
+                    GByteArray *b = g_byte_array_new();
+                    char c = qemu_plugin_read_memory_vaddr(bp + i, b, 1) ? b->data[0] : '?';
+                    g_byte_array_free(b, TRUE);
+                    fputc(c >= 32 && c < 127 ? c : '.', full);
+                }
+                fputc('"', full);
+            }
+        }
+    }
     if (string_arg(svc, &which)) {
         uint32_t ap = rd32(args + 12 + 4 * which, &ok);
         char *a = ok ? rdstr(ap) : g_strdup("?");
@@ -101,8 +146,32 @@ static void on_entry(unsigned int vcpu, void *udata)
     g_free(svc);
 }
 
+static void on_from(unsigned int vcpu, void *udata) { started = true; }
+
+static void on_client(unsigned int vcpu, void *udata)
+{
+    uint64_t pc = (uint64_t)(uintptr_t)udata;
+    if (!pend_lr || pc != pend_lr) return;
+    bool ok;
+    fprintf(full, " ->");
+    for (uint32_t i = 0; i < pend_nret && i < 8; i++)
+        fprintf(full, " %x", rd32(pend_args + 12 + 4 * (pend_nargs + i), &ok));
+    fprintf(full, "\n");
+    pend_lr = 0;
+}
+
 static void tb_trans(qemu_plugin_id_t id, struct qemu_plugin_tb *tb)
 {
+    for (size_t i = 0; full && i < qemu_plugin_tb_n_insns(tb); i++) {
+        struct qemu_plugin_insn *insn = qemu_plugin_tb_get_insn(tb, i);
+        uint64_t va = qemu_plugin_insn_vaddr(insn);
+        if (va == from)
+            qemu_plugin_register_vcpu_insn_exec_cb(insn, on_from, QEMU_PLUGIN_CB_NO_REGS, NULL);
+        if (va >= lo && va < hi)
+            qemu_plugin_register_vcpu_insn_exec_cb(insn, on_client, QEMU_PLUGIN_CB_NO_REGS,
+                                                   (void *)(uintptr_t)va);
+    }
+
     size_t n = qemu_plugin_tb_n_insns(tb);
     for (size_t i = 0; i < n; i++) {
         struct qemu_plugin_insn *insn = qemu_plugin_tb_get_insn(tb, i);
@@ -119,6 +188,7 @@ static void vcpu_init(qemu_plugin_id_t id, unsigned int vcpu)
     for (guint i = 0; i < regs->len; i++) {
         qemu_plugin_reg_descriptor *d = &g_array_index(regs, qemu_plugin_reg_descriptor, i);
         if (!strcmp(d->name, "r3")) r3 = d->handle;
+        if (!strcmp(d->name, "lr") && !lr) lr = d->handle;
     }
     g_array_free(regs, TRUE);
 }
@@ -147,6 +217,7 @@ static void at_exit(qemu_plugin_id_t id, void *p)
     }
     fprintf(f, "\n# first calls in order\n%s", sequence->str);
     fclose(f);
+    if (full) fclose(full);
 }
 
 QEMU_PLUGIN_EXPORT int qemu_plugin_install(qemu_plugin_id_t id,
@@ -156,6 +227,10 @@ QEMU_PLUGIN_EXPORT int qemu_plugin_install(qemu_plugin_id_t id,
     for (int i = 0; i < argc; i++) {
         if (g_str_has_prefix(argv[i], "addr=")) entry = g_ascii_strtoull(argv[i] + 5, NULL, 0);
         else if (g_str_has_prefix(argv[i], "out=")) outpath = g_strdup(argv[i] + 4);
+        else if (g_str_has_prefix(argv[i], "full=")) full = fopen(argv[i] + 5, "w");
+        else if (g_str_has_prefix(argv[i], "from=")) from = g_ascii_strtoull(argv[i] + 5, NULL, 0);
+        else if (g_str_has_prefix(argv[i], "lo=")) lo = g_ascii_strtoull(argv[i] + 3, NULL, 0);
+        else if (g_str_has_prefix(argv[i], "hi=")) hi = g_ascii_strtoull(argv[i] + 3, NULL, 0);
     }
     if (!entry) { fprintf(stderr, "ciftrace: addr= required\n"); return -1; }
     counts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
