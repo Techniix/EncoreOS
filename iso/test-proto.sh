@@ -25,7 +25,8 @@ for media in $medias; do
         # WANT=TEXT: look for this line instead (test-handoff.sh)
         [ -n "${WANT:-}" ] && want=$WANT
         # shellcheck disable=SC2086
-        out=$(timeout 300 qemu-system-x86_64 -m 512 $fw $dev -nographic -no-reboot 2>&1 | tr -d '\r' || true)
+        # QEMU_EXTRA: more devices (test-handoff.sh adds HD Audio for the chime)
+        out=$(timeout 300 qemu-system-x86_64 -m 512 $fw $dev ${QEMU_EXTRA:-} -nographic -no-reboot 2>&1 | tr -d '\r' || true)
         if echo "$out" | grep -q "$want"; then
             echo "ok   $media $mode"
         else

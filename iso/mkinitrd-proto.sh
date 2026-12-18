@@ -28,6 +28,11 @@ ${CC:-gcc} -O2 -static -o "$work/bin/efiboot" "$here/efiboot/efiboot.c"
 # the Media Creator's disc check)
 mc="$here/../os/mediacreator/core"
 ${CC:-gcc} -O2 -static -o "$work/bin/macdisc" "$here/macdisc/macdisc.c" "$mc/disc.c"
+# the startup chime (chime/chime.c, tinyalsa vendored)
+ta="$here/chime/vendor/tinyalsa"
+${CC:-gcc} -O2 -static -std=gnu17 -I"$ta/include" -o "$work/bin/chime" "$here/chime/chime.c" \
+    "$ta/src/pcm.c" "$ta/src/pcm_hw.c" "$ta/src/limits.c" "$ta/src/mixer.c" "$ta/src/mixer_hw.c" \
+    "$ta/src/snd_card_plugin.c" -lm
 # startup keys held now, from the kernel's input devices (keys/keys.c)
 ${CC:-gcc} -O2 -static -o "$work/bin/keys" "$here/keys/keys.c"
 if [ -n "${HAPPY_MAC:-}" ]; then

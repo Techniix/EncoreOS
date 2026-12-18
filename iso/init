@@ -7,13 +7,20 @@ mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
 echo 0 > /proc/sys/kernel/printk 2>/dev/null
-[ -f /modules/order ] && while read -r m; do insmod "/modules/$m" 2>/dev/null; done < /modules/order
+[ -f /modules/order ] && while read -r m; do insmod "/modules/$m" 2>/dev/ttyS0; done < /modules/order
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /dev/dri/card0 ] && break; sleep 0.2; done
 # the splash takes the display as DRM master in the mode already set
 # (splash/splash.c); the text console stays bound underneath it (unbinding
 # it on a BIOS PC handed the screen to vgacon and left it black)
 /bin/splash 2>/dev/ttyS0 &
 splash_pid=$!
+# the startup chime, as soon as the sound driver is up (chime/chime.c;
+# encoreos.chime=0 silences it, encoreos.chime=N sets the volume)
+chime_vol=60
+for a in $(cat /proc/cmdline); do
+    case "$a" in encoreos.chime=*) chime_vol=${a#encoreos.chime=} ;; esac
+done
+/bin/chime "$chime_vol" 2>/dev/ttyS0 &
 # keys held at power-on (from the boot loader), for macrt's
 # -fw_cfg name=opt/encoreos/startup-keys,string=...
 keys=""

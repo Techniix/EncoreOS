@@ -51,7 +51,9 @@ registered the chime as a sound trademark (to verify before release), so
 EncoreOS must not ship a recording or a close re-creation of it.
 
 * **Default:** an original EncoreOS chime (our own composition), short
-  and warm, in the same role.
+  and warm, in the same role. Implemented in `iso/chime/chime.c`: a quick
+  rising bell arpeggio (D, A, D, F sharp) with inharmonic bell partials
+  and a two-second decay, synthesised in code, so no sound file ships.
 * **Optional:** "Use my own startup sound": the user points the build (or
   the EncoreOS panel) at any sound file of theirs. If the audit finds a
   usable startup sound on the user's own disc, offer it the same way,

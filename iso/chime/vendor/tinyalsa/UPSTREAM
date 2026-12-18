@@ -1,0 +1,3 @@
+tinyalsa v2.0.0 (commit 1c5fb68ced57d838f2b7ecd0c00bc1fefc9ab60d), https://github.com/tinyalsa/tinyalsa
+BSD-3-Clause (NOTICE). Unchanged; only the PCM and mixer files used by
+iso/chime, built without TINYALSA_USES_PLUGINS.

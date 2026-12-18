@@ -486,6 +486,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Hand the framebuffer to `macrt`
   - [ ] Pipeline: run `splash-art` on the ROM extracted from the user's disc when building their image
 - [ ] Startup chime from the initramfs: original EncoreOS chime by default, user-supplied sound optional; audit the disc for a startup sound
+  - [x] Original EncoreOS chime (`iso/chime`: rising bell arpeggio D–A–D–F♯ with inharmonic partials, ~2.4 s, synthesised in code) played from the initramfs with ALSA directly through tinyalsa 2.0.0 (vendored, BSD-3): waits for the sound card, unmutes the main outputs, `encoreos.chime=0..100` sets the volume; HD Audio built into the EncoreOS kernel. CI records it from an emulated HD Audio card (`iso/test-chime.sh`); checked locally: 2.3 s recorded (2026-12-18)
+  - [ ] Chime volume and on/off from the Sound/EncoreOS panel (startup-sound setting written where the boot loader or initramfs reads it); user's own startup sound; SOF laptops (firmware-loaded DSPs) chime later
 - [ ] Startup key combinations: Option picker (incl. other OSes via BootNext), Shift/Space passed to Mac OS 9, Cmd-Option-P-R NVRAM reset, Cmd-V verbose, Cmd-Option-O-F "EncoreOS Firmware" console
   - [x] Keys held for Mac OS 9's own startup checks: the host passes them (`-fw_cfg name=opt/encoreos/startup-keys,string=shift`; oracle `ENCOREOS_STARTUP_KEYS`), the firmware puts them in /chosen, the virtio keyboard driver holds them in KeyMap (re-set every 100 ms, because the Event Manager clears KeyMap after the driver starts) until the first host key/button or 15 s. Shift gives an extensions-off boot (2026-12-18)
   - [x] The host side, boot part: keys held at power-on are read by GRUB on BIOS PCs and by `iso/keys` (kernel input devices) on UEFI PCs, and reach the initramfs (checked in QEMU with held keys, 2026-12-18)
@@ -672,6 +674,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | Fira Sans (SIL OFL 1.1) | Text in the boot loader's Startup Disk chooser (`iso/theme/fonts`, unmodified) and the firmware alert (`guest/firmware/font_sys.c`, rasterised by `tools/gen_font.py`) | Stand-in | Replace with EncoreOS's own bitmap system font |
 | Buildroot 2026.11 (GPL-2) | Base system for PCs (`os/buildroot`): toolchain, kernel, firmware, Mesa, SDL2, PipeWire, NetworkManager, BlueZ, QEMU package for macrt | Latest release (2026.11); external tree, no fork | Add Flatpak as our own package; LLVM for radeonsi/llvmpipe; follow each release |
 | hfsutils 3.2.6 (GPL-2) | Test oracle for `mkhfs` (blank HFS volumes) and the host-side install pipeline | Debian package in CI; not shipped in the image | Keep as oracle |
+| tinyalsa 2.0.0 (BSD-3) | Startup chime playback in the initramfs (`iso/chime/vendor/tinyalsa`, PCM + mixer, no plugins) | Latest release, vendored unchanged | Follow releases; plugins not needed |
 | MacintoshPi (GPL-2) | Planned boot/launcher approach | Not used yet | Adopt the launcher and boot-service design in M6 |
 | Classix (GPL-3) | Reference only | Can't be linked into `macrt` | none |
 | SDL3, sdl2-compat, sdl12-compat | Planned (M12) | Not used yet | none |
