@@ -1,0 +1,32 @@
+EncoreOS: virtqueue: do not wait forever for a lost completion
+
+With several virtio disks Mac OS 9 froze in QSend's synchronous wait for
+a request the device never saw. While waiting, periodically poll the used
+ring with interrupts masked and notify the device again.
+
+--- a/virtqueue.c
++++ b/virtqueue.c
+@@ -116,8 +116,21 @@
+ 
+ 	if (wait) {
+ 		if (Interruptible(sr)) {
+-			// Block the emulator and wait efficiently
+-			ReenableInterruptsAndWaitFor(sr, retsize);
++			// EncoreOS: wait for the completion interrupt, but don't
++			// trust it to come: with several virtio disks Mac OS 9 froze
++			// in this wait with the request never seen by the device. Now
++			// and then, with interrupts masked, collect anything already
++			// completed and notify the device again (a repeated notify
++			// is harmless: the device just rechecks the avail ring).
++			ReenableInterrupts(sr);
++			for (unsigned long spins = 1; *retsize == 0; spins++) {
++				if ((spins & 0x3ffff) == 0) {
++					short s2 = DisableInterrupts();
++					poll(q);
++					if (*retsize == 0) VNotify(q);
++					ReenableInterrupts(s2);
++				}
++			}
+ 		} else {
+ 			// Unavoidable poll
+ 			do {
