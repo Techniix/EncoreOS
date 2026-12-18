@@ -37,3 +37,14 @@ version = 1
 doc = "A classic icon family ('icns' data) for a Linux program, converted and cached on the host; honours classic-linux-icons and linux-badge"
 args = { app = "text" }
 returns = { icns = "bytes", source = "text" }
+
+[services.disks]
+version = 1
+[services.disks.methods.list]
+doc = "The PC's disks the installer may show (internal and USB; not CD drives, RAM or loop devices), by kernel name"
+args = {}
+returns = { disks = "array<text>" }
+[services.disks.methods.info]
+doc = "One disk: size in MB, model, whether it is removable, and the systems found on its partitions (Windows, Linux, EncoreOS, Mac) so the installer can protect them; read-only"
+args = { disk = "text" }
+returns = { size_mb = "uint", model = "text", removable = "uint", systems = "array<text>" }

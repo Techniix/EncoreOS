@@ -13,6 +13,7 @@
 //!                               (default $XDG_STATE_HOME/encoreos)
 
 mod bridge;
+mod disks;
 mod services;
 
 use std::io::{Read, Write};

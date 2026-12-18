@@ -16,6 +16,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("bridge", 1, &["version"]),
     ("prefs", 1, &["get", "set"]),
     ("icons", 1, &["for_app"]),
+    ("disks", 1, &["list", "info"]),
 ];
 
 /// Settings that take effect at once on the host; the rest wait for the
@@ -33,6 +34,9 @@ const KNOWN_KEYS: &[&str] = &[
 pub struct State {
     dir: PathBuf,
     pub settings: BTreeMap<String, String>,
+    /// where the disks service looks (fake trees in tests)
+    pub sysfs: PathBuf,
+    pub dev: PathBuf,
 }
 
 impl State {
@@ -47,7 +51,7 @@ impl State {
                 }
             }
         }
-        State { dir, settings }
+        State { dir, settings, sysfs: PathBuf::from("/sys"), dev: PathBuf::from("/dev") }
     }
 
     fn save(&self) -> std::io::Result<()> {
@@ -95,6 +99,19 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         }
         "prefs.set" => prefs_set(st, &id, args),
         "icons.for_app" => icons_for_app(st, &id, args),
+        "disks.list" => reply_ok(&id, map(vec![("disks", Value::Array(crate::disks::list(&st.sysfs).iter().map(|d| text(d)).collect()))])),
+        "disks.info" => match get(args, "disk") {
+            Some(Value::Text(d)) => match crate::disks::info(&st.sysfs, &st.dev, d) {
+                Some(i) => reply_ok(&id, map(vec![
+                    ("size_mb", Value::Integer(i.size_mb.into())),
+                    ("model", text(&i.model)),
+                    ("removable", Value::Integer(u64::from(i.removable).into())),
+                    ("systems", Value::Array(i.systems.iter().map(|s| text(s)).collect())),
+                ])),
+                None => reply_err(&id, "not-found", "no such disk"),
+            },
+            _ => reply_err(&id, "bad-args", "disk must be text"),
+        },
         _ => reply_err(&id, "unknown", "no such method"),
     }
 }
@@ -227,6 +244,37 @@ mod tests {
         let r = call(&mut st, "prefs.set", map(vec![("settings", map(vec![("LD_PRELOAD", text("x"))]))]));
         assert_eq!(get(get(&r, "error").unwrap(), "code"), Some(&text("bad-args")));
         assert!(st.settings.is_empty());
+    }
+
+    #[test]
+    fn disks_from_a_fake_tree() {
+        let root = std::env::temp_dir().join(format!("encored-disks-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let sys = root.join("sys/block");
+        std::fs::create_dir_all(sys.join("nvme0n1/nvme0n1p3")).unwrap();
+        std::fs::create_dir_all(sys.join("nvme0n1/device")).unwrap();
+        std::fs::create_dir_all(sys.join("sr0")).unwrap();
+        std::fs::create_dir_all(sys.join("loop0")).unwrap();
+        std::fs::write(sys.join("nvme0n1/size"), "1000215216\n").unwrap();
+        std::fs::write(sys.join("nvme0n1/removable"), "0\n").unwrap();
+        std::fs::write(sys.join("nvme0n1/device/model"), "Example SSD 512GB   \n").unwrap();
+        std::fs::create_dir_all(root.join("dev")).unwrap();
+        let mut ntfs = vec![0u8; 4096];
+        ntfs[3..11].copy_from_slice(b"NTFS    ");
+        std::fs::write(root.join("dev/nvme0n1p3"), ntfs).unwrap();
+        let mut st = tmp_state("d");
+        st.sysfs = root.join("sys");
+        st.dev = root.join("dev");
+        let r = call(&mut st, "disks.list", Value::Map(vec![]));
+        assert_eq!(get(get(&r, "ok").unwrap(), "disks"), Some(&Value::Array(vec![text("nvme0n1")])));
+        let r = call(&mut st, "disks.info", map(vec![("disk", text("nvme0n1"))]));
+        let ok = get(&r, "ok").unwrap();
+        assert_eq!(get(ok, "size_mb"), Some(&Value::Integer(488386u64.into())));
+        assert_eq!(get(ok, "model"), Some(&text("Example SSD 512GB")));
+        assert_eq!(get(ok, "systems"), Some(&Value::Array(vec![text("Windows")])));
+        // only listed disks: no reading arbitrary device paths
+        let r = call(&mut st, "disks.info", map(vec![("disk", text("../etc/shadow"))]));
+        assert_eq!(get(get(&r, "error").unwrap(), "code"), Some(&text("not-found")));
     }
 
     #[test]

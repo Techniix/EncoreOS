@@ -22,5 +22,12 @@ int eb_prefs_set(eb_conn *c, const char *const *settings_keys, const char *const
 
 /* A classic icon family ('icns' data) for a Linux program, converted and cached on the host; honours classic-linux-icons and linux-badge */
 int eb_icons_for_app(eb_conn *c, const char *app, void *icns, size_t icns_cap, size_t *icns_len, char *source, size_t source_size);
+#define EB_DISKS_VERSION 1
+
+/* The PC's disks the installer may show (internal and USB; not CD drives, RAM or loop devices), by kernel name */
+int eb_disks_list(eb_conn *c, void (*disks_each)(void *user, const char *item), void *disks_user);
+
+/* One disk: size in MB, model, whether it is removable, and the systems found on its partitions (Windows, Linux, EncoreOS, Mac) so the installer can protect them; read-only */
+int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, size_t model_size, uint32_t *removable, void (*systems_each)(void *user, const char *item), void *systems_user);
 
 #endif

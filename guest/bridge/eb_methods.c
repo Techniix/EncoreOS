@@ -136,3 +136,70 @@ int eb_icons_for_app(eb_conn *c, const char *app, void *icns, size_t icns_cap, s
     }
     return EB_OK;
 }
+
+int eb_disks_list(eb_conn *c, void (*disks_each)(void *user, const char *item), void *disks_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "disks.list", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "disks", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[128];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (disks_each) disks_each(disks_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_disks_info_args {
+    const char *disk;
+};
+static CborError eb_disks_info_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_disks_info_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "disk");
+    e |= cbor_encode_text_stringz(m, a->disk);
+    return e;
+}
+int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, size_t model_size, uint32_t *removable, void (*systems_each)(void *user, const char *item), void *systems_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_disks_info_args a = { disk };
+    int r = eb_call(c, "disks.info", eb_disks_info_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "size_mb", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (size_mb) *size_mb = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "model", &v) == CborNoError) {
+        size_t l = model_size;
+        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, model, &l, NULL))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "removable", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (removable) *removable = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "systems", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[128];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (systems_each) systems_each(systems_user, k);
+        }
+    }
+    return EB_OK;
+}

@@ -24,6 +24,13 @@ static void svc(void *u, const char *k, uint32_t v) { (void)u; printf("  service
 static void kv(void *u, const char *k, const char *v) { (void)u; printf("  %s=%s\n", k, v); }
 static void item(void *u, const char *k) { printf("  %s: %s\n", (const char *)u, k); }
 
+static char first_disk[64];
+static void disk_item(void *u, const char *d)
+{
+    (void)u;
+    if (!first_disk[0]) snprintf(first_disk, sizeof first_disk, "%s", d);
+}
+
 int main(int argc, char **argv)
 {
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -39,7 +46,7 @@ int main(int argc, char **argv)
     uint32_t proto = 0;
     int r = eb_bridge_version(&c, &proto, svc, NULL);
     printf("bridge.version: %d protocol %u\n", r, proto);
-    bad |= r != EB_OK || proto != EB_PROTOCOL_VERSION || services != 3;
+    bad |= r != EB_OK || proto != EB_PROTOCOL_VERSION || services != 4;
 
     const char *k[] = { "linux-badge", "mac-memory-mb" }, *v[] = { "1", "1024" };
     r = eb_prefs_set(&c, k, v, 2, item, "applied", item, "at restart");
@@ -54,6 +61,22 @@ int main(int argc, char **argv)
     r = eb_prefs_set(&c, k2, v2, 1, NULL, NULL, NULL, NULL);
     printf("prefs.set bad key: %d (%s)\n", r, c.error);
     bad |= r != EB_ERR_HOST || strcmp(c.error, "bad-args");
+
+    /* disks: the first one listed, then its details (read-only) */
+    first_disk[0] = 0;
+    r = eb_disks_list(&c, disk_item, NULL);
+    printf("disks.list: %d, first %s\n", r, first_disk[0] ? first_disk : "(none)");
+    bad |= r != EB_OK;
+    if (first_disk[0]) {
+        uint32_t mb = 0, removable = 0;
+        char model[64] = "";
+        r = eb_disks_info(&c, first_disk, &mb, model, sizeof model, &removable, item, "system");
+        printf("disks.info %s: %d, %u MB, model \"%s\", removable %u\n", first_disk, r, mb, model, removable);
+        bad |= r != EB_OK || mb == 0;
+    }
+    r = eb_disks_info(&c, "../etc/passwd", NULL, NULL, 0, NULL, NULL, NULL);
+    printf("disks.info bad name: %d (%s)\n", r, c.error);
+    bad |= r != EB_ERR_HOST || strcmp(c.error, "not-found");
 
     if (argc > 2 && !strcmp(argv[2], "noicons")) {
         close(fd);
