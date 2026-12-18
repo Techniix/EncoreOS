@@ -214,6 +214,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | Oracle machine selectable with `ENCOREOS_MACHINE` (default `mac99,via=pmu`) | Same probes run on upstream mac99 and on macrt's `paravirt` |
 | 2026-12-17 | Commit oracle probe results as baselines | They are behaviour, not code; native overlays (M8) can be checked against them in CI without Apple software |
 | 2026-12-18 | `paravirt` has no default CD drive (`no_cdrom`) | Apple CD/DVD Driver polls an empty ATAPI drive at about 11 % of a host core at idle; an explicit `-cdrom` still adds one |
+| 2026-12-18 | Linux app icons: keep publishers' logos unchanged; convert them to classic icon families automatically, redraw only where licence and brand rules allow | Brand guidelines (Google, Discord, ...) forbid altered logos; automatic conversion still gives every app a proper classic icon family |
+| 2026-12-18 | Bundle ZeroTier's client (MPL-2.0 since 1.16), not its controller | The controller is under a commercial licence; joining networks needs only the client |
+| 2026-12-18 | Proprietary drivers as signed per-kernel system extensions, installed on request | The base image is immutable; a Mint-style driver panel keeps licences visible and the default image free |
 
 ## Milestones and checklist
 
@@ -322,6 +325,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Startup chime from the initramfs: original EncoreOS chime by default, user-supplied sound optional; audit the disc for a startup sound
 - [ ] Startup key combinations: Option picker (incl. other OSes via BootNext), Shift/Space passed to Mac OS 9, Cmd-Option-P-R NVRAM reset, Cmd-V verbose, Cmd-Option-O-F "EncoreOS Firmware" console
 - [ ] `macrt`: keys held at power-on, shared NVRAM file, keep the splash's KMS mode
+- [ ] Hardware out of the box: current stable kernel, full linux-firmware and microcode; release checklist tests one Wi-Fi card per family (Intel BE200, MediaTek MT7925, Qualcomm WCN785x, Realtek rtw89) (`docs/design/linux-integration-extras.md`)
+- [ ] Proprietary drivers as signed systemd-sysext images per kernel (NVIDIA user-space, Broadcom wl), installed on request
 - [ ] **Gate:** `make iso ISO=<disc>` boots a PC to the desktop in under 30 s
 
 ### M7 Networking and 3D
@@ -331,6 +336,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] File Sharing panel and Users & Groups configure netatalk (AFP) and Samba (SMB) on the host for the same folders
 - [ ] Virtual modem for Modem / Remote Access
 - [ ] OpenGL, RAVE, Glide, DrawSprocket shims → host Mesa
+- [ ] ZeroTier built in: bundle the MPL-2.0 zerotier-one client (no controller); bridge a ZeroTier network to the guest's virtio-net so OS 9 TCP/IP and AppleTalk games see peers
+- [ ] Wi-Fi supplicant: iwd vs wpa_supplicant for WPA3/SAE and 6 GHz; decide and log
 - [ ] **Gate:** Classilla browses; an OpenGL game runs accelerated
 
 ### M8 Native Toolbox overlay
@@ -345,6 +352,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Repertoire (Flathub browse, install, update, remove, permissions)
 - [ ] Platinum GTK and Qt themes
 - [ ] Stretch: DBusMenu → Mac menu bar
+- [ ] Classic icon families for Linux apps: curated overrides (licence-checked), else automatic conversion of the app's own icon at install (32/16/48, system palette, masks, shadow; logo unchanged), else EncoreOS generic icons
+- [ ] Reuse check: free classic-Mac-style icon themes without Apple artwork
+- [ ] Draw the generic classic icon set (application, documents by MIME type, folders) and the first curated overrides
 - [ ] **Gate:** Firefox from Flathub runs in a Platinum window with copy and paste to SimpleText
 
 ### M10 System apps and new control panels
@@ -358,6 +368,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Power panel + battery Control Strip module
 - [ ] Game Controllers (InputSprocket mapping)
 - [ ] EncoreOS Update (A/B images) and EncoreOS panel
+- [ ] Drivers control panel (like Linux Mint's Driver Manager): detect, show licence, install; offered by the Setup Assistant
+- [ ] ZeroTier control panel and Control Strip module; Setup Assistant offers to join a network
 - [ ] **Gate:** join Wi-Fi, pair a Bluetooth controller and turn on HDR without leaving Mac OS
 
 ### M11 Native x86-64 apps
