@@ -17,7 +17,7 @@ t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
 mkdir -p "$t/r/bin" "$t/r/sbin" "$t/r/proc" "$t/r/sys" "$t/r/dev" "$t/r/run" "$t/r/media"
 cp "$(command -v busybox)" "$t/r/bin/busybox"
-for c in sh cat ls poweroff mount echo grep kill blkid; do ln -s busybox "$t/r/bin/$c"; done
+for c in sh cat ls poweroff mount echo grep kill dd; do ln -s busybox "$t/r/bin/$c"; done
 cat > "$t/r/sbin/init" <<'INIT'
 #!/bin/sh
 mount -t proc proc /proc
@@ -25,7 +25,13 @@ mount -t sysfs sysfs /sys
 pid=$(cat /run/encoreos/splash.pid 2>/dev/null)
 alive=no; [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && alive=yes
 echo "HANDOFF overlay=$(grep -c ' / overlay' /proc/mounts) splash=$alive media=$(ls /media/encoreos-boot/encoreos)" > /dev/ttyS0
-echo "HANDOFF data=$(blkid | grep -c 'LABEL="ENCOREOS-DATA"')" > /dev/ttyS0
+# the ext4 volume label (superblock at 1024, s_volume_name at +120)
+n=0
+for d in /dev/sd[a-z][0-9] /dev/vd[a-z][0-9]; do
+    [ -b "$d" ] || continue
+    [ "$(dd if="$d" bs=1 skip=1144 count=13 2>/dev/null)" = ENCOREOS-DATA ] && n=$((n + 1))
+done
+echo "HANDOFF data=$n" > /dev/ttyS0
 poweroff -f
 INIT
 chmod +x "$t/r/sbin/init"
