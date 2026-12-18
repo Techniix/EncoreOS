@@ -9,5 +9,7 @@ mkdir -p "$work/bin" "$work/proc" "$work/sys" "$work/dev"
 cp "$(command -v busybox)" "$work/bin/busybox"
 for c in sh mount echo cat poweroff sleep uname; do ln -s busybox "$work/bin/$c"; done
 cp "$here/init" "$work/init"
+# the startup splash, a small static program (splash/splash.c)
+${CC:-gcc} -O2 -static -o "$work/bin/splash" "$here/splash/splash.c"
 chmod +x "$work/init"
 (cd "$work" && find . | cpio -o -H newc --quiet | gzip -9) > "$1"

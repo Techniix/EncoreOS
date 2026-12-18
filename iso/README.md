@@ -18,6 +18,13 @@ both (`.github/workflows/iso.yml`).
   selection, drive icons and the Restart / Start Up buttons, all original
   drawing, and converts Fira Sans (SIL OFL) to GRUB fonts. Build with
   `SHOW_MENU=1` to see it without holding Option.
+- **Silent start:** a normal start shows nothing from GRUB or Linux.
+  GRUB leaves a UEFI PC's display mode alone (changing it gave Linux
+  stale mode information) and gives a BIOS PC a 1024x768 graphics mode;
+  the kernel is quiet, the init unbinds the Linux text console, and
+  `splash/splash.c` (a small static DRM program using raw ioctls) fills
+  the screen with the classic Mac grey in the current mode. The chooser's
+  graphics are set up only when the chooser is shown.
 - **Internal disks:** `install-disk-proto.sh DISK.img SIZE_MB` lays out
   GPT with a BIOS boot partition and a FAT32 EFI system partition, GRUB
   for both (image files only).
