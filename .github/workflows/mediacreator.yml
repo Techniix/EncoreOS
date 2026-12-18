@@ -103,5 +103,55 @@ jobs:
           for p in 0 1 2 3 4 5; do "$app" --shot shots/macos-pane$p.bmp $p; done
           "$app" --shot shots/macos-choose.bmp 1 "" --choose
           test -s shots/macos-pane5.bmp
+          # bundle SDL2 so the app runs without Homebrew
+          fw="build/mc/EncoreOS Media Creator.app/Contents/Frameworks"
+          mkdir -p "$fw"
+          lib=$(otool -L "$app" | awk '/libSDL2/ {print $1}')
+          cp "$(brew --prefix sdl2)/lib/$(basename "$lib")" "$fw/"
+          install_name_tool -change "$lib" "@executable_path/../Frameworks/$(basename "$lib")" "$app"
+          codesign --force --deep -s - "build/mc/EncoreOS Media Creator.app"
+          otool -L "$app" | grep SDL2
+          "$app" --shot shots/macos-bundled.bmp 0
       - uses: actions/upload-artifact@v4
         with: { name: mediacreator-macos-shots, path: shots/ }
+      - uses: actions/upload-artifact@v4
+        with: { name: mediacreator-macos-app, path: build/mc/EncoreOS Media Creator.app }
+
+  # Ready-to-run packages: the program with the EncoreOS base image next to
+  # it (inside the .app on macOS), where it looks first. The base comes
+  # from the latest successful iso workflow run on main.
+  package:
+    needs: [linux, windows-build, macos]
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: mediacreator-windows, path: win }
+      - uses: actions/download-artifact@v4
+        with: { name: mediacreator-linux, path: lin }
+      - uses: actions/download-artifact@v4
+        with: { name: mediacreator-macos-app, path: "mac/EncoreOS Media Creator.app" }
+      - name: Latest EncoreOS base image
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          id=$(gh run list -R "$GITHUB_REPOSITORY" -w iso -b main -s success -L 1 --json databaseId -q '.[0].databaseId')
+          gh run download "$id" -R "$GITHUB_REPOSITORY" -n encoreos-base -D base
+          cd base && xz -d encoreos-base.img.xz && grep ' encoreos-base.img$' encoreos-base.sha256 | sha256sum -c -
+      - name: Zip
+        run: |
+          mkdir -p out
+          mkdir -p "pkg-win/EncoreOS Media Creator"
+          cp win/encoreos-media-creator.exe win/SDL2.dll base/encoreos-base.img "pkg-win/EncoreOS Media Creator/"
+          (cd pkg-win && zip -qr9 "../out/EncoreOS-Media-Creator-Windows.zip" .)
+          mkdir -p "pkg-lin/EncoreOS Media Creator"
+          cp lin/build/mc/encoreos-media-creator base/encoreos-base.img "pkg-lin/EncoreOS Media Creator/"
+          chmod +x "pkg-lin/EncoreOS Media Creator/encoreos-media-creator"
+          (cd pkg-lin && zip -qr9 "../out/EncoreOS-Media-Creator-Linux.zip" .)
+          cp base/encoreos-base.img "mac/EncoreOS Media Creator.app/Contents/Resources/" || \
+            { mkdir -p "mac/EncoreOS Media Creator.app/Contents/Resources" && cp base/encoreos-base.img "mac/EncoreOS Media Creator.app/Contents/Resources/"; }
+          chmod +x "mac/EncoreOS Media Creator.app/Contents/MacOS/EncoreOS Media Creator"
+          (cd mac && zip -qry9 "../out/EncoreOS-Media-Creator-macOS.zip" "EncoreOS Media Creator.app")
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with: { name: EncoreOS-Media-Creator, path: out/ }
+

@@ -441,7 +441,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Linux: the stick is opened through udisks2 OpenDevice over sd-bus (polkit asks; falls back to open() for root/disk group); positioned I/O with fsync and page-cache drop before verification (2026-12-18)
   - [ ] Linux: test with udisks and a real stick
   - [x] CI builds the EncoreOS base (`iso.yml`: DISC_PARTITION_MB=1024), writes a stand-in disc into it with the Media Creator's core, boots that four ways, and uploads `encoreos-base.img.xz` + SHA-256 as an artifact (2026-12-18)
-  - [ ] Base image as a release asset; the Media Creator downloads it (with the checksum) when it isn't next to the program; a real kernel and the EncoreOS runtime in the base instead of the runner's kernel
+  - [x] Ready-to-run packages from CI (`mediacreator.yml` package job): Windows, Linux and macOS zips with the latest base image beside the program (inside the .app on macOS), base checked against its SHA-256; SDL2 bundled in the .app (2026-12-18)
+  - [ ] Base image as a release asset and download in the Media Creator; a real kernel and the EncoreOS runtime in the base; universal (Intel + Apple silicon) and older Mac OS X builds; code signing
   - [x] Mac OS 9 front end (`os/mediacreator/macos9`, Retro68, Toolbox + Appearance, same core): disc chosen with the Open dialog and checked on 9.2.2, ISO saved with the Save dialog, written and verified, byte-identical to the Linux reference; built in CI (2026-12-18)
   - [x] Mac OS 9 front end: "Where is the EncoreOS base image?" alert with Locate before the Open dialog; own SIZE resource (3 MB, runs in the background while writing) (2026-12-18)
   - [ ] Mac OS 9 front end: USB sticks (Device Manager, removable drives), the physical CD as source, drag and drop of the disc image
