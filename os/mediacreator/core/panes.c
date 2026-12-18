@@ -12,6 +12,11 @@ static const char *const titles[MC_PANE_COUNT] = {
 
 const char *mc_title(mc_pane p) { return p < MC_PANE_COUNT ? titles[p] : ""; }
 
+const char *mc_title_for(const mc_state *s)
+{
+    return s->pane == MC_DONE && s->failed ? "Install Media Not Created" : mc_title(s->pane);
+}
+
 const char *mc_disc_problem(const mc_state *s)
 {
     if (!s->disc_checked) return "Choose a Mac OS disc to continue.";
@@ -30,7 +35,7 @@ const char *mc_disc_problem(const mc_state *s)
 void mc_disc_line(const mc_state *s, char *out, int size)
 {
     if (!s->disc_checked)
-        snprintf(out, size, "Drag your Mac OS disc image here, or click Choose.");
+        snprintf(out, size, "Click Choose to select your Mac OS disc image.");
     else if (s->disc.volume[0] && s->disc.version[0])
         snprintf(out, size, "%s  (Mac OS %s)", s->disc.volume, s->disc.version);
     else if (s->disc.volume[0])
@@ -50,11 +55,11 @@ void mc_body(const mc_state *s, char *out, int size)
     case MC_WELCOME:
         snprintf(out, size,
                  "Welcome to the EncoreOS Media Creator.\n\n"
-                 "This program makes a USB stick that installs EncoreOS on a PC: Mac OS 9 "
-                 "from your own install disc, running on the PC with its graphics, sound, "
-                 "network and disks.\n\n"
-                 "You need an image of a Mac OS 9 install CD (9.0.4 to 9.2.2) and a USB "
-                 "stick of 4 GB or more.\n\n"
+                 "This program makes a USB stick or an ISO image that installs EncoreOS on "
+                 "a PC: Mac OS 9 from your own install disc, running on the PC with its "
+                 "graphics, sound, network and disks.\n\n"
+                 "You need an image of a Mac OS 9 install CD (9.0.4 to 9.2.2), and a USB "
+                 "stick of 2 GB or more or 2 GB of free disk space.\n\n"
                  "Click Continue to go on.");
         break;
     case MC_DISC:

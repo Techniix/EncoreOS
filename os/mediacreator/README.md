@@ -10,7 +10,7 @@ runs on Windows, Mac OS X, Linux and (next) Mac OS 9. Design:
 | Shared core, portable C99 | `core/panes.c` (pane sequence, every text), `core/disc.c` (disc check) |
 | Platinum renderer | `platinum/platinum.c`: Mac OS 9 window frame with pinstriped title bar and close box, push buttons with the default ring, checkboxes, lists with the lavender selection, progress bar, caution alert, small icons; text in the EncoreOS UI font (`guest/firmware/font_sys.c`). Original drawing. |
 | SDL2 front end | `sdl/main.c`: borderless SDL2 window showing the renderer's pixels, title-bar dragging through SDL hit testing, Navigation Services style "Choose a Mac OS Disc Image" dialog, drag a disc image onto the window, Mac keys (Return, Esc, Command/Ctrl-period, Command/Ctrl-Q) |
-| Mac OS 9 front end | next: Retro68, Toolbox + Appearance, same core |
+| Mac OS 9 front end | `macos9/mediacreator9.c` (Retro68): the same core drawn by the real Toolbox and Appearance Manager, laid out like Install EncoreOS; standard Open and Save dialogs; ISO image output; File Manager I/O; job stepped from the event loop; 1 MB copy buffer in temporary memory |
 
 ## Build
 
@@ -59,5 +59,12 @@ back and compares, as Raspberry Pi Imager and balenaEtcher do.
   real stick.
 - Windows and Mac OS X: build in CI and run; ISO output only until the
   drive listing (Raspberry Pi Imager's drivelist) is wired in.
+- Mac OS 9 (2026-12-18, Mac OS 9.2.2 on paravirt): the eMac 9.2.2 disc
+  image was chosen with the Open dialog and checked ("eMac Install CD
+  (Mac OS 9.2.2)"), the ISO saved with the Save dialog, written and
+  verified; the 736 MB result is byte-identical to the Linux reference.
+  The first attempt hung when the output lay beyond the first 2 GB of
+  its disk (see PROJECT.md: suspected classicvirtio block driver limit);
+  with the output on its own 1 GB disk it completed.
 - The base image is found with `--base FILE`, `ENCOREOS_BASE`, or
   `encoreos-base.img` next to the program; downloading it comes later.

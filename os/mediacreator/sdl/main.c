@@ -307,7 +307,7 @@ static void draw(void)
     pt_fill(&canvas, frame, PT_DESK);
     content = pt_window(&canvas, frame, "EncoreOS Media Creator", !alert && !choosing);
     int x = content.x + 20, w = content.w - 40, y = content.y + 14;
-    pt_text(&canvas, x, y, mc_title(st.pane), pt_bold, PT_BLACK);
+    pt_text(&canvas, x, y, mc_title_for(&st), pt_bold, PT_BLACK);
     y += pt_bold->height + 4;
     pt_separator(&canvas, x, y, w);
     y += 12;

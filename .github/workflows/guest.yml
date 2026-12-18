@@ -35,6 +35,12 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           cmake --build build/controlpanel
           test -s build/controlpanel/EncoreOSPanel.bin
+      - name: Build the EncoreOS Media Creator for Mac OS 9
+        run: |
+          cmake -S os/mediacreator/macos9 -B build/mc9 \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake --build build/mc9
+          test -s build/mc9/EncoreOSMediaCreator.bin
       - name: Generate and build the probe suites
         run: |
           set -e

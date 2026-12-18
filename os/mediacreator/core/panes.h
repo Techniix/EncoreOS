@@ -36,6 +36,7 @@ typedef struct {
 } mc_state;
 
 const char *mc_title(mc_pane p);       /* pane heading */
+const char *mc_title_for(const mc_state *s);   /* the same, "Not Created" after a failure */
 /* body text for the pane in its current state, '\n' for paragraphs */
 void mc_body(const mc_state *s, char *out, int size);
 /* one line about the chosen disc (or an invitation to choose one) */

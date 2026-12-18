@@ -393,6 +393,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] virtio-gpu → KMS scanout via Mesa; modes; hardware cursor
 - [ ] Display NDRV reports real KMS modes (Monitors panel works for real)
 - [x] virtio-blk guest driver (classicvirtio's block NDRV with EncoreOS patches; installed disks boot from it, 2026-12-18)
+- [ ] **Bug:** Mac OS 9 hung (CPU spinning at 0x3440c8, disk idle) while the Media Creator wrote a file whose blocks lay past the first 2 GB of a 3 GB HFS volume on virtio-blk; the same write on a 1 GB disk finished. Suspect the classicvirtio block driver's handling of positions ≥ 2 GB (wide positioning / 64-bit offsets). Reproduce with a plain Finder copy, fix, add a test — EncoreOS disks are much larger than 2 GB
 - [ ] Sound Manager component over virtio-snd → PipeWire (Sound panel works for real) — guest side done 2026-12-18 (`guest/virtio-sound`); host PipeWire output in `encored`
 - [ ] Date & Time ↔ host clock, NTP, time zone — the clock chip now runs in local time on the EncoreOS path (`-rtc base=localtime`; Mac OS keeps local time there, QEMU defaulted to UTC, so the menu bar was hours off), checked 2026-12-18; NTP and the time zone from Date & Time still to do
 - [ ] Energy Saver → host idle/suspend; Shut Down/Restart power the PC
@@ -433,7 +434,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] USB sticks on Windows and Mac OS X: vendor Raspberry Pi Imager's drivelist (Apache-2.0) behind `sdl/usb.h`; lock/dismount (Windows), unmount + authopen (Mac OS X)
   - [ ] Linux: open the stick through udisks2 OpenDevice (polkit) instead of needing device permission; test on real sticks
   - [ ] Base image download (release asset) with checksum; until then `--base`
-  - [ ] Mac OS 9 front end (Retro68)
+  - [x] Mac OS 9 front end (`os/mediacreator/macos9`, Retro68, Toolbox + Appearance, same core): disc chosen with the Open dialog and checked on 9.2.2, ISO saved with the Save dialog, written and verified, byte-identical to the Linux reference; built in CI (2026-12-18)
+  - [ ] Mac OS 9 front end: USB sticks (Device Manager, removable drives), the physical CD as source, drag and drop of the disc image, explanatory prompt when asking for the base image, a SIZE resource allowing background running
   - [ ] USB writing per platform (udisks2, DiskArbitration/authopen, Windows physical drives); Mac OS X build in CI
   - [ ] Base download with checksum; first-start install from the copied disc image
 - [ ] Install EncoreOS: Mac OS 9 style installer app in the live session (Welcome, Destination with safe partitioning via the Bridge, License, Install, Customize), Apple's own installer automated in the background, Apple's Setup Assistant on first boot (`docs/design/boot-experience.md`)
