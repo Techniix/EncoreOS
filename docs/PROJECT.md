@@ -435,6 +435,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] `encored` reads the switch and swaps the stubs' icons at once
 - [ ] Reuse check: free classic-Mac-style icon themes without Apple artwork
 - [ ] Draw the generic classic icon set (application, documents by MIME type, folders) and the first curated overrides
+  - [x] First generic set, original drawing: application (Platinum window with a gear), document, folder (`encoreos icon generic OUT_DIR`, all sizes and depths through the converter) (2026-12-18)
+  - [ ] Documents by MIME type; curated overrides
 - [ ] **Gate:** Firefox from Flathub runs in a Platinum window with copy and paste to SimpleText
 
 ### M10 System apps and new control panels

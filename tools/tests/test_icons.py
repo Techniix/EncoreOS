@@ -63,3 +63,10 @@ def test_logo_kept_and_shadow_outside():
 def test_preview_strip():
     im = ic.preview(ic.convert(_logo()))
     assert im.size[1] == 112
+
+
+def test_generic_icons():
+    from encoreos.icons.generic import GENERIC, generic
+    for kind in GENERIC:
+        el = ic.parse_icns(generic(kind).encode())
+        assert len(el["icl8"]) == 1024 and max(el["l8mk"]) == 255

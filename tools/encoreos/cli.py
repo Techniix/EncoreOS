@@ -23,6 +23,8 @@
                                           FP / AltiVec instruction census
   encoreos icon convert ICON OUT.icns [--preview P.png]
                                           classic icon family from an app icon
+  encoreos icon generic OUT_DIR [--preview]
+                                          EncoreOS's generic classic icons
 """
 
 from __future__ import annotations
@@ -431,6 +433,21 @@ def _cmd_icon_convert(args) -> int:
     return 0
 
 
+def _cmd_icon_generic(args) -> int:
+    from .icons.convert import preview
+    from .icons.generic import GENERIC, generic
+
+    out = Path(args.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    for kind in GENERIC:
+        fam = generic(kind)
+        (out / f"{kind}.icns").write_bytes(fam.encode())
+        if args.preview:
+            preview(fam).save(out / f"{kind}-preview.png")
+        print(out / f"{kind}.icns")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="encoreos", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -539,6 +556,10 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("out", help="icns resource data to write")
     o.add_argument("--preview", help="also write a PNG strip of every variant")
     o.set_defaults(func=_cmd_icon_convert)
+    o = isub.add_parser("generic", help="write EncoreOS's generic classic icons")
+    o.add_argument("out_dir")
+    o.add_argument("--preview", action="store_true", help="also write PNG strips")
+    o.set_defaults(func=_cmd_icon_generic)
 
     s = sub.add_parser("probe", help="differential API probes")
     psub = s.add_subparsers(dest="probe_cmd", required=True)
