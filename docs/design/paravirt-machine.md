@@ -81,6 +81,16 @@ and a block read for the boot disk. Forth is not needed: the three
 step 2: what the ROM does with NVRAM and `power-mgt` (try returning
 failure, see if it boots) and whether `/rtas` must exist.
 
+The device tree OpenBIOS builds for `paravirt` (after the EncoreOS
+loader adds its drivers) is in `research/ofw/devtree-paravirt-openbios.txt`
+(53 nodes, every property with its length and up to 64 bytes of value;
+made with a one-off loader build that walks the tree through the client
+interface and leaves the text in guest RAM for `pmemsave`). It is the
+reference for the tree QEMU should generate for our firmware: the ROM
+reads `/`, `/chosen`, `/options`, `/aliases`, `/cpus`, `/memory`, `/rom`,
+`/nvram`, `/rtas` (absent here: OpenBIOS has none, so the ROM copes),
+the PCI host and MacIO with its children.
+
 ## PC boot loader (M6), noted here to keep the two apart
 
 The PC that runs EncoreOS boots through its own loader, separate from

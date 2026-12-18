@@ -82,11 +82,13 @@ struct ot_module_info {
 	uint32 mi_lowat;
 };
 
-/* The module name must equal the port's fModuleName, which Open
- * Transport takes from the device node's "name" property: TCP/IP's
- * configurator checks it (AppleTalk does not) and fails with -3221
- * otherwise (Apple Technical Q&A NW49). With any other name AppleTalk
- * worked but TCP/IP opened the port, probed it and closed it again. */
+/* The module name must equal the port's fModuleName, or Open Transport's
+ * TCP/IP configurator gives up on the port (it checks this; AppleTalk does
+ * not; Apple Technical Q&A NW49). For this PCI device the port name is
+ * "pci1af4,1000": the driver's match name (nameInfoStr above), which is
+ * also the node's "compatible" entry (the node's "name" is "virtio-net").
+ * With another module name AppleTalk worked but TCP/IP opened the port,
+ * probed it and closed it again. */
 static ot_module_info module_information = {
 	kEnetModuleID, "pci1af4,1000", 0, kEnetTSDU, 6000, 5000
 };
