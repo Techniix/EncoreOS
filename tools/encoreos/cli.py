@@ -21,6 +21,8 @@
                                           Finder dependency report
   encoreos fpcensus EXTRACT_DIR [--rom] [--json OUT]
                                           FP / AltiVec instruction census
+  encoreos icon convert ICON OUT.icns [--preview P.png]
+                                          classic icon family from an app icon
 """
 
 from __future__ import annotations
@@ -418,6 +420,17 @@ def _cmd_probe_diff(args) -> int:
     return 0 if report.clean else 1
 
 
+def _cmd_icon_convert(args) -> int:
+    from .icons.convert import convert, load_source, preview
+
+    family = convert(load_source(Path(args.icon)))
+    Path(args.out).write_bytes(family.encode())
+    if args.preview:
+        preview(family).save(args.preview)
+    print(f"{args.out}: {', '.join(family.elements)}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="encoreos", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -518,6 +531,14 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--label", help="name for the report")
     s.add_argument("--out", required=True, help="folder for profile.json, profile.md")
     s.set_defaults(func=_cmd_profile)
+
+    s = sub.add_parser("icon", help="classic Mac OS icons for Linux apps")
+    isub = s.add_subparsers(dest="icon_cmd", required=True)
+    o = isub.add_parser("convert", help="make an icns icon family from an app's own icon")
+    o.add_argument("icon", help="PNG, ICO or SVG (SVG needs cairosvg)")
+    o.add_argument("out", help="icns resource data to write")
+    o.add_argument("--preview", help="also write a PNG strip of every variant")
+    o.set_defaults(func=_cmd_icon_convert)
 
     s = sub.add_parser("probe", help="differential API probes")
     psub = s.add_subparsers(dest="probe_cmd", required=True)

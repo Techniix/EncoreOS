@@ -410,6 +410,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Platinum GTK and Qt themes
 - [ ] Stretch: DBusMenu → Mac menu bar
 - [ ] Classic icon families for Linux apps: curated overrides (licence-checked), else automatic conversion of the app's own icon at install (32/16/48, system palette, masks, shadow; logo unchanged), else EncoreOS generic icons
+  - [x] The converter: `encoreos icon convert ICON OUT.icns [--preview P.png]` (`tools/encoreos/icons`) — PNG/ICO/SVG to an 'icns' family with 48/32/16 32-bit + 8-bit masks, 8-bit icl8/ics8 in the computed Mac OS default palette (ordered dither), ICN#/ics#, classic drop shadow outside the artwork; checked on the QEMU, LibreOffice Writer and gVim icons (2026-12-18)
+  - [ ] Hook the converter into `encored`'s app install (Flatpak/AppStream icon lookup, cache on the Finder stub)
 - [ ] Reuse check: free classic-Mac-style icon themes without Apple artwork
 - [ ] Draw the generic classic icon set (application, documents by MIME type, folders) and the first curated overrides
 - [ ] **Gate:** Firefox from Flathub runs in a Platinum window with copy and paste to SimpleText

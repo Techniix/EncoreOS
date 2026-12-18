@@ -37,6 +37,8 @@ crisp 1-pixel outline at 32×32 and 16×16.
    1-bit and 8-bit masks, and add the classic drop shadow outside the
    artwork. Result cached as an 'icns' resource on the app's Finder
    stub.
+   Implemented as `encoreos icon convert` (`tools/encoreos/icons/convert.py`,
+   2026-12-18); `encored` will call the same code.
 3. **Generic classic icons drawn by EncoreOS** (application, document
    by MIME type, folder kinds), all original, used when an app ships no
    icon or only an unusable one.
