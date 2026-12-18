@@ -91,6 +91,38 @@ reads `/`, `/chosen`, `/options`, `/aliases`, `/cpus`, `/memory`, `/rom`,
 `/nvram`, `/rtas` (absent here: OpenBIOS has none, so the ROM copes),
 the PCI host and MacIO with its children.
 
+### Step 2 plan: the EncoreOS firmware (2026-12-18)
+
+What the firmware has to do, from the trace and the tree dump, in the
+order it runs:
+
+| # | Piece | Work | Notes |
+|---|---|---|---|
+| 1 | Reset entry | Real mode at 0xfff00100: caches, BATs, a stack, clear BSS, copy data | Also fixes Restart: OpenBIOS loops after Mac OS has run (upstream too); our entry sets up every register it relies on, including the time base |
+| 2 | PCI | Enumerate Uni-North's buses, size and assign BARs, set command registers, interrupt lines | OpenBIOS does this today ("No PCI init: the BIOS will do it") |
+| 3 | Device tree | Build the tree in RAM from a flattened tree QEMU generates for `paravirt` (libfdt, fw_cfg file) plus the PCI scan (assigned-addresses, reg, interrupts, AAPL,address) | `research/ofw/devtree-paravirt-openbios.txt` is the reference; properties the ROM reads are in the trace |
+| 4 | Client interface | The ~25 services: tree walk (peer/child/parent/getprop/getproplen/nextprop/setprop/finddevice/package-to-path/canon), instances (open/close/read/seek/write, instance-to-*), memory (claim/release, MMU translate/map via call-method), `interpret` for three literal strings, quiesce | No Forth; instances are small structs per node type (disk, NVRAM, console, MMU, memory) |
+| 5 | Drivers in the tree | What the EncoreOS loader does today: virtio NDRVs into `driver,AAPL,MacOS,PowerPC`, `device_type` for virtio-net | The loader code moves into the firmware |
+| 6 | Boot | Place the Mac OS ROM file (fw_cfg), set `/chosen` bootpath to the virtio disk or 9P share, jump to the ROM's entry as OpenBIOS's `init-program go` does | |
+| 7 | Console | Text to the VGA framebuffer and a serial port, for errors only | |
+
+Reuse check:
+
+| Candidate | Licence | Fit |
+|---|---|---|
+| OpenBIOS | GPL-2.0 | Works today; Forth-based, large, the reset problem; we would strip it rather than reuse it. Keep as the fallback |
+| FirmWorks Open Firmware (Mitch Bradley) | MIT/BSD | Complete IEEE 1275 with PowerPC support, but Forth throughout; more than the ROM needs |
+| SLOF | BSD | Forth, PowerPC 64-bit server oriented |
+| libfdt (dtc) | BSD-2 / GPL | **Use** for the flattened tree QEMU hands over |
+| classicvirtio `ndrvloader` | MIT | **Use**: its driver install code becomes piece 5 |
+
+Decision: a small C firmware (GPL-2.0-or-later or MIT, ours), with
+libfdt; OpenBIOS stays selectable until the probes and the installed-disk
+boot pass on the new firmware.
+Order of work: 1 → 2 → 3 with a dump compared against the OpenBIOS tree
+→ 4 with the CIF trace plugin compared against the OpenBIOS trace → 5 →
+6 → 7.
+
 ## PC boot loader (M6), noted here to keep the two apart
 
 The PC that runs EncoreOS boots through its own loader, separate from
