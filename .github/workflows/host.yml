@@ -4,11 +4,21 @@ name: host
 # the check that its dispatch table matches bridge/schema.toml.
 on:
   push:
-    paths: ["host/**", "bridge/**", "guest/bridge/**", "tools/encoreos/bridge_gen.py", ".github/workflows/host.yml"]
+    paths: ["host/**", "bridge/**", "guest/bridge/**", "tools/encoreos/bridge_gen.py", "os/session-tools/**", "iso/macdisc/**", "os/mediacreator/core/disc.*", ".github/workflows/host.yml"]
   pull_request:
     paths: ["host/**", "bridge/**", "guest/bridge/**"]
 
 jobs:
+  session-tools:
+    # the EncoreOS session's helpers (mkhfs against hfsutils' hformat,
+    # qmpwatch, macdisc)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install hfsutils
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq hfsutils >/dev/null
+      - name: Test
+        run: os/session-tools/test.sh
   encored:
     runs-on: ubuntu-latest
     steps:

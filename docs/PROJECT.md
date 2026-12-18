@@ -53,7 +53,7 @@ part of the work.
 
 *Updated 2026-12-18 (16:30).*
 
-- **In progress:** the base system (`os/buildroot`, M6): defconfig, macrt and encored packages and the session are written and configure cleanly; the first full build runs in CI (`buildroot.yml`). The initramfs now mounts the SquashFS root and switches to it with the splash kept up (checked under QEMU). Next: the data partition and first-start installation from the disc on the install media.
+- **In progress:** the base system (`os/buildroot`, M6): defconfig, macrt and encored packages and the session are written and configure cleanly; the first full build runs in CI (`buildroot.yml`). The initramfs mounts the SquashFS root and switches to it with the splash kept up; the session handles Shut Down/Restart and the first start from the user's disc (checked with a local macrt). Next: the first green CI build of the image and a full QEMU boot of it, then the data partition.
 
 - **Works:**
   - **EncoreOS firmware** (`guest/firmware`, 2026-12-18): Mac OS 9.2.2
@@ -302,6 +302,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | Bridge transport: a modern-only virtio console instead of virtio-vsock | vsock needs the host's vhost-vsock module (absent in many setups, including this workspace); a console works in every QEMU and the Bridge needs only one stream, since messages carry ids. Modern-only, because classicvirtio's debug log writes to transitional consoles |
 | 2026-12-18 | Linux app icons are converted automatically and the originals are never shown; one switch turns it off (owner) | Owner request: everything should look like Mac OS 9; the switch is for users who prefer the apps' own icons |
 | 2026-12-18 | Base system: Buildroot 2026.11 external tree with the Bootlin bleeding-edge glibc toolchain, systemd and Buildroot's own QEMU package pointed at the macrt source | Buildroot already packages everything the base needs except Flatpak, builds a small read-only root in one command, and its QEMU package only needs its source swapped; the stable Bootlin toolchain's 5.10 kernel headers are too old for systemd |
+| 2026-12-18 | Blank Mac OS disk at first start: own `mkhfs` (C, from the published HFS format) instead of packaging hfsutils | Only a blank volume is needed; hfsutils' 1998 autoconf build does not cross-compile cleanly and fails under modern C; our output is checked byte for byte against hfsutils' hformat in CI |
+| 2026-12-18 | Install from the disc at first start: the user's disc starts in macrt with C held next to a blank Macintosh HD, as on a real Mac | Exactly the Mac experience; Apple's own installer makes the bootable System (the CD's System refuses to run from anything else). Automating it through the Install EncoreOS app comes next |
 
 ## Milestones and checklist
 
@@ -436,6 +438,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] First full build in CI (`buildroot.yml`) green; boot the result under QEMU (virtio-gpu) to the Mac OS desktop
   - [x] Initramfs hand-off to the real system: finds `/encoreos/rootfs.squashfs` on the boot media (CD, USB, internal disk), mounts it read-only under a RAM overlay, passes startup keys, the disc and the splash's pid in `/run/encoreos`, moves /run, /dev and the boot media across and switches root; the splash keeps the grey screen through switch_root until the session stops it right before macrt starts. `ROOTFS=` in `iso/build-proto.sh`. Checked under QEMU with a test root: CD and disk, SeaBIOS and OVMF (2026-12-18)
   - [ ] Persistent data partition for `/var/lib/encoreos` (installed Mac OS disk, ROM, settings) instead of RAM
+  - [x] Session lifecycle: Shut Down in Mac OS powers the PC off, Restart starts Mac OS again with the settings saved meanwhile (macrt `-no-reboot`, `qmpwatch` reads the SHUTDOWN reason from QMP); startup keys used once per boot; macrt starts without the Bridge if encored is not up. Checked with a local macrt: Mac OS 9.2.2 started by the session script, Restart relaunched it with the new memory setting (640 → 768 MB), Shut Down ended in `systemctl poweroff` (2026-12-18)
+  - [x] First start from the user's disc: Mac OS ROM file copied from the disc (`macdisc --rom`, byte-identical to the Python extraction), blank 2 GB "Macintosh HD" (`os/session-tools/mkhfs`, own HFS formatter; byte-identical to hfsutils' hformat at 1 MB–2047 MB apart from dates), the disc started in macrt with C held; the firmware now honours C (start from the CD even with a virtio disk present). Checked end to end with a local macrt: the eMac 9.2.2 CD desktop with the blank Macintosh HD mounted, Apple's installer run on it (driven by the oracle's installer script over QMP), Shut Down → the disk recognised as installed and kept, the next session start booted it to Apple's Setup Assistant (2026-12-18)
+  - [ ] Platinum alert when there is neither an installed Mac OS nor a disc ("Insert your Mac OS disc"); larger disks than 2 GB (HFS+ / Drive Setup on virtio)
+  - [ ] Automate Apple's installer inside the session (the Install EncoreOS app over the Bridge), instead of the user running it
   - [ ] Flatpak as an own Buildroot package (not in Buildroot 2026.11); radeonsi + llvmpipe (Mesa with LLVM)
   - [ ] Mac screen at the PC display's own size (firmware and display NDRV modes) instead of 1024x768 scaled
   - [ ] ndrvloader image and display NDRV in the image (classicvirtio universal build artifact into `out/guest` in `buildroot.yml`)
@@ -479,7 +485,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Startup key combinations: Option picker (incl. other OSes via BootNext), Shift/Space passed to Mac OS 9, Cmd-Option-P-R NVRAM reset, Cmd-V verbose, Cmd-Option-O-F "EncoreOS Firmware" console
   - [x] Keys held for Mac OS 9's own startup checks: the host passes them (`-fw_cfg name=opt/encoreos/startup-keys,string=shift`; oracle `ENCOREOS_STARTUP_KEYS`), the firmware puts them in /chosen, the virtio keyboard driver holds them in KeyMap (re-set every 100 ms, because the Event Manager clears KeyMap after the driver starts) until the first host key/button or 15 s. Shift gives an extensions-off boot (2026-12-18)
   - [x] The host side, boot part: keys held at power-on are read by GRUB on BIOS PCs and by `iso/keys` (kernel input devices) on UEFI PCs, and reach the initramfs (checked in QEMU with held keys, 2026-12-18)
-  - [ ] Hand them to macrt (`-fw_cfg opt/encoreos/startup-keys`) once the KMS session starts macrt
+  - [x] Hand them to macrt (`-fw_cfg opt/encoreos/startup-keys`): the session passes the keys the initramfs saw, once per boot (2026-12-18)
+  - [x] C held starts from the CD (firmware `set_bootpath`), as on a real Mac (2026-12-18)
   - [x] Option chooser on UEFI PCs whose firmware hides modifiers from GRUB (OVMF): the initramfs draws the same Platinum chooser itself (`iso/chooser`), keyboard from evdev (2026-12-18)
   - [x] Other systems in the chooser on UEFI PCs: `iso/efiboot` lists the firmware's boot entries (skipping this boot, firmware and network entries) and starts the chosen one by setting BootNext and restarting; checked under OVMF (BootNext set and honoured by the firmware) (2026-12-18)
   - [x] Other systems in the GRUB Startup Disk chooser: Windows found by its boot manager on an EFI system partition (UEFI, chainloaded) or bootmgr on NTFS (BIOS, GRUB ntldr); checked with a test disk under SeaBIOS and OVMF: "Windows" listed on both (2026-12-18)
@@ -660,6 +667,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | OpenBIOS (GPL-2.0) | Firmware of the oracle and of `paravirt` boots without a ROM file; reference for the EncoreOS firmware (device tree layout, VGA/VBE set-up, the compatibility `copyright` property) | Replaced by the EncoreOS firmware for ROM-file boots (2026-12-18); read, not linked | Move 9P boot over, then keep OpenBIOS only for the oracle's mac99 reference |
 | Fira Sans (SIL OFL 1.1) | Text in the boot loader's Startup Disk chooser (`iso/theme/fonts`, unmodified) and the firmware alert (`guest/firmware/font_sys.c`, rasterised by `tools/gen_font.py`) | Stand-in | Replace with EncoreOS's own bitmap system font |
 | Buildroot 2026.11 (GPL-2) | Base system for PCs (`os/buildroot`): toolchain, kernel, firmware, Mesa, SDL2, PipeWire, NetworkManager, BlueZ, QEMU package for macrt | Latest release (2026.11); external tree, no fork | Add Flatpak as our own package; LLVM for radeonsi/llvmpipe; follow each release |
+| hfsutils 3.2.6 (GPL-2) | Test oracle for `mkhfs` (blank HFS volumes) and the host-side install pipeline | Debian package in CI; not shipped in the image | Keep as oracle |
 | MacintoshPi (GPL-2) | Planned boot/launcher approach | Not used yet | Adopt the launcher and boot-service design in M6 |
 | Classix (GPL-3) | Reference only | Can't be linked into `macrt` | none |
 | SDL3, sdl2-compat, sdl12-compat | Planned (M12) | Not used yet | none |

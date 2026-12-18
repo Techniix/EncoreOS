@@ -1,61 +1,147 @@
 #!/bin/sh
-# EncoreOS session: start Mac OS 9 full-screen on the PC's display through
-# KMS (SDL's kmsdrm backend), with the settings saved by the EncoreOS
-# control panel, the Bridge to encored, and the PC's sound and network.
+# EncoreOS session: Mac OS 9 full-screen on the PC's display through KMS
+# (SDL's kmsdrm backend), with the settings saved by the EncoreOS control
+# panel, the Bridge to encored, and the PC's sound and network.
 #
-# Files (on the EncoreOS data partition, mounted at /var/lib/encoreos):
-#   macos.img            the installed Mac OS disk
-#   macos-rom.bin        the user's "Mac OS ROM" file (from their disc)
-# Shipped in the image: /usr/share/encoreos/{ndrvloader,qemu_vga.ndrv}
-# and the firmware in QEMU's data directory.
+# Files in /var/lib/encoreos (the data partition when there is one,
+# otherwise RAM):
+#   macos.img        the installed Mac OS disk ("Macintosh HD")
+#   macos-rom.bin    the "Mac OS ROM" file from the user's own disc
+#   settings.conf    the control panel's settings (written by encored)
+# Shipped in the image: the EncoreOS firmware in QEMU's data directory,
+# /usr/share/encoreos/{ndrvloader,qemu_vga.ndrv} when built with them.
+#
+# Mac OS decides what happens when it stops: Shut Down powers the PC off;
+# Restart starts Mac OS again (macrt runs with -no-reboot, so settings that
+# need a restart, like memory, apply). qmpwatch reads which it was.
+#
+# First start (no macos.img yet): the user's disc from the install media
+# (found by the initramfs, /run/encoreos/macdisc) starts in macrt like the
+# install CD on a real Mac with C held, with a blank "Macintosh HD" beside it; the
+# user installs Mac OS with Apple's installer. When Mac OS restarts or
+# shuts down and the disk holds a Mac OS that can start, it becomes
+# macos.img.
 set -u
-data=/var/lib/encoreos
-share=/usr/share/encoreos
+# overridable for tests on a development machine (os/session-tools/README.md)
+data=${ENCOREOS_DATA:-/var/lib/encoreos}
+share=${ENCOREOS_SHARE:-/usr/share/encoreos}
+qemu=${ENCOREOS_QEMU:-qemu-system-ppc}
+display=${ENCOREOS_DISPLAY:-sdl,show-cursor=off}
+audio=${ENCOREOS_AUDIO:-pipewire}
 disk=$data/macos.img
 rom=$data/macos-rom.bin
+newdisk=$data/macos-new.img
+qmp=/run/encoreos/macrt-qmp.sock
 [ -f /etc/encoreos/session.conf ] && . /etc/encoreos/session.conf
-if [ ! -f "$disk" ] || [ ! -f "$rom" ]; then
-    echo "encoreos: Mac OS is not installed yet ($disk, $rom)" >&2
-    exec /usr/libexec/encoreos/first-start
-fi
-# machine settings saved by the EncoreOS control panel (rule 10)
-mem=$(sed -n 's/^mac-memory-mb=//p' "$data/settings.conf" 2>/dev/null)
-cpu=$(sed -n 's/^mac-processor=//p' "$data/settings.conf" 2>/dev/null)
-half=$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) / 2048 ))
-[ -n "$mem" ] || mem=512
-[ "$mem" -gt "$half" ] && mem=$half
-[ "$mem" -gt 1536 ] && mem=1536
-[ "$cpu" = g3 ] && cpu=750 || cpu=g4
-[ "$mem" -lt 128 ] && mem=128
-# keys held at power-on: the initramfs writes what the boot loader or the
-# kernel saw (iso/init) to /run/encoreos/startup-keys before switching root
-keys=$(cat /run/encoreos/startup-keys 2>/dev/null)
-[ -n "$keys" ] || keys=$(sed -n 's/.*encoreos\.keys=\([^ ]*\).*/\1/p' /proc/cmdline)
-# the Mac screen: 1024x768 for now, scaled by SDL to the PC's display,
-# which keeps the splash's KMS mode (next: the display's own size, M6)
-res=1024x768
-# the Mac OS drivers (ndrvloader image, display NDRV), when the image has them
-machine="paravirt,usb-input=off,macos-rom=$rom"
-[ -f "$share/ndrvloader" ] && machine="$machine,ndrvloader=$share/ndrvloader"
-[ -f "$share/qemu_vga.ndrv" ] && machine="$machine,display-ndrv=$share/qemu_vga.ndrv"
-export SDL_VIDEODRIVER=kmsdrm
+mkdir -p "$data" /run/encoreos
+
+log() { echo "encoreos: $*" >&2; }
+
 # the initramfs's grey Happy Mac splash still holds the display (DRM
-# master): let it go only now, so the screen stays grey until macrt draws
-if [ -f /run/encoreos/splash.pid ]; then
+# master): let it go only right before macrt starts, so the screen stays
+# grey until Mac OS draws
+stop_splash() {
+    [ -f /run/encoreos/splash.pid ] || return 0
     pid=$(cat /run/encoreos/splash.pid)
     kill "$pid" 2>/dev/null
     for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$pid" 2>/dev/null || break; sleep 0.05; done
     rm -f /run/encoreos/splash.pid
-fi
-exec qemu-system-ppc \
-    -M "$machine" \
-    -cpu "$cpu" -m "$mem" -g "${res}x32" \
-    -drive "file=$disk,format=raw,if=none,id=hd0" -device virtio-blk-pci,drive=hd0 \
-    -device virtio-tablet-pci -device virtio-keyboard-pci \
-    -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
-    -device virtio-serial-pci,max_ports=1,disable-legacy=on \
-    -chardev socket,id=bridge,path=/run/encoreos/bridge.sock -device virtconsole,chardev=bridge \
-    -audiodev pipewire,id=snd0 -device virtio-sound-pci,audiodev=snd0 \
-    -rtc base=localtime -name encoreos,debug-threads=on \
-    ${keys:+-fw_cfg name=opt/encoreos/startup-keys,string=$keys} \
-    -display sdl,show-cursor=off -full-screen
+}
+
+# start macrt with the given drives; print how Mac OS left it
+run_macrt() {
+    # machine settings saved by the EncoreOS control panel (rule 10), the
+    # same rules as `encoreos launch` (tools/encoreos/settings.py)
+    mem=$(sed -n 's/^mac-memory-mb=//p' "$data/settings.conf" 2>/dev/null)
+    cpu=$(sed -n 's/^mac-processor=//p' "$data/settings.conf" 2>/dev/null)
+    half=$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) / 2048 ))
+    case "$mem" in ''|*[!0-9]*) mem=512 ;; esac
+    [ "$mem" -gt "$half" ] && mem=$half
+    [ "$mem" -gt 1536 ] && mem=1536
+    [ "$mem" -lt 128 ] && mem=128
+    [ "$cpu" = g3 ] && cpu=750 || cpu=g4
+    # keys held at power-on, only for the first start of this boot
+    keys=""
+    if [ ! -e /run/encoreos/keys-used ]; then
+        keys=$(cat /run/encoreos/startup-keys 2>/dev/null)
+        [ -n "$keys" ] || keys=$(sed -n 's/.*encoreos\.keys=\([^ ]*\).*/\1/p' /proc/cmdline)
+        : > /run/encoreos/keys-used
+    fi
+    # extra keys for this start (first start: C, to start from the disc)
+    [ -n "${hold:-}" ] && keys=${keys:+$keys,}$hold
+    # the Mac screen: 1024x768 for now, scaled by SDL to the PC's display,
+    # which keeps the splash's KMS mode (next: the display's own size)
+    res=1024x768
+    machine="paravirt,usb-input=off,macos-rom=$rom"
+    [ -f "$share/ndrvloader" ] && machine="$machine,ndrvloader=$share/ndrvloader"
+    [ -f "$share/qemu_vga.ndrv" ] && machine="$machine,display-ndrv=$share/qemu_vga.ndrv"
+    # the Bridge: encored listens on its socket (encored.service starts
+    # first); without it Mac OS still starts, just without the Bridge
+    bridge=""
+    for i in $(seq 1 50); do [ -S /run/encoreos/bridge.sock ] && break; sleep 0.1; done
+    if [ -S /run/encoreos/bridge.sock ]; then
+        bridge="-device virtio-serial-pci,max_ports=1,disable-legacy=on
+                -chardev socket,id=bridge,path=/run/encoreos/bridge.sock,reconnect-ms=1000
+                -device virtconsole,chardev=bridge"
+    else
+        log "encored is not running: starting Mac OS without the Bridge"
+    fi
+    rm -f "$qmp"
+    stop_splash
+    SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-kmsdrm} "$qemu" \
+        -M "$machine" -cpu "$cpu" -m "$mem" -g "${res}x32" \
+        "$@" \
+        -device virtio-tablet-pci -device virtio-keyboard-pci \
+        -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+        $bridge \
+        -audiodev "$audio,id=snd0" -device virtio-sound-pci,audiodev=snd0 \
+        -rtc base=localtime -name encoreos,debug-threads=on -no-reboot \
+        -qmp "unix:$qmp,server,wait=off" \
+        ${keys:+-fw_cfg name=opt/encoreos/startup-keys,string=$keys} \
+        -display "$display" -full-screen ${ENCOREOS_EXTRA:-} >&2 &
+    qpid=$!
+    reason=$(qmpwatch "$qmp")
+    wait "$qpid"
+    status=$?
+    [ -n "$reason" ] || reason="exit-$status"
+    echo "$reason"
+}
+
+# first start: the user's Mac OS disc on the install media
+install_from_disc() {
+    if [ ! -f /run/encoreos/macdisc ]; then
+        log "Mac OS is not installed and no Mac OS disc was found on the boot media"
+        # TODO(M6): a Platinum alert ("Insert your Mac OS disc") instead
+        exec sleep infinity
+    fi
+    read -r dev offset rest < /run/encoreos/macdisc
+    log "installing from the disc on $dev (at $offset): $rest"
+    if [ ! -f "$rom" ]; then
+        macdisc --rom "$dev" "$offset" "$rom.part" && mv "$rom.part" "$rom" || {
+            log "could not copy the Mac OS ROM file from the disc"; exec sleep infinity; }
+    fi
+    [ -f "$newdisk" ] || mkhfs -l "Macintosh HD" "$newdisk" 2047 || {
+        log "could not create the Mac OS disk"; exec sleep infinity; }
+    reason=$(hold=c run_macrt \
+        -drive "file=$dev,format=raw,offset=$offset,media=cdrom,readonly=on" \
+        -drive "file=$newdisk,format=raw,if=none,id=hd0" -device virtio-blk-pci,drive=hd0)
+    if macdisc --installed "$newdisk" >/dev/null; then
+        mv "$newdisk" "$disk"
+        log "Mac OS installed"
+    fi
+    echo "$reason"
+}
+
+while :; do
+    if [ -f "$disk" ] && [ -f "$rom" ]; then
+        reason=$(run_macrt -drive "file=$disk,format=raw,if=none,id=hd0" -device virtio-blk-pci,drive=hd0)
+    else
+        reason=$(install_from_disc)
+    fi
+    log "Mac OS stopped: $reason"
+    case "$reason" in
+        guest-shutdown) exec systemctl poweroff ;;
+        guest-reset) ;;                      # Restart: start Mac OS again
+        *) exit 1 ;;                         # crash: systemd restarts the session
+    esac
+done

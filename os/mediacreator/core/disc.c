@@ -241,3 +241,26 @@ void mc_disc_check(mc_read_fn read, void *ctx, mc_disc_info *info)
     }
     info->status = MC_DISC_OK;
 }
+
+long mc_disc_read_rom(mc_read_fn read, void *ctx, mc_write_fn write, void *wctx)
+{
+    uint8_t mdb[512];
+    uint64_t at;
+    if (find_volume(read, ctx, &at) != 0 || read(ctx, at + 1024, mdb, 512)) return -1;
+    volume v = { read, ctx, at, (uint64_t)be16(mdb + 28) * 512, be32(mdb + 20) };
+    if (v.block_size < 512 || v.block_size % 512) return -1;
+    fork cat, rom;
+    extents(&cat, mdb + 150, be32(mdb + 146));
+    uint8_t rec[128];
+    uint32_t blessed = be32(mdb + 92);
+    if (!blessed || catalog_find(&v, &cat, blessed, "Mac OS ROM", rec, sizeof rec) || rec[0] != CAT_FILE)
+        return -1;
+    extents(&rom, rec + 74, be32(rec + 26));
+    /* node_buf is free again once the catalog lookup is done */
+    for (uint32_t off = 0; off < rom.length;) {
+        uint32_t n = rom.length - off < sizeof node_buf ? rom.length - off : (uint32_t)sizeof node_buf;
+        if (fork_read(&v, &rom, off, node_buf, n) || write(wctx, node_buf, n)) return -1;
+        off += n;
+    }
+    return (long)rom.length;
+}

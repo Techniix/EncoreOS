@@ -11,11 +11,20 @@
  *
  *   macdisc     prints "DEVICE OFFSET VOLUME-NAME VERSION" for the first
  *               usable disc found; exit 1 if none
+ *   macdisc --rom FILE OFFSET OUT
+ *               copies the "Mac OS ROM" file of the disc at OFFSET in FILE
+ *               (a device or image) to OUT (first start: macrt boots with
+ *               the ROM from the user's own disc)
+ *   macdisc --installed FILE
+ *               exit 0 if FILE holds a Mac OS that can start (blessed
+ *               System Folder with System and Mac OS ROM, 9.0.4 or later):
+ *               the session's check that the installation finished
  */
 #define _FILE_OFFSET_BITS 64
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -52,8 +61,39 @@ static int check(const char *dev)
     return found;
 }
 
-int main(void)
+static int out_fd;
+
+static int wr(void *ctx, const void *buf, uint32_t len)
 {
+    (void)ctx;
+    return write(out_fd, buf, len) == (ssize_t)len ? 0 : -1;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 5 && !strcmp(argv[1], "--rom")) {
+        struct src s = { open(argv[2], O_RDONLY | O_CLOEXEC), strtoull(argv[3], NULL, 0) };
+        if (s.fd < 0) { perror(argv[2]); return 1; }
+        out_fd = open(argv[4], O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        if (out_fd < 0) { perror(argv[4]); return 1; }
+        long n = mc_disc_read_rom(rd, &s, wr, NULL);
+        if (n < 0 || fsync(out_fd) || close(out_fd)) {
+            fprintf(stderr, "macdisc: could not copy the Mac OS ROM file\n");
+            unlink(argv[4]);
+            return 1;
+        }
+        return 0;
+    }
+    if (argc == 3 && !strcmp(argv[1], "--installed")) {
+        struct src s = { open(argv[2], O_RDONLY | O_CLOEXEC), 0 };
+        if (s.fd < 0) return 1;
+        mc_disc_info info;
+        mc_disc_check(rd, &s, &info);
+        if (info.status != MC_DISC_OK) return 1;
+        printf("%s\t%s\n", info.volume, info.version);
+        return 0;
+    }
+
     DIR *d = opendir("/sys/block");
     struct dirent *e;
     if (!d) return 1;

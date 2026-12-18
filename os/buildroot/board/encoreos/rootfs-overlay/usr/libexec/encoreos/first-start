@@ -1,7 +1,0 @@
-#!/bin/sh
-# First start: Mac OS is not installed yet. Next (M6 checklist): find the
-# user's disc in the install media's disc partition (iso/macdisc), copy
-# the Mac OS ROM file, create macos.img and run the installer session.
-# Until then, keep the grey screen and say so on the serial console.
-echo "encoreos: first start - Mac OS installation is not implemented yet" >&2
-exec sleep infinity

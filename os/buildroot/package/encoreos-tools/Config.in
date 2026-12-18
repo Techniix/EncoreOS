@@ -1,0 +1,8 @@
+config BR2_PACKAGE_ENCOREOS_TOOLS
+	bool "encoreos-tools"
+	help
+	  Small programs the EncoreOS session uses (os/session-tools,
+	  iso/macdisc): mkhfs (blank "Macintosh HD" for the first
+	  start), macdisc (find the user's disc, copy its Mac OS ROM
+	  file, check an installed disk) and qmpwatch (how Mac OS left
+	  macrt: Shut Down or Restart).

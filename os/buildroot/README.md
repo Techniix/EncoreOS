@@ -29,25 +29,37 @@ every option of the defconfig survives Kconfig.
 | Bridge | `encored` (`package/encored`, from `host/encored`) as a systemd service on `/run/encoreos/bridge.sock` |
 | PowerPC payload | `package/encoreos-guest`: `encoreos-fw.elf` into QEMU's data directory; ndrvloader image and display NDRV into `/usr/share/encoreos` when present |
 | Sound, network | PipeWire + WirePlumber, NetworkManager + wpa_supplicant (WPA3), BlueZ |
+| Session tools | `package/encoreos-tools`: mkhfs, macdisc, qmpwatch (`os/session-tools`) |
 | Linux apps | bubblewrap, OSTree (Flatpak itself is not a Buildroot package yet: own package, M9) |
 | Root file system | SquashFS (zstd), mounted by the initramfs from the boot media |
 
 ## The session
 
 `encoreos-session.service` runs `/usr/libexec/encoreos/session` on tty1
-(no login prompt; a serial getty stays for debugging). It reads the
-machine settings saved by the EncoreOS control panel
-(`/var/lib/encoreos/settings.conf`, written by encored: `mac-memory-mb`,
-`mac-processor`), the keys held at power-on
-(`/run/encoreos/startup-keys`, written by the initramfs, or
-`encoreos.keys=` on the kernel command line) and starts macrt
-full-screen through SDL's kmsdrm backend, with the Bridge, PipeWire
-sound and NAT networking. Same machine as `encoreos launch`
-(`tools/encoreos/settings.py`).
+(no login prompt; a serial getty stays for debugging). It starts macrt
+full-screen through SDL's kmsdrm backend with the machine settings saved
+by the EncoreOS control panel (`/var/lib/encoreos/settings.conf`, written
+by encored: `mac-memory-mb`, `mac-processor`; same rules as `encoreos
+launch`), the Bridge (when encored is up), PipeWire sound, NAT, and the
+keys held at power-on (`/run/encoreos/startup-keys` from the initramfs,
+used once per boot). The initramfs's grey splash keeps the screen until
+right before macrt starts.
 
-Without an installed Mac OS (`macos.img` and the user's `macos-rom.bin`)
-it runs `first-start`, which is where the installation from the disc on
-the install media goes next.
+Mac OS decides what happens next (`qmpwatch` reads it from macrt's QMP
+socket; macrt runs with `-no-reboot`):
+
+- **Shut Down** powers the PC off.
+- **Restart** starts Mac OS again, with settings changed meanwhile (for
+  example memory set in the EncoreOS control panel).
+- A crash ends the session; systemd starts it again.
+
+**First start** (no installed Mac OS yet): the session copies the Mac OS
+ROM file from the user's disc on the install media (found by the
+initramfs), makes a blank 2 GB "Macintosh HD" (`mkhfs`) and starts the
+disc in macrt with C held, as on a real Mac. The user installs Mac OS with
+Apple's installer; when Mac OS shuts down or restarts and the disk holds
+a Mac OS that can start, it becomes the installed disk. Tools:
+`os/session-tools`.
 
 Nothing here contains Apple software: the ROM and Mac OS come from the
 user's own disc at first start (`docs/clean-room.md`).

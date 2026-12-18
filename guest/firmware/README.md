@@ -53,6 +53,11 @@ PowerPC cross compiler (`gcc-powerpc-linux-gnu`):
    `/rom/macos`, loads the Trampoline ELF, sets `bootpath` and the
    compatibility `copyright` property, and starts the client.
 
+Startup disk: a virtio 9P share, else the first virtio block disk, else the
+first ATAPI CD; with C among the startup keys (`-fw_cfg
+name=opt/encoreos/startup-keys,string=c`) the CD comes first, as on a
+real Mac (the EncoreOS session's first start).
+
 Result (2026-12-18): Mac OS 9.2.2 starts from a virtio disk to the Finder
 with no OpenBIOS, and from the install CD on IDE (with no virtio disk,
 bootpath names the first ATAPI device found on MacIO's ATA buses); all 7 probe suites match (479/479) on it, run with

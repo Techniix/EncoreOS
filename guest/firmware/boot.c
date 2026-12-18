@@ -217,13 +217,40 @@ static int find_atapi(char *path, int *len)
     return 0;
 }
 
+/* Is the key "name" among the startup keys the host passes
+   (opt/encoreos/startup-keys, comma-separated)? */
+static int startup_key_held(const char *name)
+{
+    uint32_t size = 0;
+    uint16_t key = fwcfg_file("opt/encoreos/startup-keys", &size);
+    if (!key || !size || size > 63) return 0;
+    char keys[64];
+    fwcfg_select(key);
+    fwcfg_read(keys, size);
+    keys[size] = 0;
+    size_t n = 0;
+    while (name[n]) n++;
+    for (const char *k = keys; *k;) {
+        const char *e = k;
+        while (*e && *e != ',') e++;
+        if ((size_t)(e - k) == n && !fw_strncmp(k, name, n)) return 1;
+        k = *e ? e + 1 : e;
+    }
+    return 0;
+}
+
 static void set_bootpath(void)
 {
     struct dt_node *disk = find_virtio(dt_root, 0x1009, 0x1049);   /* 9P */
     if (!disk) disk = find_virtio(dt_root, 0x1001, 0x1042);        /* block */
     char path[300];
     int l;
-    if (disk) {
+    /* C held at startup starts from the CD, as on a real Mac (the
+       EncoreOS session holds it for the first start, when Mac OS is
+       installed from the user's disc onto a blank disk) */
+    if (startup_key_held("c") && find_atapi(path, &l)) {
+        fw_log("boot: C held, starting from the CD\n");
+    } else if (disk) {
         l = dt_path(disk, path, 280);
     } else if (!find_atapi(path, &l)) {
         fw_log("boot: no virtio disk or CD for bootpath\n");

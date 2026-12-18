@@ -41,6 +41,15 @@ typedef struct {
  * as the check got. */
 void mc_disc_check(mc_read_fn read, void *ctx, mc_disc_info *info);
 
+/* write len bytes (the next part of a file being copied out); 0 on success */
+typedef int (*mc_write_fn)(void *ctx, const void *buf, uint32_t len);
+
+/* Copy the data fork of the blessed System Folder's "Mac OS ROM" file out
+ * of an image that mc_disc_check found usable (the EncoreOS session puts
+ * it next to the installed disk at first start). Returns the file's length,
+ * or -1 if it could not be read. */
+long mc_disc_read_rom(mc_read_fn read, void *ctx, mc_write_fn write, void *wctx);
+
 /* Is version a.b.c supported (9.0.4 or later)? */
 int mc_disc_version_ok(int major, int minor, int bugfix);
 
