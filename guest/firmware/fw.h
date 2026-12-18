@@ -107,3 +107,7 @@ void cache_sync(uint32_t addr, uint32_t len);
 /* drivers.c */
 void options_from_nvram(void);
 void drivers_install(struct pci_fn *fns, int nfn, uint32_t loader, uint32_t loader_size);
+
+/* console.c */
+void console_init(uint32_t addr, uint32_t w, uint32_t h, uint32_t d, uint32_t lb);
+void console_alert(const char *title);

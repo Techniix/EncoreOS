@@ -318,7 +318,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Firmware pieces 1–2: reset entry and PCI enumeration/BAR assignment (`guest/firmware`, 2026-12-18; same functions and addresses as OpenBIOS)
   - [x] Firmware piece 3: device tree built from fixed data (generated from the OpenBIOS tree), fw_cfg and the PCI scan; matches the OpenBIOS tree apart from run-time state (2026-12-18)
   - [x] Firmware pieces 4–6: client interface, memory/MMU model with a lazily filled hashed page table, NDRV install (virtio NDRVs taken from the loader image, display NDRV from fw_cfg), VBE display set-up, Mac OS ROM file boot. **Mac OS 9.2.2 boots to the Finder without OpenBIOS; Restart and Shut Down work** (2026-12-18)
-  - [ ] Firmware piece 7: on-screen error console
+  - [x] Firmware piece 7: on-screen error console — a Mac-style alert with the last log lines when Mac OS can't be started or an exception hits before Mac OS takes over (2026-12-18)
   - [x] Run the probe suites on the EncoreOS firmware: 479/479 match, booting the eMac install CD from IDE (2026-12-18; `ENCOREOS_FIRMWARE` + `ENCOREOS_MACOS_ROM` in the oracle)
   - [x] Make the EncoreOS firmware the default for `paravirt` ROM-file boots: the machine uses `encoreos-fw.elf` when `macos-rom=` is set and the file is among its firmware files (`macrt/build.sh` puts it there; CI builds it in `firmware.yml` and `macrt.yml`); `-bios` still picks OpenBIOS (2026-12-18)
   - [ ] Drop OpenBIOS-only workarounds where the EncoreOS firmware is used (`no_cdrom` review, host relaunch on restart no longer needed)
@@ -504,6 +504,8 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | Infinite Mac | Reference for disc-image build pipelines | Not used directly | Borrow its import-disks approach when building install volumes |
 | fsck.hfsplus (hfsprogs) | Independent validation of test HFS+ images | Complete for our use | none |
 | SheepShaver (kanjitalk755) | Design reference | Not used yet | Mine ROM patches, NQD acceleration and host driver designs in M3/M5 |
+| OpenBIOS (GPL-2.0) | Firmware of the oracle and of `paravirt` boots without a ROM file; reference for the EncoreOS firmware (device tree layout, VGA/VBE set-up, the compatibility `copyright` property) | Replaced by the EncoreOS firmware for ROM-file boots (2026-12-18); read, not linked | Move 9P boot over, then keep OpenBIOS only for the oracle's mac99 reference |
+| font8x8 (Daniel Hepper, public domain) | Text in the EncoreOS firmware's error alert (`guest/firmware/font8x8.h`) | Basic Latin only, at 2x | A proportional Mac-like face (Chicago-style, own drawing) when the firmware gets a boot picker |
 | MacintoshPi (GPL-2) | Planned boot/launcher approach | Not used yet | Adopt the launcher and boot-service design in M6 |
 | Classix (GPL-3) | Reference only | Can't be linked into `macrt` | none |
 | SDL3, sdl2-compat, sdl12-compat | Planned (M12) | Not used yet | none |

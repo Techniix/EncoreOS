@@ -107,6 +107,7 @@ static void display_init(struct pci_fn *f, struct dt_node *n)
     dt_prop_u32(n, "depth", d);
     dt_prop_u32(n, "linebytes", lb);
     dt_prop_u32(n, "address", fb);
+    console_init(fb, w, h, d, lb);
     fw_log("display: %dx%dx%d at %x\n", w, h, d, fb);
 }
 

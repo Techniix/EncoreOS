@@ -1,0 +1,4 @@
+font8x8.h: https://github.com/dhepper/font8x8 font8x8_basic.h at
+8e279d2d864e79128e96188a6b9526cfa3fbfef9, Public Domain (Daniel Hepper, after Marcel
+Sondaar's public-domain VGA fonts). Change: the array is "static const
+unsigned char" instead of "char".

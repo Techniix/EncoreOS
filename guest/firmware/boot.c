@@ -91,6 +91,7 @@ void fw_exception(uint32_t vec, uint32_t *frame)
                srr1, frame[56 / 4]);
     }
     fw_log("fw: stopped\n");
+    console_alert("EncoreOS firmware: unexpected exception");
     for (;;) ;
 }
 
@@ -218,6 +219,8 @@ int boot_rom_file(uint32_t addr)
     const char *f = (const char *)addr;
     if (fw_strncmp(f, "<CHRP-BOOT>", 11)) {
         fw_log("boot: no Mac OS ROM file at %x\n", addr);
+        fw_log("Give the machine the Mac OS ROM file\n");
+        fw_log("from your Mac OS 9 disc: macos-rom=PATH\n");
         return -1;
     }
     const char *script = find(f, f + 0x10000, "<BOOT-SCRIPT>");

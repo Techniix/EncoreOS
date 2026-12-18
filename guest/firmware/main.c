@@ -46,6 +46,9 @@ void fw_main(void)
     if (STOP_AFTER_DRIVERS) for (;;) ;
     cif_init();
     if (DUMP_TREE) dt_dump();
-    boot_rom_file(0x04400000);
+    if (boot_rom_file(0x04400000) < 0) {
+        fw_log("Mac OS was not started.\n");
+        console_alert("EncoreOS could not start Mac OS");
+    }
     fw_log("done\n");
 }

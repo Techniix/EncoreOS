@@ -67,10 +67,13 @@ serial port, because Mac OS reuses that RAM. Build options (via
 `-DDUMP_TREE=1` dumps the device tree, `-DSTOP_AFTER_DRIVERS=1` stops
 before booting.
 
+7. **Error console** (`console.c`): when Mac OS cannot be started, or an
+   exception hits before Mac OS takes over, a Mac-style alert on the boot
+   framebuffer shows the title and the last log lines (public-domain 8x8
+   font, `font8x8.h`, drawn at 2x; origin in `UPSTREAM.font8x8`).
+
 ## Next
 
-7. Error console on the screen (a font; messages like "no Mac OS ROM
-   file" visible without a serial log).
 8. Make this firmware the machine's default; then the OpenBIOS-only
    workarounds go (`vga-ndrv?`,
    `no_cdrom` where it was for OpenBIOS, host relaunch on restart).
