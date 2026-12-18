@@ -28,8 +28,8 @@ Sound"), on classicvirtio's transport. MIT licence; our code.
   DriverStart hung the boot), compare with an Apple sdev component's
   flags/registration, and test with an application that opens its own
   sound channel.
-- Restart (Special > Restart) on `paravirt` ends at a black screen; only
-  Shut Down plus a new boot works (separate issue, tracked).
+- (Restart now works: the EncoreOS firmware replaced OpenBIOS for
+  ROM-file boots, 2026-12-18.)
 
 ## Tried (2026-12-18)
 
@@ -47,6 +47,21 @@ Sound"), on classicvirtio's transport. MIT licence; our code.
   Sound Manager's first use but after the Component Manager is up, e.g. a
   notification or a tiny system extension that only calls into the
   driver.
+
+## Thoughts for the next attempt (2026-12-18)
+
+- Timing alone does not explain the startup problem: third-party PCI
+  sound cards registered their 'sdev' from an extension, which loads
+  *after* this driver's first accRun. What differs is more likely how the
+  Sound Manager and the Sound control panel identify the saved device
+  (by component description and flags, perhaps a 'thng' resource) and
+  when they re-read it. Next experiment: register with the capability
+  bits in componentFlags (stereo, 16-bit output, hardware volume) as
+  Apple's documentation for sound output components describes, and log
+  the Sound control panel's calls at startup.
+- With the firmware now ours, a startup-time hook is possible too (e.g.
+  the firmware could name the preferred output device in /chosen), but
+  the Sound Manager still has to be told through its own interfaces.
 
 ## Notes
 

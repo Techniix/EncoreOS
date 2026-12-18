@@ -35,10 +35,14 @@ part of the work.
 
 - **Works:**
   - **EncoreOS firmware** (`guest/firmware`, 2026-12-18): Mac OS 9.2.2
-    boots from a virtio disk to the Finder on `paravirt` with no OpenBIOS;
-    Restart comes back to the Finder and Shut Down powers off; the install
-    CD boots too, and all 7 probe suites match (479/479) on it. Not yet
-    the default; 9P boot still needs OpenBIOS.
+    boots from a virtio disk or the install CD (found on either ATA bus)
+    to the Finder on `paravirt` with no OpenBIOS; Restart comes back to
+    the Finder and Shut Down powers off; all 7 probe suites match
+    (479/479); 1920×1080 with EncoreOS's display driver; an on-screen
+    alert when Mac OS can't start. It is the machine's default for
+    ROM-file boots (macrt builds install it). Startup keys (Shift =
+    extensions off) reach Mac OS through it. Booting from a System
+    Folder on 9P is untested.
   - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`,
     `oracle mkboot`, `oracle run`, `oracle snapshot`, `profile` (`ENCOREOS_QEMU` / `ENCOREOS_MACHINE` pick the emulator and machine, `ENCOREOS_NDRVLOADER` adds the virtio tablet).
   - Reads APM, HFS, HFS+ and wrapped discs, with no root needed.
