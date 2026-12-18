@@ -9,6 +9,8 @@ copy of Apple's Universal Interfaces.
 |---|---|
 | `build.sh SRC OUT` | Compiles the input NDRV and the Open Firmware loader (`ndrvloader`) from a classicvirtio checkout |
 | `compat.h` | Clean-room declarations Multiversal lacks: Driver Services I/O command types and constants, `GetDriverInformation`, CFM locator types, `RegistryEntrySearch`, Mixed Mode procinfo macros, four low-memory setters. Written from Apple's published documentation, not from Apple's header files |
+| `src/keyboard.c` | EncoreOS's keyboard support (MIT, like the driver): Linux key codes → Mac virtual key codes, KeyMap ($174), keyDown/keyUp events with the character from the current 'KCHR' via KeyTranslate, modifier keys, Caps Lock |
+| `patches/` | Small patches applied to the classicvirtio copy before building (hooks `KeyEvent` into `device-input.c`) |
 | `include/` | Minimal `DriverSynchronization.h`, `Multiprocessing.h`, `Debugging.h` |
 
 CI (`.github/workflows/classicvirtio.yml`) builds a pinned classicvirtio
@@ -31,7 +33,11 @@ Checked 2026-12-17 on Mac OS 9.2.2 (eMac CD) under both machines: the
 driver loads and QMP absolute pointer events place the Mac cursor where
 expected (e.g. 28000/24000 of 32767 → about 876,568 on a 1024×768 screen).
 
-The driver handles the pointer (absolute position, two buttons, scroll
-wheel), not the keyboard, so USB keyboard input stays until EncoreOS has
-a virtio keyboard driver. The 9P and block drivers need the File System
+With `-device virtio-keyboard-pci` the same driver now also handles the
+keyboard (EncoreOS's `keyboard.c`). Checked on mac99: with the
+pointer-only build, QMP key events did nothing; with keyboard support,
+typing "t" in the Finder selected the Trash and Command-O opened it. Not
+yet done: auto-repeat, dead keys across events. Mac OS 9 did not finish
+booting with USB switched off (`usb=off`), so the USB controller stays
+for now even when input is all virtio. The 9P and block drivers need the File System
 Manager and Disks interfaces and are not built yet.

@@ -263,7 +263,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] tbxi patch set for the user's ROM
 - [x] Build classicvirtio's virtio-input driver without Apple headers (clean-room `compat.h`, CI artifact); pointer works on mac99 and `paravirt` (2026-12-17)
 - [x] Oracle option `ENCOREOS_NDRVLOADER`: loads `ndrvloader` and adds `virtio-tablet-pci`; all 479 probe cases match on `paravirt` with it (2026-12-17)
-- [ ] virtio keyboard driver (EncoreOS's own; classicvirtio's handles only the pointer), then drop OHCI/USB input from `paravirt`
+- [x] virtio keyboard: EncoreOS `keyboard.c` in the virtio-input driver (key codes → Mac virtual keys, KeyMap, keyDown/keyUp via KCHR/KeyTranslate, modifiers); Finder typing and Command-O verified through the virtio keyboard (2026-12-17)
+- [ ] Keyboard: auto-repeat (KeyLast/KeyTime), dead keys, test text entry with Shift/Option in a probe app
+- [ ] Find why Mac OS 9 doesn't finish booting with `usb=off`, then drop OHCI/USB input from `paravirt` (idle: ~1,100 wake-ups/s)
 - [ ] classicvirtio 9P and block drivers: extend `compat.h` (FSM, Disks, Driver Services memory calls)
 - [ ] Remove Apple devices one at a time from `mac99`, replace with virtio
 - [ ] Framebuffer dump to PNG; trace mode (CFM binds, A-traps, Mixed Mode)
