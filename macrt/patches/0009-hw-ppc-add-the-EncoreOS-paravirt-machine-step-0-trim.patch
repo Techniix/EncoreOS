@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Techniix <Techniix@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 17:30:51 -0500
-Subject: [PATCH 8/8] hw/ppc: add the EncoreOS "paravirt" machine (step 0:
+Subject: [PATCH 9/9] hw/ppc: add the EncoreOS "paravirt" machine (step 0:
  trimmed mac99)
 
 EncoreOS (Techniix). The PowerPC machine macrt runs Mac OS 9 on. Its
@@ -19,15 +19,19 @@ Step 0, relative to mac99 (hw/ppc/mac_newworld.c):
 - Reports ARCH_MAC99 to OpenBIOS, so the device tree and what Mac OS 9
   sees are unchanged.
 - 512 MB default RAM, one CPU.
+- Machine property usb-input (default on): the USB keyboard and mouse on
+  the OHCI controller. Off when the guest uses virtio-input (EncoreOS's
+  driver); the controller itself stays, because Mac OS 9 stops early in
+  boot (Mac OS ROM spinning, grey screen) on a machine without USB.
 
 Kconfig ENCORE_PARAVIRT (default y on PPC) selects the same devices as
 MAC_NEWWORLD. Mac OS 9.2.2 boots; all 467 probe cases match the
 baselines recorded on real QEMU mac99.
 ---
  hw/ppc/Kconfig           |  15 ++
- hw/ppc/encore_paravirt.c | 433 +++++++++++++++++++++++++++++++++++++++
+ hw/ppc/encore_paravirt.c | 468 +++++++++++++++++++++++++++++++++++++++
  hw/ppc/meson.build       |   1 +
- 3 files changed, 449 insertions(+)
+ 3 files changed, 484 insertions(+)
  create mode 100644 hw/ppc/encore_paravirt.c
 
 diff --git a/hw/ppc/Kconfig b/hw/ppc/Kconfig
@@ -55,10 +59,10 @@ index 347dcce..ad14fc8 100644
 +    select FW_CFG_PPC
 diff --git a/hw/ppc/encore_paravirt.c b/hw/ppc/encore_paravirt.c
 new file mode 100644
-index 0000000..239e10e
+index 0000000..ff974ad
 --- /dev/null
 +++ b/hw/ppc/encore_paravirt.c
-@@ -0,0 +1,433 @@
+@@ -0,0 +1,468 @@
 +/*
 + * EncoreOS "paravirt" machine: the PowerPC machine macrt runs Mac OS 9 on.
 + *
@@ -147,6 +151,19 @@ index 0000000..239e10e
 +/* Value OpenBIOS expects in FW_CFG_PPC_VIACONFIG for "pmu" */
 +#define PV_VIA_CONFIG_PMU 1
 +#define PV_DEFAULT_NIC "sungem"
++
++#define TYPE_PARAVIRT_MACHINE MACHINE_TYPE_NAME("paravirt")
++typedef struct ParavirtMachineState {
++    MachineState parent;
++    /*
++     * USB keyboard and mouse on the OHCI controller. Off when the guest
++     * uses virtio-input (EncoreOS's driver) instead; the controller stays,
++     * because Mac OS 9 stops early in boot when the machine has no USB.
++     */
++    bool usb_input;
++} ParavirtMachineState;
++DECLARE_INSTANCE_CHECKER(ParavirtMachineState, PARAVIRT_MACHINE,
++                         TYPE_PARAVIRT_MACHINE)
 +
 +static void fw_cfg_boot_set(void *opaque, const char *boot_device,
 +                            Error **errp)
@@ -358,7 +375,7 @@ index 0000000..239e10e
 +    if (machine->usb) {
 +        pci_create_simple(pci_bus, -1, "pci-ohci");
 +
-+        {
++        if (PARAVIRT_MACHINE(machine)->usb_input) {
 +            USBBus *usb_bus;
 +
 +            usb_bus = USB_BUS(object_resolve_type_unambiguous(TYPE_USB_BUS,
@@ -476,10 +493,32 @@ index 0000000..239e10e
 +    fwc->get_dev_path = paravirt_fw_dev_path;
 +}
 +
++static bool paravirt_get_usb_input(Object *obj, Error **errp)
++{
++    return PARAVIRT_MACHINE(obj)->usb_input;
++}
++
++static void paravirt_set_usb_input(Object *obj, bool value, Error **errp)
++{
++    PARAVIRT_MACHINE(obj)->usb_input = value;
++}
++
++static void paravirt_instance_init(Object *obj)
++{
++    PARAVIRT_MACHINE(obj)->usb_input = true;
++    object_property_add_bool(obj, "usb-input", paravirt_get_usb_input,
++                             paravirt_set_usb_input);
++    object_property_set_description(obj, "usb-input",
++        "Attach a USB keyboard and mouse (default on; turn off when the "
++        "guest uses virtio-input)");
++}
++
 +static const TypeInfo paravirt_machine_info = {
-+    .name          = MACHINE_TYPE_NAME("paravirt"),
++    .name          = TYPE_PARAVIRT_MACHINE,
 +    .parent        = TYPE_MACHINE,
 +    .class_init    = paravirt_machine_class_init,
++    .instance_init = paravirt_instance_init,
++    .instance_size = sizeof(ParavirtMachineState),
 +    .interfaces = (const InterfaceInfo[]) {
 +        { TYPE_FW_PATH_PROVIDER },
 +        { }

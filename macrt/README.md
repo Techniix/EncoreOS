@@ -15,7 +15,8 @@ GPL-3 code may be linked into macrt.
 | `patches/0005-…` | target/ppc: full TLB flush for BAT changes above 16 pages |
 | `patches/0006-…` | accel/tcg: skip the SMC slow path for writes outside a page's code range |
 | `patches/0007-…` | accel/tcg + target/ppc: per-page icbi mode for pages shared by code and data (`ENCOREOS_ICBI_MODE=0` disables) |
-| `patches/0008-…` | hw/ppc: the `paravirt` machine (`hw/ppc/encore_paravirt.c`) |
+| `patches/0008-…` | hw/usb/hcd-ohci: 16-frame batches while nothing is attached (`ENCOREOS_OHCI_IDLE=0` disables) |
+| `patches/0009-…` | hw/ppc: the `paravirt` machine (`hw/ppc/encore_paravirt.c`); `usb-input=off` drops the USB keyboard/mouse for virtio input |
 
 Each patch builds on its own in series order (checked when the series
 was split) and carries a full commit message with the reasoning and
@@ -45,7 +46,11 @@ step is checked with the probe suites:
 
 1. **Step 0 (done):** 32-bit G3/G4 only, PMU with USB input, no direct
    kernel loading, no KVM paths; OpenBIOS still sees a Mac99. Boots
-   9.2.2; all 467 probe cases match the baselines.
+   9.2.2; all probe cases match the baselines.
+   **Step 1 (done):** input through virtio (`usb-input=off`, EncoreOS's
+   virtio-input driver for pointer and keyboard). The OHCI controller
+   stays because Mac OS 9 doesn't boot without one; it idles in 16-frame
+   batches while nothing is attached.
 2. Replace Apple chip models one at a time (Uni-N/KeyLargo, MacIO, PMU,
    sungem, the VGA NDRV) with virtio devices and EncoreOS guest drivers.
 3. Replace OpenBIOS with an EncoreOS loader for the user's ROM (tbxi

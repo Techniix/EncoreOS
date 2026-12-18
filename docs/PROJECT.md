@@ -199,6 +199,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | Native terminal app (Prompter, working name) over a Bridge `pty` service, with libvterm for emulation; Flathub terminals still usable via M9 | Mac-native, scriptable and available before Linux-app windowing; reuse a proven VT emulator |
 | 2026-12-17 | Oracle snapshots: QMP `migrate` to a file plus USB hot-plug, and a Mac-side Launcher app, instead of `savevm` into a qcow2 overlay | The boot image stays a read-only raw CD-ROM; the Results volume can't be in the saved state because the host rewrites it per run |
 | 2026-12-17 | Skip QEMU's SMC slow path for writes outside a page's code byte range (single-threaded TCG only) | CFM interleaves data and code in one page; parity on all 467 probe cases, ~8× on the affected calls. A per-byte bitmap was tried on top: no further gain (the remaining cost is the soft-TLB trap), so not kept |
+| 2026-12-17 | Oracle runs disable QEMU's VGA NDRV (`vga-ndrv?=false`) | Same 1024×768 Open Firmware mode as the reference QEMU, which doesn't ship that NDRV; EncoreOS's own display driver replaces it in M5 |
+| 2026-12-17 | Keep a bare OHCI controller and batch its idle frames, rather than removing USB | Mac OS 9 doesn't boot without a USB controller; batching cuts its idle cost with no device attached |
 | 2026-12-17 | The installer is a Mac OS 9 style app in the live session; Apple's own installer and Setup Assistant do the Mac OS part | Owner's request: setup should feel like installing Mac OS; reuses Apple's real tools |
 | 2026-12-17 | Build classicvirtio with our own clean-room declarations, not Apple's Universal Interfaces | Keeps Apple headers out of CI and the repo; Retro68's import stubs already cover the libraries |
 | 2026-12-17 | macrt keeps the 32-bit target for multicore; no `qemu-system-ppc64`, no 64-bit guest | The MTTCG flag only reflects the binary; the 32-bit `tlbie` path is unsafe for SMP in both binaries, so the fix is needed either way |
@@ -266,8 +268,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Oracle option `ENCOREOS_NDRVLOADER`: loads `ndrvloader` and adds `virtio-tablet-pci`; all 479 probe cases match on `paravirt` with it (2026-12-17)
 - [x] virtio keyboard: EncoreOS `keyboard.c` in the virtio-input driver (key codes → Mac virtual keys, KeyMap, keyDown/keyUp via KCHR/KeyTranslate, modifiers); Finder typing and Command-O verified through the virtio keyboard (2026-12-17)
 - [ ] Keyboard: auto-repeat (KeyLast/KeyTime), dead keys, test text entry with Shift/Option in a probe app
-- [ ] QEMU 10.2.4's mac99/paravirt come up at 640×480 although `-g 1024x768x32` is passed (distro 8.2 honours it); find out why
-- [ ] Find why Mac OS 9 doesn't finish booting with `usb=off`, then drop OHCI/USB input from `paravirt` (idle: ~1,100 wake-ups/s)
+- [x] 640×480 on QEMU 10.2.4: QEMU's own `qemu_vga.ndrv` (found by our builds, not shipped by the distro) makes Mac OS 9 start in its default mode. The oracle now passes `-prom-env vga-ndrv?=false`, so every run keeps the 1024×768 Open Firmware mode like the reference (2026-12-17)
+- [x] USB: Mac OS 9 needs a USB controller to boot (with none, the Mac OS ROM spins at a grey screen even with virtio input); a bare OHCI is enough. `paravirt,usb-input=off` drops the USB keyboard/mouse; macrt 0008 batches OHCI frames 16 at a time while nothing is attached: idle 10.7% → 8.5% of a core, main loop 3.7% → 1.3% (2026-12-17)
+- [ ] Idle: remaining wake-ups (main loop ~600/s, vCPU ~500/s with batching on): find their sources
 - [ ] classicvirtio 9P and block drivers: extend `compat.h` (FSM, Disks, Driver Services memory calls)
 - [ ] Remove Apple devices one at a time from `mac99`, replace with virtio
 - [ ] Framebuffer dump to PNG; trace mode (CFM binds, A-traps, Mixed Mode)

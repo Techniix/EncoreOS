@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Techniix <Techniix@users.noreply.github.com>
 Date: Thu, 17 Dec 2026 17:29:36 -0500
-Subject: [PATCH 5/8] target/ppc: flush the whole TLB for BAT changes above 16
+Subject: [PATCH 5/9] target/ppc: flush the whole TLB for BAT changes above 16
  pages
 
 EncoreOS (Techniix). Changing a BAT flushes the old and new block page

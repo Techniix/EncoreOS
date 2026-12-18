@@ -87,6 +87,11 @@ def qemu_args(boot_image: Path, results_image: Path | None, qmp_path: Path,
         "-g", "1024x768x32",
         "-drive", f"file={boot_image},format=raw,media=cdrom,readonly=on",
         "-boot", "d",
+        # QEMU's own VGA NDRV (qemu_vga.ndrv) makes Mac OS 9 start at
+        # 640x480; the distro QEMU used as the reference doesn't ship it.
+        # Off, Mac OS keeps the Open Firmware mode set by -g, as on the
+        # reference. EncoreOS's own display driver replaces it in M5.
+        "-prom-env", "vga-ndrv?=false",
     ]
     if results_image is not None:
         args += ["-drive", f"id=results,if=none,file={results_image},format=raw",
