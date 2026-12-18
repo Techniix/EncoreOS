@@ -23,15 +23,22 @@ Step 0, relative to mac99 (hw/ppc/mac_newworld.c):
   the OHCI controller. Off when the guest uses virtio-input (EncoreOS's
   driver); the controller itself stays, because Mac OS 9 stops early in
   boot (Mac OS ROM spinning, grey screen) on a machine without USB.
+- Machine properties macos-rom and ndrvloader: when both are set, the
+  machine loads EncoreOS's virtio driver loader at 0x4000000 and the
+  user's "Mac OS ROM" file at 0x4400000, and adds the Open Firmware
+  boot-command "init-program go" unless one was given. The loader
+  installs the virtio drivers and chain-boots the ROM from the virtio
+  disk (or 9P share). Mac OS 9.2.2 installed on a virtio disk boots to
+  the Finder this way with no CD and no IDE.
 
 Kconfig ENCORE_PARAVIRT (default y on PPC) selects the same devices as
 MAC_NEWWORLD. Mac OS 9.2.2 boots; all 467 probe cases match the
 baselines recorded on real QEMU mac99.
 ---
  hw/ppc/Kconfig           |  15 ++
- hw/ppc/encore_paravirt.c | 468 +++++++++++++++++++++++++++++++++++++++
+ hw/ppc/encore_paravirt.c | 543 +++++++++++++++++++++++++++++++++++++++
  hw/ppc/meson.build       |   1 +
- 3 files changed, 484 insertions(+)
+ 3 files changed, 559 insertions(+)
  create mode 100644 hw/ppc/encore_paravirt.c
 
 diff --git a/hw/ppc/Kconfig b/hw/ppc/Kconfig
@@ -59,10 +66,10 @@ index 347dcce..ad14fc8 100644
 +    select FW_CFG_PPC
 diff --git a/hw/ppc/encore_paravirt.c b/hw/ppc/encore_paravirt.c
 new file mode 100644
-index 0000000..ff974ad
+index 0000000..f935a5b
 --- /dev/null
 +++ b/hw/ppc/encore_paravirt.c
-@@ -0,0 +1,468 @@
+@@ -0,0 +1,543 @@
 +/*
 + * EncoreOS "paravirt" machine: the PowerPC machine macrt runs Mac OS 9 on.
 + *
@@ -161,7 +168,22 @@ index 0000000..ff974ad
 +     * because Mac OS 9 stops early in boot when the machine has no USB.
 +     */
 +    bool usb_input;
++    /*
++     * Booting Mac OS without a CD: the user's "Mac OS ROM" file and the
++     * EncoreOS driver loader (guest/classicvirtio's ndrvloader). When both
++     * are set the machine places them in RAM and has Open Firmware run the
++     * loader, which installs the virtio drivers and chain-boots the ROM
++     * from the virtio disk or 9P share. Replaces two -device loader
++     * options and a -prom-env; the first step toward booting the ROM
++     * without OpenBIOS.
++     */
++    char *macos_rom;
++    char *ndrvloader;
 +} ParavirtMachineState;
++
++#define PV_LOADER_ADDR  0x4000000
++#define PV_ROMFILE_ADDR 0x4400000
++#define PV_ROMFILE_MAX  0x400000
 +DECLARE_INSTANCE_CHECKER(ParavirtMachineState, PARAVIRT_MACHINE,
 +                         TYPE_PARAVIRT_MACHINE)
 +
@@ -400,6 +422,36 @@ index 0000000..ff974ad
 +    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
 +    sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, nvram_addr);
 +    nvr = MACIO_NVRAM(dev);
++    {
++        ParavirtMachineState *pv = PARAVIRT_MACHINE(machine);
++
++        if (pv->macos_rom && pv->ndrvloader) {
++            if (load_image_targphys(pv->ndrvloader, PV_LOADER_ADDR,
++                                    PV_ROMFILE_ADDR - PV_LOADER_ADDR,
++                                    &error_fatal) < 0) {
++                error_report("paravirt: could not load '%s'", pv->ndrvloader);
++                exit(1);
++            }
++            if (load_image_targphys(pv->macos_rom, PV_ROMFILE_ADDR,
++                                    PV_ROMFILE_MAX, &error_fatal) < 0) {
++                error_report("paravirt: could not load '%s'", pv->macos_rom);
++                exit(1);
++            }
++            /* run the loader unless the user set a boot-command */
++            bool have_bc = false;
++            for (i = 0; i < nb_prom_envs; i++) {
++                if (g_str_has_prefix(prom_envs[i], "boot-command=")) {
++                    have_bc = true;
++                }
++            }
++            if (!have_bc && nb_prom_envs < MAX_PROM_ENVS) {
++                prom_envs[nb_prom_envs++] = "boot-command=init-program go";
++            }
++        } else if (pv->macos_rom || pv->ndrvloader) {
++            error_report("paravirt: macos-rom and ndrvloader go together");
++            exit(1);
++        }
++    }
 +    pmac_format_nvram_partition(nvr, MACIO_NVRAM_SIZE);
 +    /* No PCI init: the BIOS will do it */
 +
@@ -503,8 +555,38 @@ index 0000000..ff974ad
 +    PARAVIRT_MACHINE(obj)->usb_input = value;
 +}
 +
++static char *paravirt_get_rom(Object *obj, Error **errp)
++{
++    return g_strdup(PARAVIRT_MACHINE(obj)->macos_rom);
++}
++
++static void paravirt_set_rom(Object *obj, const char *value, Error **errp)
++{
++    g_free(PARAVIRT_MACHINE(obj)->macos_rom);
++    PARAVIRT_MACHINE(obj)->macos_rom = g_strdup(value);
++}
++
++static char *paravirt_get_loader(Object *obj, Error **errp)
++{
++    return g_strdup(PARAVIRT_MACHINE(obj)->ndrvloader);
++}
++
++static void paravirt_set_loader(Object *obj, const char *value, Error **errp)
++{
++    g_free(PARAVIRT_MACHINE(obj)->ndrvloader);
++    PARAVIRT_MACHINE(obj)->ndrvloader = g_strdup(value);
++}
++
 +static void paravirt_instance_init(Object *obj)
 +{
++    object_property_add_str(obj, "macos-rom", paravirt_get_rom,
++                            paravirt_set_rom);
++    object_property_set_description(obj, "macos-rom",
++        "The user's 'Mac OS ROM' file, to boot without a CD");
++    object_property_add_str(obj, "ndrvloader", paravirt_get_loader,
++                            paravirt_set_loader);
++    object_property_set_description(obj, "ndrvloader",
++        "EncoreOS virtio driver loader (ndrvloader)");
 +    PARAVIRT_MACHINE(obj)->usb_input = true;
 +    object_property_add_bool(obj, "usb-input", paravirt_get_usb_input,
 +                             paravirt_set_usb_input);

@@ -276,6 +276,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Idle: remaining wake-ups (main loop ~600/s, vCPU ~500/s with batching on). Guest exception rates at the idle desktop (QEMU `log int`, 10 s, paravirt with virtio input): ~6,600 program exceptions/s, all `tw`/`twi` traps at two adjacent addresses in the Mac OS ROM's 0x6806xxxx code; ~950 `sc`/s; ~320 FPU-unavailable/s (lazy FP switching); ~270 decrementer/s; ~7 external/s. Identical with OHCI batching on or off. Each trap is a TB exit and exception round trip, so a cheaper trap/`rfi` path (or keeping those TBs in the jump cache across the BAT toggles) is the next idle lever
 - [x] classicvirtio 9P driver built with Universal Interfaces (MPW 3.5 GM, owner-supplied, kept out of the repo): "Host Files" volume from a host folder, readable and writable from the Finder on mac99 and `paravirt`; oracle option `ENCOREOS_SHARE`; macrt builds with VirtFS (2026-12-17)
 - [x] virtio-blk driver read-write: EncoreOS patches add writes, reliable mounting (accRun re-posting) and one driver instance per device; Finder writes verified on the host image (2026-12-17)
+- [x] `paravirt` machine options `macos-rom` / `ndrvloader` replace the loader devices and boot-command (2026-12-17)
+- [ ] Trace the Open Firmware client-interface services and device-tree properties the Mac OS ROM trampoline uses (names/counts only), then a minimal EncoreOS firmware (`docs/design/paravirt-machine.md`)
+- [ ] virtio-net Open Transport (DLPI) driver to replace sungem
 - [x] Boot Mac OS 9.2.2 from a virtio disk with no CD and no IDE: Mac OS ROM placed in memory by QEMU, chain-booted by the loader (patch 0003); reaches the Finder (2026-12-17)
 - [ ] Remove Apple devices one at a time from `mac99`, replace with virtio
 - [ ] Framebuffer dump to PNG; trace mode (CFM binds, A-traps, Mixed Mode)
@@ -304,7 +307,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 
 ### M6 Bare-metal ISO generator
 - [ ] Buildroot defconfig (kernel drivers, Mesa, libinput, PipeWire, NetworkManager, BlueZ, Flatpak)
-- [ ] UEFI + BIOS boot; KMS session starting `macrt` (MacintoshPi launcher approach)
+- [ ] PC boot loader supports both legacy BIOS (MBR) and UEFI, on USB sticks and internal disks (owner requirement 2026-12-17); KMS session starting `macrt` (MacintoshPi launcher approach)
 - [ ] Live mode and install mode; Startup Disk ↔ boot loader default
 - [ ] Install EncoreOS: Mac OS 9 style installer app in the live session (Welcome, Destination with safe partitioning via the Bridge, License, Install, Customize), Apple's own installer automated in the background, Apple's Setup Assistant on first boot (`docs/design/boot-experience.md`)
 - [ ] Real-Mac startup (`docs/design/boot-experience.md`): hidden boot loader, silent kernel, grey + Happy Mac splash from the user's disc, flicker-free hand-off to `macrt`
