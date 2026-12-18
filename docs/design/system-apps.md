@@ -173,8 +173,10 @@ pixels inside.
 6. **Integration:** the clipboard is bridged (Scrap Manager ↔ Wayland data
    device; TEXT, PICT ↔ PNG, styled text ↔ HTML). File-chooser portals
    (`xdg-desktop-portal`) open OS 9's Navigation Services dialogs, so
-   Linux apps use the Mac Open and Save dialogs. Drag and drop comes later.
-7. **Stretch:** apps that export menus over DBusMenu (most Qt and KDE apps,
+   Linux apps use the Mac Open and Save dialogs. Drag and drop between
+   the Finder, Mac apps and Linux apps is required (rule 9,
+   `seamless-linux-apps.md`).
+7. **Menus (required, rule 9):** apps that export menus over DBusMenu (most Qt and KDE apps,
    and GTK apps through appmenu modules) get their menus in the Mac menu
    bar.
 

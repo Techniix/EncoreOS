@@ -35,6 +35,12 @@ part of the work.
    GRUB or PC-firmware screen is shown on a normal start; anything that
    must appear is drawn in Platinum style. Artwork and fonts are
    EncoreOS's own (or freely licensed), never copied from Apple.
+9. **Linux apps behave exactly like Mac OS 9 apps** (owner rule,
+   2026-12-18): launching, windows, menus, keyboard, files, Open and
+   Save, drag and drop, clipboard, printing, quitting and crashes all
+   work the Mac way, seamlessly and fluidly, with one set of files for
+   both. Every place where a user could tell is listed in
+   `docs/design/seamless-linux-apps.md`; gaps there are bugs.
 
 ## Current state
 
@@ -268,6 +274,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | `paravirt` defaults to the EncoreOS firmware for ROM-file boots, OpenBIOS otherwise | It passes the probes (479/479), boots the installed disk and the install CD, and fixes Restart; OpenBIOS stays for 9P boot and as a fallback until those move over |
 | 2026-12-18 | PC boot loader prototype uses GRUB 2 | systemd-boot and rEFInd (the earlier candidates) are UEFI-only, and the owner needs BIOS/MBR too; GRUB writes both paths into one image from distribution packages. Limine is the other candidate, to compare once its download may be run |
 | 2026-12-18 | GRUB 2 stays the release boot loader after trying Limine 11.4.1 | Both booted all four ways and were equally silent; Limine was ~2 s faster on BIOS and smaller, but GRUB sees Option and Shift on BIOS PCs itself, draws the Platinum Startup Disk chooser, and chainloads other systems (Windows) on BIOS PCs. Revisit if the Linux-side chooser takes over all of that |
+| 2026-12-18 | Media Creator: one portable C core; SDL2 with our own Platinum drawing on Windows, Mac OS X and Linux; the real Toolbox on Mac OS 9 | Owner wants a Mac OS 9 window on all four systems; native widgets would look like each host, SDL2's Mac OS 9 port is a CodeWarrior rough draft, and Carbon draws Aqua on Mac OS X |
+| 2026-12-18 | Install media carries the user's disc image unchanged plus a CI-built EncoreOS base; Mac OS is installed on the PC's first start | Keeps the creator small enough for Mac OS 9 and keeps all Apple data on the user's own media |
+| 2026-12-18 | Rule 9: Linux apps behave exactly like Mac OS 9 apps; drag and drop and menu-bar menus are required, not later/stretch | Owner requirement: seamless, fluid, files and interoperation as if native |
 | 2026-12-18 | Linux app icons are converted automatically and the originals are never shown; one switch turns it off (owner) | Owner request: everything should look like Mac OS 9; the switch is for users who prefer the apps' own icons |
 
 ## Milestones and checklist
@@ -403,6 +412,13 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Secure Boot via signed shim; test on real PCs
   - [x] Decide GRUB vs Limine for the release: compared with Limine 11.4.1 (`iso/limine/build-limine-proto.sh`, same kernel and initramfs): both boot CD and USB under BIOS and UEFI, both silent to the grey Happy Mac splash; Limine reaches the splash ~2 s sooner under SeaBIOS and makes a smaller image (22 vs 33 MB), but cannot see held keys or draw the Platinum chooser, and has no ready path to start Windows on BIOS PCs from our chooser. GRUB stays (2026-12-18)
 - [ ] Live mode and install mode; Startup Disk ↔ boot loader default
+- [ ] EncoreOS Media Creator (`docs/design/media-creator.md`, owner requirement 2026-12-18): a Mac OS 9 style app like the installer that makes EncoreOS install media from the user's own disc; runs on Windows, Mac OS X, Mac OS 9 and Linux
+  - [x] Design: shared portable C core (panes and texts, disc check, stick layout with FatFs), SDL2 + Platinum renderer on Windows/Mac OS X/Linux, Toolbox + Appearance on Mac OS 9 (2026-12-18)
+  - [ ] Shared core: panes and texts, disc check, image-file output
+  - [ ] Platinum renderer + SDL2 front end (Linux, Windows via mingw in CI)
+  - [ ] Mac OS 9 front end (Retro68)
+  - [ ] USB writing per platform (udisks2, DiskArbitration/authopen, Windows physical drives); Mac OS X build in CI
+  - [ ] Base download with checksum; first-start install from the copied disc image
 - [ ] Install EncoreOS: Mac OS 9 style installer app in the live session (Welcome, Destination with safe partitioning via the Bridge, License, Install, Customize), Apple's own installer automated in the background, Apple's Setup Assistant on first boot (`docs/design/boot-experience.md`)
   - [x] The app's interface (`os/installer`, Retro68, Appearance Manager): Welcome, Important Information, Select Destination (disk list with icons; other OSes dimmed and protected), License with the Agree/Disagree alert, Install with a progress bar, Installation Complete with Restart; keyboard: Return, Esc/Cmd-., arrows. Runs on Mac OS 9.2.2 (checked pane by pane); destination list and install are a marked demonstration until the Bridge exists (2026-12-18)
   - [x] Install Software pane with Customize... (component checkboxes, as in Apple's installers) (2026-12-18; checked on 9.2.2, including ticking components)
@@ -444,10 +460,20 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Embedded Wayland compositor in `macrt` (+ Xwayland)
 - [ ] Proxy windows: Apple WDEF frames, visRgn clipping, focus, input
 - [ ] Stub applications in `Applications (Linux)`; Application menu presence
-- [ ] Clipboard bridge; file-chooser portal → Navigation Services
+- [ ] Clipboard bridge (text, styled text, pictures, file references, both ways); file-chooser portal → Navigation Services
+- [ ] Seamless Linux apps (rule 9, `docs/design/seamless-linux-apps.md`, owner requirement 2026-12-18):
+  - [ ] One set of files: the user's Mac volume is the Linux apps' home; live Finder updates; lossless name translation; no `._`/escaped names shown
+  - [ ] Kinds and opening: MIME ↔ type/creator, one shared "open with" binding for Mac and Linux documents
+  - [ ] Drag and drop between the Finder, Mac apps and Linux apps (files, text, pictures)
+  - [ ] Menus in the Mac menu bar (DBusMenu; generated File/Edit menus otherwise) — required, no longer a stretch goal
+  - [ ] Keyboard: Command as the app's Ctrl for shortcuts, Option as Alt, Mac layout and dead keys in Linux apps
+  - [ ] Process Manager presence: Application menu, Command-Tab, About This Computer, Force Quit; "unexpectedly quit" alert on crash
+  - [ ] Required Apple events (open app, open documents, print, quit); Shut Down asks Linux apps to quit
+  - [ ] One Trash, one set of mounted volumes (eject for both), one set of printers and fonts
+  - [ ] Notifications as Mac alerts/notices; Linux sound follows the Sound control panel
+  - [ ] Fluidity budgets measured on the release PCs (window 0.3 s, drag at refresh rate, clipboard < 100 ms)
 - [ ] Repertoire (Flathub browse, install, update, remove, permissions)
 - [ ] Platinum GTK and Qt themes
-- [ ] Stretch: DBusMenu → Mac menu bar
 - [ ] Classic icon families for Linux apps: curated overrides (licence-checked), else automatic conversion of the app's own icon at install (32/16/48, system palette, masks, shadow; logo unchanged), else EncoreOS generic icons
   - [x] The converter: `encoreos icon convert ICON OUT.icns [--preview P.png]` (`tools/encoreos/icons`) — PNG/ICO/SVG to an 'icns' family with 48/32/16 32-bit + 8-bit masks, 8-bit icl8/ics8 in the computed Mac OS default palette (ordered dither), ICN#/ics#, classic drop shadow outside the artwork; checked on the QEMU, LibreOffice Writer and gVim icons (2026-12-18)
   - [x] Finding the app's own icon and caching the result: `encoreos icon app APP OUT.icns [--cache DIR]` (`tools/encoreos/icons/lookup.py`) — desktop ID or .desktop file → Icon= → hicolor (scalable SVG, else largest PNG) or pixmaps across XDG and Flatpak export dirs; cache keyed by the icon's hash and converter version; anything missing or unreadable gives the generic application icon, never the original. Checked on LibreOffice Writer (SVG) (2026-12-18)
