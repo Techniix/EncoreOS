@@ -21,13 +21,7 @@ kernel=${2:-/boot/vmlinuz}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# initramfs: busybox + our init
-mkdir -p "$work/initrd/bin" "$work/initrd/proc" "$work/initrd/sys" "$work/initrd/dev"
-cp "$(command -v busybox)" "$work/initrd/bin/busybox"
-for c in sh mount echo cat poweroff sleep uname; do ln -s busybox "$work/initrd/bin/$c"; done
-cp "$here/init" "$work/initrd/init"
-chmod +x "$work/initrd/init"
-(cd "$work/initrd" && find . | cpio -o -H newc --quiet | gzip -9) > "$work/initrd.gz"
+"$here/mkinitrd-proto.sh" "$work/initrd.gz"
 
 mkdir -p "$work/root/boot/grub"
 cp "$kernel" "$work/root/boot/vmlinuz"

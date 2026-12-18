@@ -19,10 +19,14 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends grub-pc-bin \
             grub-efi-amd64-bin grub-common xorriso mtools cpio busybox-static \
-            qemu-system-x86 ovmf >/dev/null
+            qemu-system-x86 ovmf gdisk dosfstools grub2-common >/dev/null
       - name: Build
         run: |
           sudo cp /boot/vmlinuz-$(uname -r) vmlinuz && sudo chmod a+r vmlinuz
           iso/build-proto.sh encoreos-proto.iso ./vmlinuz
       - name: Boot from CD and USB, BIOS and UEFI
         run: iso/test-proto.sh encoreos-proto.iso
+      - name: Internal-disk layout (GPT, BIOS boot partition + ESP)
+        run: sudo iso/install-disk-proto.sh disk.img 512 ./vmlinuz && sudo chmod a+r disk.img
+      - name: Boot the disk, BIOS and UEFI
+        run: iso/test-proto.sh --disk disk.img

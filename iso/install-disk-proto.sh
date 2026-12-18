@@ -1,0 +1,48 @@
+#!/bin/sh
+# EncoreOS internal-disk install prototype (M6): lay out a disk *image*
+# so it boots on PCs with legacy BIOS and with UEFI.
+#
+#   iso/install-disk-proto.sh DISK.img SIZE_MB [KERNEL]
+#
+# Layout (GPT, with the protective MBR that BIOS boot code sits in):
+#   1  1 MiB   BIOS boot partition (EF02): GRUB's core image for BIOS
+#   2  256 MiB EFI system partition (EF00, FAT32): GRUB for UEFI at the
+#              removable path EFI/BOOT/BOOTX64.EFI, plus kernel, initramfs
+#              and grub.cfg (shared by both paths)
+#   3  rest    EncoreOS system (empty here; Buildroot's root later)
+# Works on image files only, through a loop device, so it can never touch
+# a real disk; the real installer (M6, Mac OS 9 style) will reuse the
+# layout with the user's confirmation.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+img=$1; size=$2; kernel=${3:-/boot/vmlinuz}
+case "$img" in /dev/*) echo "image files only" >&2; exit 1 ;; esac
+for t in sgdisk grub-install mkfs.vfat losetup cpio busybox; do
+    command -v "$t" >/dev/null || { echo "missing: $t" >&2; exit 1; }
+done
+rm -f "$img"
+truncate -s "${size}M" "$img"
+sgdisk -n 1:2048:+1M -t 1:EF02 -c 1:"BIOS boot" \
+          -n 2:0:+256M -t 2:EF00 -c 2:"EFI system" \
+          -n 3:0:0 -t 3:8300 -c 3:"EncoreOS" "$img" >/dev/null
+# whole disk, and the ESP on its own loop device by offset (containers
+# and build hosts often have no udev to create partition nodes)
+first=$(sgdisk -i 2 "$img" | sed -n 's/^First sector: \([0-9]*\).*/\1/p')
+last=$(sgdisk -i 2 "$img" | sed -n 's/^Last sector: \([0-9]*\).*/\1/p')
+[ -n "$first" ] && [ -n "$last" ] || { echo "partitioning failed" >&2; exit 1; }
+dev=$(losetup -f --show "$img")
+esp=$(losetup -f --show -o $((first * 512)) --sizelimit $(((last - first + 1) * 512)) "$img")
+mnt=$(mktemp -d)
+cleanup() { umount "$mnt" 2>/dev/null || true; losetup -d "$esp"; losetup -d "$dev"; rmdir "$mnt"; }
+trap cleanup EXIT
+mkfs.vfat -F 32 -n ENCOREOS "$esp" >/dev/null
+mount "$esp" "$mnt"
+mkdir -p "$mnt/boot/grub"
+cp "$kernel" "$mnt/boot/vmlinuz"
+"$here/mkinitrd-proto.sh" "$mnt/boot/initrd.gz"
+cp "$here/grub.cfg" "$mnt/boot/grub/grub.cfg"
+grub-install --target=i386-pc --boot-directory="$mnt/boot" "$dev" 2>/dev/null
+grub-install --target=x86_64-efi --efi-directory="$mnt" --boot-directory="$mnt/boot" \
+    --removable --no-nvram 2>/dev/null
+sync
+echo "made $img (BIOS + UEFI)"
