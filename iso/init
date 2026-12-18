@@ -14,9 +14,27 @@ for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /dev/dri/card0 ] && break; sleep 0.2; don
 # it on a BIOS PC handed the screen to vgacon and left it black)
 /bin/splash 2>/dev/ttyS0 &
 splash_pid=$!
-# the startup chime, as soon as the sound driver is up (chime/chime.c;
-# encoreos.chime=0 silences it, encoreos.chime=N sets the volume)
+# Settings from the EncoreOS control panel that matter before Mac OS
+# starts (startup-sound, always-show-chooser): read from settings.conf on
+# the ENCOREOS-DATA partition of an installed system, if it is already
+# visible (internal disks are; no waiting here, the chime must be quick).
+# The ext4 label is read straight from the superblock (offset 1024+120).
+setting() { sed -n "s/^$1=//p" /settings.conf 2>/dev/null | tail -n 1; }
+for d in /dev/nvme[0-9]n[0-9]p[0-9] /dev/sd[a-z][0-9] /dev/vd[a-z][0-9]; do
+    [ -b "$d" ] || continue
+    [ "$(dd if="$d" bs=1 skip=1144 count=13 2>/dev/null)" = ENCOREOS-DATA ] || continue
+    mkdir -p /data
+    if mount -t ext4 -o ro,noload "$d" /data 2>/dev/null; then
+        cp /data/settings.conf /settings.conf 2>/dev/null
+        umount /data
+    fi
+    break
+done
+# the startup chime, as soon as the sound driver is up (chime/chime.c).
+# Off when the control panel's "Play the startup sound" is off;
+# encoreos.chime=N on the command line sets the volume (0 = off).
 chime_vol=60
+[ "$(setting startup-sound)" = 0 ] && chime_vol=0
 for a in $(cat /proc/cmdline); do
     case "$a" in encoreos.chime=*) chime_vol=${a#encoreos.chime=} ;; esac
 done
@@ -39,7 +57,10 @@ done
 [ -n "$disc" ] && echo "EncoreOS Mac OS disc: $disc" > /dev/ttyS0
 # Option held but the boot loader could not show the chooser (UEFI PCs
 # that hide modifiers from it): show it from here
-case ",$keys," in *,option,*)
+# "Show the Startup Disk chooser at every start" acts as Option held
+show_chooser=""
+[ "$(setting always-show-chooser)" = 1 ] && show_chooser=1
+case ",$keys,${show_chooser:+option,}" in *,option,*)
     if [ -z "$ENCOREOS_CHOSEN" ]; then
         kill $splash_pid 2>/dev/null; wait $splash_pid 2>/dev/null
         # the PC's other systems, from the UEFI boot entries

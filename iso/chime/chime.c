@@ -147,9 +147,9 @@ int main(int argc, char **argv)
     if (volume <= 0) return 0;
     if (volume > 100) volume = 100;
     synthesize(volume / 100.0);
-    /* the sound driver may still be probing the codec: look for a while */
+    /* the sound driver may still be probing the codec: look for up to 5 s */
     int played = 0;
-    for (int tries = 0; tries < 20 && !played; tries++) {
+    for (int tries = 0; tries < 50 && !played; tries++) {
         for (unsigned card = 0; card < 8; card++) {
             char path[64];
             snprintf(path, sizeof path, "/dev/snd/pcmC%uD0p", card);
@@ -159,6 +159,14 @@ int main(int argc, char **argv)
         if (!played) usleep(100000);
     }
     if (played) fprintf(stderr, "chime: played\n");
-    else fprintf(stderr, "chime: no sound card could play it\n");
+    else {
+        fprintf(stderr, "chime: no sound card could play it; /dev/snd:");
+        for (unsigned card = 0; card < 8; card++) {
+            char path[64];
+            snprintf(path, sizeof path, "/dev/snd/controlC%u", card);
+            if (!access(path, F_OK)) fprintf(stderr, " card%u", card);
+        }
+        fprintf(stderr, "\n");
+    }
     return played ? 0 : 1;
 }
