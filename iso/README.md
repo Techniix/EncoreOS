@@ -12,6 +12,13 @@ both (`.github/workflows/iso.yml`).
   instant (`timeout 0`, no menu). Holding **Option (Alt)** while it
   starts shows the menu, the PC counterpart of the Mac startup picker
   (`keystatus` works on BIOS and on most UEFI firmware).
+- **Keys at power-on:** Option (Alt) shows the chooser; Shift is passed
+  to Linux as `encoreos.keys=shift` (the init reports it), on its way to
+  Mac OS 9 through macrt, the firmware and the keyboard driver (an
+  extensions-off start). Both use GRUB's `keystatus`. **Not verified
+  yet:** in QEMU, keys injected over QMP never show up in the BIOS
+  keyboard flags GRUB reads (keystatus itself is supported), so this
+  needs a test on a real PC or another way to simulate a held key.
 - **Look:** the menu is a Mac OS 9 Platinum "Startup Disk" window (rule 8
   in PROJECT.md): `theme/make-theme.py` draws the desktop colour, the
   window with its pinstriped title bar, the list frame, the lavender

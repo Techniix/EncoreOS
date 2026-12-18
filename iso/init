@@ -14,6 +14,13 @@ for vt in /sys/class/vtconsole/vtcon*; do
     grep -q "frame buffer" "$vt/name" 2>/dev/null && echo 0 > "$vt/bind"
 done
 /bin/splash 2>/dev/ttyS0 &
+# keys held at power-on (from the boot loader), for macrt's
+# -fw_cfg name=opt/encoreos/startup-keys,string=...
+keys=""
+for a in $(cat /proc/cmdline); do
+    case "$a" in encoreos.keys=*) keys=${a#encoreos.keys=} ;; esac
+done
+[ -n "$keys" ] && echo "EncoreOS startup keys: $keys" > /dev/ttyS0
 if [ -d /sys/firmware/efi ]; then mode=UEFI; else mode="legacy BIOS"; fi
 echo "EncoreOS boot prototype: kernel $(uname -r), started by $mode" > /dev/ttyS0
 sleep ${ENCOREOS_HOLD:-1}
