@@ -38,7 +38,7 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-18.*
+*Updated 2026-12-18 (midday).*
 
 - **Works:**
   - **EncoreOS firmware** (`guest/firmware`, 2026-12-18): Mac OS 9.2.2
@@ -52,7 +52,18 @@ part of the work.
     Folder on 9P is untested.
   - **Sound** (`guest/virtio-sound`, 2026-12-18): Mac OS 9 alerts play
     through virtio-sound, from the first boot of a fresh disk (the
-    driver makes itself the default output) and after Restart.
+    driver makes itself the default output) and after Restart; Main
+    Volume and Mute work.
+  - **PC boot prototype** (`iso/`, 2026-12-18): one image boots BIOS and
+    UEFI PCs from CD, USB or an internal disk (CI-tested); nothing Linux
+    on screen (grey DRM splash); holding Option shows a Mac OS 9
+    Platinum "Startup Disk" chooser (GRUB on BIOS, drawn from Linux on
+    UEFI, other systems started through BootNext); Shift reaches the
+    initramfs on both kinds of PC.
+  - **Mac OS 9 apps of our own** (Retro68, CI-built): Install EncoreOS
+    (installer interface, demonstration back end) and the EncoreOS
+    control panel (classic Linux icons switch, startup options).
+  - **Linux app icons:** `encoreos icon convert` / `icon generic`.
   - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`,
     `oracle mkboot`, `oracle run`, `oracle snapshot`, `profile` (`ENCOREOS_QEMU` / `ENCOREOS_MACHINE` pick the emulator and machine, `ENCOREOS_NDRVLOADER` adds the virtio tablet).
   - Reads APM, HFS, HFS+ and wrapped discs, with no root needed.
