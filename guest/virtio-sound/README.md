@@ -40,7 +40,10 @@ registration, only comes when the Finder starts; the Sound Manager has
 opened "Built-in" by then, so alerts are silent although the Output tab
 shows only "Virtual Sound" (the built-in one is captured). Clicking
 "Virtual Sound" once makes sound play, and the choice holds after a
-Restart. To do: make it the default without that click (register
+Restart. Registering in DriverStart still hangs the boot with the
+system-heap fix in place (retested 2026-12-18 08:00), so the Component
+Manager really isn't usable then. To do: make it the default without
+that click (register
 earlier, or set the Sound preference at install time); check volume and
 mute and a game's own sound channel. Per-call tracing is off unless
 built with -DSND_TRACE=1.
