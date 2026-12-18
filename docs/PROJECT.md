@@ -38,7 +38,7 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-18 (midday).*
+*Updated 2026-12-18 (afternoon).*
 
 - **Works:**
   - **EncoreOS firmware** (`guest/firmware`, 2026-12-18): Mac OS 9.2.2
@@ -61,7 +61,8 @@ part of the work.
     UEFI, other systems started through BootNext); Shift reaches the
     initramfs on both kinds of PC.
   - **Mac OS 9 apps of our own** (Retro68, CI-built): Install EncoreOS
-    (installer interface, demonstration back end) and the EncoreOS
+    (installer interface including Install Software / Customize,
+    demonstration back end) and the EncoreOS
     control panel (classic Linux icons switch, startup options).
   - **Linux app icons:** `encoreos icon convert` / `icon app` (finds the app's icon, caches) / `icon generic`.
   - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`,
