@@ -46,12 +46,12 @@ jobs:
         run: git clone --quiet --depth 1 --branch "$BUILDROOT_TAG" https://gitlab.com/buildroot.org/buildroot.git "$RUNNER_TEMP/buildroot"
       - name: Prepare macrt (pinned QEMU + macrt/patches)
         run: os/buildroot/prepare-macrt.sh "$RUNNER_TEMP/macrt-src"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.buildroot-dl
             ~/.buildroot-ccache
-          key: buildroot-${{ env.BUILDROOT_TAG }}-${{ hashFiles('os/buildroot/configs/*', 'os/buildroot/board/encoreos/linux.fragment') }}
+          key: buildroot-${{ env.BUILDROOT_TAG }}-${{ github.run_id }}
           restore-keys: buildroot-${{ env.BUILDROOT_TAG }}-
       - name: Configure
         run: |
@@ -67,6 +67,16 @@ jobs:
             BR2_DL_DIR="$HOME/.buildroot-dl" BR2_CCACHE_DIR="$HOME/.buildroot-ccache" \
             MACRT_SRC="$RUNNER_TEMP/macrt-src" 2>&1 | tail -n 200
           test "${PIPESTATUS[0]}" -eq 0
+      # keep downloads and compiler cache even when the build fails, so
+      # the next attempt does not start from nothing (a cold build takes
+      # about four hours)
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            ~/.buildroot-dl
+            ~/.buildroot-ccache
+          key: buildroot-${{ env.BUILDROOT_TAG }}-${{ github.run_id }}
       - name: Check the image
         run: |
           out="$RUNNER_TEMP/out"
