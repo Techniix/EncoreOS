@@ -44,6 +44,13 @@
 #include "interruptmask.h"
 #include "log.h"
 #include "printf.h"
+
+/* Per-call tracing (component selectors, GetInfo/SetInfo, mixer fills);
+ * build with -DSND_TRACE=1 to turn it on. */
+#ifndef SND_TRACE
+#define SND_TRACE 0
+#endif
+#define tprintf(...) do { if (SND_TRACE) printf(__VA_ARGS__); } while (0)
 #include "runtime.h"
 #include "transport.h"
 #include "virtqueue.h"
@@ -174,7 +181,7 @@ static void fill(int i)
 		if (e != noErr) errs++;
 		if (data) frames += data->sampleCount;
 		if ((calls & 63) == 1)
-			printf("fill: %d calls, %d frames, %d errors, last err %ld fmt %.4s size %d rate %lx count %ld\n",
+			tprintf("fill: %d calls, %d frames, %d errors, last err %ld fmt %.4s size %d rate %lx count %ld\n",
 				calls, frames, errs, (long)e, data ? (char *)&data->format : "----",
 				data ? data->sampleSize : 0, data ? (long)data->sampleRate : 0L, data ? (long)data->sampleCount : 0L);
 		if (e != noErr || data == NULL ||
@@ -316,7 +323,7 @@ static pascal ComponentResult sdev_dispatch(ComponentParameters *params, Handle 
 {
 	char *p = (char *)params->params;
 	if (params->what != kSoundComponentGetInfoSelect)
-		printf("sdev %d\n", params->what);
+		tprintf("sdev %d\n", params->what);
 	switch (params->what) {
 	case kComponentOpenSelect:
 		open_count++;
@@ -358,12 +365,12 @@ static pascal ComponentResult sdev_dispatch(ComponentParameters *params, Handle 
 		return noErr;
 	case kSoundComponentGetInfoSelect: {
 		ComponentResult r = sdev_getinfo(*(SoundSource *)(p + 8), *(OSType *)(p + 4), *(void **)p);
-		printf("  GetInfo %.4s -> %ld\n", (char *)(p + 4), (long)r);
+		tprintf("  GetInfo %.4s -> %ld\n", (char *)(p + 4), (long)r);
 		return r;
 	}
 	case kSoundComponentSetInfoSelect: {
 		ComponentResult r = sdev_setinfo(*(SoundSource *)(p + 8), *(OSType *)(p + 4), *(void **)p);
-		printf("  SetInfo %.4s %lx -> %ld\n", (char *)(p + 4), *(long *)p, (long)r);
+		tprintf("  SetInfo %.4s %lx -> %ld\n", (char *)(p + 4), *(long *)p, (long)r);
 		return r;
 	}
 	case kSoundComponentAddSourceSelect: {
