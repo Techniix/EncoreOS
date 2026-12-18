@@ -227,7 +227,8 @@ def _cmd_oracle_install(args) -> int:
 
     try:
         install(Path(args.disc), Path(args.out), Path(args.ndrvloader),
-                size_mb=args.size_mb, agree_license=args.agree_license)
+                size_mb=args.size_mb, agree_license=args.agree_license,
+                keep_setup_assistant=args.keep_setup_assistant)
     except (RuntimeError, TimeoutError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -482,6 +483,8 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("--size-mb", type=int, default=2048)
     o.add_argument("--agree-license", action="store_true",
                    help="agree to Apple's software licence for your disc when the installer asks")
+    o.add_argument("--keep-setup-assistant", action="store_true",
+                   help="leave Apple's Setup Assistant to run at first boot")
     o.set_defaults(func=_cmd_oracle_install)
     o = osub.add_parser("snapshot", help="boot once with the EncoreOS Launcher and save the VM state")
     o.add_argument("boot", help="image from 'oracle mkboot'")

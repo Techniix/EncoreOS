@@ -116,7 +116,7 @@ part of the work.
     (`docs/design/boot-experience.md`, `system-apps.md`); M5–M7 items.
   - M3 continues: minimal EncoreOS firmware in place of OpenBIOS
     (services from the trace); display NDRV with host-supplied modes;
-    MacIO/PMU last; drive the Setup Assistant after `encoreos oracle install`.
+    MacIO/PMU last.
 
 ## Project summary
 
@@ -265,7 +265,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Script the install (`encoreos oracle install`): replay the installer's clicks with screenshot checks (2026-12-18: Tesseract OCR finds each screen and anchors buttons to nearby text; `--agree-license` required; retries the CD read failure seen once; the result boots on `paravirt` to the Setup Assistant)
 - [ ] Install from other discs/languages: collect the phrases per disc (only 9.2.2 eMac English tested)
 - [ ] Find why the installer once failed reading "Big System Morsels" from the IDE CD (transient; second attempt worked)
-- [ ] Script the Setup Assistant (or skip it with preferences written offline) so an installed disk boots straight to the Finder
+- [x] Skip Apple's first-run assistants so an installed disk boots straight to the Finder (2026-12-18: `oracle install` deletes the Setup Assistant and AirPort Setup Assistant aliases from Startup Items with hfsutils; `--keep-setup-assistant` keeps them)
 - [ ] 9.0.4 disc image and oracle run
 - [ ] Driver partitions without a second disc (e.g. from Drive Setup's resources on the same disc)
 - [x] Evaluate machfs to replace hfsutils for oracle image writes: good for the small Results volume (16 MB written in 0.01 s, forks and type/creator round-trip), not for the boot image (whole-volume rewrite, no partition map, 20 s just to read the 650 MB CD); hfsutils stays for in-place boot-image edits (2026-12-17)

@@ -53,6 +53,28 @@ def make_blank_hfs(path: Path, size_mb: int, name: str = "Macintosh HD") -> None
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+# Aliases the installer puts in Startup Items to run Apple's first-run
+# assistants. EncoreOS has its own setup (docs/design/boot-experience.md),
+# so they are removed; the assistants themselves stay on the disk.
+FIRST_RUN_ALIASES = ("Mac OS Setup Assistant", "AirPort Setup Assistant")
+
+
+def remove_first_run_aliases(image: Path) -> list[str]:
+    """Delete the assistants' aliases from Startup Items (hfsutils)."""
+    removed = []
+    subprocess.run(["hmount", str(image)], check=True, stdout=subprocess.DEVNULL)
+    try:
+        listing = subprocess.run(["hls", "-1", ":System Folder:Startup Items"],
+                                 capture_output=True, text=True, check=False).stdout.splitlines()
+        for name in FIRST_RUN_ALIASES:
+            if name in listing:
+                subprocess.run(["hdel", f":System Folder:Startup Items:{name}"], check=True)
+                removed.append(name)
+    finally:
+        subprocess.run(["humount"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return removed
+
+
 def qemu_args(disc: Path, target: Path, loader: Path, qmp_path: Path) -> list[str]:
     return [
         qemu.QEMU, "-M", "mac99,via=pmu", "-cpu", "g4", "-m", "512",
@@ -129,7 +151,7 @@ def run_installer(scr: Screen, agree_license: bool) -> None:
 
 
 def install(disc: Path, out: Path, loader: Path, size_mb: int = 2048,
-            agree_license: bool = False) -> None:
+            agree_license: bool = False, keep_setup_assistant: bool = False) -> None:
     """Install Mac OS from ``disc`` onto a new HFS image ``out``."""
     tmp = Path(tempfile.mkdtemp(prefix="encoreos-install-"))
     target = tmp / "target.hfs"
@@ -147,6 +169,10 @@ def install(disc: Path, out: Path, loader: Path, size_mb: int = 2048,
             proc.wait(timeout=120)      # Shut Down powers the VM off
         except subprocess.TimeoutExpired:
             raise RuntimeError("Mac OS did not power off after Shut Down")
+        if not keep_setup_assistant:
+            removed = remove_first_run_aliases(target)
+            if removed:
+                _log("removed from Startup Items: " + ", ".join(removed))
         shutil.move(str(target), out)
         _log(f"done: {out}")
     finally:
