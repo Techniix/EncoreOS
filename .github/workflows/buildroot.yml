@@ -15,6 +15,12 @@ on:
       - ".github/workflows/buildroot.yml"
   workflow_dispatch:
 
+# A full build takes hours: one at a time, and only the newest waiting
+# push builds next (cancel-in-progress false keeps the running one).
+concurrency:
+  group: buildroot
+  cancel-in-progress: false
+
 env:
   BUILDROOT_TAG: "2026.11"
 
