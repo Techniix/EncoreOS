@@ -1,0 +1,53 @@
+#!/bin/sh
+# EncoreOS session: start Mac OS 9 full-screen on the PC's display through
+# KMS (SDL's kmsdrm backend), with the settings saved by the EncoreOS
+# control panel, the Bridge to encored, and the PC's sound and network.
+#
+# Files (on the EncoreOS data partition, mounted at /var/lib/encoreos):
+#   macos.img            the installed Mac OS disk
+#   macos-rom.bin        the user's "Mac OS ROM" file (from their disc)
+# Shipped in the image: /usr/share/encoreos/{ndrvloader,qemu_vga.ndrv}
+# and the firmware in QEMU's data directory.
+set -u
+data=/var/lib/encoreos
+share=/usr/share/encoreos
+disk=$data/macos.img
+rom=$data/macos-rom.bin
+[ -f /etc/encoreos/session.conf ] && . /etc/encoreos/session.conf
+if [ ! -f "$disk" ] || [ ! -f "$rom" ]; then
+    echo "encoreos: Mac OS is not installed yet ($disk, $rom)" >&2
+    exec /usr/libexec/encoreos/first-start
+fi
+# machine settings saved by the EncoreOS control panel (rule 10)
+mem=$(sed -n 's/^mac-memory-mb=//p' "$data/settings.conf" 2>/dev/null)
+cpu=$(sed -n 's/^mac-processor=//p' "$data/settings.conf" 2>/dev/null)
+half=$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) / 2048 ))
+[ -n "$mem" ] || mem=512
+[ "$mem" -gt "$half" ] && mem=$half
+[ "$mem" -gt 1536 ] && mem=1536
+[ "$cpu" = g3 ] && cpu=750 || cpu=g4
+[ "$mem" -lt 128 ] && mem=128
+# keys held at power-on: the initramfs writes what the boot loader or the
+# kernel saw (iso/init) to /run/encoreos/startup-keys before switching root
+keys=$(cat /run/encoreos/startup-keys 2>/dev/null)
+[ -n "$keys" ] || keys=$(sed -n 's/.*encoreos\.keys=\([^ ]*\).*/\1/p' /proc/cmdline)
+# the Mac screen: 1024x768 for now, scaled by SDL to the PC's display,
+# which keeps the splash's KMS mode (next: the display's own size, M6)
+res=1024x768
+# the Mac OS drivers (ndrvloader image, display NDRV), when the image has them
+machine="paravirt,usb-input=off,macos-rom=$rom"
+[ -f "$share/ndrvloader" ] && machine="$machine,ndrvloader=$share/ndrvloader"
+[ -f "$share/qemu_vga.ndrv" ] && machine="$machine,display-ndrv=$share/qemu_vga.ndrv"
+export SDL_VIDEODRIVER=kmsdrm
+exec qemu-system-ppc \
+    -M "$machine" \
+    -cpu "$cpu" -m "$mem" -g "${res}x32" \
+    -drive "file=$disk,format=raw,if=none,id=hd0" -device virtio-blk-pci,drive=hd0 \
+    -device virtio-tablet-pci -device virtio-keyboard-pci \
+    -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+    -device virtio-serial-pci,max_ports=1,disable-legacy=on \
+    -chardev socket,id=bridge,path=/run/encoreos/bridge.sock -device virtconsole,chardev=bridge \
+    -audiodev pipewire,id=snd0 -device virtio-sound-pci,audiodev=snd0 \
+    -rtc base=localtime -name encoreos,debug-threads=on \
+    ${keys:+-fw_cfg name=opt/encoreos/startup-keys,string=$keys} \
+    -display sdl,show-cursor=off -full-screen

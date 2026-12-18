@@ -1,0 +1,8 @@
+config BR2_PACKAGE_ENCORED
+	bool "encored"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	select BR2_PACKAGE_HOST_RUSTC
+	help
+	  The EncoreOS Bridge host service (host/encored): answers
+	  Mac OS 9's Bridge calls (settings, icons, disks) over a Unix
+	  socket that macrt connects to the guest's .EncoreBridge driver.

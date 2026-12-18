@@ -1,0 +1,2 @@
+source "$BR2_EXTERNAL_ENCOREOS_PATH/package/encored/Config.in"
+source "$BR2_EXTERNAL_ENCOREOS_PATH/package/encoreos-guest/Config.in"

@@ -1,0 +1,16 @@
+config BR2_PACKAGE_ENCOREOS_GUEST
+	bool "encoreos-guest"
+	depends on BR2_PACKAGE_QEMU
+	help
+	  The PowerPC side of macrt, built outside Buildroot (they need a
+	  PowerPC cross compiler and Retro68): the EncoreOS firmware
+	  (encoreos-fw.elf, into QEMU's data directory, where the paravirt
+	  machine looks for it), and the ndrvloader image and display NDRV
+	  (into /usr/share/encoreos). Point ENCOREOS_GUEST_PAYLOAD at the
+	  directory holding them (CI: the firmware and classicvirtio
+	  artifacts).
+
+config BR2_PACKAGE_ENCOREOS_GUEST_PAYLOAD
+	string "payload directory"
+	depends on BR2_PACKAGE_ENCOREOS_GUEST
+	default "$(BR2_EXTERNAL_ENCOREOS_PATH)/../../out/guest"

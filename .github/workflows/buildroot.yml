@@ -1,0 +1,81 @@
+# EncoreOS base system (os/buildroot): Buildroot 2026.11 with the EncoreOS
+# external tree. Builds the kernel, firmware, Mesa, SDL2, PipeWire,
+# NetworkManager, BlueZ, encored and macrt (QEMU with macrt/patches) into a
+# SquashFS root. The PowerPC payload (EncoreOS firmware) is built first and
+# handed to the encoreos-guest package.
+name: buildroot
+
+on:
+  push:
+    paths:
+      - "os/buildroot/**"
+      - "macrt/**"
+      - "host/encored/**"
+      - "guest/firmware/**"
+      - ".github/workflows/buildroot.yml"
+  workflow_dispatch:
+
+env:
+  BUILDROOT_TAG: "2026.11"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make room (a full build needs ~30 GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+      - name: Install host tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-powerpc-linux-gnu build-essential bc cpio rsync unzip file wget python3 libncurses-dev >/dev/null
+      - name: Build the PowerPC payload (EncoreOS firmware)
+        run: |
+          guest/firmware/build.sh out/guest
+          ls -l out/guest
+      - name: Fetch Buildroot ${{ env.BUILDROOT_TAG }}
+        run: git clone --quiet --depth 1 --branch "$BUILDROOT_TAG" https://gitlab.com/buildroot.org/buildroot.git "$RUNNER_TEMP/buildroot"
+      - name: Prepare macrt (pinned QEMU + macrt/patches)
+        run: os/buildroot/prepare-macrt.sh "$RUNNER_TEMP/macrt-src"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.buildroot-dl
+            ~/.buildroot-ccache
+          key: buildroot-${{ env.BUILDROOT_TAG }}-${{ hashFiles('os/buildroot/configs/*', 'os/buildroot/board/encoreos/linux.fragment') }}
+          restore-keys: buildroot-${{ env.BUILDROOT_TAG }}-
+      - name: Configure
+        run: |
+          make -C "$RUNNER_TEMP/buildroot" O="$RUNNER_TEMP/out" \
+            BR2_EXTERNAL="$GITHUB_WORKSPACE/os/buildroot" encoreos_x86_64_defconfig
+          # every option of the defconfig must survive Kconfig
+          for l in $(grep -E '^BR2_' os/buildroot/configs/encoreos_x86_64_defconfig | cut -d= -f1); do
+            grep -q "^$l=" "$RUNNER_TEMP/out/.config" || { echo "::error::$l dropped by Kconfig"; exit 1; }
+          done
+      - name: Build
+        run: |
+          make -C "$RUNNER_TEMP/out" -j"$(nproc)" \
+            BR2_DL_DIR="$HOME/.buildroot-dl" BR2_CCACHE_DIR="$HOME/.buildroot-ccache" \
+            MACRT_SRC="$RUNNER_TEMP/macrt-src" 2>&1 | tail -n 200
+          test "${PIPESTATUS[0]}" -eq 0
+      - name: Check the image
+        run: |
+          out="$RUNNER_TEMP/out"
+          ls -l "$out/images"
+          t="$out/target"
+          test -x "$t/usr/bin/qemu-system-ppc"
+          test -x "$t/usr/bin/encored"
+          test -f "$t/usr/share/qemu/encoreos-fw.elf"
+          test -x "$t/usr/libexec/encoreos/session"
+          "$out/host/bin/x86_64-buildroot-linux-gnu-readelf" -d "$t/usr/bin/qemu-system-ppc" | grep -q libSDL2
+          strings "$t/usr/bin/qemu-system-ppc" | grep -q paravirt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encoreos-rootfs
+          path: |
+            ${{ runner.temp }}/out/images/bzImage
+            ${{ runner.temp }}/out/images/rootfs.squashfs
+          retention-days: 14

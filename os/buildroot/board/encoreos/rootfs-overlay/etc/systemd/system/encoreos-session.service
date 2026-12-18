@@ -1,0 +1,16 @@
+[Unit]
+Description=EncoreOS: Mac OS 9 on this PC
+After=systemd-user-sessions.service encored.service sound.target network.target
+Wants=encored.service
+Conflicts=getty@tty1.service
+
+[Service]
+ExecStart=/usr/libexec/encoreos/session
+TTYPath=/dev/tty1
+StandardInput=tty-fail
+StandardOutput=journal
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

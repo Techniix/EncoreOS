@@ -51,7 +51,9 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-18 (15:25).*
+*Updated 2026-12-18 (16:30).*
+
+- **In progress:** the base system (`os/buildroot`, M6): defconfig, macrt and encored packages and the session are written and configure cleanly; the first full build runs in CI (`buildroot.yml`). Next: the real initramfs (mount the SquashFS root, hand off from the splash), then first-start installation from the disc on the install media.
 
 - **Works:**
   - **EncoreOS firmware** (`guest/firmware`, 2026-12-18): Mac OS 9.2.2
@@ -299,6 +301,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | Bridge schema in TOML, not YAML | serde_yaml is deprecated upstream; the toml crate is maintained and the schema needs no YAML features |
 | 2026-12-18 | Bridge transport: a modern-only virtio console instead of virtio-vsock | vsock needs the host's vhost-vsock module (absent in many setups, including this workspace); a console works in every QEMU and the Bridge needs only one stream, since messages carry ids. Modern-only, because classicvirtio's debug log writes to transitional consoles |
 | 2026-12-18 | Linux app icons are converted automatically and the originals are never shown; one switch turns it off (owner) | Owner request: everything should look like Mac OS 9; the switch is for users who prefer the apps' own icons |
+| 2026-12-18 | Base system: Buildroot 2026.11 external tree with the Bootlin bleeding-edge glibc toolchain, systemd and Buildroot's own QEMU package pointed at the macrt source | Buildroot already packages everything the base needs except Flatpak, builds a small read-only root in one command, and its QEMU package only needs its source swapped; the stable Bootlin toolchain's 5.10 kernel headers are too old for systemd |
 
 ## Milestones and checklist
 
@@ -427,6 +430,14 @@ Rules for independent code: [clean-room.md](clean-room.md).
 
 ### M6 Bare-metal ISO generator
 - [ ] Buildroot defconfig (kernel drivers, Mesa, libinput, PipeWire, NetworkManager, BlueZ, Flatpak)
+  - [x] External tree `os/buildroot` on Buildroot 2026.11: `encoreos_x86_64_defconfig` (Bootlin x86-64-v2 glibc toolchain, systemd, latest stable kernel + `linux.fragment`, linux-firmware and microcode, Mesa iris/crocus/nouveau/r600/virgl/softpipe with GBM/EGL/GLES, SDL2 KMSDRM, libinput, PipeWire + WirePlumber, NetworkManager + WPA3, BlueZ, bubblewrap, OSTree, udisks, polkit, SquashFS root); every option survives Kconfig (checked locally and in CI) (2026-12-18)
+  - [x] macrt in the image: Buildroot's QEMU package built from QEMU v10.2.4 + macrt/patches (`prepare-macrt.sh`, `QEMU_OVERRIDE_SRCDIR`), with PipeWire audio, 9P and plugins turned back on (`external.mk`); `encored` package (Cargo, crates vendored from Cargo.lock) and `encoreos-guest` package (EncoreOS firmware into QEMU's data directory) (2026-12-18)
+  - [x] Session: `encoreos-session.service` on tty1 starts macrt full-screen through SDL kmsdrm with the control panel's settings (encored's settings.conf), the Bridge socket, PipeWire sound, NAT, startup keys from the initramfs; `encored.service`; `first-start` placeholder (2026-12-18)
+  - [ ] First full build in CI (`buildroot.yml`) green; boot the result under QEMU (virtio-gpu) to the Mac OS desktop
+  - [ ] Initramfs for the real system: find the boot media, mount `rootfs.squashfs` + overlay, write `/run/encoreos/startup-keys`, keep the splash up, switch_root
+  - [ ] Flatpak as an own Buildroot package (not in Buildroot 2026.11); radeonsi + llvmpipe (Mesa with LLVM)
+  - [ ] Mac screen at the PC display's own size (firmware and display NDRV modes) instead of 1024x768 scaled
+  - [ ] ndrvloader image and display NDRV in the image (classicvirtio universal build artifact into `out/guest` in `buildroot.yml`)
 - [ ] PC boot loader supports both legacy BIOS (MBR) and UEFI, on USB sticks and internal disks (owner requirement 2026-12-17); KMS session starting `macrt` (MacintoshPi launcher approach)
   - [x] Prototype (`iso/`): one hybrid GRUB image boots from CD and USB stick with BIOS and with UEFI (all four checked under QEMU, in CI); hidden, instant, Option/Alt shows the menu (2026-12-18)
   - [x] Internal-disk layout (GPT: BIOS boot partition + FAT32 ESP; GRUB for both) boots under BIOS and UEFI (`iso/install-disk-proto.sh`, CI) (2026-12-18)
@@ -647,6 +658,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | Limine 11.4.1 (BSD-2-Clause) | Compared as the boot loader (`iso/limine/`) | Linux protocol, hybrid ISO, bios-install | Not used; kept as a re-runnable comparison |
 | OpenBIOS (GPL-2.0) | Firmware of the oracle and of `paravirt` boots without a ROM file; reference for the EncoreOS firmware (device tree layout, VGA/VBE set-up, the compatibility `copyright` property) | Replaced by the EncoreOS firmware for ROM-file boots (2026-12-18); read, not linked | Move 9P boot over, then keep OpenBIOS only for the oracle's mac99 reference |
 | Fira Sans (SIL OFL 1.1) | Text in the boot loader's Startup Disk chooser (`iso/theme/fonts`, unmodified) and the firmware alert (`guest/firmware/font_sys.c`, rasterised by `tools/gen_font.py`) | Stand-in | Replace with EncoreOS's own bitmap system font |
+| Buildroot 2026.11 (GPL-2) | Base system for PCs (`os/buildroot`): toolchain, kernel, firmware, Mesa, SDL2, PipeWire, NetworkManager, BlueZ, QEMU package for macrt | Latest release (2026.11); external tree, no fork | Add Flatpak as our own package; LLVM for radeonsi/llvmpipe; follow each release |
 | MacintoshPi (GPL-2) | Planned boot/launcher approach | Not used yet | Adopt the launcher and boot-service design in M6 |
 | Classix (GPL-3) | Reference only | Can't be linked into `macrt` | none |
 | SDL3, sdl2-compat, sdl12-compat | Planned (M12) | Not used yet | none |

@@ -1,0 +1,11 @@
+[Unit]
+Description=EncoreOS Bridge (encored)
+
+[Service]
+ExecStart=/usr/bin/encored --unix /run/encoreos/bridge.sock
+RuntimeDirectory=encoreos
+StateDirectory=encoreos
+Environment=ENCORED_STATE=/var/lib/encoreos
+
+[Install]
+WantedBy=multi-user.target
