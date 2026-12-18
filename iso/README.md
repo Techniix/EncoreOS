@@ -36,8 +36,12 @@ both (`.github/workflows/iso.yml`).
   also lists the PC's other systems from the firmware's boot entries
   (`efiboot/efiboot.c`: skips this boot's own entry and firmware or
   network entries) and starts the chosen one by setting BootNext and
-  restarting, as the design describes (checked under OVMF). Not yet
-  for BIOS PCs. (QEMU's HMP `sendkey` holds keys
+  restarting, as the design describes (checked under OVMF). GRUB's
+  chooser lists Windows too, on both kinds of PC: its boot manager on an
+  EFI system partition is chainloaded on UEFI PCs, and bootmgr on an
+  NTFS partition is started with GRUB's `ntldr` on BIOS PCs (checked
+  with a test disk under SeaBIOS and OVMF; starting a real Windows needs
+  a Windows test disk). (QEMU's HMP `sendkey` holds keys
   well but its arrow and Return presses did not arrive at Linux here;
   QMP input events did.)
 - **Look:** the menu is a Mac OS 9 Platinum "Startup Disk" window (rule 8

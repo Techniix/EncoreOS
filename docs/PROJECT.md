@@ -462,7 +462,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Hand them to macrt (`-fw_cfg opt/encoreos/startup-keys`) once the KMS session starts macrt
   - [x] Option chooser on UEFI PCs whose firmware hides modifiers from GRUB (OVMF): the initramfs draws the same Platinum chooser itself (`iso/chooser`), keyboard from evdev (2026-12-18)
   - [x] Other systems in the chooser on UEFI PCs: `iso/efiboot` lists the firmware's boot entries (skipping this boot, firmware and network entries) and starts the chosen one by setting BootNext and restarting; checked under OVMF (BootNext set and honoured by the firmware) (2026-12-18)
-  - [ ] Act on "verbose start" from the Linux-side chooser; other systems on BIOS PCs
+  - [x] Other systems in the GRUB Startup Disk chooser: Windows found by its boot manager on an EFI system partition (UEFI, chainloaded) or bootmgr on NTFS (BIOS, GRUB ntldr); checked with a test disk under SeaBIOS and OVMF: "Windows" listed on both (2026-12-18)
+  - [ ] Start real Windows from the chooser (needs a Windows test disk); other Linux systems and other EncoreOS installs; act on "verbose start" from the Linux-side chooser
 - [ ] `macrt`: keys held at power-on, shared NVRAM file, keep the splash's KMS mode
 - [ ] Hardware out of the box: current stable kernel, full linux-firmware and microcode; release checklist tests one Wi-Fi card per family (Intel BE200, MediaTek MT7925, Qualcomm WCN785x, Realtek rtw89) (`docs/design/linux-integration-extras.md`)
 - [ ] Proprietary drivers as signed systemd-sysext images per kernel (NVIDIA user-space, Broadcom wl), installed on request
