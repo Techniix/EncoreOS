@@ -439,7 +439,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] USB sticks on Windows and Mac OS X: Raspberry Pi Imager's drivelist (Apache-2.0, vendored unchanged) behind `sdl/usb.h`; Windows locks/dismounts volumes and writes the physical drive unbuffered (administrator manifest); Mac OS X unmounts and opens the raw disk through authopen; the job's destination has its own mc_io. Built (mingw locally, macOS in CI) (2026-12-18)
   - [ ] Try USB writing on real sticks on Windows, Mac OS X and Linux; macOS 26: privileged helper instead of authopen (as Raspberry Pi Imager does)
   - [ ] Linux: open the stick through udisks2 OpenDevice (polkit) instead of needing device permission; test on real sticks
-  - [ ] Base image download (release asset) with checksum; until then `--base`
+  - [x] CI builds the EncoreOS base (`iso.yml`: DISC_PARTITION_MB=1024), writes a stand-in disc into it with the Media Creator's core, boots that four ways, and uploads `encoreos-base.img.xz` + SHA-256 as an artifact (2026-12-18)
+  - [ ] Base image as a release asset; the Media Creator downloads it (with the checksum) when it isn't next to the program; a real kernel and the EncoreOS runtime in the base instead of the runner's kernel
   - [x] Mac OS 9 front end (`os/mediacreator/macos9`, Retro68, Toolbox + Appearance, same core): disc chosen with the Open dialog and checked on 9.2.2, ISO saved with the Save dialog, written and verified, byte-identical to the Linux reference; built in CI (2026-12-18)
   - [ ] Mac OS 9 front end: USB sticks (Device Manager, removable drives), the physical CD as source, drag and drop of the disc image, explanatory prompt when asking for the base image, a SIZE resource allowing background running
   - [ ] USB writing per platform (udisks2, DiskArbitration/authopen, Windows physical drives); Mac OS X build in CI

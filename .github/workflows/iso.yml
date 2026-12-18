@@ -4,7 +4,7 @@ name: iso
 
 on:
   push:
-    paths: ["iso/**", ".github/workflows/iso.yml"]
+    paths: ["iso/**", "os/mediacreator/core/**", ".github/workflows/iso.yml"]
   pull_request:
     paths: ["iso/**"]
   workflow_dispatch:
@@ -30,3 +30,22 @@ jobs:
         run: sudo iso/install-disk-proto.sh disk.img 512 ./vmlinuz && sudo chmod a+r disk.img
       - name: Boot the disk, BIOS and UEFI
         run: iso/test-proto.sh --disk disk.img
+      - name: EncoreOS base image for the Media Creator (appended disc partition)
+        run: |
+          DISC_PARTITION_MB=1024 iso/build-proto.sh encoreos-base.img ./vmlinuz
+          # the Media Creator's own core finds the partition and writes a disc
+          # into it; a synthetic stand-in, since no Mac OS disc enters CI
+          gcc -O2 -D_FILE_OFFSET_BITS=64 -o mkmedia os/mediacreator/tests/mkmedia.c \
+            os/mediacreator/core/media.c os/mediacreator/core/sha256.c os/mediacreator/core/stdio_io.c
+          head -c 10000000 /dev/urandom > fake-disc.img
+          ./mkmedia encoreos-base.img fake-disc.img with-disc.img
+          iso/test-proto.sh with-disc.img
+          xz -T0 -6 -k encoreos-base.img
+          sha256sum encoreos-base.img encoreos-base.img.xz > encoreos-base.sha256
+          ls -la encoreos-base.img*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encoreos-base
+          path: |
+            encoreos-base.img.xz
+            encoreos-base.sha256
