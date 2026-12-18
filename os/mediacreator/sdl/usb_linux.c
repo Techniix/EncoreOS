@@ -4,16 +4,23 @@
  * on a USB bus, with a size, that hold no mounted system volume (/, /boot,
  * /usr, /home, swap). Names come from the device's vendor and model.
  *
- * Writing a whole disk needs permission. For now the Media Creator asks
- * udisks (udisksctl, which uses polkit) to unmount the stick's volumes and
- * then opens the device itself, which works when it may (disk group or
- * root); getting the device through udisks2's OpenDevice is next.
+ * Writing a whole disk needs permission. The Media Creator asks udisks
+ * (udisksctl, which uses polkit) to unmount the stick's volumes, then asks
+ * udisks2 for the open device (org.freedesktop.UDisks2.Block.OpenDevice,
+ * through sd-bus when built with libsystemd): polkit asks the user for
+ * their password the desktop's way and udisks passes back a descriptor,
+ * so the program itself never runs as root. Without sd-bus, or if udisks
+ * refuses, it opens the device itself (works for root or the disk group).
  */
 #define _GNU_SOURCE
 #include "usb.h"
-#include "../core/stdio_io.h"
 
 #include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#ifdef HAVE_SDBUS
+#include <systemd/sd-bus.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -83,6 +90,53 @@ int mc_usb_list(mc_dest *out, int max)
     return n;
 }
 
+/* positioned I/O on a descriptor (from udisks or open()) */
+struct fd_dev { int fd; };
+
+static int f_read(void *h, uint64_t off, void *buf, uint32_t len)
+{
+    return pread(((struct fd_dev *)h)->fd, buf, len, (off_t)off) == (ssize_t)len ? 0 : -1;
+}
+
+static int f_write(void *h, uint64_t off, const void *buf, uint32_t len)
+{
+    return pwrite(((struct fd_dev *)h)->fd, buf, len, (off_t)off) == (ssize_t)len ? 0 : -1;
+}
+
+static int f_flush(void *h)
+{
+    int fd = ((struct fd_dev *)h)->fd;
+    if (fsync(fd)) return -1;
+    /* drop the cached pages so verification reads the stick itself */
+    posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+    return 0;
+}
+
+static const mc_io fd_io = { f_read, f_write, f_flush };
+
+#ifdef HAVE_SDBUS
+static int udisks_open(const char *dev)
+{
+    sd_bus *bus = NULL;
+    sd_bus_message *reply = NULL;
+    sd_bus_error e = SD_BUS_ERROR_NULL;
+    char path[128];
+    int fd = -1;
+    snprintf(path, sizeof path, "/org/freedesktop/UDisks2/block_devices/%.60s", dev + 5);
+    if (sd_bus_open_system(&bus) < 0) return -1;
+    if (sd_bus_call_method(bus, "org.freedesktop.UDisks2", path, "org.freedesktop.UDisks2.Block",
+                           "OpenDevice", &e, &reply, "sa{sv}", "rw", 1, "flags", "i",
+                           O_EXCL | O_CLOEXEC) >= 0) {
+        int got;
+        if (sd_bus_message_read(reply, "h", &got) >= 0) fd = fcntl(got, F_DUPFD_CLOEXEC, 3);
+    }
+    sd_bus_error_free(&e);
+    sd_bus_message_unref(reply);
+    sd_bus_unref(bus);
+    return fd;
+}
+#endif
+
 int mc_usb_open(const mc_dest *d, const mc_io **io, void **h, char *err, int errlen)
 {
     /* unmount the stick's volumes through udisks (polkit allows this for
@@ -100,17 +154,27 @@ int mc_usb_open(const mc_dest *d, const mc_io **io, void **h, char *err, int err
         }
         fclose(m);
     }
-    FILE *f = fopen(d->path, "r+b");
-    if (!f) {
+    int fd = -1;
+#ifdef HAVE_SDBUS
+    fd = udisks_open(d->path);
+#endif
+    if (fd < 0) fd = open(d->path, O_RDWR | O_EXCL | O_CLOEXEC);
+    if (fd < 0) {
         snprintf(err, errlen, "The USB stick could not be opened for writing. The Media Creator needs permission to write to it.");
         return -1;
     }
-    *io = &mc_stdio_io;
+    struct fd_dev *f = malloc(sizeof *f);
+    if (!f) { close(fd); snprintf(err, errlen, "There is not enough memory."); return -1; }
+    f->fd = fd;
+    *io = &fd_io;
     *h = f;
     return 0;
 }
 
 void mc_usb_close(void *h)
 {
-    if (h) fclose(h);
+    struct fd_dev *f = h;
+    if (!f) return;
+    close(f->fd);
+    free(f);
 }

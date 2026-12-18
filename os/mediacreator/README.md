@@ -56,9 +56,12 @@ back and compares, as Raspberry Pi Imager and balenaEtcher do.
   matches sha256sum; `mkmedia --corrupt` (a byte changed after writing)
   is caught by verification. USB sticks are listed from sysfs (removable
   or on a USB bus, never a disk holding /, /boot, /usr, /home or /var),
-  their volumes unmounted through udisks; writing them needs permission
-  to the device until udisks2's OpenDevice is used. Not yet tried on a
-  real stick.
+  their volumes unmounted through udisks, and the device is opened
+  through udisks2's OpenDevice (sd-bus, when built with libsystemd), so
+  polkit asks for the password and the program never runs as root;
+  otherwise it opens the device itself. The write-and-verify path was
+  checked against a file standing in for a stick; not yet tried on a
+  real stick or with udisks running.
 - Windows and Mac OS X: USB sticks are listed with Raspberry Pi Imager's
   drive enumeration (`vendor/drivelist`, Apache-2.0, commit 5970238,
   unchanged): only USB, SD/MMC or removable disks that are not system,
