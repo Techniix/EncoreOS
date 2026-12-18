@@ -28,6 +28,7 @@
 #include <string.h>
 
 #include "appearance_compat.h"
+#include "../../guest/bridge/eb_methods.h"
 
 /* Appearance control definitions (Mac OS 8 Toolbox Reference) */
 enum { kProcPushButton = 368, kProcProgressBar = 80 };
@@ -81,24 +82,126 @@ static struct Component gComponents[] = {
 };
 enum { kComponentCount = sizeof gComponents / sizeof gComponents[0] };
 
-/* Destinations. In the live session they come from encored over the
- * Bridge; until then a fixed demonstration list (marked as such). */
+/* Destinations: the PC's disks from encored over the Bridge (disks.list,
+ * disks.info). A disk that already holds another system (Windows, Linux,
+ * Mac) is shown dimmed and cannot be chosen: EncoreOS never erases it.
+ * Without the Bridge (running outside EncoreOS) a fixed demonstration list,
+ * marked as such. Installing itself is still a demonstration. */
 struct Destination {
-    const char *name;     /* what the user sees */
-    const char *detail;   /* size and what is on it */
-    Boolean usable;       /* enough free space, not another OS's system */
+    char name[64];        /* what the user sees */
+    char detail[96];      /* size and what is on it */
+    Boolean usable;       /* empty, not another OS's system */
 };
-static const struct Destination kDemoDestinations[] = {
+enum { kMaxDest = 8 };
+static struct Destination gDest[kMaxDest] = {
     { "Free space on Disk 1", "120 GB available (demonstration)", true },
     { "Windows (Disk 1)", "Windows is installed here and is kept (demonstration)", false },
     { "Disk 2", "500 GB, empty (demonstration)", true },
 };
-enum { kDestCount = sizeof kDemoDestinations / sizeof kDemoDestinations[0] };
+static short kDestCount = 3;
+static Boolean gDemo = true;
+
+/* --- the Encore Bridge (guest/bridge), as in the EncoreOS control panel --- */
+static short gBridgeRef;
+
+static int BridgeSend(void *ctx, const void *buf, uint32_t len)
+{
+    ParamBlockRec pb;
+    (void)ctx;
+    memset(&pb, 0, sizeof pb);
+    pb.ioParam.ioRefNum = gBridgeRef;
+    pb.ioParam.ioBuffer = (Ptr)buf;
+    pb.ioParam.ioReqCount = (long)len;
+    return PBWriteSync(&pb) || pb.ioParam.ioActCount != (long)len ? -1 : 0;
+}
+
+static int BridgeRecv(void *ctx, void *buf, uint32_t len)
+{
+    ParamBlockRec pb;
+    (void)ctx;
+    memset(&pb, 0, sizeof pb);
+    pb.ioParam.ioRefNum = gBridgeRef;
+    pb.ioParam.ioBuffer = (Ptr)buf;
+    pb.ioParam.ioReqCount = (long)len;
+    return PBReadSync(&pb) || pb.ioParam.ioActCount != (long)len ? -1 : 0;
+}
+
+static char gDiskNames[kMaxDest][32];
+static short gDiskCount;
+static char gSystems[64];
+
+static void AddDisk(void *user, const char *name)
+{
+    (void)user;
+    if (gDiskCount < kMaxDest && strlen(name) < sizeof gDiskNames[0])
+        strcpy(gDiskNames[gDiskCount++], name);
+}
+
+static void AddSystem(void *user, const char *sys)
+{
+    (void)user;
+    if (strcmp(sys, "EncoreOS") == 0) return;      /* an earlier EncoreOS: replaceable */
+    if (gSystems[0] && strlen(gSystems) + 7 < sizeof gSystems) strcat(gSystems, " and ");
+    if (strlen(gSystems) + strlen(sys) < sizeof gSystems) strcat(gSystems, sys);
+}
+
+/* sizes the way the Finder shows them */
+static void SizeText(uint32_t mb, char *out)
+{
+    unsigned long v = mb >= 1024 ? (mb + 512) / 1024 : mb;
+    char digits[12];
+    short n = 0;
+    do { digits[n++] = (char)('0' + v % 10); v /= 10; } while (v && n < 11);
+    while (n) *out++ = digits[--n];
+    strcpy(out, mb >= 1024 ? " GB" : " MB");
+}
+
+static void LoadDestinations(void)
+{
+    static uint8_t buf[4096];
+    eb_conn c;
+    short i, n = 0;
+    if (OpenDriver("\p.EncoreBridge", &gBridgeRef) != noErr) return;
+    eb_init(&c, (eb_transport){ BridgeSend, BridgeRecv, NULL }, buf, sizeof buf);
+    gDiskCount = 0;
+    if (eb_disks_list(&c, AddDisk, NULL) != EB_OK || !gDiskCount) return;
+    for (i = 0; i < gDiskCount && n < kMaxDest; i++) {
+        uint32_t mb = 0, removable = 0;
+        char model[48] = "", size[16];
+        struct Destination *d = &gDest[n];
+        gSystems[0] = 0;
+        if (eb_disks_info(&c, gDiskNames[i], &mb, model, sizeof model, &removable,
+                          AddSystem, NULL) != EB_OK)
+            continue;
+        if (mb < 1024) continue;            /* too small to show (EncoreOS needs a few GB) */
+        SizeText(mb, size);
+        strcpy(d->name, model[0] ? model : (removable ? "USB disk" : "Disk"));
+        if (strlen(d->name) + strlen(gDiskNames[i]) + 4 < sizeof d->name) {
+            strcat(d->name, " (");
+            strcat(d->name, gDiskNames[i]);
+            strcat(d->name, ")");
+        }
+        strcpy(d->detail, size);
+        if (removable) strcat(d->detail, ", removable");
+        if (gSystems[0]) {
+            strcat(d->detail, "; ");
+            strcat(d->detail, gSystems);
+            strcat(d->detail, " is here and is kept");
+        } else {
+            strcat(d->detail, ", no other system found");
+        }
+        d->usable = !gSystems[0] && mb >= 8192;   /* room for Mac OS, apps and Linux apps */
+        if (!gSystems[0] && mb < 8192) strcpy(strstr(d->detail, ", no other") ? strstr(d->detail, ", no other") : d->detail + strlen(d->detail), ", too small (8 GB needed)");
+        n++;
+    }
+    if (n) { kDestCount = n; gDemo = false; }
+}
 
 static WindowPtr gWin;
 static ControlHandle gBack, gContinue, gProgress, gCustomize;
 static enum Pane gPane = kWelcome;
 static short gSelected = 0;
+static short gTop = 0;      /* first row shown in the destination list */
 static short gProgressValue;
 static Boolean gQuit;
 
@@ -184,10 +287,17 @@ static void DrawDestinations(void)
     DrawThemeListBoxFrame(&frame, kThemeStateActive);
     RGBForeColor(&white);
     PaintRect(&gList);
-    for (i = 0; i < kDestCount; i++) {
-        const struct Destination *d = &kDemoDestinations[i];
-        SetRect(&row, gList.left, gList.top + i * kRowHeight, gList.right,
-                gList.top + (i + 1) * kRowHeight);
+    {   /* keep the selection in view; rows past the box scroll */
+        short rows = (short)((gList.bottom - gList.top) / kRowHeight);
+        if (gSelected < gTop) gTop = gSelected;
+        if (gSelected >= gTop + rows) gTop = (short)(gSelected - rows + 1);
+    }
+    ClipRect(&gList);
+    for (i = gTop; i < kDestCount; i++) {
+        const struct Destination *d = &gDest[i];
+        SetRect(&row, gList.left, gList.top + (i - gTop) * kRowHeight, gList.right,
+                gList.top + (i - gTop + 1) * kRowHeight);
+        if (row.top >= gList.bottom) break;
         if (i == gSelected) {
             RGBForeColor(&hilite);
             PaintRect(&row);
@@ -202,6 +312,10 @@ static void DrawDestinations(void)
         TextSize(10);
         MoveTo(row.left + 50, row.top + 32);
         DrawCString(d->detail);
+    }
+    {
+        Rect all = { -32768, -32768, 32767, 32767 };
+        ClipRect(&all);
     }
     RGBForeColor(&black);
 }
@@ -244,8 +358,10 @@ static void DrawPane(void)
         char line[200];
         short n = 0, i;
         body.bottom = body.top + 48;
-        DrawPaneText("Click Start to install EncoreOS on \xD2" "Free space on Disk 1\xD3"
-                     " (demonstration). Click Customize to choose what is installed.", &body);
+        strcpy(line, "Click Start to install EncoreOS on \xD2");
+        strcat(line, gDest[gSelected].name);
+        strcat(line, "\xD3 (demonstration). Click Customize to choose what is installed.");
+        DrawPaneText(line, &body);
         TextFont(1); TextSize(12);
         for (i = 0; i < kComponentCount; i++) {
             if (!gComponents[i].on) continue;
@@ -293,7 +409,7 @@ static void ShowPane(enum Pane p)
                               : p == kLicense ? "Agree..."
                               : p == kReady ? "Start"
                               : p == kDone ? "Restart" : "Continue");
-    if (p == kDestination && !kDemoDestinations[gSelected].usable)
+    if (p == kDestination && !gDest[gSelected].usable)
         HiliteControl(gContinue, 255);
     SetPort(gWin);
     InvalRect(&gWin->portRect);
@@ -324,7 +440,7 @@ static void Continue(void)
     case kWelcome: ShowPane(kInfo); break;
     case kInfo: ShowPane(kDestination); break;
     case kDestination:
-        if (kDemoDestinations[gSelected].usable) ShowPane(kLicense);
+        if (gDest[gSelected].usable) ShowPane(kLicense);
         break;
     case kLicense:
         if (AskAgree()) ShowPane(kReady);
@@ -435,10 +551,10 @@ static void ClickList(Point where)
 {
     short row;
     if (!PtInRect(where, &gList)) return;
-    row = (where.v - gList.top) / kRowHeight;
+    row = (short)((where.v - gList.top) / kRowHeight + gTop);
     if (row >= 0 && row < kDestCount) {
         gSelected = row;
-        HiliteControl(gContinue, kDemoDestinations[row].usable ? 0 : 255);
+        HiliteControl(gContinue, gDest[row].usable ? 0 : 255);
         SetPort(gWin);
         InvalRect(&gList);
     }
@@ -512,6 +628,7 @@ int main(void)
     RegisterAppearanceClient();
     SetupMenus();
     SetupWindow();
+    LoadDestinations();
     ShowPane(kWelcome);
 
     while (!gQuit) {
@@ -559,7 +676,7 @@ int main(void)
                 GoBack();
             } else if (gPane == kDestination && (ch == 30 || ch == 31)) {
                 gSelected = (gSelected + (ch == 31 ? 1 : kDestCount - 1)) % kDestCount;
-                HiliteControl(gContinue, kDemoDestinations[gSelected].usable ? 0 : 255);
+                HiliteControl(gContinue, gDest[gSelected].usable ? 0 : 255);
                 SetPort(gWin);
         InvalRect(&gList);
             }
