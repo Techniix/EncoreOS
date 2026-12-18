@@ -14,7 +14,13 @@ typedef UInt32 ThemeDrawState;
 typedef SInt16 ThemeBrush;
 enum { kThemeStateActive = 1 };
 enum { kThemeBrushDialogBackgroundActive = 1 };
-enum { kWindowMovableModalDialogProc = 1043 };
+enum { kWindowDocumentProc = 1024, kWindowMovableModalDialogProc = 1043 };
+
+/* Folder Manager constants (Inside Macintosh: Files) */
+#ifndef kOnSystemDisk
+enum { kOnSystemDisk = -32768 };
+#endif
+enum { kCreateFolder = true };
 
 pascal OSStatus RegisterAppearanceClient(void);
 pascal OSStatus DrawThemeListBoxFrame(const Rect *inRect, ThemeDrawState inState);
