@@ -156,16 +156,18 @@ struct elf_hdr {
 };
 struct elf_phdr { uint32_t type, offset, vaddr, paddr, filesz, memsz, flags, align; };
 
-/* /chosen "bootpath": the first virtio block device, as the EncoreOS
-   driver loader sets it ("<path>:,\\\\:tbxi") */
-static struct dt_node *find_virtio_blk(struct dt_node *n)
+/* /chosen "bootpath" as the EncoreOS driver loader sets it
+   ("<path>:,\\\\:tbxi"): a virtio 9P share wins, else the first virtio
+   block device (the classicvirtio drivers mount the device bootpath
+   names as the startup disk) */
+static struct dt_node *find_virtio(struct dt_node *n, uint32_t legacy, uint32_t modern)
 {
     struct dt_prop *v = dt_find_prop(n, "vendor-id"), *d = dt_find_prop(n, "device-id");
-    if (v && d && *(uint32_t *)v->data == 0x1af4 &&
-            (*(uint32_t *)d->data == 0x1001 || *(uint32_t *)d->data == 0x1042))
+    if (v && d && dt_find_prop(n, "assigned-addresses") && *(uint32_t *)v->data == 0x1af4 &&
+            (*(uint32_t *)d->data == legacy || *(uint32_t *)d->data == modern))
         return n;
     for (struct dt_node *c = n->child; c; c = c->peer) {
-        struct dt_node *r = find_virtio_blk(c);
+        struct dt_node *r = find_virtio(c, legacy, modern);
         if (r) return r;
     }
     return NULL;
@@ -173,7 +175,8 @@ static struct dt_node *find_virtio_blk(struct dt_node *n)
 
 static void set_bootpath(void)
 {
-    struct dt_node *disk = find_virtio_blk(dt_root);
+    struct dt_node *disk = find_virtio(dt_root, 0x1009, 0x1049);   /* 9P */
+    if (!disk) disk = find_virtio(dt_root, 0x1001, 0x1042);        /* block */
     char path[300];
     int l;
     if (disk) {

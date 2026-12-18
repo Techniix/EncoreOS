@@ -324,7 +324,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Drop OpenBIOS-only workarounds where the EncoreOS firmware is used (`no_cdrom` review, host relaunch on restart no longer needed)
   - [ ] EncoreOS firmware: find the CD's ATA bus and unit instead of assuming the first bus (`bootpath` fallback today)
   - [x] EncoreOS firmware: boot from a CD image — the eMac install CD boots to its Finder (2026-12-18; ROM file from `macos-rom=`, Mac OS's own ATA driver reads the CD)
-  - [ ] EncoreOS firmware: boot from 9P
+  - [ ] EncoreOS firmware: boot from 9P — `bootpath` now prefers a virtio 9P share like the loader did, and a "Host Files" share mounts next to the startup disk (2026-12-18); starting Mac OS from a System Folder on the share is untested
   - [ ] EncoreOS firmware: hand the ROM file size over fw_cfg instead of finding the file's end in zeroed RAM
   - [ ] Pieces 4–7: client interface (/chosen, MMU state), driver install, ROM boot, console
 - [x] virtio-net Open Transport (DLPI) driver to replace sungem (2026-12-18: `guest/virtio-net`, SheepShaver's DLPI code + classicvirtio transport; AppleTalk out, TCP/IP DHCP/ARP/DNS/HTTP in IE 5 checked)

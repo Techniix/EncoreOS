@@ -77,8 +77,10 @@ before booting.
 8. Make this firmware the machine's default; then the OpenBIOS-only
    workarounds go (`vga-ndrv?`,
    `no_cdrom` where it was for OpenBIOS, host relaunch on restart).
-9. Booting from 9P, and finding the CD's ATA bus instead of assuming the
-   first one.
+9. Booting from a System Folder on a 9P share (bootpath already prefers
+   the share, as the loader did; a "Host Files" share mounts next to the
+   startup disk, checked; booting from the share itself untested), and
+   finding the CD's ATA bus instead of assuming the first one.
 
 `-prom-env` settings reach the firmware the way they reached OpenBIOS:
 QEMU writes them into NVRAM's "system" partition and the firmware copies
