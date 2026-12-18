@@ -118,15 +118,21 @@ def find_icon(name: str, dirs: list[Path]) -> Path | None:
     return None
 
 
-def cache_key(icon: Path) -> str:
+def cache_key(icon: Path, linux_badge: bool = True) -> str:
     h = hashlib.sha256(icon.read_bytes())
     h.update(b"encoreos-icon-v%d" % CONVERTER_VERSION)
+    h.update(b"badge" if linux_badge else b"plain")
     return h.hexdigest()[:32]
 
 
 def icon_for_app(app: str, cache: Path | None = None,
-                 dirs: list[Path] | None = None) -> tuple[IconFamily, str]:
+                 dirs: list[Path] | None = None,
+                 linux_badge: bool = True) -> tuple[IconFamily, str]:
     """A classic icon family for an app, and where it came from.
+
+    linux_badge (default on, owner request) puts the penguin badge on
+    every size, the generic icon included, so a Linux app can be told
+    from a Mac app in the Finder and the Application menu.
 
     The second value is ``"converted:PATH"``, ``"cache:PATH"`` or
     ``"generic"``.  A source icon that cannot be read falls back to the
@@ -139,20 +145,38 @@ def icon_for_app(app: str, cache: Path | None = None,
     desktop = find_desktop_file(app, dirs)
     name = icon_name(desktop) if desktop else None
     icon = find_icon(name, dirs) if name else None
+    def fallback() -> tuple[IconFamily, str]:
+        fam = generic("application")
+        if linux_badge:
+            fam = _badge_family(fam)
+        return fam, "generic"
+
     if icon is None:
-        return generic("application"), "generic"
+        return fallback()
     entry = None
     if cache is not None:
-        entry = cache / (cache_key(icon) + ".icns")
+        entry = cache / (cache_key(icon, linux_badge) + ".icns")
         if entry.is_file():
             return IconFamily(parse_icns(entry.read_bytes())), f"cache:{icon}"
     try:
-        family = convert(load_source(icon))
+        family = convert(load_source(icon), linux_badge)
     except Exception:  # unreadable or unsupported (e.g. SVG without cairosvg)
-        return generic("application"), "generic"
+        return fallback()
     if entry is not None:
         entry.parent.mkdir(parents=True, exist_ok=True)
         tmp = entry.with_suffix(".tmp")
         tmp.write_bytes(family.encode())
         tmp.replace(entry)
     return family, f"converted:{icon}"
+
+
+def _badge_family(fam: IconFamily) -> IconFamily:
+    """Re-encode a family from its 48x48 32-bit image with the badge."""
+    from PIL import Image
+
+    from .convert import decode_32bit
+
+    r, g, b = decode_32bit(fam.elements["ih32"], 48)
+    a = fam.elements["h8mk"]
+    planes = [Image.frombytes("L", (48, 48), x) for x in (r, g, b, a)]
+    return convert(Image.merge("RGBA", planes), linux_badge=True)

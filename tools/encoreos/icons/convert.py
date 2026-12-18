@@ -282,10 +282,15 @@ def decode_32bit(packed: bytes, size: int) -> tuple[bytes, bytes, bytes]:
     return planes[0], planes[1], planes[2]
 
 
-def convert(src: "Image.Image") -> IconFamily:
+def convert(src: "Image.Image", linux_badge: bool = False) -> IconFamily:
+    """An icon family; with linux_badge, every size carries the penguin
+    badge that marks a Linux application (icons/badge.py)."""
     _need_pil()
     el = {}
     i48, i32, i16 = render(src, 48), render(src, 32), render(src, 16)
+    if linux_badge:
+        from .badge import apply
+        i48, i32, i16 = apply(i48), apply(i32), apply(i16)
     el["ih32"], el["h8mk"] = to_32bit(i48)
     el["il32"], el["l8mk"] = to_32bit(i32)
     el["is32"], el["s8mk"] = to_32bit(i16)

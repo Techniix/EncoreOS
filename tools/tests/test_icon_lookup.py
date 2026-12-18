@@ -80,4 +80,17 @@ def test_missing_or_broken_icon_gives_generic(tmp_path):
     bad.write_bytes(b"not a png")
     _desktop(share, "b", "bad")
     fam, src = lookup.icon_for_app("b", None, [share])
-    assert src == "generic" and fam.elements == generic("application").elements
+    assert src == "generic" and fam.elements != generic("application").elements
+    plain, _ = lookup.icon_for_app("b", None, [share], linux_badge=False)
+    assert plain.elements == generic("application").elements
+
+
+def test_badge_marks_every_size_and_cache_keys_differ(tmp_path):
+    share, cache = tmp_path / "share", tmp_path / "cache"
+    _desktop(share, "org.example.App", "org.example.App")
+    _png(share / "icons/hicolor/128x128/apps/org.example.App.png", 128, (40, 160, 40, 255))
+    badged, _ = lookup.icon_for_app("org.example.App", cache, [share])
+    plain, _ = lookup.icon_for_app("org.example.App", cache, [share], linux_badge=False)
+    assert len(list(cache.glob("*.icns"))) == 2
+    for t in ("ih32", "il32", "is32", "icl8", "ics8", "ICN#", "ics#"):
+        assert badged.elements[t] != plain.elements[t], t

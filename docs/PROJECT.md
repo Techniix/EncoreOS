@@ -277,6 +277,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | Media Creator: one portable C core; SDL2 with our own Platinum drawing on Windows, Mac OS X and Linux; the real Toolbox on Mac OS 9 | Owner wants a Mac OS 9 window on all four systems; native widgets would look like each host, SDL2's Mac OS 9 port is a CodeWarrior rough draft, and Carbon draws Aqua on Mac OS X |
 | 2026-12-18 | Install media carries the user's disc image unchanged plus a CI-built EncoreOS base; Mac OS is installed on the PC's first start | Keeps the creator small enough for Mac OS 9 and keeps all Apple data on the user's own media |
 | 2026-12-18 | Rule 9: Linux apps behave exactly like Mac OS 9 apps; drag and drop and menu-bar menus are required, not later/stretch | Owner requirement: seamless, fluid, files and interoperation as if native |
+| 2026-12-18 | Linux programs carry a small penguin badge (bottom right) on their classic icons, switchable | Owner request: they appear in the Finder and Application menu like Mac programs but can be told apart; bottom left is taken by the alias arrow; an original penguin, not Tux, avoids copying a mascot |
 | 2026-12-18 | Linux app icons are converted automatically and the originals are never shown; one switch turns it off (owner) | Owner request: everything should look like Mac OS 9; the switch is for users who prefer the apps' own icons |
 
 ## Milestones and checklist
@@ -480,6 +481,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Hook the converter into `encored`'s app install (Flatpak/AppStream icon lookup, cache on the Finder stub): automatic for every app, at install and at startup for existing apps; the app's own icon is never shown (generic classic icon until conversion is done) — owner requirement 2026-12-18
   - [x] "Use classic icons for Linux applications" switch (on by default) in the new EncoreOS control panel (`os/controlpanel`), saved to "EncoreOS Preferences" (2026-12-18)
   - [ ] `encored` reads the switch and swaps the stubs' icons at once
+  - [x] Penguin badge marking Linux programs (owner request): original penguin drawn by `tools/encoreos/icons/badge.py`, bottom right at every size and depth, on converted and generic icons alike; on by default, `--no-badge` / `linux_badge=False`, cache keyed separately (2026-12-18)
+  - [ ] "Show the Linux badge on Linux programs" switch in the EncoreOS control panel; Get Info Kind "Linux application"
+  - [ ] Linux programs as Finder application icons (`Applications (Linux)`) and in the Application menu with their badged small icon
 - [ ] Reuse check: free classic-Mac-style icon themes without Apple artwork
 - [ ] Draw the generic classic icon set (application, documents by MIME type, folders) and the first curated overrides
   - [x] First generic set, original drawing: application (Platinum window with a gear), document, folder (`encoreos icon generic OUT_DIR`, all sizes and depths through the converter) (2026-12-18)

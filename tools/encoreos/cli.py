@@ -441,7 +441,8 @@ def _cmd_icon_app(args) -> int:
     from .icons.convert import preview
     from .icons.lookup import icon_for_app
 
-    family, source = icon_for_app(args.app, Path(args.cache) if args.cache else None)
+    family, source = icon_for_app(args.app, Path(args.cache) if args.cache else None,
+                                  linux_badge=not args.no_badge)
     Path(args.out).write_bytes(family.encode())
     if args.preview:
         preview(family).save(args.preview)
@@ -590,6 +591,8 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("app", help="a .desktop file or desktop ID (org.gnome.Calculator)")
     o.add_argument("out", help="icns resource data to write")
     o.add_argument("--cache", help="directory of converted icons, keyed by source hash")
+    o.add_argument("--no-badge", action="store_true",
+                   help="leave out the penguin badge that marks Linux applications")
     o.add_argument("--preview", help="also write a PNG strip of every variant")
     o.set_defaults(func=_cmd_icon_app)
     o = isub.add_parser("generic", help="write EncoreOS's generic classic icons")
