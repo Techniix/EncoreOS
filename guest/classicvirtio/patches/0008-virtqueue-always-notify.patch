@@ -1,0 +1,24 @@
+EncoreOS: virtqueue: always notify the device
+
+The NO_NOTIFY check raced with the device thread (no store-load ordering
+between the avail index store and the flags load), losing requests.
+
+--- a/virtqueue.c
++++ b/virtqueue.c
+@@ -112,7 +112,15 @@
+ 	queues[q].avail->idx = idx + 1;
+ 	SynchronizeIO();
+ 
+-	if (queues[q].used->flags == 0) VNotify(q);
++	// EncoreOS: always notify. Skipping the notification when the device
++	// has set VIRTQ_USED_F_NO_NOTIFY is only an optimisation, and it races:
++	// SynchronizeIO is eieio, which does not order our avail->idx store
++	// before this load of used->flags, and under QEMU's single-threaded
++	// TCG no guest barrier becomes a host fence anyway. The device thread
++	// can re-enable notifications and find the old avail index while we
++	// still read the old flag, and the request is never seen (Mac OS 9
++	// then waits forever; PROJECT.md bug). A spare notification is cheap.
++	VNotify(q);
+ 
+ 	if (wait) {
+ 		if (Interruptible(sr)) {
