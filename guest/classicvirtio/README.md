@@ -34,7 +34,8 @@ driver loads and QMP absolute pointer events place the Mac cursor where
 expected (e.g. 28000/24000 of 32767 → about 876,568 on a 1024×768 screen).
 
 With `-device virtio-keyboard-pci` the same driver now also handles the
-keyboard (EncoreOS's `keyboard.c`). Checked on mac99: with the
+keyboard (EncoreOS's `keyboard.c`). Checked on mac99 and on `paravirt`
+(macrt build with screendump support): with the
 pointer-only build, QMP key events did nothing; with keyboard support,
 typing "t" in the Finder selected the Trash and Command-O opened it. Not
 yet done: auto-repeat, dead keys across events. Mac OS 9 did not finish

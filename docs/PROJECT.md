@@ -199,6 +199,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | Native terminal app (Prompter, working name) over a Bridge `pty` service, with libvterm for emulation; Flathub terminals still usable via M9 | Mac-native, scriptable and available before Linux-app windowing; reuse a proven VT emulator |
 | 2026-12-17 | Oracle snapshots: QMP `migrate` to a file plus USB hot-plug, and a Mac-side Launcher app, instead of `savevm` into a qcow2 overlay | The boot image stays a read-only raw CD-ROM; the Results volume can't be in the saved state because the host rewrites it per run |
 | 2026-12-17 | Skip QEMU's SMC slow path for writes outside a page's code byte range (single-threaded TCG only) | CFM interleaves data and code in one page; parity on all 467 probe cases, ~8× on the affected calls. A per-byte bitmap was tried on top: no further gain (the remaining cost is the soft-TLB trap), so not kept |
+| 2026-12-17 | The installer is a Mac OS 9 style app in the live session; Apple's own installer and Setup Assistant do the Mac OS part | Owner's request: setup should feel like installing Mac OS; reuses Apple's real tools |
 | 2026-12-17 | Build classicvirtio with our own clean-room declarations, not Apple's Universal Interfaces | Keeps Apple headers out of CI and the repo; Retro68's import stubs already cover the libraries |
 | 2026-12-17 | macrt keeps the 32-bit target for multicore; no `qemu-system-ppc64`, no 64-bit guest | The MTTCG flag only reflects the binary; the 32-bit `tlbie` path is unsafe for SMP in both binaries, so the fix is needed either way |
 | 2026-12-17 | Startup looks and sounds like a Mac: hidden loader, Happy Mac splash from the user's disc, original chime by default, Mac key combos for advanced options | Owner's request; Apple artwork stays out of the repo and the chime is Apple's trademark |
@@ -265,6 +266,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Oracle option `ENCOREOS_NDRVLOADER`: loads `ndrvloader` and adds `virtio-tablet-pci`; all 479 probe cases match on `paravirt` with it (2026-12-17)
 - [x] virtio keyboard: EncoreOS `keyboard.c` in the virtio-input driver (key codes → Mac virtual keys, KeyMap, keyDown/keyUp via KCHR/KeyTranslate, modifiers); Finder typing and Command-O verified through the virtio keyboard (2026-12-17)
 - [ ] Keyboard: auto-repeat (KeyLast/KeyTime), dead keys, test text entry with Shift/Option in a probe app
+- [ ] QEMU 10.2.4's mac99/paravirt come up at 640×480 although `-g 1024x768x32` is passed (distro 8.2 honours it); find out why
 - [ ] Find why Mac OS 9 doesn't finish booting with `usb=off`, then drop OHCI/USB input from `paravirt` (idle: ~1,100 wake-ups/s)
 - [ ] classicvirtio 9P and block drivers: extend `compat.h` (FSM, Disks, Driver Services memory calls)
 - [ ] Remove Apple devices one at a time from `mac99`, replace with virtio
@@ -296,6 +298,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Buildroot defconfig (kernel drivers, Mesa, libinput, PipeWire, NetworkManager, BlueZ, Flatpak)
 - [ ] UEFI + BIOS boot; KMS session starting `macrt` (MacintoshPi launcher approach)
 - [ ] Live mode and install mode; Startup Disk ↔ boot loader default
+- [ ] Install EncoreOS: Mac OS 9 style installer app in the live session (Welcome, Destination with safe partitioning via the Bridge, License, Install, Customize), Apple's own installer automated in the background, Apple's Setup Assistant on first boot (`docs/design/boot-experience.md`)
 - [ ] Real-Mac startup (`docs/design/boot-experience.md`): hidden boot loader, silent kernel, grey + Happy Mac splash from the user's disc, flicker-free hand-off to `macrt`
 - [ ] Startup chime from the initramfs: original EncoreOS chime by default, user-supplied sound optional; audit the disc for a startup sound
 - [ ] Startup key combinations: Option picker (incl. other OSes via BootNext), Shift/Space passed to Mac OS 9, Cmd-Option-P-R NVRAM reset, Cmd-V verbose, Cmd-Option-O-F "EncoreOS Firmware" console

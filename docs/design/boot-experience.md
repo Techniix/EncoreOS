@@ -81,6 +81,44 @@ the guest as "held since power-on".
 Startup Disk in Mac OS 9 sets the default entry (already an M6 item);
 the Option picker changes it for one boot only, like a real Mac.
 
+## Installing EncoreOS: a Mac OS 9 style setup
+
+Request from the project owner (2026-12-17): the installer should be Mac
+OS 9 themed too. The idea is that installing EncoreOS feels like
+installing Mac OS, not like installing Linux.
+
+* **The live session is the installer.** The EncoreOS ISO boots straight
+  into Mac OS 9 from the user's own disc (live mode, already an M6 item).
+  The first window is an EncoreOS app, **Install EncoreOS**, written as a
+  Carbon app in Apple's installer style: Welcome, Important Information,
+  Select Destination, License, Install, the same panes and buttons a Mac
+  user knows (our own layout and text, using the system's own Appearance;
+  no Apple artwork copied).
+* **Select Destination** lists the PC's disks and free space through the
+  Bridge (`encored` does the partitioning with `parted`/`mkfs`, the same
+  service as the Drive Setup companion), with the usual warnings: an
+  existing Windows or Linux install is shown by name and never erased
+  without an explicit, separate confirmation. Options: whole disk, free
+  space, or a disk image file on an existing partition.
+* **Install** copies the EncoreOS system image and the user's disc
+  contents, makes the Mac OS 9 volume, and installs Mac OS 9 onto it
+  with **Apple's own Mac OS Install** running in the background on the
+  virtual disk (automated, as the oracle's planned full install does),
+  so the installed system is a normal Apple install. A progress bar in
+  the Mac style shows both parts.
+* **Customize** (like Apple's): EncoreOS extras such as Repertoire,
+  Prompter, the new control panels, Linux app integration.
+* **After restart**: the boot loader entry is added (Startup Disk sets it
+  later), the startup chime and Happy Mac play, and Apple's own **Mac OS
+  Setup Assistant** runs on first boot (name, time zone, network). Its
+  answers reach the host through the real control panels (Date & Time,
+  TCP/IP), so no separate Linux setup screen is needed. A short
+  EncoreOS page at the end covers what Mac OS 9 never asked: Wi-Fi
+  password, Bluetooth devices, display scaling.
+* **Recovery and updates** use the same app style: the "EncoreOS
+  Firmware" console (Cmd-Option-O-F) offers "Reinstall EncoreOS", which
+  restarts into the installer.
+
 ## What `macrt` needs for this
 
 * Start with a KMS mode already set and keep it (no mode change between
