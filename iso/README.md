@@ -37,9 +37,7 @@ both (`.github/workflows/iso.yml`).
   (`efiboot/efiboot.c`: skips this boot's own entry and firmware or
   network entries) and starts the chosen one by setting BootNext and
   restarting, as the design describes (checked under OVMF). Not yet
-  for BIOS PCs.
-  (The DIRTYFB call is needed because simpledrm copies the buffer) which the
-  chooser calls after each redraw. (QEMU's HMP `sendkey` holds keys
+  for BIOS PCs. (QEMU's HMP `sendkey` holds keys
   well but its arrow and Return presses did not arrive at Linux here;
   QMP input events did.)
 - **Look:** the menu is a Mac OS 9 Platinum "Startup Disk" window (rule 8
