@@ -63,7 +63,7 @@ part of the work.
   - **Mac OS 9 apps of our own** (Retro68, CI-built): Install EncoreOS
     (installer interface, demonstration back end) and the EncoreOS
     control panel (classic Linux icons switch, startup options).
-  - **Linux app icons:** `encoreos icon convert` / `icon generic`.
+  - **Linux app icons:** `encoreos icon convert` / `icon app` (finds the app's icon, caches) / `icon generic`.
   - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`,
     `oracle mkboot`, `oracle run`, `oracle snapshot`, `profile` (`ENCOREOS_QEMU` / `ENCOREOS_MACHINE` pick the emulator and machine, `ENCOREOS_NDRVLOADER` adds the virtio tablet).
   - Reads APM, HFS, HFS+ and wrapped discs, with no root needed.
@@ -446,6 +446,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Stretch: DBusMenu → Mac menu bar
 - [ ] Classic icon families for Linux apps: curated overrides (licence-checked), else automatic conversion of the app's own icon at install (32/16/48, system palette, masks, shadow; logo unchanged), else EncoreOS generic icons
   - [x] The converter: `encoreos icon convert ICON OUT.icns [--preview P.png]` (`tools/encoreos/icons`) — PNG/ICO/SVG to an 'icns' family with 48/32/16 32-bit + 8-bit masks, 8-bit icl8/ics8 in the computed Mac OS default palette (ordered dither), ICN#/ics#, classic drop shadow outside the artwork; checked on the QEMU, LibreOffice Writer and gVim icons (2026-12-18)
+  - [x] Finding the app's own icon and caching the result: `encoreos icon app APP OUT.icns [--cache DIR]` (`tools/encoreos/icons/lookup.py`) — desktop ID or .desktop file → Icon= → hicolor (scalable SVG, else largest PNG) or pixmaps across XDG and Flatpak export dirs; cache keyed by the icon's hash and converter version; anything missing or unreadable gives the generic application icon, never the original. Checked on LibreOffice Writer (SVG) (2026-12-18)
   - [ ] Hook the converter into `encored`'s app install (Flatpak/AppStream icon lookup, cache on the Finder stub): automatic for every app, at install and at startup for existing apps; the app's own icon is never shown (generic classic icon until conversion is done) — owner requirement 2026-12-18
   - [x] "Use classic icons for Linux applications" switch (on by default) in the new EncoreOS control panel (`os/controlpanel`), saved to "EncoreOS Preferences" (2026-12-18)
   - [ ] `encored` reads the switch and swaps the stubs' icons at once

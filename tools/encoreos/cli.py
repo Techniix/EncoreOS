@@ -23,6 +23,8 @@
                                           FP / AltiVec instruction census
   encoreos icon convert ICON OUT.icns [--preview P.png]
                                           classic icon family from an app icon
+  encoreos icon app APP OUT.icns [--cache DIR] [--preview P.png]
+                                          find a Linux app's icon and convert it
   encoreos icon generic OUT_DIR [--preview]
                                           EncoreOS's generic classic icons
 """
@@ -433,6 +435,18 @@ def _cmd_icon_convert(args) -> int:
     return 0
 
 
+def _cmd_icon_app(args) -> int:
+    from .icons.convert import preview
+    from .icons.lookup import icon_for_app
+
+    family, source = icon_for_app(args.app, Path(args.cache) if args.cache else None)
+    Path(args.out).write_bytes(family.encode())
+    if args.preview:
+        preview(family).save(args.preview)
+    print(f"{args.out}: from {source}")
+    return 0
+
+
 def _cmd_icon_generic(args) -> int:
     from .icons.convert import preview
     from .icons.generic import GENERIC, generic
@@ -556,6 +570,12 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("out", help="icns resource data to write")
     o.add_argument("--preview", help="also write a PNG strip of every variant")
     o.set_defaults(func=_cmd_icon_convert)
+    o = isub.add_parser("app", help="find a Linux app's own icon (XDG, Flatpak) and convert it")
+    o.add_argument("app", help="a .desktop file or desktop ID (org.gnome.Calculator)")
+    o.add_argument("out", help="icns resource data to write")
+    o.add_argument("--cache", help="directory of converted icons, keyed by source hash")
+    o.add_argument("--preview", help="also write a PNG strip of every variant")
+    o.set_defaults(func=_cmd_icon_app)
     o = isub.add_parser("generic", help="write EncoreOS's generic classic icons")
     o.add_argument("out_dir")
     o.add_argument("--preview", action="store_true", help="also write PNG strips")
