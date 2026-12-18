@@ -399,7 +399,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Startup chime from the initramfs: original EncoreOS chime by default, user-supplied sound optional; audit the disc for a startup sound
 - [ ] Startup key combinations: Option picker (incl. other OSes via BootNext), Shift/Space passed to Mac OS 9, Cmd-Option-P-R NVRAM reset, Cmd-V verbose, Cmd-Option-O-F "EncoreOS Firmware" console
   - [x] Keys held for Mac OS 9's own startup checks: the host passes them (`-fw_cfg name=opt/encoreos/startup-keys,string=shift`; oracle `ENCOREOS_STARTUP_KEYS`), the firmware puts them in /chosen, the virtio keyboard driver holds them in KeyMap (re-set every 100 ms, because the Event Manager clears KeyMap after the driver starts) until the first host key/button or 15 s. Shift gives an extensions-off boot (2026-12-18)
-  - [ ] The host side: read the keys held when EncoreOS starts (M6 loader) and pass them on — boot loader part written (GRUB `keystatus --shift` → `encoreos.keys=shift` on the kernel command line, init reads it, 2026-12-18); unverified because QEMU-injected keys don't reach GRUB's BIOS flags; Linux → macrt fw_cfg still to wire
+  - [x] The host side, boot part: keys held at power-on are read by GRUB on BIOS PCs and by `iso/keys` (kernel input devices) on UEFI PCs, and reach the initramfs (checked in QEMU with held keys, 2026-12-18)
+  - [ ] Hand them to macrt (`-fw_cfg opt/encoreos/startup-keys`) once the KMS session starts macrt
+  - [ ] Option chooser on UEFI PCs whose firmware hides modifiers from GRUB (OVMF): another trigger (e.g. the kernel-side check and a reboot into the chooser via a one-shot GRUB variable)
 - [ ] `macrt`: keys held at power-on, shared NVRAM file, keep the splash's KMS mode
 - [ ] Hardware out of the box: current stable kernel, full linux-firmware and microcode; release checklist tests one Wi-Fi card per family (Intel BE200, MediaTek MT7925, Qualcomm WCN785x, Realtek rtw89) (`docs/design/linux-integration-extras.md`)
 - [ ] Proprietary drivers as signed systemd-sysext images per kernel (NVIDIA user-space, Broadcom wl), installed on request

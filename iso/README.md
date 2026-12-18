@@ -12,13 +12,20 @@ both (`.github/workflows/iso.yml`).
   instant (`timeout 0`, no menu). Holding **Option (Alt)** while it
   starts shows the menu, the PC counterpart of the Mac startup picker
   (`keystatus` works on BIOS and on most UEFI firmware).
-- **Keys at power-on:** Option (Alt) shows the chooser; Shift is passed
-  to Linux as `encoreos.keys=shift` (the init reports it), on its way to
-  Mac OS 9 through macrt, the firmware and the keyboard driver (an
-  extensions-off start). Both use GRUB's `keystatus`. **Not verified
-  yet:** in QEMU, keys injected over QMP never show up in the BIOS
-  keyboard flags GRUB reads (keystatus itself is supported), so this
-  needs a test on a real PC or another way to simulate a held key.
+- **Keys at power-on:** Option (Alt) shows the chooser; Shift (and the
+  other Mac OS startup keys) go to Linux and on to Mac OS 9 through
+  macrt, the firmware and the keyboard driver (Shift = extensions off).
+  Two ways, because PC firmware differs: GRUB's `keystatus` (works on
+  BIOS PCs; GRUB then adds `encoreos.keys=shift` to the kernel command
+  line), and `keys/keys.c` in the initramfs, which reads the held keys
+  from the kernel's input devices (EVIOCGKEY) for PCs where the boot
+  loader cannot see them (OVMF's UEFI, many UEFI PCs). A normal start
+  boots without entering GRUB's menu code, because some GRUB builds show
+  their own menu while Shift is held. Checked in QEMU with held keys
+  (monitor `sendkey` with a hold time): BIOS Shift through GRUB, BIOS
+  Option shows the chooser, UEFI Shift through the kernel fallback when
+  the keyboard repeats (as real keyboards do); UEFI Option is not seen
+  by GRUB on OVMF, so the chooser there needs another trigger (to do).
 - **Look:** the menu is a Mac OS 9 Platinum "Startup Disk" window (rule 8
   in PROJECT.md): `theme/make-theme.py` draws the desktop colour, the
   window with its pinstriped title bar, the list frame, the lavender

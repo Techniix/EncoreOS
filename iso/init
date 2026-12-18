@@ -20,6 +20,8 @@ keys=""
 for a in $(cat /proc/cmdline); do
     case "$a" in encoreos.keys=*) keys=${a#encoreos.keys=} ;; esac
 done
+# the boot loader cannot see modifiers on many UEFI PCs: ask the kernel
+[ -n "$keys" ] || keys=$(/bin/keys 500)
 [ -n "$keys" ] && echo "EncoreOS startup keys: $keys" > /dev/ttyS0
 if [ -d /sys/firmware/efi ]; then mode=UEFI; else mode="legacy BIOS"; fi
 echo "EncoreOS boot prototype: kernel $(uname -r), started by $mode" > /dev/ttyS0
