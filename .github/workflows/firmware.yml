@@ -1,0 +1,30 @@
+# EncoreOS firmware for the paravirt machine (guest/firmware): build it
+# with the distribution's PowerPC cross compiler and keep the ELF.
+name: firmware
+
+on:
+  push:
+    paths: ["guest/firmware/**", ".github/workflows/firmware.yml"]
+  pull_request:
+    paths: ["guest/firmware/**"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the PowerPC cross compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gcc-powerpc-linux-gnu >/dev/null
+      - name: Build
+        run: guest/firmware/build.sh out
+      - name: Check the layout (code above the NVRAM window, vectors at 0x100)
+        run: |
+          powerpc-linux-gnu-nm out/encoreos-fw.elf | grep -q "^fff00100 T _start"
+          powerpc-linux-gnu-objdump -h out/encoreos-fw.elf | awk '$2==".text" && $4 != "fff08000" {exit 1}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encoreos-firmware
+          path: out/encoreos-fw.elf
