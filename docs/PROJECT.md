@@ -334,6 +334,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Research (oracle traces, no disassembly): calls Drive Setup and Disk First Aid make; whether Disk First Aid's volume list can be extended
 - [x] Display NDRV offers host-supplied modes (2026-12-18: QEMU's own `qemu_vga.ndrv` rebuilt from source with EDID detailed timings, a single default mode and a 60 Hz rate; `paravirt,display-ndrv=`; boots at 1920×1080; `guest/qemu-vga`)
 - [ ] Live resize: host window size → EDID preferred mode → driver re-reads and switches
+- [ ] Sound: virtio-sound driver + 'sdev' component (`guest/virtio-sound`, in progress 2026-12-18: device and component work, Sound panel lists "Virtual Sound", stream runs; the Sound Manager does not route sounds to it yet)
+- [ ] `paravirt`: Special > Restart ends at a black screen (Shut Down + new boot works); make reset re-run the loader and ROM chain-boot
 - [ ] **Gate:** Finder on a real monitor with sound
 
 ### M6 Bare-metal ISO generator

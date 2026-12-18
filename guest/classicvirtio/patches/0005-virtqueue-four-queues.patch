@@ -1,0 +1,22 @@
+diff --git a/virtqueue.c b/virtqueue.c
+index 1464da7..0f6e786 100644
+--- a/virtqueue.c
++++ b/virtqueue.c
+@@ -20,7 +20,7 @@
+ #include "virtqueue.h"
+ 
+ enum {
+-	MAX_VQ = 2,
++	MAX_VQ = 4, // EncoreOS: virtio-sound uses queue 2 (transmit); was 2
+ 	MAX_RING = 256,
+ };
+ 
+@@ -132,7 +132,7 @@ void QSend(uint16_t q, uint16_t n_out, uint16_t n_in, uint32_t *addrs, uint32_t
+ 
+ // Called by transport at interrupt time, fear no further interruption
+ void QNotified(void) {
+-	for (uint16_t q=0; queues[q].size != 0; q++) {
++	for (uint16_t q=0; q < MAX_VQ && queues[q].size != 0; q++) {
+ 		poll(q);
+ 	}
+ }

@@ -32,5 +32,7 @@ cp build/ndrv/ndrvloader "$out"/
 # EncoreOS virtio-net Open Transport driver; replaces the loader with one
 # that also installs it.
 "$here"/../virtio-net/build.sh "$src" "$out"
+# EncoreOS virtio-sound driver; appended to the same loader.
+"$here"/../virtio-sound/build.sh "$src" "$out"
 
 ls -l "$out"
