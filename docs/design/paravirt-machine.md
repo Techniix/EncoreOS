@@ -148,6 +148,16 @@ the `/chosen` `mmu` and `memory` instances, so the firmware needs a real
 (if simple) MMU model — the "available" and "translations" properties
 the trace showed.
 
+CPU state when OpenBIOS enters the Trampoline (captured with
+`research/ofw/regsat.c`, a plugin that dumps all registers the first time
+an address runs; Trampoline entry 0x20f078 for 9.2.2's file, whose ELF
+loads at 0x100000 and 0x200000): MSR = FP | IR | DR (translation on),
+all BATs zero, SDR1 = 0x1fe00000 (a 64 KiB hashed page table at the top
+of RAM), r5 = client-interface entry, r1 = a stack in firmware memory,
+SPRG0 = the page table address. So the firmware must run the client with
+a hashed page table holding the mappings it reports in `translations`;
+that table and the claim/map/translate bookkeeping are piece 4's core.
+
 Decision: a small C firmware (GPL-2.0-or-later or MIT, ours), with
 libfdt; OpenBIOS stays selectable until the probes and the installed-disk
 boot pass on the new firmware.
