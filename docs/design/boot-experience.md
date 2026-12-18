@@ -24,10 +24,11 @@ we take the screen over as early as the boot path allows.
 
 ### Pieces, reuse first
 
-* **Boot loader:** hidden, no menu, zero timeout. Candidates: systemd-boot
-  (`timeout 0`, a key press shows the menu) or rEFInd (themeable icon
-  picker, good for the Option-key picker below). Pick at M6 after a test
-  on real PCs; record it in the reuse audit.
+* **Boot loader:** hidden, no menu, zero timeout, and it must boot both
+  legacy BIOS (MBR) and UEFI PCs (owner requirement). systemd-boot and
+  rEFInd are UEFI-only, so the prototype (`iso/`, 2026-12-18) uses GRUB 2
+  (one hybrid image, Option/Alt shows the menu); Limine is the other
+  candidate to compare. Pick at M6 after a test on real PCs.
 * **Kernel command line:** `quiet loglevel=0 vt.global_cursor_default=0`,
   fbcon deferred takeover or no fbcon, no getty on the KMS console.
 * **Splash:** Plymouth with an EncoreOS theme (grey background, centred

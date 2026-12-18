@@ -1,0 +1,8 @@
+#!/bin/sh
+# EncoreOS prototype initramfs: report how the PC booted, then power off.
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+if [ -d /sys/firmware/efi ]; then mode=UEFI; else mode="legacy BIOS"; fi
+echo "EncoreOS boot prototype: kernel $(uname -r), started by $mode"
+sleep 1
+poweroff -f

@@ -247,6 +247,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | Firmware log mirrored to the MacIO ESCC (first serial port) | Mac OS reuses the RAM log within a second; serial survives and costs nothing |
 | 2026-12-18 | Firmware gives client virtual claims addresses below 2 GiB | The first version gave 0xfffc0000, over the firmware's own ROM; OpenBIOS gave 0x7fd50000 |
 | 2026-12-18 | `paravirt` defaults to the EncoreOS firmware for ROM-file boots, OpenBIOS otherwise | It passes the probes (479/479), boots the installed disk and the install CD, and fixes Restart; OpenBIOS stays for 9P boot and as a fallback until those move over |
+| 2026-12-18 | PC boot loader prototype uses GRUB 2 | systemd-boot and rEFInd (the earlier candidates) are UEFI-only, and the owner needs BIOS/MBR too; GRUB writes both paths into one image from distribution packages. Limine is the other candidate, to compare once its download may be run |
 
 ## Milestones and checklist
 
@@ -374,6 +375,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 ### M6 Bare-metal ISO generator
 - [ ] Buildroot defconfig (kernel drivers, Mesa, libinput, PipeWire, NetworkManager, BlueZ, Flatpak)
 - [ ] PC boot loader supports both legacy BIOS (MBR) and UEFI, on USB sticks and internal disks (owner requirement 2026-12-17); KMS session starting `macrt` (MacintoshPi launcher approach)
+  - [x] Prototype (`iso/`): one hybrid GRUB image boots from CD and USB stick with BIOS and with UEFI (all four checked under QEMU, in CI); hidden, instant, Option/Alt shows the menu (2026-12-18)
+  - [ ] Internal-disk install (BIOS: GRUB in MBR/BIOS boot partition; UEFI: ESP entry), Secure Boot via signed shim, test on real PCs
+  - [ ] Decide GRUB vs Limine for the release (Limine: BIOS+UEFI in one small loader; trying it was blocked pending the owner's approval to run its downloaded build)
 - [ ] Live mode and install mode; Startup Disk ↔ boot loader default
 - [ ] Install EncoreOS: Mac OS 9 style installer app in the live session (Welcome, Destination with safe partitioning via the Bridge, License, Install, Customize), Apple's own installer automated in the background, Apple's Setup Assistant on first boot (`docs/design/boot-experience.md`)
 - [ ] Real-Mac startup (`docs/design/boot-experience.md`): hidden boot loader, silent kernel, grey + Happy Mac splash from the user's disc, flicker-free hand-off to `macrt`
@@ -519,6 +523,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | Infinite Mac | Reference for disc-image build pipelines | Not used directly | Borrow its import-disks approach when building install volumes |
 | fsck.hfsplus (hfsprogs) | Independent validation of test HFS+ images | Complete for our use | none |
 | SheepShaver (kanjitalk755) | Design reference | Not used yet | Mine ROM patches, NQD acceleration and host driver designs in M3/M5 |
+| GRUB 2 (GPL-3.0+, Ubuntu packages) | PC boot loader prototype: one image for BIOS and UEFI, CD and USB (`iso/`) | Used through `grub-mkrescue`; menu hidden | Compare with Limine before release; Secure Boot through signed shim |
 | OpenBIOS (GPL-2.0) | Firmware of the oracle and of `paravirt` boots without a ROM file; reference for the EncoreOS firmware (device tree layout, VGA/VBE set-up, the compatibility `copyright` property) | Replaced by the EncoreOS firmware for ROM-file boots (2026-12-18); read, not linked | Move 9P boot over, then keep OpenBIOS only for the oracle's mac99 reference |
 | font8x8 (Daniel Hepper, public domain) | Text in the EncoreOS firmware's error alert (`guest/firmware/font8x8.h`) | Basic Latin only, at 2x | A proportional Mac-like face (Chicago-style, own drawing) when the firmware gets a boot picker |
 | MacintoshPi (GPL-2) | Planned boot/launcher approach | Not used yet | Adopt the launcher and boot-service design in M6 |
