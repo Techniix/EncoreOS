@@ -14,7 +14,19 @@ cc=${CC:-gcc}
 $cc -O2 -std=gnu17 -Wall -Wextra -Werror -o "$t/mkhfs" "$here/mkhfs.c"
 $cc -O2 -std=gnu17 -Wall -Wextra -Werror -o "$t/qmpwatch" "$here/qmpwatch.c"
 $cc -O2 -std=gnu17 -Wall -Wextra -o "$t/macdisc" "$repo/iso/macdisc/macdisc.c" "$repo/os/mediacreator/core/disc.c"
+$cc -O2 -std=gnu17 -Wall -Wextra -Werror -I"$repo/guest/firmware" -o "$t/alert" "$here/alert.c" \
+    "$repo/iso/drmfb/drmfb.c" "$repo/guest/firmware/font_sys.c"
 fail=0
+# the alert draws (into memory) a box on the start-up grey
+DRMFB_SHOT="$t/alert.ppm" "$t/alert" -b "Shut Down" "Insert your Mac OS disc." "Some explanation."
+if python3 - "$t/alert.ppm" <<'PY'
+import sys
+d = open(sys.argv[1], 'rb').read()
+hdr = b"P6\n1024 768\n255\n"
+px = lambda x, y: d[len(hdr) + 3 * (y * 1024 + x):][:3]
+sys.exit(0 if d.startswith(hdr) and px(5, 5) == b"\x88\x88\x88" and px(512, 240) == b"\xdd\xdd\xdd" else 1)
+PY
+then echo "ok   alert draws the Platinum box on grey"; else echo "FAIL alert picture"; fail=1; fi
 for mb in 1 3 33 300 1000 2047; do
     rm -f "$t/a.img" "$t/b.img"
     truncate -s "${mb}M" "$t/a.img"

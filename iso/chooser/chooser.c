@@ -31,6 +31,7 @@
 #include <unistd.h>
 
 #include "font_sys.h"
+#include "../drmfb/drmfb.h"
 
 /* list placement, percent of the screen (theme/make-theme.py LIST) */
 #define LIST_L 28
@@ -39,60 +40,6 @@
 #define LIST_H 30
 #define ROW_H 38
 #define HILITE 0xCCCCFFu
-
-static uint32_t *fb;
-static uint32_t W, H, pitch_px, fb_id;
-static int drm_fd = -1;
-
-static int open_display(void)
-{
-    int fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
-    if (fd < 0) return -1;
-    ioctl(fd, DRM_IOCTL_SET_MASTER, 0);
-    struct drm_mode_card_res res = {0};
-    uint32_t conns[16], crtcs[16], encs[16], fbs[16];
-    if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res)) return -1;
-    if (res.count_connectors > 16) res.count_connectors = 16;
-    if (res.count_crtcs > 16) res.count_crtcs = 16;
-    if (res.count_encoders > 16) res.count_encoders = 16;
-    if (res.count_fbs > 16) res.count_fbs = 16;
-    res.connector_id_ptr = (uintptr_t)conns; res.crtc_id_ptr = (uintptr_t)crtcs;
-    res.encoder_id_ptr = (uintptr_t)encs; res.fb_id_ptr = (uintptr_t)fbs;
-    if (ioctl(fd, DRM_IOCTL_MODE_GETRESOURCES, &res)) return -1;
-    for (uint32_t i = 0; i < res.count_connectors; i++) {
-        struct drm_mode_modeinfo modes[64];
-        struct drm_mode_get_connector c = { .connector_id = conns[i] };
-        if (ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &c)) continue;
-        if (c.count_modes > 64) c.count_modes = 64;
-        c.modes_ptr = (uintptr_t)modes; c.count_props = 0; c.count_encoders = 0;
-        if (ioctl(fd, DRM_IOCTL_MODE_GETCONNECTOR, &c) || c.connection != 1 || !c.count_modes) continue;
-        struct drm_mode_get_encoder e = { .encoder_id = c.encoder_id };
-        uint32_t crtc_id = 0;
-        if (c.encoder_id && !ioctl(fd, DRM_IOCTL_MODE_GETENCODER, &e)) crtc_id = e.crtc_id;
-        if (!crtc_id) crtc_id = crtcs[0];
-        struct drm_mode_crtc crtc = { .crtc_id = crtc_id };
-        ioctl(fd, DRM_IOCTL_MODE_GETCRTC, &crtc);
-        struct drm_mode_modeinfo mode = crtc.mode_valid ? crtc.mode : modes[0];
-        struct drm_mode_create_dumb db = { .width = mode.hdisplay, .height = mode.vdisplay, .bpp = 32 };
-        if (ioctl(fd, DRM_IOCTL_MODE_CREATE_DUMB, &db)) return -1;
-        struct drm_mode_fb_cmd f = { .width = db.width, .height = db.height, .pitch = db.pitch,
-                                     .bpp = 32, .depth = 24, .handle = db.handle };
-        if (ioctl(fd, DRM_IOCTL_MODE_ADDFB, &f)) return -1;
-        struct drm_mode_map_dumb map = { .handle = db.handle };
-        if (ioctl(fd, DRM_IOCTL_MODE_MAP_DUMB, &map)) return -1;
-        fb = mmap(0, db.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, map.offset);
-        if (fb == MAP_FAILED) return -1;
-        W = db.width; H = db.height; pitch_px = db.pitch / 4;
-        struct drm_mode_crtc set = { .crtc_id = crtc_id, .fb_id = f.fb_id,
-                                     .set_connectors_ptr = (uintptr_t)&conns[i],
-                                     .count_connectors = 1, .mode = mode, .mode_valid = 1 };
-        if (ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &set)) return -1;
-        fb_id = f.fb_id;
-        drm_fd = fd;
-        return fd;
-    }
-    return -1;
-}
 
 static uint32_t *load(const char *path, size_t n)
 {
@@ -157,39 +104,7 @@ static void draw(const uint32_t *bg, uint32_t bw, uint32_t bh, const uint32_t *i
                 }
         text(lx + 46, top + (ROW_H - font_bold.height) / 2, entries[i], &font_bold);
     }
-    /* drivers that scan out from a copy (simpledrm on firmware
-       framebuffers) need to be told the buffer changed */
-    struct drm_mode_fb_dirty_cmd dirty = { .fb_id = fb_id };
-    ioctl(drm_fd, DRM_IOCTL_MODE_DIRTYFB, &dirty);
-}
-
-/* arrow keys and Return from any keyboard */
-static int read_keys(void)
-{
-    struct pollfd p[16];
-    int n = 0;
-    DIR *d = opendir("/dev/input");
-    struct dirent *e;
-    while (d && (e = readdir(d)) && n < 16) {
-        if (strncmp(e->d_name, "event", 5)) continue;
-        char path[300];
-        snprintf(path, sizeof path, "/dev/input/%s", e->d_name);
-        int fd = open(path, O_RDONLY | O_CLOEXEC);
-        if (fd >= 0) { p[n].fd = fd; p[n].events = POLLIN; n++; }
-    }
-    if (d) closedir(d);
-    for (;;) {
-        if (poll(p, n, -1) <= 0) continue;
-        for (int i = 0; i < n; i++) {
-            if (!(p[i].revents & POLLIN)) continue;
-            struct input_event ev;
-            if (read(p[i].fd, &ev, sizeof ev) != sizeof ev) continue;
-            if (ev.type != EV_KEY || ev.value == 0) continue;
-            if (ev.code == KEY_UP || ev.code == KEY_DOWN || ev.code == KEY_ENTER ||
-                    ev.code == KEY_KPENTER)
-                return ev.code;
-        }
-    }
+    flush_display();
 }
 
 int main(int argc, char **argv)
@@ -203,7 +118,8 @@ int main(int argc, char **argv)
     int n = argc - 5, sel = 0;
     for (;;) {
         draw(bg, bw, bh, icon, entries, n, sel);
-        int k = read_keys();
+        static const int keys[] = { KEY_UP, KEY_DOWN, KEY_ENTER, KEY_KPENTER };
+        int k = wait_key(keys, 4);
         if (k == KEY_UP && sel > 0) sel--;
         else if (k == KEY_DOWN && sel < n - 1) sel++;
         else if (k == KEY_ENTER || k == KEY_KPENTER) return sel;

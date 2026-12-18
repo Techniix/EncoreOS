@@ -17,7 +17,7 @@ ${CC:-gcc} -O2 -static -o "$work/bin/splash" "$here/splash/splash.c"
 # the Linux-side Startup Disk chooser (chooser/chooser.c), with the
 # firmware's UI font and the theme's pixels
 fw="$here/../guest/firmware"
-${CC:-gcc} -O2 -static -I"$fw" -o "$work/bin/chooser" "$here/chooser/chooser.c" "$fw/font_sys.c"
+${CC:-gcc} -O2 -static -I"$fw" -o "$work/bin/chooser" "$here/chooser/chooser.c" "$here/drmfb/drmfb.c" "$fw/font_sys.c"
 mkdir -p "$work/theme"
 python3 "$here/theme/make-theme.py" "$work/theme.tmp" >/dev/null
 cp "$work/theme.tmp/chooser.bgra" "$work/theme.tmp/icons/encoreos.bgra" "$work/theme/"

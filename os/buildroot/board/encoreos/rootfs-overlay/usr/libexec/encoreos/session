@@ -111,17 +111,32 @@ run_macrt() {
 install_from_disc() {
     if [ ! -f /run/encoreos/macdisc ]; then
         log "Mac OS is not installed and no Mac OS disc was found on the boot media"
-        # TODO(M6): a Platinum alert ("Insert your Mac OS disc") instead
-        exec sleep infinity
+        stop_splash
+        alert -b "Shut Down" "Insert your Mac OS disc to install Mac OS." \
+            "EncoreOS could not find Mac OS on this computer or a Mac OS 9 disc on the startup media. Make install media with the EncoreOS Media Creator, start from it, and try again."
+        echo guest-shutdown
+        return
     fi
     read -r dev offset rest < /run/encoreos/macdisc
     log "installing from the disc on $dev (at $offset): $rest"
     if [ ! -f "$rom" ]; then
-        macdisc --rom "$dev" "$offset" "$rom.part" && mv "$rom.part" "$rom" || {
-            log "could not copy the Mac OS ROM file from the disc"; exec sleep infinity; }
+        if ! { macdisc --rom "$dev" "$offset" "$rom.part" && mv "$rom.part" "$rom"; }; then
+            log "could not copy the Mac OS ROM file from the disc"
+            stop_splash
+            alert -b "Restart" "The Mac OS disc could not be read." \
+                "Its Mac OS ROM file is damaged or unreadable. Make the install media again with the EncoreOS Media Creator, or try another copy of the disc."
+            echo guest-reset-pc
+            return
+        fi
     fi
-    [ -f "$newdisk" ] || mkhfs -l "Macintosh HD" "$newdisk" 2047 || {
-        log "could not create the Mac OS disk"; exec sleep infinity; }
+    if [ ! -f "$newdisk" ] && ! mkhfs -l "Macintosh HD" "$newdisk" 2047; then
+        log "could not create the Mac OS disk"
+        stop_splash
+        alert -b "Restart" "There is not enough room to install Mac OS." \
+            "EncoreOS needs 2 GB for the Mac OS disk (Macintosh HD)."
+        echo guest-reset-pc
+        return
+    fi
     reason=$(hold=c run_macrt \
         -drive "file=$dev,format=raw,offset=$offset,media=cdrom,readonly=on" \
         -drive "file=$newdisk,format=raw,if=none,id=hd0" -device virtio-blk-pci,drive=hd0)
@@ -142,6 +157,7 @@ while :; do
     case "$reason" in
         guest-shutdown) exec systemctl poweroff ;;
         guest-reset) ;;                      # Restart: start Mac OS again
+        guest-reset-pc) exec systemctl reboot ;;  # an alert's Restart
         *) exit 1 ;;                         # crash: systemd restarts the session
     esac
 done
