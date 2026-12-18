@@ -113,8 +113,40 @@ Reuse check:
 | OpenBIOS | GPL-2.0 | Works today; Forth-based, large, the reset problem; we would strip it rather than reuse it. Keep as the fallback |
 | FirmWorks Open Firmware (Mitch Bradley) | MIT/BSD | Complete IEEE 1275 with PowerPC support, but Forth throughout; more than the ROM needs |
 | SLOF | BSD | Forth, PowerPC 64-bit server oriented |
-| libfdt (dtc) | BSD-2 / GPL | **Use** for the flattened tree QEMU hands over |
+| libfdt (dtc) | BSD-2 / GPL | Not needed after all: the tree is built from fixed data, fw_cfg and the PCI scan |
+| tbxi (Elliot Nunn) | MIT | Reference for the Mac OS ROM file layout (bootinfo constants, parcels) |
 | classicvirtio `ndrvloader` | MIT | **Use**: its driver install code becomes piece 5 |
+
+What piece 6 has to do, in our own words (learned by reading the boot
+script in the owner's 9.2.2 "Mac OS ROM" file locally, with Elliot Nunn's
+tbxi (MIT) as the reference for the file layout; no Apple text is copied
+here): the file starts with a `<CHRP-BOOT>` XML wrapper whose
+`<BOOT-SCRIPT>` is Open Firmware Forth. That script
+
+1. checks the machine (`model` is iMac,1 or a `compatible` entry is
+   "MacRISC", compared case-insensitively);
+2. checks an Adler-32 checksum of the file against a value stored as text
+   at its end;
+3. marks `/openprom` with `supports-bootinfo`;
+4. reads five hex constants from the script itself: the Trampoline ELF's
+   offset and size, the parcels blob's offset and size, and the whole
+   info size;
+5. claims physical memory for the parcels (4 MiB aligned) and virtual
+   memory for it, maps them, and copies the parcels blob there;
+6. creates `/rom/macos` with `AAPL,toolbox-parcels` = virtual address and
+   size of that copy (older ROM files use `AAPL,toolbox-image,lzss`);
+7. copies the Trampoline ELF to `load-base` (0x4000000), then
+   `init-program` (load the ELF) and `go` (run it as a client program).
+
+So the firmware does not need Forth for the boot either: it finds the
+`h# … constant elf-offset` style constants (the same parse tbxi uses),
+performs steps 3, 5, 6 and 7 directly, and enters the Trampoline as a
+client program (r5 = client-interface entry). Step 2 is worth keeping as
+a corruption check. The hard part this exposes is piece 4's memory
+model: the script and the Trampoline claim, map and translate through
+the `/chosen` `mmu` and `memory` instances, so the firmware needs a real
+(if simple) MMU model — the "available" and "translations" properties
+the trace showed.
 
 Decision: a small C firmware (GPL-2.0-or-later or MIT, ours), with
 libfdt; OpenBIOS stays selectable until the probes and the installed-disk
