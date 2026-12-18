@@ -7,7 +7,8 @@
  * by commas ("shift", "option", "command", "control", letters), or
  * nothing.
  *
- *   keys [WAIT_MS]   wait up to WAIT_MS for keyboards to appear (300)
+ *   keys [WAIT_MS]   watch for WAIT_MS (default 300): keyboards may still be
+ *                    appearing, and a key counts if it is down at any point
  */
 #include <dirent.h>
 #include <fcntl.h>
@@ -33,12 +34,13 @@ int main(int argc, char **argv)
     int wait_ms = argc > 1 ? atoi(argv[1]) : 300;
     unsigned char held[KEY_MAX / 8 + 1];
     char out[128] = "";
-    int found_kbd = 0;
 
-    for (int t = 0; t <= wait_ms && !found_kbd; t += 50) {
+    memset(held, 0, sizeof held);
+    /* sample for the whole window and keep every key seen held: a key
+       is reported once it is down at any sample */
+    for (int t = 0; t <= wait_ms; t += 50) {
         DIR *d = opendir("/dev/input");
         struct dirent *e;
-        memset(held, 0, sizeof held);
         while (d && (e = readdir(d))) {
             if (strncmp(e->d_name, "event", 5)) continue;
             char path[300];
@@ -49,14 +51,13 @@ int main(int argc, char **argv)
             /* keyboards only: devices that have KEY_A */
             if (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof bits), bits) >= 0 &&
                     (bits[KEY_A / 8] >> (KEY_A % 8) & 1)) {
-                found_kbd = 1;
                 if (ioctl(fd, EVIOCGKEY(sizeof state), state) >= 0)
                     for (size_t i = 0; i < sizeof held; i++) held[i] |= state[i];
             }
             close(fd);
         }
         if (d) closedir(d);
-        if (!found_kbd) usleep(50000);
+        usleep(50000);
     }
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         int c = names[i].code;

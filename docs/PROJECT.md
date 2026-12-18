@@ -402,7 +402,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] The host side, boot part: keys held at power-on are read by GRUB on BIOS PCs and by `iso/keys` (kernel input devices) on UEFI PCs, and reach the initramfs (checked in QEMU with held keys, 2026-12-18)
   - [ ] Hand them to macrt (`-fw_cfg opt/encoreos/startup-keys`) once the KMS session starts macrt
   - [x] Option chooser on UEFI PCs whose firmware hides modifiers from GRUB (OVMF): the initramfs draws the same Platinum chooser itself (`iso/chooser`), keyboard from evdev (2026-12-18)
-  - [ ] Act on the chooser's choice (verbose start, other OSes through BootNext + restart)
+  - [x] Other systems in the chooser on UEFI PCs: `iso/efiboot` lists the firmware's boot entries (skipping this boot, firmware and network entries) and starts the chosen one by setting BootNext and restarting; checked under OVMF (BootNext set and honoured by the firmware) (2026-12-18)
+  - [ ] Act on "verbose start" from the Linux-side chooser; other systems on BIOS PCs
 - [ ] `macrt`: keys held at power-on, shared NVRAM file, keep the splash's KMS mode
 - [ ] Hardware out of the box: current stable kernel, full linux-firmware and microcode; release checklist tests one Wi-Fi card per family (Intel BE200, MediaTek MT7925, Qualcomm WCN785x, Realtek rtw89) (`docs/design/linux-integration-extras.md`)
 - [ ] Proprietary drivers as signed systemd-sysext images per kernel (NVIDIA user-space, Broadcom wl), installed on request

@@ -29,9 +29,30 @@ done
 case ",$keys," in *,option,*)
     if [ -z "$ENCOREOS_CHOSEN" ]; then
         kill $splash_pid 2>/dev/null; wait $splash_pid 2>/dev/null
-        /bin/chooser /theme/chooser.bgra 1024 768 /theme/encoreos.bgra \
-            "EncoreOS" "EncoreOS (verbose start)" 2>/dev/ttyS0
-        echo "EncoreOS chooser: entry $? chosen" > /dev/ttyS0
+        # the PC's other systems, from the UEFI boot entries
+        set -- "EncoreOS" "EncoreOS (verbose start)"
+        ids="- -"
+        if [ -d /sys/firmware/efi ]; then
+            mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null
+            tab=$(printf '\t')
+            while IFS="$tab" read -r id desc; do
+                [ -n "$desc" ] || continue
+                set -- "$@" "$desc"
+                ids="$ids $id"
+            done <<EOF2
+$(/bin/efiboot list)
+EOF2
+        fi
+        /bin/chooser /theme/chooser.bgra 1024 768 /theme/encoreos.bgra "$@" 2>/dev/ttyS0
+        chosen=$?
+        echo "EncoreOS chooser: entry $chosen chosen" > /dev/ttyS0
+        if [ "$chosen" -ge 2 ] && [ "$chosen" -lt 255 ]; then
+            # another system: start it through the firmware's BootNext
+            set -- $ids
+            shift "$chosen"
+            /bin/efiboot next "$1" && echo "EncoreOS chooser: restarting into Boot$1" > /dev/ttyS0
+            reboot -f
+        fi
     fi ;;
 esac
 if [ -d /sys/firmware/efi ]; then mode=UEFI; else mode="legacy BIOS"; fi

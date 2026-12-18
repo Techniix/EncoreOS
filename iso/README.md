@@ -31,7 +31,14 @@ both (`.github/workflows/iso.yml`).
   (`guest/firmware/font_sys.c`) and the drive icon, and takes arrows and
   Return from the kernel's input devices (checked under OVMF: Option
   held, Down, Return picks the second entry). simpledrm only shows a
-  dumb buffer's later changes after DRM_IOCTL_MODE_DIRTYFB, which the
+  dumb buffer's later changes after DRM_IOCTL_MODE_DIRTYFB,
+  which the chooser calls after each redraw. On UEFI PCs the chooser
+  also lists the PC's other systems from the firmware's boot entries
+  (`efiboot/efiboot.c`: skips this boot's own entry and firmware or
+  network entries) and starts the chosen one by setting BootNext and
+  restarting, as the design describes (checked under OVMF). Not yet
+  for BIOS PCs.
+  (The DIRTYFB call is needed because simpledrm copies the buffer) which the
   chooser calls after each redraw. (QEMU's HMP `sendkey` holds keys
   well but its arrow and Return presses did not arrive at Linux here;
   QMP input events did.)

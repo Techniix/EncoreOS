@@ -7,7 +7,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/proc" "$work/sys" "$work/dev"
 cp "$(command -v busybox)" "$work/bin/busybox"
-for c in sh mount echo cat poweroff sleep uname; do ln -s busybox "$work/bin/$c"; done
+for c in sh mount echo cat poweroff reboot sleep uname printf; do ln -s busybox "$work/bin/$c"; done
 cp "$here/init" "$work/init"
 # the startup splash, a small static program (splash/splash.c)
 ${CC:-gcc} -O2 -static -o "$work/bin/splash" "$here/splash/splash.c"
@@ -19,6 +19,8 @@ mkdir -p "$work/theme"
 python3 "$here/theme/make-theme.py" "$work/theme.tmp" >/dev/null
 cp "$work/theme.tmp/chooser.bgra" "$work/theme.tmp/icons/encoreos.bgra" "$work/theme/"
 rm -rf "$work/theme.tmp"
+# the UEFI boot entries (efiboot/efiboot.c)
+${CC:-gcc} -O2 -static -o "$work/bin/efiboot" "$here/efiboot/efiboot.c"
 # startup keys held now, from the kernel's input devices (keys/keys.c)
 ${CC:-gcc} -O2 -static -o "$work/bin/keys" "$here/keys/keys.c"
 chmod +x "$work/init"

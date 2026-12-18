@@ -36,6 +36,7 @@
 #define LIST_L 28
 #define LIST_T 33
 #define LIST_W 44
+#define LIST_H 30
 #define ROW_H 38
 #define HILITE 0xCCCCFFu
 
@@ -140,8 +141,10 @@ static void draw(const uint32_t *bg, uint32_t bw, uint32_t bh, const uint32_t *i
         for (uint32_t x = 0; x < W; x++) fb[y * pitch_px + x] = src[x * bw / W] & 0xFFFFFF;
     }
     uint32_t lx = W * LIST_L / 100 + 4, ly = H * LIST_T / 100 + 4, lw = W * LIST_W / 100 - 8;
-    for (int i = 0; i < n; i++) {
-        uint32_t top = ly + i * (ROW_H + 2);
+    uint32_t lh = H * LIST_H / 100 - 8;
+    int rows = lh / (ROW_H + 2), first = sel >= rows ? sel - rows + 1 : 0;
+    for (int i = first; i < n && i < first + rows; i++) {
+        uint32_t top = ly + (i - first) * (ROW_H + 2);
         if (i == sel)
             for (uint32_t y = top; y < top + ROW_H; y++)
                 for (uint32_t x = lx; x < lx + lw; x++) fb[y * pitch_px + x] = HILITE;
