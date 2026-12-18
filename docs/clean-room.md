@@ -25,6 +25,10 @@ apply to every contributor, human or tool.
 - Published Apple documentation (Inside Macintosh, Technical Notes,
   Mac OS Runtime Architectures, Universal Interfaces headers).
 - Clean-room interface definitions such as Multiversal.
+- Apple's Universal Interfaces *as a build input in CI*, downloaded at build
+  time from a URL the project owner keeps in a repository secret (the
+  9P and block drivers). They are never committed or uploaded as
+  artifacts; only our compiled drivers are.
 - **Names and counts** from the audit: which libraries and symbols a
   binary imports, how often a trap appears. `encoreos audit` records no
   code bytes or offsets for this reason.

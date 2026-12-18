@@ -13,6 +13,16 @@ copy of Apple's Universal Interfaces.
 | `patches/` | Small patches applied to the classicvirtio copy before building (hooks `KeyEvent` into `device-input.c`) |
 | `include/` | Minimal `DriverSynchronization.h`, `Multiprocessing.h`, `Debugging.h` |
 
+| `build-universal.sh SRC OUT` | Builds all drivers (input, 9P, block) with classicvirtio's own Makefile and Apple's Universal Interfaces, plus our keyboard support |
+
+The 9P and block drivers need File Manager declarations that Multiversal
+lacks, and getting their layouts wrong could corrupt files, so they are
+built with Apple's Universal Interfaces in CI only: the `universal` job
+runs when the repository secret `INTERFACESFILE` holds a URL to a
+MacBinary DiskCopy image of them (for example from MPW 3.5 Golden
+Master), the way classicvirtio's own CI works. The interfaces are used to
+compile and are never copied into the repository or artifacts.
+
 CI (`.github/workflows/classicvirtio.yml`) builds a pinned classicvirtio
 commit and uploads `ndrvloader` and `ndrv-input` as the `classicvirtio`
 artifact.

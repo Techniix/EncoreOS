@@ -7,6 +7,7 @@ name: classicvirtio
 on:
   push:
     paths: ['guest/classicvirtio/**', '.github/workflows/classicvirtio.yml']
+  workflow_dispatch:
 
 jobs:
   build:
@@ -31,3 +32,44 @@ jobs:
             build.log
             build/classicvirtio/ndrvloader
             build/classicvirtio/ndrv-input
+
+  # All drivers (input, 9P, block) with Apple's Universal Interfaces. Runs
+  # only when the repository secret INTERFACESFILE holds a URL to a
+  # MacBinary DiskCopy image of them (as classicvirtio's own CI does).
+  # The interfaces are used to compile only; artifacts hold our drivers.
+  universal:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/autc04/retro68:latest
+      env:
+        INTERFACES: universal
+        INTERFACESFILE: ${{ secrets.INTERFACESFILE }}
+    steps:
+      - name: Check for the interfaces secret
+        id: have
+        run: |
+          if [ -n "$INTERFACESFILE" ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; else echo "INTERFACESFILE secret not set; skipping"; fi
+      - uses: actions/checkout@v4
+        if: steps.have.outputs.ok == '1'
+      - uses: actions/checkout@v4
+        if: steps.have.outputs.ok == '1'
+        with:
+          repository: elliotnunn/classicvirtio
+          ref: fc401b4c731027cb4068f3415def7fe79f6659da
+          path: ext/classicvirtio
+      - name: Install the Universal Interfaces
+        if: steps.have.outputs.ok == '1'
+        run: /Retro68-build/bin/docker-entrypoint.sh true
+      - name: Build
+        if: steps.have.outputs.ok == '1'
+        run: |
+          export PATH=/Retro68-build/toolchain/bin:$PATH
+          guest/classicvirtio/build-universal.sh ext/classicvirtio build/classicvirtio-universal 2>&1 | tee build-universal.log
+      - uses: actions/upload-artifact@v4
+        if: steps.have.outputs.ok == '1' && always()
+        with:
+          name: classicvirtio-universal
+          path: |
+            build-universal.log
+            build/classicvirtio-universal/ndrvloader
+            build/classicvirtio-universal/ndrv-*
