@@ -29,4 +29,8 @@ cd "$src"
 make ndrv
 cp build/ndrv/ndrvloader build/ndrv/ndrv-* "$out"/ 2>/dev/null || true
 cp build/ndrv/ndrvloader "$out"/
+# EncoreOS virtio-net Open Transport driver; replaces the loader with one
+# that also installs it.
+"$here"/../virtio-net/build.sh "$src" "$out"
+
 ls -l "$out"

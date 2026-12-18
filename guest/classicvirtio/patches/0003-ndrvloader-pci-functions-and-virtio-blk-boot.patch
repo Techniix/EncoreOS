@@ -1,5 +1,5 @@
 diff --git a/ndrvloader.c b/ndrvloader.c
-index 83d0c7f..33dd334 100644
+index 83d0c7f..01fd5ba 100644
 --- a/ndrvloader.c
 +++ b/ndrvloader.c
 @@ -28,6 +28,12 @@ void ofmain(void *initrd, long initrdsize, void *ci) {
@@ -33,7 +33,24 @@ index 83d0c7f..33dd334 100644
  		if (supported[vid].ndrv) {
  			long len = 0;
  			of("setprop",
-@@ -210,7 +227,7 @@ void chain9p(void) {
+@@ -196,6 +213,16 @@ void putNDRVs(void) {
+ 			ofprint("  ");
+ 			ofprint(supported[vid].name);
+ 			ofprint("\n");
++
++			// EncoreOS: Open Transport looks for network ports among
++			// nodes whose device_type is "network" (as on real Macs and
++			// in SheepShaver); OpenBIOS gives virtio-net another type.
++			if (vid == 1) {
++				static const char nettype[] = "network";
++				of("setprop",
++					4, ph, "device_type", nettype, sizeof nettype,
++					1, &len);
++			}
+ 		} else {
+ 			ofprint("  no NDRV for Virtio type ");
+ 			ofhex(vid);
+@@ -210,7 +237,7 @@ void chain9p(void) {
  
  	if (memcmp(bootinfo, "<CHRP-BOOT", 10)) return;
  
@@ -42,7 +59,7 @@ index 83d0c7f..33dd334 100644
  
  	long len=0x400000; // always shorter than 4 MB and never ends with a null
  	while (((char *)bootinfo)[len-1] == 0) len--;
-@@ -233,7 +250,9 @@ void chain9p(void) {
+@@ -233,7 +260,9 @@ void chain9p(void) {
  			4, ph, "device-id", &deviceid, sizeof deviceid,
  			1, NULL);
  
@@ -53,7 +70,7 @@ index 83d0c7f..33dd334 100644
  		if (vendorid == 0x1af4 && virtiotype(deviceid) == 9) {
  			of("package-to-path",
  				3, ph, path, sizeof path,
-@@ -241,6 +260,13 @@ void chain9p(void) {
+@@ -241,6 +270,13 @@ void chain9p(void) {
  			strcat(path, ":,\\\\:tbxi");
  			break;
  		}

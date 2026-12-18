@@ -1,5 +1,5 @@
 diff --git a/transport-ndrv.c b/transport-ndrv.c
-index 8864c0b..d9d8b86 100644
+index 8864c0b..f0bd13f 100644
 --- a/transport-ndrv.c
 +++ b/transport-ndrv.c
 @@ -36,6 +36,10 @@ static void removeInterrupt(void);
@@ -13,10 +13,19 @@ index 8864c0b..d9d8b86 100644
  // Leave the device in DRIVER status.
  bool VInit(short refNum) {
  	GetDriverInformation(refNum,
-@@ -49,6 +53,19 @@ bool VInit(short refNum) {
+@@ -49,6 +53,28 @@ bool VInit(short refNum) {
  		(DriverEntryPointPtr []){NULL}, // junk
  		(DriverDescription []){{}});    // junk
  
++	return VInitEntry(&dev);
++}
++
++// EncoreOS: the same, for drivers that are given their Name Registry entry
++// directly instead of a Device Manager reference number (Open Transport
++// network drivers get it in InitStreamModule).
++bool VInitEntry(const RegEntryID *entry) {
++	if (entry != &dev) RegistryEntryIDCopy(entry, &dev);
++
 +	// EncoreOS: Mac OS 9 can start a second instance of a disk driver
 +	// for the same device (seen with the block driver, likely as the boot
 +	// driver). Two instances sharing one virtqueue steal each other's
@@ -32,4 +41,19 @@ index 8864c0b..d9d8b86 100644
 +
  	void *bars[6];
  	findLogicalBARs(&dev, bars);
+ 
+diff --git a/transport.h b/transport.h
+index 556dda6..7fb13ba 100644
+--- a/transport.h
++++ b/transport.h
+@@ -13,6 +13,10 @@
+ // returns true for OK
+ bool VInit(short refNum);
+ 
++// EncoreOS: same, given the device's Name Registry entry
++#include <NameRegistry.h>
++bool VInitEntry(const RegEntryID *entry);
++
+ // Sets these globals
+ extern void *VConfig;
  

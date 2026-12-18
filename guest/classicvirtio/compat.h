@@ -139,6 +139,8 @@ OSStatus RegistryEntrySearch(RegEntryIter *cookie,
  * Used by patch 0004 (one driver instance per device). */
 OSStatus RegistryPropertyDelete(const RegEntryID *entryID,
                                 const RegPropertyName *propertyName);
+/* Used by patch 0004's VInitEntry. */
+OSStatus RegistryEntryIDCopy(const RegEntryID *src, RegEntryID *dst);
 #ifdef __cplusplus
 }
 #endif

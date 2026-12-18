@@ -136,3 +136,13 @@ Options → "Update Apple Hard Disk Drivers" off, "Ignore Warning" for
 about four minutes, all writes through the EncoreOS-patched block
 driver. The installed disk boots to the desktop over virtio with Apple's
 Setup Assistant on first start.
+
+## Support for the virtio-net driver (2026-12-18)
+
+`guest/virtio-net` builds an Open Transport Ethernet driver on this
+transport. For it, patch 0004 adds `VInitEntry()` (start the transport
+from a Name Registry entry, which is what Open Transport passes to
+`InitStreamModule`), and patch 0003 makes the loader set
+`device_type "network"` on the virtio-net node. `build-universal.sh` calls
+`guest/virtio-net/build.sh`, which appends `ndrv-net` to the loader's
+driver set.

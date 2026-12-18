@@ -1,0 +1,10 @@
+/* Guest-native build: Mac addresses are host addresses.
+ * Copyright (c) 2026 Techniix. SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef CPU_EMULATION_H
+#define CPU_EMULATION_H
+static inline uint32 ReadMacInt32(uint32 addr) { return *(uint32 *)addr; }
+static inline uint32 Host2MacAddr(uint8 *addr) { return (uint32)addr; }
+static inline uint8 *Mac2HostAddr(uint32 addr) { return (uint8 *)addr; }
+static inline void *Mac_memset(uint32 addr, int c, size_t n) { return memset(Mac2HostAddr(addr), c, n); }
+static inline void *Mac2Host_memcpy(uint8 *dst, uint32 src, size_t n) { return memcpy(dst, Mac2HostAddr(src), n); }
+#endif

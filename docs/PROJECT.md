@@ -215,6 +215,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | Commit oracle probe results as baselines | They are behaviour, not code; native overlays (M8) can be checked against them in CI without Apple software |
 | 2026-12-18 | `paravirt` has no default CD drive (`no_cdrom`) | Apple CD/DVD Driver polls an empty ATAPI drive at about 11 % of a host core at idle; an explicit `-cdrom` still adds one |
 | 2026-12-18 | Linux app icons: keep publishers' logos unchanged; convert them to classic icon families automatically, redraw only where licence and brand rules allow | Brand guidelines (Google, Discord, ...) forbid altered logos; automatic conversion still gives every app a proper classic icon family |
+| 2026-12-18 | virtio-net driver: reuse SheepShaver's DLPI code unmodified, compiled as native PowerPC, with our own virtio device layer | It is a complete, proven OT Ethernet DLPI implementation (framing, SAP/SNAP, multicast); only the emulator thunks needed replacing, and GPL-2.0-or-later suits a guest driver |
 | 2026-12-18 | Bundle ZeroTier's client (MPL-2.0 since 1.16), not its controller | The controller is under a commercial licence; joining networks needs only the client |
 | 2026-12-18 | Proprietary drivers as signed per-kernel system extensions, installed on request | The base image is immutable; a Mint-style driver panel keeps licences visible and the default image free |
 
@@ -289,7 +290,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] `paravirt` machine options `macos-rom` / `ndrvloader` replace the loader devices and boot-command (2026-12-17)
 - [x] Trace the Open Firmware client-interface services and device-tree properties the Mac OS ROM trampoline uses (names/counts only) (2026-12-17: `research/ofw/ciftrace.c`; ~25 standard services, mostly a tree walk; `docs/design/paravirt-machine.md`)
 - [ ] Minimal EncoreOS firmware providing those services from a QEMU-generated device tree; first test whether NVRAM, `power-mgt` and `/rtas` can be refused
-- [ ] virtio-net Open Transport (DLPI) driver to replace sungem
+- [x] virtio-net Open Transport (DLPI) driver to replace sungem (2026-12-18: `guest/virtio-net`, SheepShaver's DLPI code + classicvirtio transport; AppleTalk out, TCP/IP DHCP/ARP/DNS/HTTP in IE 5 checked)
+- [ ] `paravirt`: virtio-net as the default NIC, drop sungem; re-run the probes
+- [ ] virtio-net: device multicast filtering (control queue), link state, Apple System Profiler info
 - [x] Boot Mac OS 9.2.2 from a virtio disk with no CD and no IDE: Mac OS ROM placed in memory by QEMU, chain-booted by the loader (patch 0003); reaches the Finder (2026-12-17)
 - [ ] Remove Apple devices one at a time from `mac99`, replace with virtio
 - [ ] Framebuffer dump to PNG; trace mode (CFM binds, A-traps, Mixed Mode)
@@ -330,7 +333,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] **Gate:** `make iso ISO=<disc>` boots a PC to the desktop in under 30 s
 
 ### M7 Networking and 3D
-- [ ] Open Transport driver over virtio-net (TCP/IP panel works for real)
+- [x] Open Transport driver over virtio-net (TCP/IP panel works for real) (2026-12-18, done early in M3; see above)
 - [ ] Chooser printer driver → CUPS
 - [ ] NSL plug-in: SMB shares and DNS-SD services in Network Browser (`docs/design/system-apps.md`, Disks, networks and sharing)
 - [ ] File Sharing panel and Users & Groups configure netatalk (AFP) and Samba (SMB) on the host for the same folders
@@ -470,7 +473,8 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | Project | Licence | What we take |
 | --- | --- | --- |
 | QEMU | GPL-2.0-only | PPC TCG core, base of `macrt`; oracle VM |
-| classicvirtio (elliotnunn) | check before vendoring | virtio display, input, 9P guest drivers |
+| classicvirtio (elliotnunn) | MIT | virtio input, 9P, block guest drivers; transport/virtqueue under our virtio-net driver |
+| SheepShaver (macemu) | GPL-2.0-or-later | Open Transport DLPI Ethernet code (`ether.cpp`), unmodified, in `guest/virtio-net` |
 | tbxi (elliotnunn) | MIT | ROM dump and rebuild, patching |
 | Multiversal (autc04) | MIT | Interface definitions for the audit |
 | Retro68 (autc04) | GPL-3 + runtime exceptions | Guest-side toolchain, LaunchAPPL (separate works, not linked into `macrt`) |
