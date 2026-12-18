@@ -315,13 +315,13 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Idle: remaining wake-ups (main loop ~600/s, vCPU ~500/s with batching on). Guest exception rates at the idle desktop (QEMU `log int`, 10 s, paravirt with virtio input): ~6,600 program exceptions/s, all `tw`/`twi` traps at two adjacent addresses in the Mac OS ROM's 0x6806xxxx code; ~950 `sc`/s; ~320 FPU-unavailable/s (lazy FP switching); ~270 decrementer/s; ~7 external/s. Identical with OHCI batching on or off. Each trap is a TB exit and exception round trip, so a cheaper trap/`rfi` path (or keeping those TBs in the jump cache across the BAT toggles) is the next idle lever
   - 2026-12-17, installed 9.2.2 disk on `paravirt`: vCPU 23 % of a core, ~19,100 traps/s, ~16.5 M guest instructions/s, 44 % of them in the 0x6806xxxx code that holds the traps. The traps are part of the idle loop (one per ~870 instructions), so a cheaper trap path is worth only ~1–2 % of a core; the lever is the amount of guest code per wake-up. Details and tools: `research/idle/`
 - [x] Idle: find why the installed disk idles at ~2× the install CD's cost (2026-12-18: Apple CD/DVD Driver polling QEMU's default empty IDE CD drive; `paravirt` now sets `no_cdrom`; vCPU 22 % → 9–10 %; `research/idle/`)
-- [ ] Startup keys (Shift for extensions off, C, Option, Command-Option-P-R) don't reach Mac OS with virtio-only input: the keyboard NDRV starts after the check. Needs the boot manager (M6) or early KeyMap seeding by the loader
+- [x] Startup keys (Shift for extensions off, C, Option, Command-Option-P-R) don't reach Mac OS with virtio-only input: solved by passing them from the host through the firmware and seeding KeyMap from the keyboard driver (2026-12-18; see the M6 startup-key item for the host side)
 - [ ] ISO images: mount through a virtio device and our driver, never an emulated ATAPI drive (an empty ATAPI drive costs ~11 % of a core at idle)
 - [x] classicvirtio 9P driver built with Universal Interfaces (MPW 3.5 GM, owner-supplied, kept out of the repo): "Host Files" volume from a host folder, readable and writable from the Finder on mac99 and `paravirt`; oracle option `ENCOREOS_SHARE`; macrt builds with VirtFS (2026-12-17)
 - [x] virtio-blk driver read-write: EncoreOS patches add writes, reliable mounting (accRun re-posting) and one driver instance per device; Finder writes verified on the host image (2026-12-17)
 - [x] `paravirt` machine options `macos-rom` / `ndrvloader` replace the loader devices and boot-command (2026-12-17)
 - [x] Trace the Open Firmware client-interface services and device-tree properties the Mac OS ROM trampoline uses (names/counts only) (2026-12-17: `research/ofw/ciftrace.c`; ~25 standard services, mostly a tree walk; `docs/design/paravirt-machine.md`)
-- [ ] Minimal EncoreOS firmware providing those services from a QEMU-generated device tree; first test whether NVRAM, `power-mgt` and `/rtas` can be refused (plan and reuse check in `paravirt-machine.md`, 2026-12-18: small C firmware + libfdt; OpenBIOS stays selectable)
+- [x] Minimal EncoreOS firmware providing those services from a QEMU-generated device tree (done 2026-12-18, sub-items below; NVRAM is kept, /rtas is absent and the Trampoline copes); first test whether NVRAM, `power-mgt` and `/rtas` can be refused (plan and reuse check in `paravirt-machine.md`, 2026-12-18: small C firmware + libfdt; OpenBIOS stays selectable)
   - [x] Firmware pieces 1–2: reset entry and PCI enumeration/BAR assignment (`guest/firmware`, 2026-12-18; same functions and addresses as OpenBIOS)
   - [x] Firmware piece 3: device tree built from fixed data (generated from the OpenBIOS tree), fw_cfg and the PCI scan; matches the OpenBIOS tree apart from run-time state (2026-12-18)
   - [x] Firmware pieces 4–6: client interface, memory/MMU model with a lazily filled hashed page table, NDRV install (virtio NDRVs taken from the loader image, display NDRV from fw_cfg), VBE display set-up, Mac OS ROM file boot. **Mac OS 9.2.2 boots to the Finder without OpenBIOS; Restart and Shut Down work** (2026-12-18)
@@ -350,8 +350,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 ### M5 Linux front end and real settings
 - [ ] virtio-gpu → KMS scanout via Mesa; modes; hardware cursor
 - [ ] Display NDRV reports real KMS modes (Monitors panel works for real)
-- [ ] virtio-blk guest driver
-- [ ] Sound Manager component over virtio-snd → PipeWire (Sound panel works for real)
+- [x] virtio-blk guest driver (classicvirtio's block NDRV with EncoreOS patches; installed disks boot from it, 2026-12-18)
+- [ ] Sound Manager component over virtio-snd → PipeWire (Sound panel works for real) — guest side done 2026-12-18 (`guest/virtio-sound`); host PipeWire output in `encored`
 - [ ] Date & Time ↔ host clock, NTP, time zone
 - [ ] Energy Saver → host idle/suspend; Shut Down/Restart power the PC
 - [ ] virtio-vsock guest driver (bridge transport)
