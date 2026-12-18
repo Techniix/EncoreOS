@@ -17,19 +17,27 @@ Sound"), on classicvirtio's transport. MIT licence; our code.
   virtio stream and keeps periods flowing (QEMU's WAV backend recorded the
   stream).
 
-## Not working yet
+## Fixed (2026-12-18, morning): sound plays
 
-- **No sound data:** the mixer returned 0 frames on every
-  SoundComponentGetSourceData call, and after a restart with "Virtual
-  Sound" selected the Sound Manager never opened the component when an
-  alert played: sounds still go to "Built-in". Next steps: find how the
-  Sound Manager picks the default device at startup (the component is
-  registered at accRun, during the startup disk check; registering in
-  DriverStart hung the boot), compare with an Apple sdev component's
-  flags/registration, and test with an application that opens its own
-  sound channel.
-- (Restart now works: the EncoreOS firmware replaced OpenBIOS for
-  ROM-file boots, 2026-12-18.)
+The component's routine descriptor (NewComponentRoutineUPP) was
+allocated in whatever heap was current at the first accRun, which is not
+the system heap during startup. By the time the Sound control panel
+called the component it was gone: selecting "Virtual Sound" gave system
+error 10 (seen under both the EncoreOS firmware and OpenBIOS), and the
+Sound Manager could not use the device. Allocating it in the system heap
+fixed both problems listed before ("mixer returns 0 frames" and "not
+used after a restart"):
+
+- Selecting "Virtual Sound" and playing an alert from the Sound panel:
+  the mixer returns data (10169 frames for SimpleBeep) and QEMU's WAV
+  backend records a clean 440 Hz tone (peak 25523), so byte order and
+  format are right.
+- After Special > Restart the component is registered (and captures the
+  built-in 'awgc'), and alerts still play through virtio-sound.
+
+Still to do: remove the per-call debug logging, check volume and mute
+from the Sound panel and a game's own sound channel, and make "Virtual
+Sound" the default on a first boot without the user choosing it.
 
 ## Tried (2026-12-18)
 
@@ -48,7 +56,7 @@ Sound"), on classicvirtio's transport. MIT licence; our code.
   notification or a tiny system extension that only calls into the
   driver.
 
-## Thoughts for the next attempt (2026-12-18)
+## Earlier thoughts (before the fix)
 
 - Timing alone does not explain the startup problem: third-party PCI
   sound cards registered their 'sdev' from an extension, which loads

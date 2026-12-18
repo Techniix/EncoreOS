@@ -360,7 +360,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Research (oracle traces, no disassembly): calls Drive Setup and Disk First Aid make; whether Disk First Aid's volume list can be extended
 - [x] Display NDRV offers host-supplied modes (2026-12-18: QEMU's own `qemu_vga.ndrv` rebuilt from source with EDID detailed timings, a single default mode and a 60 Hz rate; `paravirt,display-ndrv=`; boots at 1920×1080; `guest/qemu-vga`)
 - [ ] Live resize: host window size → EDID preferred mode → driver re-reads and switches
-- [ ] Sound: virtio-sound driver + 'sdev' component (`guest/virtio-sound`, in progress 2026-12-18: device and component work, Sound panel lists "Virtual Sound", stream runs; the Sound Manager does not route sounds to it yet)
+- [x] Sound: virtio-sound driver + 'sdev' component (`guest/virtio-sound`, 2026-12-18): alert sounds play through virtio-sound (recorded with QEMU's WAV backend: a clean 440 Hz SimpleBeep), and after a Restart the Sound Manager keeps using "Virtual Sound". The fix was the component's routine descriptor: allocated in whatever heap was current at accRun, it was gone when the Sound control panel called the component (system error 10)
+  - [ ] Sound: remove the per-call debug logging; check volume/mute from the Sound panel and a game's own sound channel; first-boot default (select "Virtual Sound" without the user doing it)
 - [x] Restart: fixed by the EncoreOS firmware, now the default for ROM-file boots (2026-12-18: Restart returns to the Finder, Shut Down powers off). Under OpenBIOS (still selectable with `-bios`) it remains broken, as upstream. After Mac OS has run, a reset leaves OpenBIOS looping (upstream `mac99` too, so not ours; NIP fff2xxxx with MSR 0 and the time base not reset). Clearing RAM or reformatting NVRAM at reset did not help (tried 2026-12-18, reverted). The planned host relaunch (`-no-reboot`) is no longer needed
 - [ ] **Gate:** Finder on a real monitor with sound
 

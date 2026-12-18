@@ -410,8 +410,18 @@ static void register_component(void)
 		static const unsigned char n[] = "\x0dVirtual Sound";
 		memcpy(*name, n, sizeof n);
 	}
+	/*
+	 * The routine descriptor must outlive whatever heap is current at
+	 * accRun (during startup, not the system heap): one allocated there
+	 * was gone by the time the Sound control panel called the component
+	 * (system error 10 when selecting "Virtual Sound"). Allocate it in
+	 * the system heap.
+	 */
 	static ComponentRoutineUPP upp;
+	THz oldZone = GetZone();
+	SetZone(SystemZone());
 	upp = NewComponentRoutineUPP(sdev_dispatch);
+	SetZone(oldZone);
 	Component c = RegisterComponent(&cd, upp, registerComponentGlobal, name, NULL, NULL);
 	printf("sdev component %s\n", c ? "registered" : "NOT registered");
 	if (!c) return;
