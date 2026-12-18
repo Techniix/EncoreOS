@@ -1,5 +1,5 @@
 diff --git a/device-block.c b/device-block.c
-index d06a91a..147a092 100644
+index d06a91a..ce081b1 100644
 --- a/device-block.c
 +++ b/device-block.c
 @@ -201,7 +201,14 @@ int DriverStart(short refNum) {
@@ -70,7 +70,38 @@ index d06a91a..147a092 100644
  static void installDrive(void) {
  	short driveNum = 8; // conventional lowest number for HD
  	while (findDrive(driveNum) != NULL) driveNum++;
-@@ -475,7 +522,19 @@ int DriverCtl(CntrlParam *pb) {
+@@ -409,6 +456,30 @@ static OSErr sDriveStatus(struct CntrlParam *pb) {
+ 	return noErr;
+ }
+ 
++// EncoreOS: Return Format List (Status csCode 6). Disk First Aid asks for
++// it on startup after an unclean shutdown and reports "an unknown error"
++// when the driver refuses. csParam[0] (short) is the number of entries the
++// caller's list can hold, csParam[1..2] a pointer to the list; we return
++// one entry, the disk's current size in 512-byte blocks.
++// (Inside Macintosh: Devices, Disk Driver status calls.)
++struct encoreFormatRec {
++	uint32_t volSize;      // in 512-byte blocks
++	int8_t formatFlags;    // 0x40: this is the current format
++	int8_t sectorsPerTrack;// not meaningful for a virtual disk
++	int16_t tracks;
++} __attribute__((packed));
++
++static OSErr sReturnFormatList(struct CntrlParam *pb) {
++	struct encoreFormatRec *list = *(struct encoreFormatRec **)&pb->csParam[1];
++	if (pb->csParam[0] < 1 || list == NULL) return paramErr;
++	list[0].volSize = numblocks;
++	list[0].formatFlags = 0x40;
++	list[0].sectorsPerTrack = 0;
++	list[0].tracks = 0;
++	pb->csParam[0] = 1;
++	return noErr;
++}
++
+ // When the /chosen "bootpath" property is set to this PCI device,
+ // the following three Driver Gestalt handlers tell the NewWorld ROM
+ // to root from this volume -- without waiting for the ?-floppy to time out.
+@@ -475,7 +546,19 @@ int DriverCtl(CntrlParam *pb) {
  	if (LogEnable) printf("%s", PBPrint(pb, pb->ioTrap|0xa000, 1));
  
  	int err = controlErr;
@@ -91,3 +122,12 @@ index d06a91a..147a092 100644
  		err = cIcon(pb);
  	} else if (pb->csCode == kMediaIcon) {
  		err = cIcon(pb);
+@@ -493,6 +576,8 @@ int DriverStatus(CntrlParam *pb) {
+ 	int err = statusErr;
+ 	if (pb->csCode == kDriveStatus) {
+ 		err = sDriveStatus(pb);
++	} else if (pb->csCode == 6) { // EncoreOS: kReturnFormatList
++		err = sReturnFormatList(pb);
+ 	} else if (pb->csCode == kDriverGestaltCode) {
+ 		DriverGestaltParam *gpb = (DriverGestaltParam *)pb;
+ 		if (gpb->driverGestaltSelector == 'nmrg') {
