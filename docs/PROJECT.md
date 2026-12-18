@@ -51,9 +51,9 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-18 (16:30).*
+*Updated 2026-12-18 (18:20).*
 
-- **In progress:** the base system (`os/buildroot`, M6): defconfig, macrt and encored packages and the session are written and configure cleanly; the first full build runs in CI (`buildroot.yml`). The initramfs mounts the SquashFS root and switches to it with the splash kept up; the session handles Shut Down/Restart and the first start from the user's disc (checked with a local macrt). Next: the first green CI build of the image and a full QEMU boot of it, then the data partition.
+- **In progress:** the base system for PCs (`os/buildroot`, M6). Written and tested piece by piece: Buildroot 2026.11 tree (defconfig, macrt/encored/encoreos-tools packages), initramfs hand-off to the SquashFS root (CD, USB, internal disk; BIOS and UEFI, in CI), data partition on internal installs, the session (Shut Down/Restart, first start from the user's disc, native display resolution, Platinum alerts), the startup chime with the control panel's settings. The first full image build is still running in CI (`buildroot.yml`, one at a time). Next: boot the built image in QEMU to the Finder, then live-stick data, the installer over the Bridge.
 
 - **Works:**
   - **EncoreOS firmware** (`guest/firmware`, 2026-12-18): Mac OS 9.2.2
