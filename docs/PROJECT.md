@@ -535,7 +535,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Encore Bridge schema (`bridge/schema.toml`) and `encored` skeleton (`host/encored`, Rust): length-prefixed CBOR over vsock or a Unix socket; `bridge.version`, `prefs.get/set` (known keys only, now vs at-restart), `icons.for_app` (classic icons with the switches); a test keeps dispatch and schema in step; CI `host.yml` (2026-12-18)
 - [x] Bridge guest side: EncoreBridgeLib core (`guest/bridge`, TinyCBOR 7.1) and typed calls generated from the schema (`encoreos bridge-gen`); tested on Linux against a live encored (all methods, host errors), built for PowerPC with Retro68; CI checks the generated files and runs the test (2026-12-18)
 - [x] Bridge transport on Mac OS 9: `.EncoreBridge` over a modern-only virtio console (`guest/virtio-bridge`; console rather than vsock: no vhost module needed). End to end on 9.2.2: the Bridge Test app called bridge.version, prefs.set/get and icons.for_app through EncoreBridgeLib and the driver to encored, and received LibreOffice Writer's classic icon (14,452 bytes) (2026-12-18)
-- [ ] Bridge: asynchronous calls, EncoreBridgeLib as a CFM shared library; the EncoreOS control panel and installer calling it; encored runs as the EncoreOS user with polkit per method; macrt adds the Bridge device and starts encored
+- [x] The EncoreOS control panel sends each change to encored over the Bridge (prefs.set); checked on 9.2.2: Memory 1 GB and the badge switch reached encored at once (2026-12-18)
+- [ ] Bridge: asynchronous calls, EncoreBridgeLib as a CFM shared library; the installer calling it; encored runs as the EncoreOS user with polkit per method; macrt adds the Bridge device and starts encored
 - [ ] EncoreUIKit
 - [ ] Backstage (hardware inspector)
 - [ ] Prompter terminal: `encored` pty service, libvterm port, Scrap Manager copy/paste, AppleScript `do script`, Finder drop → path, admin via polkit, "Allow Prompter" switch

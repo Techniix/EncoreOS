@@ -34,6 +34,7 @@
 #include <stdlib.h>
 
 #include "../installer/appearance_compat.h"
+#include "../../guest/bridge/eb_methods.h"
 
 enum { kProcCheckBox = 369, kProcPushButton = 368, kProcPopup = 400,
        kProcGroupBoxPrimary = 160, kPopupFixedWidth = 1 };
@@ -325,10 +326,57 @@ static void Setup(void)
     ShowSection(kSecMacOS);
 }
 
+/* --- the Encore Bridge: tell encored at once (guest/bridge) --- */
+
+static short gBridgeRef;
+static Boolean gBridgeTried;
+
+static int BridgeSend(void *ctx, const void *buf, uint32_t len)
+{
+    ParamBlockRec pb;
+    (void)ctx;
+    memset(&pb, 0, sizeof pb);
+    pb.ioParam.ioRefNum = gBridgeRef;
+    pb.ioParam.ioBuffer = (Ptr)buf;
+    pb.ioParam.ioReqCount = (long)len;
+    return PBWriteSync(&pb) || pb.ioParam.ioActCount != (long)len ? -1 : 0;
+}
+
+static int BridgeRecv(void *ctx, void *buf, uint32_t len)
+{
+    ParamBlockRec pb;
+    (void)ctx;
+    memset(&pb, 0, sizeof pb);
+    pb.ioParam.ioRefNum = gBridgeRef;
+    pb.ioParam.ioBuffer = (Ptr)buf;
+    pb.ioParam.ioReqCount = (long)len;
+    return PBReadSync(&pb) || pb.ioParam.ioActCount != (long)len ? -1 : 0;
+}
+
+/* Send one setting to encored. Without the Bridge (an older EncoreOS, or
+ * Mac OS on a real Mac) the preferences file still holds it. */
+static void BridgeSet(const char *key, const char *value)
+{
+    static uint8_t buf[4096];
+    eb_conn c;
+    if (!gBridgeTried) {
+        gBridgeTried = true;
+        if (OpenDriver("\p.EncoreBridge", &gBridgeRef) != noErr) gBridgeRef = 0;
+    }
+    if (!gBridgeRef) return;
+    eb_init(&c, (eb_transport){ BridgeSend, BridgeRecv, NULL }, buf, sizeof buf);
+    if (eb_prefs_set(&c, &key, &value, 1, NULL, NULL, NULL, NULL) == EB_ERR_TRANSPORT)
+        gBridgeRef = 0;   /* encored not answering: stop trying this session */
+}
+
 static void Changed(struct Setting *s)
 {
+    char value[32];
     gDirty = true;
     SavePrefs();                     /* control panels apply at once */
+    if (s->kind == kKindCheck) snprintf(value, sizeof value, "%d", s->value ? 1 : 0);
+    else Field(s->values, s->value, value, sizeof value);
+    BridgeSet(s->key, value);
     if (s->restart && !gNeedsRestart) {
         gNeedsRestart = true;
         HiliteControl(gRestart, 0);

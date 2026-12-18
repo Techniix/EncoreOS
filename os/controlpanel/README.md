@@ -14,9 +14,14 @@ Translation, Multiprocessing on all processors), **Display**,
 applies them: `docs/design/encoreos-settings.md` (rule 10: everything
 is configured inside EncoreOS).
 
-Changes apply at once and are written to "EncoreOS Preferences" in the
-Preferences folder as `key=value` lines, for `encored` to read over the
-Bridge (M5). Until the Bridge exists the panel only records them.
+Changes are written at once to "EncoreOS Preferences" in the
+Preferences folder as `key=value` lines and sent to `encored` over the
+Encore Bridge (`prefs.set` through EncoreBridgeLib and `.EncoreBridge`),
+so the PC side learns about them immediately; without the Bridge (an
+older EncoreOS, or a real Mac) the file still holds them. Checked
+2026-12-18: choosing Memory 1 GB and turning off the penguin badge in
+the panel on Mac OS 9.2.2 updated encored's settings within seconds
+(`mac-memory-mb=1024`, `linux-badge=0`).
 
 Checked 2026-12-18 on Mac OS 9.2.2: the panel draws in Platinum; the
 section list switches panes; the Memory pop-up set to 1 GB lights
