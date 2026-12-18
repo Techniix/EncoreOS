@@ -122,6 +122,21 @@ OSStatus UnlockMemory(void *address, ByteCount count);
 /* addresses: a logical range followed by room for the physical ranges */
 OSStatus GetPhysical(void *addresses, unsigned long *physicalEntryCount);
 
+/* ---- File System Manager (Inside Macintosh: Files, "File System
+ *      Manager"; FCB flags byte and the HFS utility trap) ---- */
+enum {
+    fcbWriteMask = 0x01,        /* file open for writing */
+    fcbResourceMask = 0x02,     /* this FCB is a resource fork */
+    fcbWriteLockedMask = 0x04,
+    fcbSharedWriteMask = 0x10,
+    fcbFileLockedMask = 0x20,
+    fcbOwnClumpMask = 0x40,
+    fcbModifiedMask = 0x80
+};
+#ifndef _HFSUtilDispatch
+#define _HFSUtilDispatch 0xA824 /* UTLocateFCB, UTIndexFCB, ... selectors */
+#endif
+
 /* File Manager result code (Inside Macintosh: Files) */
 #ifndef notAFileErr
 enum { notAFileErr = -1302 };
