@@ -116,7 +116,7 @@ part of the work.
     (`docs/design/boot-experience.md`, `system-apps.md`); M5–M7 items.
   - M3 continues: minimal EncoreOS firmware in place of OpenBIOS
     (services from the trace); display NDRV with host-supplied modes;
-    MacIO/PMU last; script the install (`encoreos oracle install`).
+    MacIO/PMU last; drive the Setup Assistant after `encoreos oracle install`.
 
 ## Project summary
 
@@ -225,6 +225,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | Commit oracle probe results as baselines | They are behaviour, not code; native overlays (M8) can be checked against them in CI without Apple software |
 | 2026-12-18 | `paravirt` has no default CD drive (`no_cdrom`) | Apple CD/DVD Driver polls an empty ATAPI drive at about 11 % of a host core at idle; an explicit `-cdrom` still adds one |
 | 2026-12-18 | Linux app icons: keep publishers' logos unchanged; convert them to classic icon families automatically, redraw only where licence and brand rules allow | Brand guidelines (Google, Discord, ...) forbid altered logos; automatic conversion still gives every app a proper classic icon family |
+| 2026-12-18 | Drive Apple's installer with OCR (Tesseract) anchored on body text, not fixed coordinates alone | Screens differ in timing; OCR confirms each screen before acting and reports what it saw when something differs. Bold button labels OCR badly, so buttons are clicked at measured offsets from nearby text |
 | 2026-12-18 | virtio-net driver: reuse SheepShaver's DLPI code unmodified, compiled as native PowerPC, with our own virtio device layer | It is a complete, proven OT Ethernet DLPI implementation (framing, SAP/SNAP, multicast); only the emulator thunks needed replacing, and GPL-2.0-or-later suits a guest driver |
 | 2026-12-18 | Bundle ZeroTier's client (MPL-2.0 since 1.16), not its controller | The controller is under a commercial licence; joining networks needs only the client |
 | 2026-12-18 | Proprietary drivers as signed per-kernel system extensions, installed on request | The base image is immutable; a Mint-style driver panel keeps licences visible and the default image free |
@@ -261,7 +262,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Results channel: USB-attached HFS "Results" volume, read by the host after the run (2026-12-17)
 - [x] `encoreos oracle run`: inject apps into Startup Items, boot, poll for result files, screenshot, shut down (2026-12-17)
 - [x] Full install of 9.2.2 to a hard-disk image: Apple's Mac OS Install from the CD onto a virtio-blk HFS volume (license accepted with the owner's OK), 2026-12-17. Steps in `guest/classicvirtio/README.md`
-- [ ] Script the install (`encoreos oracle install`): replay the installer's clicks with screenshot checks
+- [x] Script the install (`encoreos oracle install`): replay the installer's clicks with screenshot checks (2026-12-18: Tesseract OCR finds each screen and anchors buttons to nearby text; `--agree-license` required; retries the CD read failure seen once; the result boots on `paravirt` to the Setup Assistant)
+- [ ] Install from other discs/languages: collect the phrases per disc (only 9.2.2 eMac English tested)
+- [ ] Find why the installer once failed reading "Big System Morsels" from the IDE CD (transient; second attempt worked)
+- [ ] Script the Setup Assistant (or skip it with preferences written offline) so an installed disk boots straight to the Finder
 - [ ] 9.0.4 disc image and oracle run
 - [ ] Driver partitions without a second disc (e.g. from Drive Setup's resources on the same disc)
 - [x] Evaluate machfs to replace hfsutils for oracle image writes: good for the small Results volume (16 MB written in 0.01 s, forks and type/creator round-trip), not for the boot image (whole-volume rewrite, no partition map, 20 s just to read the 650 MB CD); hfsutils stays for in-place boot-image edits (2026-12-17)

@@ -7,6 +7,8 @@
   encoreos extract IMAGE OUT [--all]      System Folder (or volume) to OUT
   encoreos pef FILE                       dump a PEF container's imports/exports
   encoreos oracle mkboot DISC OUT [--drivers-from DISC2]
+  encoreos oracle install DISC OUT.hfs --ndrvloader LOADER --agree-license
+                                        run Apple's installer onto a virtio disk
   encoreos oracle snapshot BOOT LAUNCHER.bin OUT
                                           boot once, save a booted snapshot
   encoreos oracle run BOOT APP.bin... --expect FILE
@@ -217,6 +219,18 @@ def _cmd_oracle_mkboot(args) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     print(f"Bootable oracle image: {out}")
+    return 0
+
+
+def _cmd_oracle_install(args) -> int:
+    from .oracle.install import install
+
+    try:
+        install(Path(args.disc), Path(args.out), Path(args.ndrvloader),
+                size_mb=args.size_mb, agree_license=args.agree_license)
+    except (RuntimeError, TimeoutError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -460,6 +474,15 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("out")
     o.add_argument("--drivers-from", help="a second disc of yours with driver partitions")
     o.set_defaults(func=_cmd_oracle_mkboot)
+    o = osub.add_parser("install", help="install Mac OS from your disc onto a new virtio disk image")
+    o.add_argument("disc", help="your Mac OS install CD image")
+    o.add_argument("out", help="new HFS disk image to create")
+    o.add_argument("--ndrvloader", required=True,
+                   help="EncoreOS driver loader with the virtio block driver (guest/classicvirtio)")
+    o.add_argument("--size-mb", type=int, default=2048)
+    o.add_argument("--agree-license", action="store_true",
+                   help="agree to Apple's software licence for your disc when the installer asks")
+    o.set_defaults(func=_cmd_oracle_install)
     o = osub.add_parser("snapshot", help="boot once with the EncoreOS Launcher and save the VM state")
     o.add_argument("boot", help="image from 'oracle mkboot'")
     o.add_argument("launcher", help="EncoreOSLauncher.bin (probe/launcher)")
