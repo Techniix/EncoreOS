@@ -223,6 +223,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | `paravirt` starts as a trimmed mac99 and loses Apple chips one at a time | Mac OS 9 boots from the first commit, so every step is checked by the probes |
 | 2026-12-17 | Oracle machine selectable with `ENCOREOS_MACHINE` (default `mac99,via=pmu`) | Same probes run on upstream mac99 and on macrt's `paravirt` |
 | 2026-12-17 | Commit oracle probe results as baselines | They are behaviour, not code; native overlays (M8) can be checked against them in CI without Apple software |
+| 2026-12-18 | Display: rebuild and fix QEMU's qemu_vga.ndrv rather than revive classicvirtio's removed virtio-gpu driver | It already drives QEMU's VGA (and its DISPI mode setting) in Mac OS 9; three small fixes give the host's modes. classicvirtio's author removed his GPU driver in favour of other work |
 | 2026-12-18 | `paravirt` has no default CD drive (`no_cdrom`) | Apple CD/DVD Driver polls an empty ATAPI drive at about 11 % of a host core at idle; an explicit `-cdrom` still adds one |
 | 2026-12-18 | Linux app icons: keep publishers' logos unchanged; convert them to classic icon families automatically, redraw only where licence and brand rules allow | Brand guidelines (Google, Discord, ...) forbid altered logos; automatic conversion still gives every app a proper classic icon family |
 | 2026-12-18 | Drive Apple's installer with OCR (Tesseract) anchored on body text, not fixed coordinates alone | Screens differ in timing; OCR confirms each screen before acting and reports what it saw when something differs. Bold button labels OCR badly, so buttons are clicked at measured offsets from nearby text |
@@ -331,6 +332,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Bridge volumes as a File System Manager foreign file system (Finder, Get Info show real format); File Exchange mappings for bridged files
 - [ ] EncoreOS block driver that Drive Setup accepts for EncoreOS disks; real GPT disks never offered for initialisation; Drive Setup companion for PC disk formats
 - [ ] Research (oracle traces, no disassembly): calls Drive Setup and Disk First Aid make; whether Disk First Aid's volume list can be extended
+- [x] Display NDRV offers host-supplied modes (2026-12-18: QEMU's own `qemu_vga.ndrv` rebuilt from source with EDID detailed timings, a single default mode and a 60 Hz rate; `paravirt,display-ndrv=`; boots at 1920×1080; `guest/qemu-vga`)
+- [ ] Live resize: host window size → EDID preferred mode → driver re-reads and switches
 - [ ] **Gate:** Finder on a real monitor with sound
 
 ### M6 Bare-metal ISO generator
@@ -489,6 +492,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | QEMU | GPL-2.0-only | PPC TCG core, base of `macrt`; oracle VM |
 | classicvirtio (elliotnunn) | MIT | virtio input, 9P, block guest drivers; transport/virtqueue under our virtio-net driver |
 | SheepShaver (macemu) | GPL-2.0-or-later | Open Transport DLPI Ethernet code (`ether.cpp`), unmodified, in `guest/virtio-net` |
+| QemuMacDrivers (ozbenh) | GPL-2.0 | QEMU VGA display NDRV, built from source with EncoreOS fixes (`guest/qemu-vga`) |
 | tbxi (elliotnunn) | MIT | ROM dump and rebuild, patching |
 | Multiversal (autc04) | MIT | Interface definitions for the audit |
 | Retro68 (autc04) | GPL-3 + runtime exceptions | Guest-side toolchain, LaunchAPPL (separate works, not linked into `macrt`) |

@@ -35,10 +35,10 @@ Kconfig ENCORE_PARAVIRT (default y on PPC) selects the same devices as
 MAC_NEWWORLD. Mac OS 9.2.2 boots; all 467 probe cases match the
 baselines recorded on real QEMU mac99.
 ---
- hw/ppc/Kconfig           |  15 ++
- hw/ppc/encore_paravirt.c | 557 +++++++++++++++++++++++++++++++++++++++
+ hw/ppc/Kconfig           |  15 +
+ hw/ppc/encore_paravirt.c | 583 +++++++++++++++++++++++++++++++++++++++
  hw/ppc/meson.build       |   1 +
- 3 files changed, 573 insertions(+)
+ 3 files changed, 599 insertions(+)
  create mode 100644 hw/ppc/encore_paravirt.c
 
 diff --git a/hw/ppc/Kconfig b/hw/ppc/Kconfig
@@ -66,10 +66,10 @@ index 347dcce..ad14fc8 100644
 +    select FW_CFG_PPC
 diff --git a/hw/ppc/encore_paravirt.c b/hw/ppc/encore_paravirt.c
 new file mode 100644
-index 0000000..0730705
+index 0000000..1184ced
 --- /dev/null
 +++ b/hw/ppc/encore_paravirt.c
-@@ -0,0 +1,557 @@
+@@ -0,0 +1,583 @@
 +/*
 + * EncoreOS "paravirt" machine: the PowerPC machine macrt runs Mac OS 9 on.
 + *
@@ -185,6 +185,13 @@ index 0000000..0730705
 +     */
 +    char *macos_rom;
 +    char *ndrvloader;
++    /*
++     * Display driver (NDRV) for the standard VGA, handed to Open Firmware
++     * as "ndrv/qemu_vga.ndrv". Default: QEMU's qemu_vga.ndrv. EncoreOS
++     * builds its own (guest/qemu-vga) that offers the host's preferred
++     * mode from the EDID and lets Mac OS keep the resolution it booted in.
++     */
++    char *display_ndrv;
 +} ParavirtMachineState;
 +
 +#define PV_LOADER_ADDR  0x4000000
@@ -497,7 +504,11 @@ index 0000000..0730705
 +    fw_cfg_add_i32(fw_cfg, FW_CFG_PPC_NVRAM_ADDR, nvram_addr);
 +
 +    /* MacOS NDRV VGA driver */
-+    filename = qemu_find_file(QEMU_FILE_TYPE_BIOS, NDRV_VGA_FILENAME);
++    if (PARAVIRT_MACHINE(machine)->display_ndrv) {
++        filename = g_strdup(PARAVIRT_MACHINE(machine)->display_ndrv);
++    } else {
++        filename = qemu_find_file(QEMU_FILE_TYPE_BIOS, NDRV_VGA_FILENAME);
++    }
 +    if (filename) {
 +        gchar *ndrv_file;
 +        gsize ndrv_size;
@@ -591,8 +602,23 @@ index 0000000..0730705
 +    PARAVIRT_MACHINE(obj)->ndrvloader = g_strdup(value);
 +}
 +
++static char *paravirt_get_display_ndrv(Object *obj, Error **errp)
++{
++    return g_strdup(PARAVIRT_MACHINE(obj)->display_ndrv);
++}
++
++static void paravirt_set_display_ndrv(Object *obj, const char *value, Error **errp)
++{
++    g_free(PARAVIRT_MACHINE(obj)->display_ndrv);
++    PARAVIRT_MACHINE(obj)->display_ndrv = g_strdup(value);
++}
++
 +static void paravirt_instance_init(Object *obj)
 +{
++    object_property_add_str(obj, "display-ndrv", paravirt_get_display_ndrv,
++                            paravirt_set_display_ndrv);
++    object_property_set_description(obj, "display-ndrv",
++        "Mac OS display driver for the VGA (default: QEMU's qemu_vga.ndrv)");
 +    object_property_add_str(obj, "macos-rom", paravirt_get_rom,
 +                            paravirt_set_rom);
 +    object_property_set_description(obj, "macos-rom",

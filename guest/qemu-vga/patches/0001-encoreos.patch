@@ -1,0 +1,74 @@
+diff --git a/src/DriverQDCalls.c b/src/DriverQDCalls.c
+index fdfc043..38f36ee 100644
+--- a/src/DriverQDCalls.c
++++ b/src/DriverQDCalls.c
+@@ -451,11 +451,17 @@ GraphicsCoreGetModeTiming(VDTimingInfoRec *timingInfo)
+ 	if (timingInfo->csTimingMode < 1 || timingInfo->csTimingMode > GLOBAL.numModes )
+ 		return paramErr;
+ 	
+-	timingInfo->csTimingFlags	=
+-		(1 << kModeValid) | (1 << kModeDefault) | (1 <<kModeSafe);
++	/* EncoreOS: every mode used to be reported as VESA 640x480 and as the
++	   default, so the Display Manager switched to the first mode (640x480)
++	   at startup. Report a fixed-rate panel timing (no monitor timing
++	   constraints, like an LCD) and mark only the mode the system booted
++	   in, which the host chose, as the default. */
++	timingInfo->csTimingFlags	= (1 << kModeValid) | (1 << kModeSafe);
++	if (timingInfo->csTimingMode - 1 == GLOBAL.bootMode)
++		timingInfo->csTimingFlags |= (1 << kModeDefault);
+ 
+ 	timingInfo->csTimingFormat	= kDeclROMtables;
+-	timingInfo->csTimingData	= timingVESA_640x480_60hz;
++	timingInfo->csTimingData	= timingApple_FixedRateLCD;
+ 
+ 	return noErr;
+ }
+@@ -544,7 +550,7 @@ GraphicsCoreGetNextResolution(VDResolutionInfoRec *resInfo)
+ 	resInfo->csDisplayModeID	= id;
+ 	resInfo->csHorizontalPixels	= width;
+ 	resInfo->csVerticalLines	= height;
+-	resInfo->csRefreshRate		= 60;
++	resInfo->csRefreshRate		= 60L << 16;	/* EncoreOS: Fixed (16.16); was shown as "0Hz" */
+ 	resInfo->csMaxDepthMode		= MAX_DEPTH_MODE; /* XXX Calculate if it fits ! */
+ 
+ 	return noErr;
+diff --git a/src/QemuEdid.c b/src/QemuEdid.c
+index db29f4d..df12b38 100644
+--- a/src/QemuEdid.c
++++ b/src/QemuEdid.c
+@@ -8,7 +8,7 @@
+ struct vMode *vModes;
+ 
+ /* Default modes if no EDID (must be 0 terminated) */
+-static struct _vMode defaultVModes[] =  {
++struct _vMode defaultVModes[] =  {
+ 	{ 640, 480 },
+ 	{ 800, 600 },
+ 	{ 1024, 768 },
+@@ -354,6 +354,26 @@ static void ParseEdid(UInt8 *edid)
+ {
+     int i, j, d, idx;
+ 
++    /* EncoreOS: detailed timing descriptors (EDID 1.3 section 3.10.2).
++       QEMU puts the display's preferred mode here (the VGA device's
++       xres/yres, or the size of the host window), so without them the
++       driver never offered it. A descriptor is a timing when its pixel
++       clock (bytes 0-1) is non-zero; active width and height are
++       12-bit values split across bytes 2/4 and 5/7. */
++    lprintf("Detailed timing modes: \n");
++    for (d = 54; d + 18 <= 126; d += 18) {
++        if (edid[d] != 0 || edid[d + 1] != 0) {
++            struct _vMode *m = PoolAllocateResident(sizeof(struct _vMode), true);
++            if (m == NULL)
++                break;
++            m->width = edid[d + 2] | ((UInt32)(edid[d + 4] & 0xf0) << 4);
++            m->height = edid[d + 5] | ((UInt32)(edid[d + 7] & 0xf0) << 4);
++            lprintf("   %d, %d\n", m->width, m->height);
++            if (m->width >= 640 && m->height >= 480)
++                addVModeToList(m);
++        }
++    }
++
+     /* Standard modes */
+     lprintf("Standard modes: \n");
+     for (i = 35; i <= 37; i++) {

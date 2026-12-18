@@ -6,7 +6,7 @@ name: classicvirtio
 
 on:
   push:
-    paths: ['guest/classicvirtio/**', '.github/workflows/classicvirtio.yml']
+    paths: ['guest/classicvirtio/**', 'guest/virtio-net/**', 'guest/qemu-vga/**', '.github/workflows/classicvirtio.yml']
   workflow_dispatch:
 
 jobs:
@@ -57,6 +57,12 @@ jobs:
           repository: elliotnunn/classicvirtio
           ref: fc401b4c731027cb4068f3415def7fe79f6659da
           path: ext/classicvirtio
+      - uses: actions/checkout@v4
+        if: steps.have.outputs.ok == '1'
+        with:
+          repository: ozbenh/QemuMacDrivers
+          ref: 90c488d5f4a407342247b9ea869df1c2d9c8e266
+          path: ext/QemuMacDrivers
       - name: Install the Universal Interfaces
         if: steps.have.outputs.ok == '1'
         run: |
@@ -76,6 +82,7 @@ jobs:
         run: |
           export PATH=/Retro68-build/toolchain/bin:$PATH
           guest/classicvirtio/build-universal.sh ext/classicvirtio build/classicvirtio-universal 2>&1 | tee build-universal.log
+          guest/qemu-vga/build.sh ext/QemuMacDrivers build/classicvirtio-universal 2>&1 | tee -a build-universal.log
       - uses: actions/upload-artifact@v4
         if: steps.have.outputs.ok == '1' && always()
         with:
@@ -84,3 +91,4 @@ jobs:
             build-universal.log
             build/classicvirtio-universal/ndrvloader
             build/classicvirtio-universal/ndrv-*
+            build/classicvirtio-universal/qemu_vga.ndrv
