@@ -202,6 +202,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | Oracle runs disable QEMU's VGA NDRV (`vga-ndrv?=false`) | Same 1024×768 Open Firmware mode as the reference QEMU, which doesn't ship that NDRV; EncoreOS's own display driver replaces it in M5 |
 | 2026-12-17 | Keep a bare OHCI controller and batch its idle frames, rather than removing USB | Mac OS 9 doesn't boot without a USB controller; batching cuts its idle cost with no device attached |
 | 2026-12-17 | The installer is a Mac OS 9 style app in the live session; Apple's own installer and Setup Assistant do the Mac OS part | Owner's request: setup should feel like installing Mac OS; reuses Apple's real tools |
+| 2026-12-17 | Boot from virtio storage by placing the Mac OS ROM file in memory and chain-booting it | OpenBIOS can't read Mac disks over virtio-blk; this is also the first step to replacing OpenBIOS with our own loader |
 | 2026-12-17 | 9P and block drivers are built with Apple's Universal Interfaces, locally in the Retro68 container from the owner's MPW 3.5 GM image; the input driver stays on Multiversal + compat.h in CI | Owner's choice: File Manager layouts must be exact; local builds avoid hosting Apple's image anywhere. The `universal` CI job stays optional (runs only if an `INTERFACESFILE` secret is ever added) |
 | 2026-12-17 | Build classicvirtio with our own clean-room declarations, not Apple's Universal Interfaces | Keeps Apple headers out of CI and the repo; Retro68's import stubs already cover the libraries |
 | 2026-12-17 | macrt keeps the 32-bit target for multicore; no `qemu-system-ppc64`, no 64-bit guest | The MTTCG flag only reflects the binary; the 32-bit `tlbie` path is unsafe for SMP in both binaries, so the fix is needed either way |
@@ -244,7 +245,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Oracle boots Mac OS 9.2.2 from the user's disc under QEMU `mac99` (`encoreos oracle mkboot`, driver partitions borrowed from a second user disc when needed) (2026-12-17)
 - [x] Results channel: USB-attached HFS "Results" volume, read by the host after the run (2026-12-17)
 - [x] `encoreos oracle run`: inject apps into Startup Items, boot, poll for result files, screenshot, shut down (2026-12-17)
-- [ ] Automated full install of 9.2.2 to a hard-disk image (needed for Finder parity tests outside the CD's System Folder)
+- [x] Full install of 9.2.2 to a hard-disk image: Apple's Mac OS Install from the CD onto a virtio-blk HFS volume (license accepted with the owner's OK), 2026-12-17. Steps in `guest/classicvirtio/README.md`
+- [ ] Script the install (`encoreos oracle install`): replay the installer's clicks with screenshot checks
 - [ ] 9.0.4 disc image and oracle run
 - [ ] Driver partitions without a second disc (e.g. from Drive Setup's resources on the same disc)
 - [x] Evaluate machfs to replace hfsutils for oracle image writes: good for the small Results volume (16 MB written in 0.01 s, forks and type/creator round-trip), not for the boot image (whole-volume rewrite, no partition map, 20 s just to read the 650 MB CD); hfsutils stays for in-place boot-image edits (2026-12-17)
@@ -274,6 +276,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Idle: remaining wake-ups (main loop ~600/s, vCPU ~500/s with batching on). Guest exception rates at the idle desktop (QEMU `log int`, 10 s, paravirt with virtio input): ~6,600 program exceptions/s, all `tw`/`twi` traps at two adjacent addresses in the Mac OS ROM's 0x6806xxxx code; ~950 `sc`/s; ~320 FPU-unavailable/s (lazy FP switching); ~270 decrementer/s; ~7 external/s. Identical with OHCI batching on or off. Each trap is a TB exit and exception round trip, so a cheaper trap/`rfi` path (or keeping those TBs in the jump cache across the BAT toggles) is the next idle lever
 - [x] classicvirtio 9P driver built with Universal Interfaces (MPW 3.5 GM, owner-supplied, kept out of the repo): "Host Files" volume from a host folder, readable and writable from the Finder on mac99 and `paravirt`; oracle option `ENCOREOS_SHARE`; macrt builds with VirtFS (2026-12-17)
 - [x] virtio-blk driver read-write: EncoreOS patches add writes, reliable mounting (accRun re-posting) and one driver instance per device; Finder writes verified on the host image (2026-12-17)
+- [x] Boot Mac OS 9.2.2 from a virtio disk with no CD and no IDE: Mac OS ROM placed in memory by QEMU, chain-booted by the loader (patch 0003); reaches the Finder (2026-12-17)
 - [ ] Remove Apple devices one at a time from `mac99`, replace with virtio
 - [ ] Framebuffer dump to PNG; trace mode (CFM binds, A-traps, Mixed Mode)
 - [ ] **Gate:** 9.0.4 then 9.2.2 reach the Finder with no Apple chip models

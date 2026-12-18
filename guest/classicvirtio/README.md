@@ -10,7 +10,7 @@ copy of Apple's Universal Interfaces.
 | `build.sh SRC OUT` | Compiles the input NDRV and the Open Firmware loader (`ndrvloader`) from a classicvirtio checkout |
 | `compat.h` | Clean-room declarations Multiversal lacks: Driver Services I/O command types and constants, `GetDriverInformation`, CFM locator types, `RegistryEntrySearch`, Mixed Mode procinfo macros, four low-memory setters. Written from Apple's published documentation, not from Apple's header files |
 | `src/keyboard.c` | EncoreOS's keyboard support (MIT, like the driver): Linux key codes → Mac virtual key codes, KeyMap ($174), keyDown/keyUp events with the character from the current 'KCHR' via KeyTranslate, modifier keys, Caps Lock |
-| `patches/` | EncoreOS patches applied to the classicvirtio copy before building: 0001 keyboard hook in `device-input.c`; 0002 block driver writes and reliable mounting; 0003 loader only touches PCI function nodes; 0004 one driver instance per device |
+| `patches/` | EncoreOS patches applied to the classicvirtio copy before building: 0001 keyboard hook in `device-input.c`; 0002 block driver writes and reliable mounting; 0003 loader only touches PCI function nodes and can chain-boot from virtio-blk; 0004 one driver instance per device |
 | `include/` | Minimal `DriverSynchronization.h`, `Multiprocessing.h`, `Debugging.h` |
 
 | `build-universal.sh SRC OUT` | Builds all drivers (input, 9P, block) with classicvirtio's own Makefile and Apple's Universal Interfaces, plus our keyboard support |
@@ -101,3 +101,34 @@ Checked with the result:
 
 QEMU needs VirtFS: macrt's build.sh now configures `--enable-virtfs`
 (needs libattr headers).
+
+## Booting Mac OS 9 from a virtio disk (no CD, no Apple IDE)
+
+OpenBIOS can't read a Mac disk over virtio-blk, so the Mac OS ROM file is
+put in memory by QEMU and the loader chain-boots it (patch 0003 extends
+classicvirtio's 9P chain-boot to virtio-blk). Mac OS then finds its
+startup volume through the block driver:
+
+```sh
+qemu-system-ppc -M paravirt,usb-input=off -cpu g4 -m 512 -g 1024x768x32 \
+  -prom-env 'vga-ndrv?=false' \
+  -device loader,addr=0x4000000,file=ndrvloader \
+  -device loader,addr=0x4400000,file="Mac OS ROM" \
+  -prom-env 'boot-command=init-program go' \
+  -device virtio-tablet-pci -device virtio-keyboard-pci \
+  -drive file=macintosh-hd.hfs,format=raw,if=none,id=hd0 \
+  -device virtio-blk-pci,drive=hd0
+```
+
+The "Mac OS ROM" file comes from the user's disc (`System Folder:Mac OS
+ROM`); it never enters the repository.
+
+The CD's own System Folder refuses to run from a hard disk ("only
+functions on the original media"), so a real install is needed. Done
+2026-12-17 by running Apple's Mac OS Install from the CD (booted from the
+IDE CD-ROM, `paravirt`) onto a blank 1.5 GB HFS volume on virtio-blk:
+Options → "Update Apple Hard Disk Drivers" off, "Ignore Warning" for
+"could not be checked", license accepted with the owner's permission;
+about four minutes, all writes through the EncoreOS-patched block
+driver. The installed disk boots to the desktop over virtio with Apple's
+Setup Assistant on first start.

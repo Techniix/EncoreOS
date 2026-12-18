@@ -1,0 +1,56 @@
+diff --git a/ndrvloader.c b/ndrvloader.c
+index 83d0c7f..c9e3f7a 100644
+--- a/ndrvloader.c
++++ b/ndrvloader.c
+@@ -187,6 +187,17 @@ void putNDRVs(void) {
+ 		int vid = virtiotype(deviceid);
+ 		if (vendorid != 0x1af4 || vid == 0) continue;
+ 
++		// EncoreOS: only PCI function nodes (they carry
++		// "assigned-addresses"), never child nodes such as the "disk"
++		// node OpenBIOS adds under virtio-blk. Defensive: today's child
++		// nodes have no IDs, but an NDRV on a child would start a second
++		// driver on the same virtqueue.
++		long aalen = -1;
++		of("getproplen",
++			2, ph, "assigned-addresses",
++			1, &aalen);
++		if (aalen <= 0) continue;
++
+ 		if (supported[vid].ndrv) {
+ 			long len = 0;
+ 			of("setprop",
+@@ -210,7 +221,7 @@ void chain9p(void) {
+ 
+ 	if (memcmp(bootinfo, "<CHRP-BOOT", 10)) return;
+ 
+-	ofprint("Chainloading Mac OS ROM file to start from 9P...\n");
++	ofprint("Chainloading Mac OS ROM file...\n");
+ 
+ 	long len=0x400000; // always shorter than 4 MB and never ends with a null
+ 	while (((char *)bootinfo)[len-1] == 0) len--;
+@@ -233,7 +244,9 @@ void chain9p(void) {
+ 			4, ph, "device-id", &deviceid, sizeof deviceid,
+ 			1, NULL);
+ 
+-		// Virtio 9P devices only
++		// Virtio 9P devices first; EncoreOS: else the first virtio-blk
++		// disk, so Mac OS can start from a virtio hard disk image too
++		// (OpenBIOS itself cannot read Mac disks over virtio-blk).
+ 		if (vendorid == 0x1af4 && virtiotype(deviceid) == 9) {
+ 			of("package-to-path",
+ 				3, ph, path, sizeof path,
+@@ -241,6 +254,13 @@ void chain9p(void) {
+ 			strcat(path, ":,\\\\:tbxi");
+ 			break;
+ 		}
++		if (vendorid == 0x1af4 && virtiotype(deviceid) == 2 && path[0] == 0) {
++			of("package-to-path",
++				3, ph, path, sizeof path,
++				1, NULL);
++			strcat(path, ":,\\\\:tbxi");
++			// keep looking: a 9P device wins
++		}
+ 	}
+ 
+ 	long chosenph = 0;
