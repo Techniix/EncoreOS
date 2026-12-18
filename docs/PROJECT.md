@@ -31,7 +31,7 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-17.*
+*Updated 2026-12-18.*
 
 - **Works:**
   - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`,
@@ -74,9 +74,19 @@ part of the work.
     20–85× slower). A per-page code byte range plus a per-page `icbi`
     mode (PowerPC's own rule for code changes) bring those calls back to
     full speed; all probes match.
-- **M0, M1 and the M2 gate are done. M3 started:** `macrt/` builds QEMU
-  10.2.4 + the EncoreOS patch series; Mac OS 9.2.2 boots on the new
-  `paravirt` machine with all 467 probe cases matching.
+- **M0, M1 and the M2 gate are done. M3 in progress:** `macrt/` builds
+  QEMU 10.2.4 + the EncoreOS patch series. Mac OS 9.2.2 is installed on a
+  virtio disk and boots on `paravirt` with no CD, no IDE disk and no
+  sungem, from the Mac OS ROM file chain-loaded by the EncoreOS loader:
+  - virtio drivers: input (pointer and keyboard with auto-repeat and dead
+    keys), block (read-write, mount, boot, Disk First Aid), 9P host
+    folders, and **network** (`guest/virtio-net`, Open Transport; TCP/IP
+    and AppleTalk; default NIC);
+  - idle: vCPU ~10 % of a host core on the installed disk (the empty
+    default CD drive cost 11 %, now gone);
+  - all 479 probe cases match on `paravirt`;
+  - the Open Firmware client interface the ROM uses is traced (~25
+    standard services), the basis for replacing OpenBIOS.
 - **Reference test disc:** Mac OS 9.2.2 eMac Install CD (WinWorld). It
   verifies clean. The local copy lives outside the repo.
 - **Reference audit (eMac 9.2.2):** the Finder's fragment is `FinderLib`.
@@ -104,9 +114,9 @@ part of the work.
     Appearance drawing (pixels).
   - Startup experience and Apple-tool integration designed
     (`docs/design/boot-experience.md`, `system-apps.md`); M5–M7 items.
-  - M3 continues: remove Apple chips from `paravirt`
-    one at a time (virtio replacements); EncoreOS ROM loader in place of
-    OpenBIOS.
+  - M3 continues: minimal EncoreOS firmware in place of OpenBIOS
+    (services from the trace); display NDRV with host-supplied modes;
+    MacIO/PMU last; script the install (`encoreos oracle install`).
 
 ## Project summary
 
