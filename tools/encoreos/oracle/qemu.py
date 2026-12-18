@@ -30,6 +30,10 @@ MACHINE = os.environ.get("ENCOREOS_MACHINE", "mac99,via=pmu")
 # (guest/classicvirtio, CI artifact). When set, the VM gets a virtio tablet
 # and Open Firmware installs the driver before booting Mac OS.
 NDRVLOADER = os.environ.get("ENCOREOS_NDRVLOADER")
+# Host folder shown in Mac OS as a volume named "Host Files" through
+# classicvirtio's 9P driver (needs ENCOREOS_NDRVLOADER from the full
+# driver build and a QEMU with VirtFS).
+SHARE = os.environ.get("ENCOREOS_SHARE")
 
 
 @dataclass
@@ -100,6 +104,9 @@ def qemu_args(boot_image: Path, results_image: Path | None, qmp_path: Path,
         args += ["-device", f"loader,addr=0x4000000,file={NDRVLOADER}",
                  "-prom-env", "boot-command=init-program go",
                  "-device", "virtio-tablet-pci"]
+    if SHARE:
+        args += ["-fsdev", f"local,id=hostfs,security_model=none,path={SHARE}",
+                 "-device", "virtio-9p-pci,fsdev=hostfs,mount_tag=Host Files"]
     # Named threads ("CPU 0/TCG", ...) make per-thread profiles readable.
     args += ["-name", "encoreos,debug-threads=on"]
     args += ["-display", "none", "-qmp", f"unix:{qmp_path},server,nowait"]

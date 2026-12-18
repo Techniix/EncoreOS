@@ -45,7 +45,7 @@ done < "$here/patches/series"
 mkdir -p "$out"
 cd "$out"
 # shellcheck disable=SC2086
-"$src/configure" --target-list="$targets" --enable-plugins \
+"$src/configure" --target-list="$targets" --enable-plugins --enable-virtfs \
     --disable-docs --disable-werror ${MACRT_CONFIGURE_ARGS:-}
 ninja ${MACRT_JOBS:+-j "$MACRT_JOBS"}
 echo "macrt: built $out/qemu-system-ppc"

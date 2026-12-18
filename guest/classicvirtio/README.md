@@ -52,3 +52,29 @@ yet done: auto-repeat, dead keys across events. Mac OS 9 did not finish
 booting with USB switched off (`usb=off`), so the USB controller stays
 for now even when input is all virtio. The 9P and block drivers need the File System
 Manager and Disks interfaces and are not built yet.
+
+## All drivers with Universal Interfaces (input, 9P, block)
+
+Built on 2026-12-17 with `build-universal.sh` in the Retro68 container,
+using the MPW 3.5 Golden Master image (`mpw-gm.img.bin`) the project
+owner supplied; the "MPW-PR" disk does not work (its Interfaces &
+Libraries folder holds only `assert.h`). The image stays outside the
+repository; only the compiled drivers are kept, locally.
+
+Checked with the result:
+
+- **9P host folders:** with `ENCOREOS_SHARE=/some/folder` (oracle) or
+  `-fsdev local,id=hostfs,security_model=none,path=...` plus
+  `-device virtio-9p-pci,fsdev=hostfs,mount_tag="Host Files"`, a "Host
+  Files" volume appears on the desktop (mac99 and `paravirt`). It opens
+  in the Finder, shows host files and folders, takes type/creator from
+  `*.idump` files (a `TEXT`/`ttxt` file shows as a SimpleText
+  document), and the Finder writes to it (it created its
+  `Desktop Folder`, `Trash` and `TheVolumeSettingsFolder` on the host).
+- **Input:** pointer and keyboard (with EncoreOS's keyboard support) on
+  `paravirt,usb-input=off`; all 479 probe cases match there.
+- **Block:** built, not tested yet (upstream notes it as read-only and
+  freezing on PowerPC).
+
+QEMU needs VirtFS: macrt's build.sh now configures `--enable-virtfs`
+(needs libattr headers).

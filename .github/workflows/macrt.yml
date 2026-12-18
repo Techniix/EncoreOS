@@ -19,11 +19,12 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ninja-build python3-venv libglib2.0-dev \
-            libpixman-1-dev libslirp-dev flex bison >/dev/null
+            libpixman-1-dev libslirp-dev libattr1-dev flex bison >/dev/null
       - name: Build
         run: MACRT_JOBS=4 macrt/build.sh
       - name: Smoke test
         run: |
           out=build/macrt/out
           $out/qemu-system-ppc -M help | grep -q '^paravirt '
+          $out/qemu-system-ppc -device help | grep -q virtio-9p-pci
           $out/qemu-system-ppc --version

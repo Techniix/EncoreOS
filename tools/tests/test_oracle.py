@@ -150,3 +150,11 @@ def test_qemu_args_ndrvloader_adds_loader_and_tablet(tmp_path, monkeypatch):
     args = " ".join(qemu.qemu_args(tmp_path / "b.img", None, tmp_path / "q.sock"))
     assert "loader,addr=0x4000000,file=/x/ndrvloader" in args
     assert "boot-command=init-program go" in args and "virtio-tablet-pci" in args
+
+
+def test_qemu_args_share_adds_9p(tmp_path, monkeypatch):
+    from encoreos.oracle import qemu
+    monkeypatch.setattr(qemu, "SHARE", "/srv/mac")
+    args = " ".join(qemu.qemu_args(tmp_path / "b.img", None, tmp_path / "q.sock"))
+    assert "local,id=hostfs,security_model=none,path=/srv/mac" in args
+    assert "virtio-9p-pci,fsdev=hostfs,mount_tag=Host Files" in args
