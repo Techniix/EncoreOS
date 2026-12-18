@@ -152,7 +152,11 @@ static int virtio_type(uint32_t id)
 {
     static const uint8_t legacy[] = { 1, 2, 5, 3, 8, 4, 0, 0, 0, 9 };
     if (id >= 0x1000 && id <= 0x1009) return legacy[id - 0x1000];
-    if (id >= 0x1041 && id <= 0x107f) return id - 0x1041;
+    /* modern IDs are 0x1040 + the virtio device type (virtio 1.x, 4.1.2.1);
+       this used to subtract 0x1041, which shifted every modern-only device
+       down by one: harmless while each type was unique, but it put the
+       console (0x1043) on the block driver's slot */
+    if (id >= 0x1041 && id <= 0x107f) return id - 0x1040;
     return 0;
 }
 

@@ -34,5 +34,7 @@ cp build/ndrv/ndrvloader "$out"/
 "$here"/../virtio-net/build.sh "$src" "$out"
 # EncoreOS virtio-sound driver; appended to the same loader.
 "$here"/../virtio-sound/build.sh "$src" "$out"
+# EncoreOS Encore Bridge transport (virtio console); appended too.
+"$here"/../virtio-bridge/build.sh "$src" "$out"
 
 ls -l "$out"

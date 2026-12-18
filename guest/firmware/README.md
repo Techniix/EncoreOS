@@ -88,3 +88,6 @@ before booting.
 `-prom-env` settings reach the firmware the way they reached OpenBIOS:
 QEMU writes them into NVRAM's "system" partition and the firmware copies
 them to /options (`vga-ndrv?=false` keeps the Open Firmware mode).
+
+
+Virtio device types (2026-12-18): modern PCI IDs are 0x1040 + the virtio type; the driver matching used 0x1041, which shifted every modern-only device down by one and put the console (0x1043) on the block driver's slot. Fixed; the listing now reads input 18, sound 25, console 3, as in the virtio specification.

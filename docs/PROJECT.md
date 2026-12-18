@@ -293,6 +293,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | Linux and native x86-64 programs run as ordinary host processes with all cores, RAM, instruction set and GPU; only Mac OS 9 programs are translated | Owner requirement; the Mac look (rules 8, 9) must cost them no speed. Target: within 5% of plain Linux |
 | 2026-12-18 | Rule 10: everything is configured inside EncoreOS; Mac OS machine settings (memory, processor, translation, MP, display, network, PC disks) live in the EncoreOS control panel, laid out like Mac OS 9's Sound panel, with Restart Now | Owner requirement; Apple's own panels keep the settings they already have, made real, so nothing is duplicated |
 | 2026-12-18 | Bridge schema in TOML, not YAML | serde_yaml is deprecated upstream; the toml crate is maintained and the schema needs no YAML features |
+| 2026-12-18 | Bridge transport: a modern-only virtio console instead of virtio-vsock | vsock needs the host's vhost-vsock module (absent in many setups, including this workspace); a console works in every QEMU and the Bridge needs only one stream, since messages carry ids. Modern-only, because classicvirtio's debug log writes to transitional consoles |
 | 2026-12-18 | Linux app icons are converted automatically and the originals are never shown; one switch turns it off (owner) | Owner request: everything should look like Mac OS 9; the switch is for users who prefer the apps' own icons |
 
 ## Milestones and checklist
@@ -403,7 +404,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Sound Manager component over virtio-snd → PipeWire (Sound panel works for real) — guest side done 2026-12-18 (`guest/virtio-sound`); host PipeWire output in `encored`
 - [ ] Date & Time ↔ host clock, NTP, time zone — the clock chip now runs in local time on the EncoreOS path (`-rtc base=localtime`; Mac OS keeps local time there, QEMU defaulted to UTC, so the menu bar was hours off), checked 2026-12-18; NTP and the time zone from Date & Time still to do
 - [ ] Energy Saver → host idle/suspend; Shut Down/Restart power the PC
-- [ ] virtio-vsock guest driver (bridge transport)
+- [ ] ~~virtio-vsock guest driver~~ replaced by the virtio-console transport (decision 2026-12-18)
 - [ ] Display NDRV: N heads and host-supplied mode lists from the first version (platform-roadmap.md ⚑4)
 - [ ] Network: L2 virtio-net backend in encored (not slirp-only) so AppleTalk works; bridges to SheepShaver udptunnel and Infinite Mac zones later (⚑6)
 - [ ] File-system bridge metadata in netatalk-compatible format (⚑7)
@@ -529,7 +530,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 ### M10 System apps and new control panels
 - [x] Encore Bridge schema (`bridge/schema.toml`) and `encored` skeleton (`host/encored`, Rust): length-prefixed CBOR over vsock or a Unix socket; `bridge.version`, `prefs.get/set` (known keys only, now vs at-restart), `icons.for_app` (classic icons with the switches); a test keeps dispatch and schema in step; CI `host.yml` (2026-12-18)
 - [x] Bridge guest side: EncoreBridgeLib core (`guest/bridge`, TinyCBOR 7.1) and typed calls generated from the schema (`encoreos bridge-gen`); tested on Linux against a live encored (all methods, host errors), built for PowerPC with Retro68; CI checks the generated files and runs the test (2026-12-18)
-- [ ] Bridge: virtio-vsock guest driver (transport), asynchronous calls, EncoreBridgeLib as a CFM shared library; the EncoreOS control panel and installer calling it; encored runs as the EncoreOS user with polkit per method
+- [ ] Bridge transport on Mac OS 9: `.EncoreBridge` over a modern-only virtio console (`guest/virtio-bridge`; console rather than vsock: no vhost module needed) — driver builds, is installed by the firmware and opens; the first request doesn't reach encored yet (README has the next steps); test app `guest/bridge/macos9test`
+- [ ] Bridge: asynchronous calls, EncoreBridgeLib as a CFM shared library; the EncoreOS control panel and installer calling it; encored runs as the EncoreOS user with polkit per method; macrt adds the Bridge device and starts encored
 - [ ] EncoreUIKit
 - [ ] Backstage (hardware inspector)
 - [ ] Prompter terminal: `encored` pty service, libvterm port, Scrap Manager copy/paste, AppleScript `do script`, Finder drop → path, admin via polkit, "Allow Prompter" switch
