@@ -43,8 +43,15 @@ Sound Manager used Built-in until the user chose. When registering, the
 driver now sets that preference to itself if none exists
 (Get/SetSoundPreference, looked up at run time); a choice the user made
 is left alone. Checked on a fresh disk: alerts play in the very first
-session with no clicks, and after a Restart. Still to check: volume,
-mute and a game's own sound channel. Registering in DriverStart still
+session with no clicks, and after a Restart.
+
+Volume and mute (checked 2026-12-18): Mute silences the output. Dragging
+Main Volume sends siHardwareVolume ('hvol') values that follow the
+slider (e.g. 0x00430043 near the low end), which the driver applies.
+Alerts still play at full level, because the Sound Manager sets the
+hardware volume to the Alert Volume (here at maximum) while it plays an
+alert, as on real hardware. Still to check: a game's own sound channel
+at a reduced Main Volume. Registering in DriverStart still
 hangs the boot (retested), so registration stays at the first accRun.
 Per-call tracing is off unless built with -DSND_TRACE=1.
 

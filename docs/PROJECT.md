@@ -366,7 +366,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Sound: virtio-sound driver + 'sdev' component (`guest/virtio-sound`, 2026-12-18): alert sounds play through virtio-sound (recorded with QEMU's WAV backend: a clean 440 Hz SimpleBeep), and after a Restart the Sound Manager keeps using "Virtual Sound". The fix was the component's routine descriptor: allocated in whatever heap was current at accRun, it was gone when the Sound control panel called the component (system error 10)
   - [x] Sound: per-call debug logging off by default (`SND_TRACE`) (2026-12-18)
   - [x] Sound: first-boot default — the driver sets the Sound Manager's 'odev' preference to "Virtual Sound" when none exists; a fresh disk plays alerts in its first session and after Restart with no clicks (2026-12-18)
-  - [ ] Sound: check volume/mute from the Sound panel and a game's own sound channel
+  - [x] Sound: mute works; Main Volume reaches the driver as hardware volume (alerts use Alert Volume, as on real hardware) (2026-12-18)
+  - [ ] Sound: a game's own sound channel at reduced Main Volume
 - [x] Restart: fixed by the EncoreOS firmware, now the default for ROM-file boots (2026-12-18: Restart returns to the Finder, Shut Down powers off). Under OpenBIOS (still selectable with `-bios`) it remains broken, as upstream. After Mac OS has run, a reset leaves OpenBIOS looping (upstream `mac99` too, so not ours; NIP fff2xxxx with MSR 0 and the time base not reset). Clearing RAM or reformatting NVRAM at reset did not help (tried 2026-12-18, reverted). The planned host relaunch (`-no-reboot`) is no longer needed
 - [ ] **Gate:** Finder on a real monitor with sound
 
