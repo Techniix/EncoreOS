@@ -1,0 +1,44 @@
+# Prototype for the old-browser HTTPS gateway (docs/design/secure-networking.md):
+# build WebOne (atauenis/webone, BSD-3-Clause) self-contained for
+# linux-x64, measure its size and start time, and check that it turns a
+# plain-HTTP request into a modern HTTPS fetch.
+name: gateway
+
+on:
+  push:
+    paths: [".github/workflows/gateway.yml"]
+  workflow_dispatch:
+
+env:
+  WEBONE_TAG: v0.19.1
+
+jobs:
+  webone:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Fetch WebOne ${{ env.WEBONE_TAG }}
+        run: git clone --quiet --depth 1 --branch "$WEBONE_TAG" https://github.com/atauenis/webone.git webone
+      - name: Build self-contained (linux-x64, trimmed where it allows)
+        run: |
+          cd webone
+          dotnet publish WebOne.csproj -c Release -r linux-x64 --self-contained true \
+            -p:PublishSingleFile=true -p:InvariantGlobalization=true -o ../out 2>&1 | tail -20
+          cd ..
+          ls -la out
+          du -sh out
+      - name: Start it and fetch through it
+        run: |
+          cp webone/webone.conf out/ 2>/dev/null || true
+          cd out
+          start=$(date +%s.%N)
+          ./webone &
+          for i in $(seq 1 100); do curl -s -o /dev/null http://127.0.0.1:8080/ && break; sleep 0.1; done
+          echo "ready after $(echo "$(date +%s.%N) - $start" | bc) s"
+          # an old browser asks for plain HTTP; the gateway fetches HTTPS
+          curl -s -x http://127.0.0.1:8080 -o page.html -w "status %{http_code}\n" http://example.com/
+          head -c 300 page.html; echo
+          ps -o rss=,cmd= -C webone | head -3
+          kill %1
