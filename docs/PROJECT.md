@@ -443,7 +443,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] CI builds the EncoreOS base (`iso.yml`: DISC_PARTITION_MB=1024), writes a stand-in disc into it with the Media Creator's core, boots that four ways, and uploads `encoreos-base.img.xz` + SHA-256 as an artifact (2026-12-18)
   - [ ] Base image as a release asset; the Media Creator downloads it (with the checksum) when it isn't next to the program; a real kernel and the EncoreOS runtime in the base instead of the runner's kernel
   - [x] Mac OS 9 front end (`os/mediacreator/macos9`, Retro68, Toolbox + Appearance, same core): disc chosen with the Open dialog and checked on 9.2.2, ISO saved with the Save dialog, written and verified, byte-identical to the Linux reference; built in CI (2026-12-18)
-  - [ ] Mac OS 9 front end: USB sticks (Device Manager, removable drives), the physical CD as source, drag and drop of the disc image, explanatory prompt when asking for the base image, a SIZE resource allowing background running
+  - [x] Mac OS 9 front end: "Where is the EncoreOS base image?" alert with Locate before the Open dialog; own SIZE resource (3 MB, runs in the background while writing) (2026-12-18)
+  - [ ] Mac OS 9 front end: USB sticks (Device Manager, removable drives), the physical CD as source, drag and drop of the disc image
   - [ ] USB writing per platform (udisks2, DiskArbitration/authopen, Windows physical drives); Mac OS X build in CI
   - [ ] Base download with checksum; first-start install from the copied disc image
 - [ ] Install EncoreOS: Mac OS 9 style installer app in the live session (Welcome, Destination with safe partitioning via the Bridge, License, Install, Customize), Apple's own installer automated in the background, Apple's Setup Assistant on first boot (`docs/design/boot-experience.md`)

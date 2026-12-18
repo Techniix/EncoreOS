@@ -234,6 +234,22 @@ static Boolean ChooseDest(void)
 static Boolean FindBase(void)
 {
     if (FSMakeFSSpec(0, 0, "\pencoreos-base.img", &gBaseSpec) == noErr) return true;
+    {
+        AlertStdAlertParamRec p;
+        SInt16 item = 0;
+        memset(&p, 0, sizeof p);
+        p.movable = true;
+        p.defaultText = (ConstStringPtr)"\pLocate...";
+        p.cancelText = (ConstStringPtr)"\pCancel";
+        p.defaultButton = kAlertStdAlertOKButton;
+        p.cancelButton = kAlertStdAlertCancelButton;
+        p.position = kWindowDefaultPosition;
+        StandardAlert(kAlertNoteAlert,
+            "\pWhere is the EncoreOS base image?",
+            "\pThe file \322encoreos-base.img\323 comes with the Media Creator. Click Locate to find it.",
+            &p, &item);
+        if (item != kAlertStdAlertOKButton) return false;
+    }
     StandardFileReply reply;
     StandardGetFile(NULL, -1, NULL, &reply);   /* "where is encoreos-base.img?" */
     if (!reply.sfGood) return false;
