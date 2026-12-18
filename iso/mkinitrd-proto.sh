@@ -39,7 +39,10 @@ fi
 # modules (the EncoreOS kernel has them built in)
 if [ -n "${INITRD_MODULES:-}" ]; then
     mkdir -p "$work/modules"
-    for m in $INITRD_MODULES; do cp "$m" "$work/modules/"; done
+    for m in $INITRD_MODULES; do
+        cp "$m" "$work/modules/"
+        basename "$m" >> "$work/modules/order"   # load order (dependencies first)
+    done
     ln -s busybox "$work/bin/insmod"
 fi
 chmod +x "$work/init"

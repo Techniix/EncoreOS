@@ -7,7 +7,7 @@ mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
 echo 0 > /proc/sys/kernel/printk 2>/dev/null
-for m in /modules/*.ko; do [ -f "$m" ] && insmod "$m"; done
+[ -f /modules/order ] && while read -r m; do insmod "/modules/$m" 2>/dev/null; done < /modules/order
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /dev/dri/card0 ] && break; sleep 0.2; done
 # the splash takes the display as DRM master in the mode already set
 # (splash/splash.c); the text console stays bound underneath it (unbinding
@@ -85,10 +85,14 @@ find_system() {
     done
     return 1
 }
+# USB sticks can take several seconds to appear (enumeration, then the
+# usb-storage settle delay): look for up to 10 s
 sysdev=""
-for i in 1 2 3 4 5 6 7 8 9 10; do
+i=0
+while [ $i -lt 40 ]; do
     sysdev=$(find_system) && break
-    sleep 0.3
+    sleep 0.25
+    i=$((i + 1))
 done
 if [ -n "$sysdev" ]; then
     echo "EncoreOS system on $sysdev" > /dev/ttyS0
@@ -112,5 +116,6 @@ if [ -n "$sysdev" ]; then
 fi
 if [ -d /sys/firmware/efi ]; then mode=UEFI; else mode="legacy BIOS"; fi
 echo "EncoreOS boot prototype: kernel $(uname -r), started by $mode" > /dev/ttyS0
+echo "EncoreOS boot prototype: block devices: $(ls /sys/block | tr '\n' ' ')" > /dev/ttyS0
 sleep ${ENCOREOS_HOLD:-1}
 poweroff -f
