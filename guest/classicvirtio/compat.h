@@ -134,6 +134,11 @@ OSStatus RegistryEntrySearch(RegEntryIter *cookie,
                              const RegPropertyName *propertyName,
                              const void *propertyValue,
                              RegPropertyValueSize propertySize);
+
+/* Not declared by Multiversal, but exported by its NameRegistryLib.
+ * Used by patch 0004 (one driver instance per device). */
+OSStatus RegistryPropertyDelete(const RegEntryID *entryID,
+                                const RegPropertyName *propertyName);
 #ifdef __cplusplus
 }
 #endif
