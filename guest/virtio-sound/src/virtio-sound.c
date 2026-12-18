@@ -160,6 +160,54 @@ static bool bind_soundlib(void)
 	return pOpenMixer && pCloseMixer && pGetSourceData && pGetInfo && pSetInfo;
 }
 
+/*
+ * The Sound control panel records the chosen output device as the 'odev'
+ * sound preference ("Output Device"): a long, the device's
+ * ComponentDescription and its name (Str255), 280 bytes in all, seen in a
+ * Sound Preferences file after choosing "Virtual Sound". On a fresh
+ * system there is no such preference and the Sound Manager uses the
+ * built-in device, so the driver records itself when none exists (a
+ * choice the user made is left alone). Get/SetSoundPreference are looked
+ * up at run time like the rest of the Sound Manager.
+ */
+typedef OSErr (*SoundPrefProc)(OSType theType, unsigned char *name, Handle settings);
+
+static void claim_default_output(void)
+{
+	CFragConnectionID conn;
+	Ptr main;
+	Str255 err;
+	static const char *libs[] = { "\pSoundLib", "\pInterfaceLib" };
+	SoundPrefProc get = NULL, set = NULL;
+	for (int i = 0; i < 2 && !(get && set); i++) {
+		if (GetSharedLibrary((ConstStr63Param)libs[i], kPowerPCCFragArch, kReferenceCFrag,
+				&conn, &main, err) != noErr) continue;
+		get = (SoundPrefProc)lookup(conn, "GetSoundPreference");
+		set = (SoundPrefProc)lookup(conn, "SetSoundPreference");
+	}
+	if (!get || !set) { printf("sound preferences not available\n"); return; }
+
+	unsigned char prefname[256] = "\x0dOutput Device";
+	Handle h = NewHandleSys(0);
+	if (!h) return;
+	OSErr e = get('odev', prefname, h);
+	if (e == noErr && GetHandleSize(h) >= 24) {
+		printf("output device preference exists (%.4s), left alone\n", *h + 8);
+		DisposeHandle(h);
+		return;
+	}
+	SetHandleSize(h, 280);
+	if (MemError() != noErr) { DisposeHandle(h); return; }
+	memset(*h, 0, 280);
+	OSType desc[3] = { kSoundOutputDeviceType, 'vsnd', 'EnOS' };
+	memcpy(*h + 4, desc, sizeof desc);
+	static const unsigned char n[] = "\x0dVirtual Sound";
+	memcpy(*h + 24, n, sizeof n);
+	e = set('odev', prefname, h);
+	printf("output device preference set to Virtual Sound: %d\n", (int)e);
+	DisposeHandle(h);
+}
+
 static ComponentInstance mixer;
 /* Hardware volume (siHardwareVolume): left in the high word, right in the
  * low word, 0x0100 = full. Applied in software when copying samples. */
@@ -441,6 +489,8 @@ static void register_component(void)
 	 * the captured component to this one, which is what SheepShaver
 	 * achieves by patching the built-in component's code.
 	 */
+	claim_default_output();
+
 	ComponentDescription any = {kSoundOutputDeviceType, 0, 0, 0, 0};
 	Component other = NULL;
 	while ((other = FindNextComponent(other, &any)) != NULL) {

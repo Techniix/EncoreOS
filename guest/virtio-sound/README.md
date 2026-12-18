@@ -35,18 +35,18 @@ used after a restart"):
 - After Special > Restart the component is registered (and captures the
   built-in 'awgc'), and alerts still play through virtio-sound.
 
-First boot (fresh 9.2.2 disk): the first accRun, and so the
-registration, only comes when the Finder starts; the Sound Manager has
-opened "Built-in" by then, so alerts are silent although the Output tab
-shows only "Virtual Sound" (the built-in one is captured). Clicking
-"Virtual Sound" once makes sound play, and the choice holds after a
-Restart. Registering in DriverStart still hangs the boot with the
-system-heap fix in place (retested 2026-12-18 08:00), so the Component
-Manager really isn't usable then. To do: make it the default without
-that click (register
-earlier, or set the Sound preference at install time); check volume and
-mute and a game's own sound channel. Per-call tracing is off unless
-built with -DSND_TRACE=1.
+First boot (fresh 9.2.2 disk): the Sound control panel keeps the chosen
+device as the 'odev' sound preference ("Output Device": a long, the
+ComponentDescription and the name, 280 bytes, seen in Sound Preferences
+after choosing "Virtual Sound"). A fresh system has none, so the
+Sound Manager used Built-in until the user chose. When registering, the
+driver now sets that preference to itself if none exists
+(Get/SetSoundPreference, looked up at run time); a choice the user made
+is left alone. Checked on a fresh disk: alerts play in the very first
+session with no clicks, and after a Restart. Still to check: volume,
+mute and a game's own sound channel. Registering in DriverStart still
+hangs the boot (retested), so registration stays at the first accRun.
+Per-call tracing is off unless built with -DSND_TRACE=1.
 
 ## Tried (2026-12-18)
 
