@@ -53,7 +53,7 @@ part of the work.
 
 *Updated 2026-12-18 (16:30).*
 
-- **In progress:** the base system (`os/buildroot`, M6): defconfig, macrt and encored packages and the session are written and configure cleanly; the first full build runs in CI (`buildroot.yml`). Next: the real initramfs (mount the SquashFS root, hand off from the splash), then first-start installation from the disc on the install media.
+- **In progress:** the base system (`os/buildroot`, M6): defconfig, macrt and encored packages and the session are written and configure cleanly; the first full build runs in CI (`buildroot.yml`). The initramfs now mounts the SquashFS root and switches to it with the splash kept up (checked under QEMU). Next: the data partition and first-start installation from the disc on the install media.
 
 - **Works:**
   - **EncoreOS firmware** (`guest/firmware`, 2026-12-18): Mac OS 9.2.2
@@ -434,7 +434,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] macrt in the image: Buildroot's QEMU package built from QEMU v10.2.4 + macrt/patches (`prepare-macrt.sh`, `QEMU_OVERRIDE_SRCDIR`), with PipeWire audio, 9P and plugins turned back on (`external.mk`); `encored` package (Cargo, crates vendored from Cargo.lock) and `encoreos-guest` package (EncoreOS firmware into QEMU's data directory) (2026-12-18)
   - [x] Session: `encoreos-session.service` on tty1 starts macrt full-screen through SDL kmsdrm with the control panel's settings (encored's settings.conf), the Bridge socket, PipeWire sound, NAT, startup keys from the initramfs; `encored.service`; `first-start` placeholder (2026-12-18)
   - [ ] First full build in CI (`buildroot.yml`) green; boot the result under QEMU (virtio-gpu) to the Mac OS desktop
-  - [ ] Initramfs for the real system: find the boot media, mount `rootfs.squashfs` + overlay, write `/run/encoreos/startup-keys`, keep the splash up, switch_root
+  - [x] Initramfs hand-off to the real system: finds `/encoreos/rootfs.squashfs` on the boot media (CD, USB, internal disk), mounts it read-only under a RAM overlay, passes startup keys, the disc and the splash's pid in `/run/encoreos`, moves /run, /dev and the boot media across and switches root; the splash keeps the grey screen through switch_root until the session stops it right before macrt starts. `ROOTFS=` in `iso/build-proto.sh`. Checked under QEMU with a test root: CD and disk, SeaBIOS and OVMF (2026-12-18)
+  - [ ] Persistent data partition for `/var/lib/encoreos` (installed Mac OS disk, ROM, settings) instead of RAM
   - [ ] Flatpak as an own Buildroot package (not in Buildroot 2026.11); radeonsi + llvmpipe (Mesa with LLVM)
   - [ ] Mac screen at the PC display's own size (firmware and display NDRV modes) instead of 1024x768 scaled
   - [ ] ndrvloader image and display NDRV in the image (classicvirtio universal build artifact into `out/guest` in `buildroot.yml`)

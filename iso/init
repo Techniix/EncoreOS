@@ -7,6 +7,7 @@ mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
 echo 0 > /proc/sys/kernel/printk 2>/dev/null
+for m in /modules/*.ko; do [ -f "$m" ] && insmod "$m"; done
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /dev/dri/card0 ] && break; sleep 0.2; done
 # the splash takes the display as DRM master in the mode already set
 # (splash/splash.c); the text console stays bound underneath it (unbinding
@@ -66,6 +67,49 @@ EOF2
         fi
     fi ;;
 esac
+# The EncoreOS system (os/buildroot): rootfs.squashfs in /encoreos on the
+# boot media. Mount it read-only under a RAM overlay, hand over what the
+# initramfs learnt in /run/encoreos (startup keys, the disc, the splash's
+# pid: the session stops the splash right before macrt takes the display,
+# so the grey screen never goes away), and switch root. Without it this
+# is the boot prototype, which reports and powers off.
+find_system() {
+    mkdir -p /media
+    for dev in /dev/sr[0-9] /dev/sd[a-z] /dev/sd[a-z][0-9] /dev/nvme[0-9]n[0-9]p[0-9] /dev/vd[a-z] /dev/vd[a-z][0-9]; do
+        [ -b "$dev" ] || continue
+        mount -o ro "$dev" /media 2>/dev/null || continue
+        if [ -f /media/encoreos/rootfs.squashfs ]; then
+            echo "$dev"; return 0
+        fi
+        umount /media
+    done
+    return 1
+}
+sysdev=""
+for i in 1 2 3 4 5 6 7 8 9 10; do
+    sysdev=$(find_system) && break
+    sleep 0.3
+done
+if [ -n "$sysdev" ]; then
+    echo "EncoreOS system on $sysdev" > /dev/ttyS0
+    mkdir -p /lower /rw /newroot
+    mount -t squashfs -o ro,loop /media/encoreos/rootfs.squashfs /lower
+    mount -t tmpfs -o mode=0755 tmpfs /rw
+    mkdir -p /rw/upper /rw/work
+    mount -t overlay -o lowerdir=/lower,upperdir=/rw/upper,workdir=/rw/work overlay /newroot
+    mkdir -p /run
+    mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
+    mkdir -p /run/encoreos
+    [ -n "$keys" ] && echo "$keys" > /run/encoreos/startup-keys
+    [ -n "$disc" ] && echo "$disc" > /run/encoreos/macdisc
+    echo "$splash_pid" > /run/encoreos/splash.pid
+    mkdir -p /newroot/run /newroot/media/encoreos-boot
+    mount --move /run /newroot/run
+    mount --move /media /newroot/media/encoreos-boot
+    mount --move /dev /newroot/dev
+    umount /proc /sys 2>/dev/null
+    exec switch_root /newroot /sbin/init
+fi
 if [ -d /sys/firmware/efi ]; then mode=UEFI; else mode="legacy BIOS"; fi
 echo "EncoreOS boot prototype: kernel $(uname -r), started by $mode" > /dev/ttyS0
 sleep ${ENCOREOS_HOLD:-1}

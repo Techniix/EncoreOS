@@ -10,7 +10,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/proc" "$work/sys" "$work/dev"
 cp "$(command -v busybox)" "$work/bin/busybox"
-for c in sh mount echo cat poweroff reboot sleep uname printf dmesg; do ln -s busybox "$work/bin/$c"; done
+for c in sh mount umount mkdir switch_root echo cat poweroff reboot sleep uname printf dmesg; do ln -s busybox "$work/bin/$c"; done
 cp "$here/init" "$work/init"
 # the startup splash, a small static program (splash/splash.c)
 ${CC:-gcc} -O2 -static -o "$work/bin/splash" "$here/splash/splash.c"
@@ -33,6 +33,14 @@ ${CC:-gcc} -O2 -static -o "$work/bin/keys" "$here/keys/keys.c"
 if [ -n "${HAPPY_MAC:-}" ]; then
     mkdir -p "$work/etc/encoreos"
     cp "$HAPPY_MAC" "$work/etc/encoreos/happymac.raw"
+fi
+# INITRD_MODULES="a.ko ...": kernel modules the init loads first, for
+# testing with a distribution kernel that builds iso9660/overlay as
+# modules (the EncoreOS kernel has them built in)
+if [ -n "${INITRD_MODULES:-}" ]; then
+    mkdir -p "$work/modules"
+    for m in $INITRD_MODULES; do cp "$m" "$work/modules/"; done
+    ln -s busybox "$work/bin/insmod"
 fi
 chmod +x "$work/init"
 (cd "$work" && find . | cpio -o -H newc --quiet | gzip -9) > "$1"
