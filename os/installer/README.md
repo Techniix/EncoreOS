@@ -7,8 +7,11 @@ with the default ring, the progress bar and the movable Agree/Disagree
 alert. Text and layout are EncoreOS's own.
 
 Panes: Welcome, Important Information, Select Destination, Software
-License Agreement (Agree/Disagree alert), Installing EncoreOS (progress),
-Installation Complete (Restart). Keys: Return = Continue, Esc or Cmd-. =
+License Agreement (Agree/Disagree alert), Install Software (Start, and
+Customize... with a checkbox list of components: EncoreOS System
+(required), Linux Applications, Repertoire, Prompter, ZeroTier
+Networking), Installing EncoreOS (progress), Installation Complete
+(Restart). Keys: Return = Continue, Esc or Cmd-. =
 Go Back, arrow keys move in the destination list, Cmd-Q quits.
 
 Until `encored` and the Bridge exist (M5/M6), the destination list and
@@ -28,4 +31,7 @@ constants only). Note: Toolbox structures need 68K (2-byte) alignment on
 PowerPC; without it StandardAlert silently showed nothing.
 
 Checked 2026-12-18 on Mac OS 9.2.2 (paravirt, EncoreOS firmware,
-1024x768): every pane, the alert, the progress bar and Restart.
+1024x768): every pane, the alert, the progress bar and Restart; the
+Install Software pane and the Custom Installation window draw correctly.
+Not yet confirmed: that ticking a component there and clicking OK adds
+it to the list (my scripted clicks kept landing before the app was up).

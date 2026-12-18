@@ -8,8 +8,9 @@
  * pane's content, and Go Back / Continue at the bottom right.
  *
  * Panes: Welcome, Important Information, Select Destination, License
- * (with the Agree/Disagree sheet-style alert), Install (progress), Done
- * (Restart).
+ * (with the Agree/Disagree alert), Install Software (with Customize...,
+ * a checkbox list of components as in Apple's installers), Installing
+ * (progress), Done (Restart).
  *
  * Text and layout are EncoreOS's own; nothing is taken from Apple's
  * installer. The PC side (listing disks, partitioning, copying) belongs
@@ -32,11 +33,12 @@
 enum { kProcPushButton = 368, kProcProgressBar = 80 };
 enum { kTagProgressIndeterminate = 'inde' };
 
-enum Pane { kWelcome, kInfo, kDestination, kLicense, kInstall, kDone, kPaneCount };
+enum Pane { kWelcome, kInfo, kDestination, kLicense, kReady, kInstall, kDone, kPaneCount };
 
 static const char *const kPaneTitles[kPaneCount] = {
     "Welcome", "Important Information", "Select Destination",
-    "Software License Agreement", "Installing EncoreOS", "Installation Complete"
+    "Software License Agreement", "Install Software", "Installing EncoreOS",
+    "Installation Complete"
 };
 
 static const char *const kWelcomeText =
@@ -67,6 +69,18 @@ static const char *const kLicenseText =
     "under Apple's license for that disc, which Apple's installer shows you "
     "during installation.";
 
+/* Components, as in Apple's installers' Customize list. The first is
+ * required. Until the Bridge exists only the choice is recorded. */
+struct Component { const char *name; const char *about; Boolean on, required; ControlHandle box; };
+static struct Component gComponents[] = {
+    { "EncoreOS System", "Mac OS 9 on this PC: graphics, sound, network, disks", true, true, NULL },
+    { "Linux Applications", "Run Linux applications in Mac OS windows", true, false, NULL },
+    { "Repertoire", "Find and install applications from Flathub", true, false, NULL },
+    { "Prompter", "A terminal for the Linux side of EncoreOS", false, false, NULL },
+    { "ZeroTier Networking", "Play network games with friends over the Internet", false, false, NULL },
+};
+enum { kComponentCount = sizeof gComponents / sizeof gComponents[0] };
+
 /* Destinations. In the live session they come from encored over the
  * Bridge; until then a fixed demonstration list (marked as such). */
 struct Destination {
@@ -82,7 +96,7 @@ static const struct Destination kDemoDestinations[] = {
 enum { kDestCount = sizeof kDemoDestinations / sizeof kDemoDestinations[0] };
 
 static WindowPtr gWin;
-static ControlHandle gBack, gContinue, gProgress;
+static ControlHandle gBack, gContinue, gProgress, gCustomize;
 static enum Pane gPane = kWelcome;
 static short gSelected = 0;
 static short gProgressValue;
@@ -226,6 +240,23 @@ static void DrawPane(void)
     case kLicense:
         DrawPaneText(kLicenseText, &body);
         break;
+    case kReady: {
+        char line[200];
+        short n = 0, i;
+        body.bottom = body.top + 48;
+        DrawPaneText("Click Start to install EncoreOS on \xD2" "Free space on Disk 1\xD3"
+                     " (demonstration). Click Customize to choose what is installed.", &body);
+        TextFont(1); TextSize(12);
+        for (i = 0; i < kComponentCount; i++) {
+            if (!gComponents[i].on) continue;
+            MoveTo(gContent.left + 16, gContent.top + 100 + n * 18);
+            strcpy(line, "\xA5 ");
+            strcat(line, gComponents[i].name);
+            DrawCString(line);
+            n++;
+        }
+        break;
+    }
     case kInstall:
         body.bottom = body.top + 40;
         DrawPaneText(gProgressValue < 100
@@ -248,6 +279,7 @@ static void ShowPane(enum Pane p)
 {
     gPane = p;
     if (p == kWelcome || p == kDone) HideControl(gBack); else ShowControl(gBack);
+    if (p == kReady) ShowControl(gCustomize); else HideControl(gCustomize);
     if (p == kInstall) {
         ShowControl(gProgress);
         HiliteControl(gContinue, gProgressValue < 100 ? 255 : 0);
@@ -259,6 +291,7 @@ static void ShowPane(enum Pane p)
     }
     SetButtonTitle(gContinue, p == kDestination ? "Select"
                               : p == kLicense ? "Agree..."
+                              : p == kReady ? "Start"
                               : p == kDone ? "Restart" : "Continue");
     if (p == kDestination && !kDemoDestinations[gSelected].usable)
         HiliteControl(gContinue, 255);
@@ -294,7 +327,12 @@ static void Continue(void)
         if (kDemoDestinations[gSelected].usable) ShowPane(kLicense);
         break;
     case kLicense:
-        if (AskAgree()) { gProgressValue = 0; SetControlValue(gProgress, 0); ShowPane(kInstall); }
+        if (AskAgree()) ShowPane(kReady);
+        break;
+    case kReady:
+        gProgressValue = 0;
+        SetControlValue(gProgress, 0);
+        ShowPane(kInstall);
         break;
     case kInstall:
         if (gProgressValue >= 100) ShowPane(kDone);
@@ -307,9 +345,90 @@ static void Continue(void)
     }
 }
 
+/* Customize: a movable modal window with one checkbox per component */
+static void Customize(void)
+{
+    Rect r, b;
+    WindowPtr w;
+    ControlHandle ok, cancel;
+    short h = 70 + kComponentCount * 40, i;
+    Boolean done = false, accept = false;
+    Rect screen = qd.screenBits.bounds;
+
+    SetRect(&r, 0, 0, 440, h);
+    OffsetRect(&r, (screen.right - 440) / 2, (screen.bottom - h) / 2);
+    w = NewCWindow(NULL, &r, "\pCustom Installation", true, kWindowMovableModalDialogProc,
+                   (WindowPtr)-1, false, 0);
+    SetPort(w);
+    SetThemeWindowBackground(w, kThemeBrushDialogBackgroundActive, false);
+    for (i = 0; i < kComponentCount; i++) {
+        Str255 t;
+        size_t n = strlen(gComponents[i].name);
+        t[0] = (unsigned char)n;
+        memcpy(t + 1, gComponents[i].name, n);
+        SetRect(&b, 20, 16 + i * 40, 420, 34 + i * 40);
+        gComponents[i].box = NewControl(w, &b, t, true, gComponents[i].on, 0, 1, 369, i);
+        if (gComponents[i].required) HiliteControl(gComponents[i].box, 255);
+    }
+    SetRect(&b, 440 - 20 - 80, h - 36, 440 - 20, h - 16);
+    ok = NewControl(w, &b, "\pOK", true, 0, 0, 1, kProcPushButton, 0);
+    {
+        Boolean yes = true;
+        SetControlData(ok, kControlEntireControl, kControlPushButtonDefaultTag, sizeof yes, &yes);
+    }
+    OffsetRect(&b, -92, 0);
+    cancel = NewControl(w, &b, "\pCancel", true, 0, 0, 1, kProcPushButton, 0);
+
+    while (!done) {
+        EventRecord ev;
+        if (!WaitNextEvent(everyEvent, &ev, 30, NULL)) continue;
+        if (ev.what == updateEvt && (WindowPtr)ev.message == w) {
+            BeginUpdate(w);
+            EraseRect(&w->portRect);
+            DrawControls(w);
+            TextFont(1); TextSize(10);
+            for (i = 0; i < kComponentCount; i++) {
+                MoveTo(38, 46 + i * 40);
+                DrawCString(gComponents[i].about);
+            }
+            EndUpdate(w);
+        } else if (ev.what == updateEvt) {
+            BeginUpdate((WindowPtr)ev.message);
+            DrawPane();
+            EndUpdate((WindowPtr)ev.message);
+            SetPort(w);
+        } else if (ev.what == mouseDown) {
+            WindowPtr hit;
+            short part = FindWindow(ev.where, &hit);
+            if (part == inDrag && hit == w) DragWindow(w, ev.where, &qd.screenBits.bounds);
+            else if (part == inContent && hit == w) {
+                ControlHandle c;
+                Point p = ev.where;
+                GlobalToLocal(&p);
+                if (FindControl(p, w, &c) && TrackControl(c, p, NULL)) {
+                    if (c == ok) { accept = true; done = true; }
+                    else if (c == cancel) done = true;
+                    else SetControlValue(c, !GetControlValue(c));
+                }
+            }
+        } else if (ev.what == keyDown) {
+            char ch = ev.message & charCodeMask;
+            if (ch == '\r' || ch == 3) { accept = true; done = true; }
+            else if (ch == 27 || ((ev.modifiers & cmdKey) && ch == '.')) done = true;
+        }
+    }
+    if (accept)
+        for (i = 0; i < kComponentCount; i++)
+            gComponents[i].on = GetControlValue(gComponents[i].box) != 0;
+    DisposeWindow(w);
+    SetPort(gWin);
+    InvalRect(&gWin->portRect);
+}
+
 static void GoBack(void)
 {
-    if (gPane > kWelcome && gPane != kInstall && gPane != kDone) ShowPane(gPane - 1);
+    if (gPane > kWelcome && gPane != kInstall && gPane != kDone)
+        ShowPane(gPane == kReady ? kLicense : gPane - 1);
 }
 
 static void ClickList(Point where)
@@ -352,6 +471,8 @@ static void SetupWindow(void)
     gBack = NewControl(gWin, &b, "\pGo Back", false, 0, 0, 1, kProcPushButton, 0);
     SetRect(&b, gContent.left, gContent.top + 90, gContent.right, gContent.top + 106);
     gProgress = NewControl(gWin, &b, "\p", false, 0, 0, 100, kProcProgressBar, 0);
+    SetRect(&b, 24, h - 40, 24 + 100, h - 20);
+    gCustomize = NewControl(gWin, &b, "\pCustomize...", false, 0, 0, 1, kProcPushButton, 0);
 }
 
 static void SetupMenus(void)
@@ -422,6 +543,7 @@ int main(void)
                 if (FindControl(p, gWin, &c) && TrackControl(c, p, NULL)) {
                     if (c == gContinue) Continue();
                     else if (c == gBack) GoBack();
+                    else if (c == gCustomize) Customize();
                 } else if (gPane == kDestination) ClickList(p);
             }
             break;
