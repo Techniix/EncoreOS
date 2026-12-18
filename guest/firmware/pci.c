@@ -23,7 +23,7 @@
 #define CONFIG_DATA 0xf2c00000u
 
 #define MEM_BASE 0x80000000u
-#define MEM_END  0xf0000000u
+#define MEM_END  0x90000000u   /* the host bridge decodes 256 MiB of memory space */
 #define IO_BASE  0x00001000u
 #define IO_END   0x00800000u
 
@@ -69,10 +69,19 @@ int pci_scan(struct pci_fn *fns, int max)
         f->vendor = id & 0xffff;
         f->device = id >> 16;
         f->class_rev = cfg_read32(devfn, 0x08);
-        f->irq_pin = cfg_read32(devfn, 0x3c) >> 8 & 0xff;
+        uint32_t r3c = cfg_read32(devfn, 0x3c);
+        f->irq_pin = r3c >> 8 & 0xff;
+        f->min_grant = r3c >> 16 & 0xff;
+        f->max_latency = r3c >> 24;
+        f->cache_line = cfg_read32(devfn, 0x0c) & 0xff;
+        f->status = cfg_read32(devfn, 0x04) >> 16;
         f->nbars = 0;
 
         uint8_t hdr = cfg_read32(devfn, 0x0c) >> 16 & 0x7f;
+        f->header_type = hdr;
+        uint32_t ss = hdr == 0 ? cfg_read32(devfn, 0x2c) : 0;
+        f->subsys_vendor = ss & 0xffff;
+        f->subsys_id = ss >> 16;
         int nbar = hdr == 0 ? 6 : hdr == 1 ? 2 : 0;
         uint16_t cmd = cfg_read16(devfn, 0x04);
         cfg_write16(devfn, 0x04, cmd & ~3);   /* decoding off while sizing */

@@ -24,5 +24,7 @@ void fw_main(void)
                    f->bar[b].io ? "io " : (f->bar[b].mem64 ? "m64" : "mem"),
                    f->bar[b].addr, f->bar[b].size, f->bar[b].prefetch ? " pf" : "");
     }
+    build_tree(fns, n);
+    dt_dump();
     fw_log("done\n");
 }

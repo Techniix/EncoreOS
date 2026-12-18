@@ -8,5 +8,5 @@ mkdir -p "$1"; out=$(cd "$1" && pwd)
 CC=${CC:-powerpc-linux-gnu-gcc}
 CFLAGS="-m32 -mbig-endian -Os -ffreestanding -fno-pic -fno-stack-protector -msoft-float -mno-altivec -mregnames -Wall -Wextra -Wno-unused-parameter -nostdlib -nostartfiles"
 $CC $CFLAGS -T "$here/link.ld" -Wl,--build-id=none -Wl,-N -o "$out/encoreos-fw.elf" \
-    "$here/entry.S" "$here/main.c" "$here/pci.c" "$here/log.c" -lgcc
+    "$here/entry.S" "$here/main.c" "$here/pci.c" "$here/log.c" "$here/lib.c" "$here/fwcfg.c" "$here/tree.c" "$here/devtree.c" "$here/tree_static.c" -lgcc
 ls -l "$out/encoreos-fw.elf"
