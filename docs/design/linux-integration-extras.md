@@ -19,6 +19,24 @@ with an 8-bit mask, plus generated selected and open states. Classic
 icons are lit from the top left, sit on a slight drop shadow and keep a
 crisp 1-pixel outline at 32×32 and 16×16.
 
+### Owner requirements (2026-12-18)
+
+- **Automatic, always.** Every Linux app gets a classic icon family the
+  moment it is installed (and existing apps when EncoreOS starts), with
+  no action by the user.
+- **The original icons are never exposed.** Wherever Mac OS 9 shows an
+  app (Finder, Apple menu, Application menu, Get Info, Open/Save
+  dialogs, alerts, Control Strip, window proxy icons) it shows the
+  classic family. Before conversion finishes, the generic classic
+  application icon stands in, never the app's own PNG/SVG. Linux-side
+  surfaces that EncoreOS themes (the Platinum GTK/Qt theme, the file
+  chooser bridge) use the converted icons too.
+- **One switch to turn it off**: "Use classic icons for Linux
+  applications" (on by default) in the EncoreOS control panel's
+  Linux Applications section; off shows each app's own icon, scaled
+  only. The setting is stored by `encored` and applies at once (stubs'
+  icons are swapped, nothing is reinstalled).
+
 ### How EncoreOS gets one, in order
 
 1. **Our own curated overrides** (`guest/icons/apps/`), keyed by

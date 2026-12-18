@@ -248,6 +248,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | Firmware gives client virtual claims addresses below 2 GiB | The first version gave 0xfffc0000, over the firmware's own ROM; OpenBIOS gave 0x7fd50000 |
 | 2026-12-18 | `paravirt` defaults to the EncoreOS firmware for ROM-file boots, OpenBIOS otherwise | It passes the probes (479/479), boots the installed disk and the install CD, and fixes Restart; OpenBIOS stays for 9P boot and as a fallback until those move over |
 | 2026-12-18 | PC boot loader prototype uses GRUB 2 | systemd-boot and rEFInd (the earlier candidates) are UEFI-only, and the owner needs BIOS/MBR too; GRUB writes both paths into one image from distribution packages. Limine is the other candidate, to compare once its download may be run |
+| 2026-12-18 | Linux app icons are converted automatically and the originals are never shown; one switch turns it off (owner) | Owner request: everything should look like Mac OS 9; the switch is for users who prefer the apps' own icons |
 
 ## Milestones and checklist
 
@@ -415,7 +416,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Stretch: DBusMenu → Mac menu bar
 - [ ] Classic icon families for Linux apps: curated overrides (licence-checked), else automatic conversion of the app's own icon at install (32/16/48, system palette, masks, shadow; logo unchanged), else EncoreOS generic icons
   - [x] The converter: `encoreos icon convert ICON OUT.icns [--preview P.png]` (`tools/encoreos/icons`) — PNG/ICO/SVG to an 'icns' family with 48/32/16 32-bit + 8-bit masks, 8-bit icl8/ics8 in the computed Mac OS default palette (ordered dither), ICN#/ics#, classic drop shadow outside the artwork; checked on the QEMU, LibreOffice Writer and gVim icons (2026-12-18)
-  - [ ] Hook the converter into `encored`'s app install (Flatpak/AppStream icon lookup, cache on the Finder stub)
+  - [ ] Hook the converter into `encored`'s app install (Flatpak/AppStream icon lookup, cache on the Finder stub): automatic for every app, at install and at startup for existing apps; the app's own icon is never shown (generic classic icon until conversion is done) — owner requirement 2026-12-18
+  - [ ] "Use classic icons for Linux applications" switch (on by default) in the EncoreOS control panel; off swaps the stubs back to the apps' own icons at once
 - [ ] Reuse check: free classic-Mac-style icon themes without Apple artwork
 - [ ] Draw the generic classic icon set (application, documents by MIME type, folders) and the first curated overrides
 - [ ] **Gate:** Firefox from Flathub runs in a Platinum window with copy and paste to SimpleText
