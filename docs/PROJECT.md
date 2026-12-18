@@ -278,6 +278,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | Install media carries the user's disc image unchanged plus a CI-built EncoreOS base; Mac OS is installed on the PC's first start | Keeps the creator small enough for Mac OS 9 and keeps all Apple data on the user's own media |
 | 2026-12-18 | Rule 9: Linux apps behave exactly like Mac OS 9 apps; drag and drop and menu-bar menus are required, not later/stretch | Owner requirement: seamless, fluid, files and interoperation as if native |
 | 2026-12-18 | Linux programs carry a small penguin badge (bottom right) on their classic icons, switchable | Owner request: they appear in the Finder and Application menu like Mac programs but can be told apart; bottom left is taken by the alias arrow; an original penguin, not Tux, avoids copying a mascot |
+| 2026-12-18 | Linux and native x86-64 programs run as ordinary host processes with all cores, RAM, instruction set and GPU; only Mac OS 9 programs are translated | Owner requirement; the Mac look (rules 8, 9) must cost them no speed. Target: within 5% of plain Linux |
 | 2026-12-18 | Linux app icons are converted automatically and the originals are never shown; one switch turns it off (owner) | Owner request: everything should look like Mac OS 9; the switch is for users who prefer the apps' own icons |
 
 ## Milestones and checklist
@@ -488,6 +489,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Draw the generic classic icon set (application, documents by MIME type, folders) and the first curated overrides
   - [x] First generic set, original drawing: application (Platinum window with a gear), document, folder (`encoreos icon generic OUT_DIR`, all sizes and depths through the converter) (2026-12-18)
   - [ ] Documents by MIME type; curated overrides
+- [ ] Full hardware for Linux programs (`docs/design/native-performance.md`, owner requirement 2026-12-18): all cores and the full instruction set, all RAM beyond the Mac's fixed allotment, GPU through Mesa/vendor drivers with zero-copy windows; `macrt` in its own cgroup with a normal weight, never pinning cores away
+  - [ ] Release benchmark: CPU (all cores), memory, Vulkan in a window and full screen, disk — within 5% of plain Linux with the Mac running
 - [ ] **Gate:** Firefox from Flathub runs in a Platinum window with copy and paste to SimpleText
 
 ### M10 System apps and new control panels
@@ -508,6 +511,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 ### M11 Native x86-64 apps
 - [ ] CFM loader plug-in for x86-64 fragments; reverse Mixed Mode thunks
 - [ ] SDK: headers, linker target, samples, direct host GL/Vulkan
+- [ ] Native programs get the whole PC (`docs/design/native-performance.md`): own host threads on all cores, 64-bit address space and all RAM, full instruction set, direct GPU; only Toolbox calls go over the Bridge and wait for the Mac
 - [ ] **Gate:** an x86-64 fragment opens a Toolbox window
 
 ### M12 Games, controllers, SDL and media
