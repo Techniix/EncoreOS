@@ -1,0 +1,799 @@
+# count  service "string argument"
+    178  getprop "name"
+    164  peer
+    163  child
+    144  getprop "device_type"
+    144  parent
+    116  getprop "device-id"
+    116  getprop "vendor-id"
+     93  getprop "compatible"
+     73  getprop "interrupt-parent"
+     71  getprop "#address-cells"
+     66  getprop "reg"
+     62  getprop "model"
+     58  getprop "#interrupt-cells"
+     55  getproplen "name"
+     55  nextprop ""
+     55  nextprop "name"
+     52  getproplen "#address-cells"
+     36  getproplen "interrupt-parent"
+     34  claim
+     30  getproplen "interrupt-controller"
+     28  getproplen "device_type"
+     28  nextprop "device_type"
+     27  getprop "#size-cells"
+     26  getproplen "reg"
+     26  nextprop "reg"
+     23  getproplen "compatible"
+     23  nextprop "compatible"
+     22  write
+     20  getproplen "AAPL,address"
+     20  release
+     16  getproplen "ranges"
+     14  getprop "AAPL,requested-priorities"
+     14  getprop "interrupts"
+     14  getproplen "assigned-addresses"
+     14  getproplen "interrupts"
+     14  nextprop "interrupts"
+     13  call-method "translate"
+     13  nextprop "#address-cells"
+     11  nextprop "interrupt-parent"
+     10  getprop "ranges"
+      9  getprop "slot-names"
+      8  getprop "assigned-addresses"
+      8  getprop "cache-line-size"
+      8  getprop "class-code"
+      8  getprop "devsel-speed"
+      8  getprop "max-latency"
+      8  getprop "min-grant"
+      8  getprop "revision-id"
+      8  getproplen "#size-cells"
+      8  getproplen "cache-line-size"
+      8  getproplen "class-code"
+      8  getproplen "device-id"
+      8  getproplen "devsel-speed"
+      8  getproplen "max-latency"
+      8  getproplen "min-grant"
+      8  getproplen "revision-id"
+      8  getproplen "slot-names"
+      8  getproplen "vendor-id"
+      8  nextprop "#size-cells"
+      8  nextprop "cache-line-size"
+      8  nextprop "class-code"
+      8  nextprop "device-id"
+      8  nextprop "devsel-speed"
+      8  nextprop "max-latency"
+      8  nextprop "min-grant"
+      8  nextprop "revision-id"
+      8  nextprop "vendor-id"
+      7  getprop "subsystem-id"
+      7  getprop "subsystem-vendor-id"
+      7  getproplen "model"
+      7  getproplen "subsystem-id"
+      7  getproplen "subsystem-vendor-id"
+      7  nextprop "assigned-addresses"
+      7  nextprop "model"
+      7  nextprop "subsystem-id"
+      7  nextprop "subsystem-vendor-id"
+      6  getprop "interrupt-map"
+      6  getprop "interrupt-map-mask"
+      6  getproplen "interrupt-map"
+      6  getproplen "interrupt-map-mask"
+      6  read
+      5  getproplen "#interrupt-cells"
+      5  nextprop "#interrupt-cells"
+      5  nextprop "ranges"
+      5  seek
+      4  finddevice "/"
+      4  finddevice "/aliases"
+      4  getprop "clock-frequency"
+      4  getprop "nvram"
+      4  nextprop "slot-names"
+      3  finddevice "/chosen"
+      3  getprop "available"
+      3  getprop "driver,AAPL,MacOS,PowerPC"
+      3  getprop "mmu"
+      3  getprop "screen"
+      3  getproplen "available"
+      3  getproplen "clock-frequency"
+      3  getproplen "driver,AAPL,MacOS,PowerPC"
+      3  getproplen "screen"
+      3  instance-to-package
+      3  nextprop "available"
+      3  nextprop "clock-frequency"
+      3  nextprop "driver,AAPL,MacOS,PowerPC"
+      3  package-to-path
+      3  setprop "driver,AAPL,MacOS,PowerPC"
+      2  getprop "AAPL,bus-id"
+      2  getprop "AAPL,connector"
+      2  getprop "AAPL,pio-timing"
+      2  getprop "AAPL,toolbox-parcels"
+      2  getprop "address"
+      2  getprop "bootpath"
+      2  getprop "bus-frequency"
+      2  getprop "copyright"
+      2  getprop "cpu-version"
+      2  getprop "d-cache-block-size"
+      2  getprop "d-cache-sets"
+      2  getprop "d-cache-size"
+      2  getprop "depth"
+      2  getprop "height"
+      2  getprop "i-cache-block-size"
+      2  getprop "i-cache-sets"
+      2  getprop "i-cache-size"
+      2  getprop "linebytes"
+      2  getprop "memory"
+      2  getprop "reservation-granule-size"
+      2  getprop "rtc"
+      2  getprop "stdout"
+      2  getprop "timebase-frequency"
+      2  getprop "tlb-sets"
+      2  getprop "tlb-size"
+      2  getprop "width"
+      2  getproplen "AAPL,bus-id"
+      2  getproplen "AAPL,connector"
+      2  getproplen "AAPL,pio-timing"
+      2  getproplen "copyright"
+      2  getproplen "keyboard"
+      2  getproplen "nvram"
+      2  getproplen "rtc"
+      2  instance-to-path
+      2  nextprop "AAPL,bus-id"
+      2  nextprop "AAPL,connector"
+      2  nextprop "AAPL,pio-timing"
+      2  nextprop "nvram"
+      2  nextprop "rtc"
+      2  open "/nvram@fff04000"
+      1  call-method "claim"
+      1  call-method "map"
+      1  call-method "size"
+      1  canon "/pci@f2000000/scsi@12"
+      1  close
+      1  finddevice "/cpus/@0"
+      1  finddevice "/cpus/@0/l2-cache"
+      1  finddevice "/cpus/@0/l2-cache/l2-cache"
+      1  finddevice "/options"
+      1  finddevice "/pci/mac-io/interrupt-controller"
+      1  finddevice "/pci@f2000000/QEMU,VGA@e"
+      1  finddevice "/pci@f2000000/scsi@12"
+      1  finddevice "/rom/macos"
+      1  finddevice "/rtas"
+      1  getprop "#bytes"
+      1  getprop "AAPL,cpu-id"
+      1  getprop "AAPL,debug"
+      1  getprop "AAPL,writable-ROM-aperture"
+      1  getprop "aapl,debug"
+      1  getprop "auto-boot?"
+      1  getprop "boot-args"
+      1  getprop "boot-command"
+      1  getprop "boot-device"
+      1  getprop "boot-file"
+      1  getprop "boot-screen"
+      1  getprop "boot-script"
+      1  getprop "boot-syntax"
+      1  getprop "bus-range"
+      1  getprop "cd"
+      1  getprop "cdrom"
+      1  getprop "d-cache-line-size"
+      1  getprop "default-mac-address"
+      1  getprop "device-rev"
+      1  getprop "diag-switch?"
+      1  getprop "display"
+      1  getprop "fcode-debug?"
+      1  getprop "i-cache-line-size"
+      1  getprop "ide0"
+      1  getprop "input-device"
+      1  getprop "interrupt-controller"
+      1  getprop "little-endian?"
+      1  getprop "load-base"
+      1  getprop "local-mac-address"
+      1  getprop "mac-io"
+      1  getprop "nvramrc"
+      1  getprop "oem-banner"
+      1  getprop "oem-banner?"
+      1  getprop "oem-logo?"
+      1  getprop "output-device"
+      1  getprop "pci-probe-mask"
+      1  getprop "pmu-version"
+      1  getprop "prim-info"
+      1  getprop "real-base"
+      1  getprop "real-mode?"
+      1  getprop "real-size"
+      1  getprop "registry-name"
+      1  getprop "scca"
+      1  getprop "sccb"
+      1  getprop "screen-#columns"
+      1  getprop "screen-#rows"
+      1  getprop "scroll-lock"
+      1  getprop "selftest-#megs"
+      1  getprop "skip-netboot?"
+      1  getprop "state"
+      1  getprop "stdin"
+      1  getprop "system-id"
+      1  getprop "translations"
+      1  getprop "use-generic?"
+      1  getprop "use-nvramrc?"
+      1  getprop "vga-ndrv?"
+      1  getprop "via-pmu"
+      1  getprop "virt-base"
+      1  getprop "virt-size"
+      1  getprop "virtio0"
+      1  getproplen "#bytes"
+      1  getproplen "603-translation"
+      1  getproplen "66mhz-capable"
+      1  getproplen "AAPL,toolbox-parcels"
+      1  getproplen "address"
+      1  getproplen "auto-boot?"
+      1  getproplen "boot-args"
+      1  getproplen "boot-command"
+      1  getproplen "boot-device"
+      1  getproplen "boot-file"
+      1  getproplen "boot-screen"
+      1  getproplen "boot-script"
+      1  getproplen "boot-syntax"
+      1  getproplen "bootpath"
+      1  getproplen "built-in"
+      1  getproplen "bus-frequency"
+      1  getproplen "bus-range"
+      1  getproplen "cache-unified"
+      1  getproplen "cd"
+      1  getproplen "cdrom"
+      1  getproplen "cpu-version"
+      1  getproplen "d-cache-block-size"
+      1  getproplen "d-cache-sets"
+      1  getproplen "d-cache-size"
+      1  getproplen "default-mac-address"
+      1  getproplen "depth"
+      1  getproplen "device-rev"
+      1  getproplen "diag-switch?"
+      1  getproplen "display"
+      1  getproplen "fast-back-to-back"
+      1  getproplen "fcode-debug?"
+      1  getproplen "flush-on-lock"
+      1  getproplen "height"
+      1  getproplen "hybernot"
+      1  getproplen "i-cache-block-size"
+      1  getproplen "i-cache-sets"
+      1  getproplen "i-cache-size"
+      1  getproplen "ide0"
+      1  getproplen "input-device"
+      1  getproplen "linebytes"
+      1  getproplen "little-endian?"
+      1  getproplen "load-base"
+      1  getproplen "local-mac-address"
+      1  getproplen "mac-io"
+      1  getproplen "memory"
+      1  getproplen "mmu"
+      1  getproplen "no-pmu"
+      1  getproplen "nvramrc"
+      1  getproplen "oem-banner"
+      1  getproplen "oem-banner?"
+      1  getproplen "oem-logo?"
+      1  getproplen "output-device"
+      1  getproplen "pci-probe-mask"
+      1  getproplen "pmu-version"
+      1  getproplen "prim-info"
+      1  getproplen "real-base"
+      1  getproplen "real-mode?"
+      1  getproplen "real-size"
+      1  getproplen "registry-name"
+      1  getproplen "relative-addressing"
+      1  getproplen "reservation-granule-size"
+      1  getproplen "scca"
+      1  getproplen "sccb"
+      1  getproplen "screen-#columns"
+      1  getproplen "screen-#rows"
+      1  getproplen "scroll-lock"
+      1  getproplen "selftest-#megs"
+      1  getproplen "skip-netboot?"
+      1  getproplen "state"
+      1  getproplen "stdin"
+      1  getproplen "stdout"
+      1  getproplen "supports-bootinfo"
+      1  getproplen "system-id"
+      1  getproplen "timebase-frequency"
+      1  getproplen "tlb-sets"
+      1  getproplen "tlb-size"
+      1  getproplen "translations"
+      1  getproplen "use-generic?"
+      1  getproplen "use-nvramrc?"
+      1  getproplen "vga-ndrv?"
+      1  getproplen "via-pmu"
+      1  getproplen "virt-base"
+      1  getproplen "virt-size"
+      1  getproplen "virtio0"
+      1  getproplen "width"
+      1  interpret "!load-size"
+      1  interpret "init-program go"
+      1  interpret "stdout @"
+      1  nextprop "#bytes"
+      1  nextprop "66mhz-capable"
+      1  nextprop "AAPL,toolbox-parcels"
+      1  nextprop "address"
+      1  nextprop "auto-boot?"
+      1  nextprop "boot-args"
+      1  nextprop "boot-command"
+      1  nextprop "boot-device"
+      1  nextprop "boot-file"
+      1  nextprop "boot-screen"
+      1  nextprop "boot-script"
+      1  nextprop "boot-syntax"
+      1  nextprop "bootpath"
+      1  nextprop "built-in"
+      1  nextprop "bus-frequency"
+      1  nextprop "bus-range"
+      1  nextprop "cd"
+      1  nextprop "cdrom"
+      1  nextprop "copyright"
+      1  nextprop "cpu-version"
+      1  nextprop "d-cache-block-size"
+      1  nextprop "d-cache-sets"
+      1  nextprop "d-cache-size"
+      1  nextprop "default-mac-address"
+      1  nextprop "depth"
+      1  nextprop "device-rev"
+      1  nextprop "diag-switch?"
+      1  nextprop "display"
+      1  nextprop "fast-back-to-back"
+      1  nextprop "fcode-debug?"
+      1  nextprop "height"
+      1  nextprop "i-cache-block-size"
+      1  nextprop "i-cache-sets"
+      1  nextprop "i-cache-size"
+      1  nextprop "ide0"
+      1  nextprop "input-device"
+      1  nextprop "interrupt-controller"
+      1  nextprop "interrupt-map"
+      1  nextprop "interrupt-map-mask"
+      1  nextprop "linebytes"
+      1  nextprop "little-endian?"
+      1  nextprop "load-base"
+      1  nextprop "local-mac-address"
+      1  nextprop "mac-io"
+      1  nextprop "memory"
+      1  nextprop "mmu"
+      1  nextprop "nvramrc"
+      1  nextprop "oem-banner"
+      1  nextprop "oem-banner?"
+      1  nextprop "oem-logo?"
+      1  nextprop "output-device"
+      1  nextprop "pci-probe-mask"
+      1  nextprop "pmu-version"
+      1  nextprop "prim-info"
+      1  nextprop "real-base"
+      1  nextprop "real-mode?"
+      1  nextprop "real-size"
+      1  nextprop "registry-name"
+      1  nextprop "relative-addressing"
+      1  nextprop "reservation-granule-size"
+      1  nextprop "scca"
+      1  nextprop "sccb"
+      1  nextprop "screen"
+      1  nextprop "screen-#columns"
+      1  nextprop "screen-#rows"
+      1  nextprop "scroll-lock"
+      1  nextprop "selftest-#megs"
+      1  nextprop "skip-netboot?"
+      1  nextprop "state"
+      1  nextprop "stdin"
+      1  nextprop "stdout"
+      1  nextprop "supports-bootinfo"
+      1  nextprop "system-id"
+      1  nextprop "timebase-frequency"
+      1  nextprop "tlb-sets"
+      1  nextprop "tlb-size"
+      1  nextprop "translations"
+      1  nextprop "use-generic?"
+      1  nextprop "use-nvramrc?"
+      1  nextprop "vga-ndrv?"
+      1  nextprop "via-pmu"
+      1  nextprop "virt-base"
+      1  nextprop "virt-size"
+      1  nextprop "virtio0"
+      1  nextprop "width"
+      1  open "/pci@f2000000/mac-io@c/via-pmu@16000/power-mgt"
+      1  open "/pci@f2000000/scsi@12:,\\:bear"
+      1  quiesce
+      1  setprop "bootpath"
+
+# first calls in order
+interpret "stdout @"
+write
+write
+write
+write
+write
+write
+write
+write
+write
+write
+write
+finddevice "/"
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+getproplen "assigned-addresses"
+setprop "driver,AAPL,MacOS,PowerPC"
+write
+write
+write
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+getproplen "assigned-addresses"
+setprop "driver,AAPL,MacOS,PowerPC"
+write
+write
+write
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+getproplen "assigned-addresses"
+setprop "driver,AAPL,MacOS,PowerPC"
+write
+write
+write
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+parent
+write
+interpret "!load-size"
+finddevice "/"
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+peer
+parent
+peer
+getprop "vendor-id"
+getprop "device-id"
+child
+getprop "vendor-id"
+getprop "device-id"

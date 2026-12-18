@@ -277,7 +277,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] classicvirtio 9P driver built with Universal Interfaces (MPW 3.5 GM, owner-supplied, kept out of the repo): "Host Files" volume from a host folder, readable and writable from the Finder on mac99 and `paravirt`; oracle option `ENCOREOS_SHARE`; macrt builds with VirtFS (2026-12-17)
 - [x] virtio-blk driver read-write: EncoreOS patches add writes, reliable mounting (accRun re-posting) and one driver instance per device; Finder writes verified on the host image (2026-12-17)
 - [x] `paravirt` machine options `macos-rom` / `ndrvloader` replace the loader devices and boot-command (2026-12-17)
-- [ ] Trace the Open Firmware client-interface services and device-tree properties the Mac OS ROM trampoline uses (names/counts only), then a minimal EncoreOS firmware (`docs/design/paravirt-machine.md`)
+- [x] Trace the Open Firmware client-interface services and device-tree properties the Mac OS ROM trampoline uses (names/counts only) (2026-12-17: `research/ofw/ciftrace.c`; ~25 standard services, mostly a tree walk; `docs/design/paravirt-machine.md`)
+- [ ] Minimal EncoreOS firmware providing those services from a QEMU-generated device tree; first test whether NVRAM, `power-mgt` and `/rtas` can be refused
 - [ ] virtio-net Open Transport (DLPI) driver to replace sungem
 - [x] Boot Mac OS 9.2.2 from a virtio disk with no CD and no IDE: Mac OS ROM placed in memory by QEMU, chain-booted by the loader (patch 0003); reaches the Finder (2026-12-17)
 - [ ] Remove Apple devices one at a time from `mac99`, replace with virtio

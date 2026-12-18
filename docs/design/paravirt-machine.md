@@ -47,6 +47,40 @@ Steps to replace OpenBIOS with an EncoreOS loader:
 3. **Then** remove what the ROM no longer needs to see, device by
    device, with the probes and the installed-disk boot as the checks.
 
+### Trace result (step 1, 2026-12-17)
+
+Tool: `research/ofw/ciftrace.c`, a QEMU TCG plugin. Our loader now
+prints the client-interface entry address ("Client interface at …");
+the plugin hooks that address, reads r3 (the CHRP argument array) and
+counts service names, plus the string argument for name-taking
+services. Full output: `research/ofw/trace-9.2.2-paravirt.txt`
+(boot of the installed 9.2.2 virtio disk to the Finder, 90 s).
+
+Services used, with call counts:
+
+| Service | Calls | Notes |
+|---|---|---|
+| getprop / getproplen / nextprop | 1265 / 543 / 443 | Whole-tree walk: the ROM copies the device tree into the Name Registry |
+| peer / child / parent | 164 / 163 / 144 | Same walk |
+| claim / release | 34 / 20 | Memory allocation |
+| write | 22 | Console text |
+| finddevice | 20 | `/`, `/chosen`, `/options`, `/aliases`, `/cpus/@0` (+ L2 cache nodes), `/rtas`, `/rom/macos`, the interrupt controller, VGA and the boot disk |
+| call-method | 16 | `translate` (13), `claim`, `map`, `size` on the MMU/memory instances |
+| read / seek / open / close | 6 / 5 / 4 / 1 | NVRAM, PMU `power-mgt`, and the boot disk (a file opened by name) |
+| setprop | 4 | |
+| interpret | 3 | `stdout @`, `!load-size`, `init-program go` (ours) |
+| package-to-path / instance-to-package / instance-to-path / canon | 3 / 3 / 2 / 1 | |
+| quiesce | 1 | Hand-off |
+
+What this means for the minimal firmware: about 25 standard IEEE 1275
+services, none exotic. The bulk is serving a device tree, so QEMU
+should generate the tree (fw_cfg) and the firmware should be a small
+tree walker plus `claim`/`release`, MMU `translate`/`map`, a console
+and a block read for the boot disk. Forth is not needed: the three
+`interpret` strings can be matched literally. Open questions for
+step 2: what the ROM does with NVRAM and `power-mgt` (try returning
+failure, see if it boots) and whether `/rtas` must exist.
+
 ## PC boot loader (M6), noted here to keep the two apart
 
 The PC that runs EncoreOS boots through its own loader, separate from
