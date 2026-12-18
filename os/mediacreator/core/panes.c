@@ -28,6 +28,7 @@ const char *mc_disc_problem(const mc_state *s)
     case MC_DISC_NO_SYSTEM: return "This disc has no System Folder. Choose a Mac OS install CD.";
     case MC_DISC_NO_ROM: return "This disc's System Folder has no Mac OS ROM file. EncoreOS needs a disc for a Power Macintosh G3 or later (Mac OS 9.0.4 to 9.2.2).";
     case MC_DISC_OLD_VERSION: return "EncoreOS needs Mac OS 9.0.4 or later. Choose a newer Mac OS install CD.";
+    case MC_DISC_DAMAGED: return "This disc image is damaged: its Mac OS ROM file is unreadable. Make a new image of the CD, or use another one.";
     }
     return "Unknown problem with this disc.";
 }

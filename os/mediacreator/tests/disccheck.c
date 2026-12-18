@@ -14,7 +14,7 @@ static int file_read(void *ctx, uint64_t off, void *buf, uint32_t len)
 }
 
 static const char *const names[] = {
-    "ok", "unreadable", "not-mac", "hfs-plus", "no-system", "no-rom", "old-version",
+    "ok", "unreadable", "not-mac", "hfs-plus", "no-system", "no-rom", "old-version", "damaged",
 };
 
 int main(int argc, char **argv)

@@ -226,6 +226,15 @@ void mc_disc_check(mc_read_fn read, void *ctx, mc_disc_info *info)
         info->status = MC_DISC_NO_ROM;
         return;
     }
+    /* the ROM file starts with its Open Firmware boot script; some
+       damaged copies of install CDs hold only zeros there */
+    fork rom;
+    uint8_t head[12];
+    extents(&rom, rec + 74, be32(rec + 26));
+    if (fork_read(&v, &rom, 0, head, sizeof head) || memcmp(head, "<CHRP-BOOT>", 11)) {
+        info->status = MC_DISC_DAMAGED;
+        return;
+    }
     if (!info->version[0] || !mc_disc_version_ok(info->major, info->minor, info->bugfix)) {
         info->status = MC_DISC_OLD_VERSION;
         return;

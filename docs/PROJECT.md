@@ -51,7 +51,7 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-18 (afternoon).*
+*Updated 2026-12-18 (13:40).*
 
 - **Works:**
   - **EncoreOS firmware** (`guest/firmware`, 2026-12-18): Mac OS 9.2.2
@@ -77,7 +77,11 @@ part of the work.
     (installer interface including Install Software / Customize,
     demonstration back end) and the EncoreOS
     control panel (classic Linux icons switch, startup options).
-  - **Linux app icons:** `encoreos icon convert` / `icon app` (finds the app's icon, caches) / `icon generic`.
+  - **Linux app icons:** `encoreos icon convert` / `icon app` (finds the app's icon, caches, penguin badge) / `icon generic`.
+  - **Happy Mac splash** from the user's own ROM file (`encoreos splash-art`, `HAPPY_MAC=`), checked under SeaBIOS.
+  - **EncoreOS Media Creator** (`os/mediacreator`, rule 8 look on every system): shared C core (disc check incl. damaged ROM files, image assembly, write + read-back SHA-256 verification); SDL2 + Platinum renderer for Linux (verified end to end), Windows and macOS (CI builds and draws every pane); Mac OS 9 version with the real Toolbox (verified on 9.2.2, output byte-identical). Install media = CI-built hybrid base + the user's disc in an appended partition; boots CD/USB, BIOS/UEFI with the disc found (`iso/macdisc`). USB sticks listed on Linux; Windows/Mac OS X stick support next.
+  - **EncoreOS control panel** with sections like Mac OS 9's Sound panel, including Mac OS memory/processor/translation (rule 10), verified on 9.2.2.
+  - **Open bug:** Mac OS 9 can freeze waiting on a request to a second virtio-blk disk that never reaches the device (PROJECT.md M3 list).
   - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`,
     `oracle mkboot`, `oracle run`, `oracle snapshot`, `profile` (`ENCOREOS_QEMU` / `ENCOREOS_MACHINE` pick the emulator and machine, `ENCOREOS_NDRVLOADER` adds the virtio tablet).
   - Reads APM, HFS, HFS+ and wrapped discs, with no root needed.
