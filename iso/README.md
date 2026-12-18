@@ -51,7 +51,12 @@ both (`.github/workflows/iso.yml`).
   stale mode information) and gives a BIOS PC a 1024x768 graphics mode;
   the kernel is quiet, the init unbinds the Linux text console, and
   `splash/splash.c` (a small static DRM program using raw ioctls) fills
-  the screen with the classic Mac grey in the current mode. The chooser's
+  the screen with the classic Mac grey in the current mode and draws the
+  Happy Mac in the middle when the build supplies it: `encoreos
+  splash-art "Mac OS ROM" DIR` takes it from the user's own ROM file
+  ('cicn' -20020), and `HAPPY_MAC=DIR/happymac.raw ./build-proto.sh`
+  adds it to the initramfs. It is build output only, never committed
+  (docs/clean-room.md); without it the screen is plain grey. The chooser's
   graphics are set up only when the chooser is shown.
 - **Internal disks:** `install-disk-proto.sh DISK.img SIZE_MB` lays out
   GPT with a BIOS boot partition and a FAT32 EFI system partition, GRUB

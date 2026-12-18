@@ -26,6 +26,8 @@
   encoreos icon app APP OUT.icns [--cache DIR] [--preview P.png]
                                           find a Linux app's icon and convert it
   encoreos icon generic OUT_DIR [--preview]
+  encoreos splash-art ROM OUT_DIR [--preview]
+                                          Happy Mac from the user's Mac OS ROM file
                                           EncoreOS's generic classic icons
 """
 
@@ -447,6 +449,20 @@ def _cmd_icon_app(args) -> int:
     return 0
 
 
+def _cmd_splash_art(args) -> int:
+    from .pipeline.splash_art import happy_mac, to_raw
+
+    icon = happy_mac(Path(args.rom))
+    out = Path(args.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "happymac.raw").write_bytes(to_raw(icon))
+    if args.preview:
+        from PIL import Image
+        Image.frombytes("RGBA", (icon.width, icon.height), icon.rgba).save(out / "happymac.png")
+    print(f"{out / 'happymac.raw'}: {icon.width}x{icon.height}")
+    return 0
+
+
 def _cmd_icon_generic(args) -> int:
     from .icons.convert import preview
     from .icons.generic import GENERIC, generic
@@ -580,6 +596,12 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("out_dir")
     o.add_argument("--preview", action="store_true", help="also write PNG strips")
     o.set_defaults(func=_cmd_icon_generic)
+
+    s = sub.add_parser("splash-art", help="startup artwork from the user's Mac OS ROM file")
+    s.add_argument("rom", help="the 'Mac OS ROM' file from the user's disc")
+    s.add_argument("out_dir")
+    s.add_argument("--preview", action="store_true", help="also write happymac.png (needs Pillow)")
+    s.set_defaults(func=_cmd_splash_art)
 
     s = sub.add_parser("probe", help="differential API probes")
     psub = s.add_subparsers(dest="probe_cmd", required=True)

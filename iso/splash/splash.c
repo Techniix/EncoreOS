@@ -6,9 +6,13 @@
  * It takes the display with the kernel's DRM interface (raw ioctls, no
  * libdrm, so the initramfs needs nothing else), keeps the mode the
  * firmware and boot loader already set (no mode change, so no flicker),
- * and fills the screen with the classic 50% grey. Later stages (M6) add
- * the Happy Mac taken from the user's own disc at build time, and hand
- * the same framebuffer to `macrt` without a blank frame.
+ * and fills the screen with the classic 50% grey. If the build put the
+ * Happy Mac in the initramfs (/etc/encoreos/happymac.raw, taken from the
+ * user's own Mac OS ROM file by `encoreos splash-art`; never part of the
+ * repository), it is drawn in the middle, as a Mac does: actual size up
+ * to 1080 lines, then doubled (tripled from 2160 lines), so it keeps its
+ * proportion of the screen on high-resolution displays. A later stage
+ * hands the same framebuffer to `macrt` without a blank frame.
  *
  *   splash [SECONDS]     paint, keep the screen for SECONDS (default:
  *                        until killed), then exit
@@ -26,6 +30,33 @@
 #include <unistd.h>
 
 #define GREY 0x00808080u
+#define HAPPY_MAC "/etc/encoreos/happymac.raw"
+
+/* happymac.raw: width, height (big-endian 16-bit), then B,G,R,A pixels */
+static void draw_happy_mac(uint8_t *px, uint32_t pitch, uint32_t sw, uint32_t sh)
+{
+    FILE *f = fopen(HAPPY_MAC, "rb");
+    if (!f) return;
+    uint8_t hdr[4];
+    if (fread(hdr, 1, 4, f) != 4) { fclose(f); return; }
+    uint32_t w = hdr[0] << 8 | hdr[1], h = hdr[2] << 8 | hdr[3];
+    if (!w || !h || w > 256 || h > 256) { fclose(f); return; }
+    uint8_t *img = malloc(w * h * 4);
+    if (!img || fread(img, 4, w * h, f) != w * h) { free(img); fclose(f); return; }
+    fclose(f);
+    uint32_t scale = sh >= 2160 ? 3 : sh > 1080 ? 2 : 1;
+    if (w * scale > sw || h * scale > sh) { free(img); return; }
+    uint32_t x0 = (sw - w * scale) / 2, y0 = (sh - h * scale) / 2;
+    for (uint32_t y = 0; y < h * scale; y++) {
+        uint32_t *row = (uint32_t *)(px + (y0 + y) * pitch) + x0;
+        const uint8_t *src = img + (y / scale) * w * 4;
+        for (uint32_t x = 0; x < w * scale; x++) {
+            const uint8_t *p = src + (x / scale) * 4;
+            if (p[3] >= 128) row[x] = (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0];
+        }
+    }
+    free(img);
+}
 
 static int xioctl(int fd, unsigned long req, void *arg)
 {
@@ -86,6 +117,7 @@ int main(int argc, char **argv)
             uint32_t *row = (uint32_t *)(px + y * db.pitch);
             for (uint32_t x = 0; x < db.width; x++) row[x] = GREY;
         }
+        draw_happy_mac(px, db.pitch, db.width, db.height);
         struct drm_mode_crtc set = { .crtc_id = crtc_id, .fb_id = fb.fb_id,
                                      .set_connectors_ptr = (uintptr_t)&conns[i],
                                      .count_connectors = 1, .mode = mode, .mode_valid = 1 };

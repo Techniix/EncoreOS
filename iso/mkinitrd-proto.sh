@@ -1,6 +1,9 @@
 #!/bin/sh
 # The prototype initramfs (busybox + init), shared by the ISO and disk
 # builders.   iso/mkinitrd-proto.sh OUT.gz
+# HAPPY_MAC=FILE adds the Happy Mac for the splash: happymac.raw made by
+# `encoreos splash-art` from the user's own Mac OS ROM file (build output
+# only, never committed).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
@@ -23,5 +26,9 @@ rm -rf "$work/theme.tmp"
 ${CC:-gcc} -O2 -static -o "$work/bin/efiboot" "$here/efiboot/efiboot.c"
 # startup keys held now, from the kernel's input devices (keys/keys.c)
 ${CC:-gcc} -O2 -static -o "$work/bin/keys" "$here/keys/keys.c"
+if [ -n "${HAPPY_MAC:-}" ]; then
+    mkdir -p "$work/etc/encoreos"
+    cp "$HAPPY_MAC" "$work/etc/encoreos/happymac.raw"
+fi
 chmod +x "$work/init"
 (cd "$work" && find . | cpio -o -H newc --quiet | gzip -9) > "$1"
