@@ -4,54 +4,109 @@
  * control panel (rule 8 in docs/PROJECT.md). Like Mac OS 9's own
  * Appearance and Sound panels it is an application kept in the Control
  * Panels folder (file type 'APPC'), with the system's Appearance
- * controls: group boxes, checkboxes, a Platinum window.
+ * controls in a Platinum window.
  *
- * Sections (first set):
- *   Linux Applications  [x] Use classic icons for Linux applications
- *                       (owner requirement 2026-12-18: on by default;
- *                       off shows each app's own icon)
- *   Startup             [ ] Show the Startup Disk chooser at every start
- *                       [x] Play the startup sound
+ * Laid out like Mac OS 9's Sound control panel: a list of sections on the
+ * left, the chosen section's settings on the right. Everything about how
+ * EncoreOS runs is set here, inside EncoreOS (rule 10: nothing has to be
+ * configured outside the operating environment):
+ *
+ *   Mac OS        memory, processor, multiprocessing, translation
+ *                 (take effect when Mac OS restarts; "Restart Now")
+ *   Display       double size on large displays
+ *   Network       shared connection or the PC's network; AppleTalk
+ *   PC Disks      the PC's disks and home folder in the Finder
+ *   Linux Apps    classic icons, the penguin badge
+ *   Startup       Startup Disk chooser, startup sound
+ *
+ * Settings already belonging to an Apple control panel stay there and are
+ * made real instead (resolution: Monitors; volume: Sound; time: Date &
+ * Time; docs/design/system-apps.md).
  *
  * Settings are kept in "EncoreOS Preferences" in the Preferences folder
- * as plain "key=value" lines, which `encored` will read and apply over
- * the Bridge (M5); until then the panel only records them.
- *
- * Documented Toolbox calls only; Appearance declarations as in
- * os/installer/appearance_compat.h.
+ * as plain "key=value" lines, which `encored` reads and applies over the
+ * Bridge (M5); until then the panel only records them.
+ * Design: docs/design/encoreos-settings.md.
  */
 #include <Multiverse.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "../installer/appearance_compat.h"
 
-enum { kProcCheckBox = 369, kProcGroupBoxPrimary = 160 };
+enum { kProcCheckBox = 369, kProcPushButton = 368, kProcPopup = 400,
+       kProcGroupBoxPrimary = 160, kPopupFixedWidth = 1 };
+
+enum { kKindCheck, kKindPopup };
 
 struct Setting {
+    short section;
+    short kind;
     const char *key;
     const char *label;
-    Boolean value;          /* default */
-    short group;            /* 0 = Linux Applications, 1 = Startup */
+    const char *choices;     /* popup: items separated by ';' */
+    const char *values;      /* popup: stored values, ';' separated */
+    short value;             /* checkbox 0/1, popup item (1-based) */
+    Boolean restart;         /* takes effect at the next Mac OS start */
     ControlHandle ctl;
 };
 
+enum { kSecMacOS, kSecDisplay, kSecNetwork, kSecDisks, kSecLinux, kSecStartup, kSectionCount };
+
+static const char *const kSections[kSectionCount] = {
+    "Mac OS", "Display", "Network", "PC Disks", "Linux Apps", "Startup",
+};
+static const char *const kNotes[kSectionCount] = {
+    "Changes here take effect when Mac OS restarts.",
+    "Screen resolution is set in the Monitors control panel.",
+    "Changes here take effect when Mac OS restarts.",
+    "PC disks appear on the desktop like any other disk.",
+    "When classic icons are off, Linux applications show their own icons.",
+    "Hold Option while the computer starts to see the chooser once.",
+};
+
 static struct Setting gSettings[] = {
-    { "classic-linux-icons", "Use classic icons for Linux applications", true, 0, NULL },
-    { "always-show-chooser", "Show the Startup Disk chooser at every start", false, 1, NULL },
-    { "startup-sound", "Play the startup sound", true, 1, NULL },
+    { kSecMacOS, kKindPopup, "mac-memory-mb", "Memory:",
+      "256 MB;512 MB;768 MB;1 GB;1.5 GB", "256;512;768;1024;1536", 2, true, NULL },
+    { kSecMacOS, kKindPopup, "mac-processor", "Processor:",
+      "PowerPC G4 (with AltiVec);PowerPC G3", "g4;g3", 1, true, NULL },
+    { kSecMacOS, kKindPopup, "mac-translation", "Translation:",
+      "Fastest;Most compatible", "fast;compatible", 1, true, NULL },
+    { kSecMacOS, kKindCheck, "mac-mp-all-cores", "Run Multiprocessing tasks on all processors",
+      NULL, NULL, 1, true, NULL },
+    { kSecDisplay, kKindCheck, "display-double", "Double the size of everything on large displays",
+      NULL, NULL, 1, false, NULL },
+    { kSecDisplay, kKindCheck, "display-gpu", "Use the PC's graphics card for 3D (OpenGL)",
+      NULL, NULL, 1, true, NULL },
+    { kSecNetwork, kKindPopup, "net-mode", "Connect:",
+      "Through the PC's connection;Directly to the PC's network", "nat;bridged", 1, true, NULL },
+    { kSecNetwork, kKindCheck, "net-appletalk", "AppleTalk with Macs on the network",
+      NULL, NULL, 0, true, NULL },
+    { kSecDisks, kKindCheck, "disks-pc", "Show the PC's disks in the Finder",
+      NULL, NULL, 1, false, NULL },
+    { kSecDisks, kKindCheck, "disks-home", "Show my Linux home folder as a disk",
+      NULL, NULL, 1, false, NULL },
+    { kSecLinux, kKindCheck, "classic-linux-icons", "Use classic icons for Linux applications",
+      NULL, NULL, 1, false, NULL },
+    { kSecLinux, kKindCheck, "linux-badge", "Mark Linux applications with a penguin badge",
+      NULL, NULL, 1, false, NULL },
+    { kSecStartup, kKindCheck, "always-show-chooser", "Show the Startup Disk chooser at every start",
+      NULL, NULL, 0, false, NULL },
+    { kSecStartup, kKindCheck, "startup-sound", "Play the startup sound",
+      NULL, NULL, 1, false, NULL },
 };
 enum { kSettingCount = sizeof gSettings / sizeof gSettings[0] };
 
-static const char *const kGroupTitles[] = { "Linux Applications", "Startup" };
-static const char *const kGroupNotes[] = {
-    "When off, Linux applications show their own icons.",
-    "Hold Option while the computer starts to see it once.",
-};
-
 static WindowPtr gWin;
-static Boolean gQuit, gDirty;
+static Boolean gQuit, gDirty, gNeedsRestart;
+static short gSection;
+static ControlHandle gGroup, gRestart;
 static const char kPrefsName[] = "EncoreOS Preferences";
+
+/* window layout */
+enum { kWinW = 520, kWinH = 270, kListL = 14, kListT = 14, kListW = 120, kRowH = 20,
+       kPaneL = 148, kPaneT = 10, kPaneR = 506, kPaneB = 220, kLabelW = 118 };
 
 static void PStr(Str255 p, const char *s)
 {
@@ -59,6 +114,25 @@ static void PStr(Str255 p, const char *s)
     if (n > 255) n = 255;
     p[0] = (unsigned char)n;
     memcpy(p + 1, s, n);
+}
+
+/* the n-th (1-based) ';'-separated field of list, into out */
+static void Field(const char *list, short n, char *out, size_t size)
+{
+    const char *p = list;
+    while (--n > 0 && (p = strchr(p, ';'))) p++;
+    if (!p) { out[0] = 0; return; }
+    size_t len = strcspn(p, ";");
+    if (len >= size) len = size - 1;
+    memcpy(out, p, len);
+    out[len] = 0;
+}
+
+static short FieldCount(const char *list)
+{
+    short n = 1;
+    for (; *list; list++) n += *list == ';';
+    return n;
 }
 
 /* --- preferences file (Preferences folder, plain text) --- */
@@ -79,15 +153,30 @@ static void LoadPrefs(void)
 {
     FSSpec spec;
     short ref;
-    char buf[1024];
+    static char buf[4096];
     long n = sizeof buf - 1;
     if (PrefsSpec(&spec) || FSpOpenDF(&spec, fsRdPerm, &ref)) return;
     if (FSRead(ref, &n, buf) == noErr || n > 0) {
         buf[n] = 0;
         for (int i = 0; i < kSettingCount; i++) {
-            const char *p = strstr(buf, gSettings[i].key);
-            if (p && p[strlen(gSettings[i].key)] == '=')
-                gSettings[i].value = p[strlen(gSettings[i].key) + 1] == '1';
+            struct Setting *s = &gSettings[i];
+            size_t kl = strlen(s->key);
+            for (const char *p = buf; (p = strstr(p, s->key)); p += kl) {
+                if ((p != buf && p[-1] != '\r' && p[-1] != '\n') || p[kl] != '=') continue;
+                const char *v = p + kl + 1;
+                if (s->kind == kKindCheck) {
+                    s->value = *v == '1';
+                } else {
+                    char item[32];
+                    for (short k = 1; k <= FieldCount(s->values); k++) {
+                        Field(s->values, k, item, sizeof item);
+                        size_t il = strlen(item);
+                        if (!strncmp(v, item, il) && (v[il] == '\r' || v[il] == '\n' || !v[il]))
+                            s->value = k;
+                    }
+                }
+                break;
+            }
         }
     }
     FSClose(ref);
@@ -97,14 +186,22 @@ static void SavePrefs(void)
 {
     FSSpec spec;
     short ref;
-    char buf[1024];
+    static char buf[4096];
     long n = 0;
     if (PrefsSpec(&spec)) return;
     FSpCreate(&spec, 'EnCP', 'TEXT', smSystemScript);
     if (FSpOpenDF(&spec, fsWrPerm, &ref)) return;
     n += snprintf(buf + n, sizeof buf - n, "# EncoreOS settings (read by encored)\r");
-    for (int i = 0; i < kSettingCount; i++)
-        n += snprintf(buf + n, sizeof buf - n, "%s=%d\r", gSettings[i].key, gSettings[i].value ? 1 : 0);
+    for (int i = 0; i < kSettingCount; i++) {
+        struct Setting *s = &gSettings[i];
+        if (s->kind == kKindCheck) {
+            n += snprintf(buf + n, sizeof buf - n, "%s=%d\r", s->key, s->value ? 1 : 0);
+        } else {
+            char item[32];
+            Field(s->values, s->value, item, sizeof item);
+            n += snprintf(buf + n, sizeof buf - n, "%s=%s\r", s->key, item);
+        }
+    }
     SetEOF(ref, 0);
     FSWrite(ref, &n, buf);
     FSClose(ref);
@@ -113,11 +210,33 @@ static void SavePrefs(void)
 
 /* --- window --- */
 
-static Rect GroupRect(short g)
+static Rect ListRect(void)
 {
     Rect r;
-    SetRect(&r, 16, 16 + g * 112, 420, 16 + g * 112 + 100);
+    SetRect(&r, kListL, kListT, kListL + kListW, kListT + kSectionCount * kRowH + 4);
     return r;
+}
+
+static void DrawList(void)
+{
+    Rect r = ListRect(), row;
+    RGBColor white = { 0xffff, 0xffff, 0xffff }, hilite = { 0xcccc, 0xcccc, 0xffff },
+             black = { 0, 0, 0 };
+    InsetRect(&r, -1, -1);
+    DrawThemeListBoxFrame(&r, kThemeStateActive);
+    InsetRect(&r, 1, 1);
+    RGBForeColor(&white);
+    PaintRect(&r);
+    TextFont(0);
+    TextSize(12);
+    for (short i = 0; i < kSectionCount; i++) {
+        SetRect(&row, r.left, r.top + 2 + i * kRowH, r.right, r.top + 2 + (i + 1) * kRowH);
+        if (i == gSection) { RGBForeColor(&hilite); PaintRect(&row); }
+        RGBForeColor(&black);
+        MoveTo(row.left + 8, row.bottom - 6);
+        DrawText((Ptr)kSections[i], 0, (short)strlen(kSections[i]));
+    }
+    RGBForeColor(&black);
 }
 
 static void Draw(void)
@@ -125,57 +244,125 @@ static void Draw(void)
     SetPort(gWin);
     EraseRect(&gWin->portRect);
     DrawControls(gWin);
+    DrawList();
+    TextFont(0);
+    TextSize(12);
+    short row = 0;
+    for (int i = 0; i < kSettingCount; i++) {
+        const struct Setting *s = &gSettings[i];
+        if (s->section != gSection) continue;
+        if (s->kind == kKindPopup) {
+            MoveTo(kPaneL + 14, kPaneT + 28 + row * 26 + 15);
+            DrawText((Ptr)s->label, 0, (short)strlen(s->label));
+        }
+        row++;
+    }
     TextFont(1);
     TextSize(10);
-    for (short g = 0; g < 2; g++) {
-        Rect r = GroupRect(g);
-        MoveTo(r.left + 16, r.bottom - 12);
-        DrawText((Ptr)kGroupNotes[g], 0, (short)strlen(kGroupNotes[g]));
+    MoveTo(kPaneL + 14, kPaneB - 12);
+    DrawText((Ptr)kNotes[gSection], 0, (short)strlen(kNotes[gSection]));
+}
+
+static void ShowSection(short sec)
+{
+    Str255 t;
+    gSection = sec;
+    PStr(t, kSections[sec]);
+    SetControlTitle(gGroup, t);
+    short row = 0;
+    for (int i = 0; i < kSettingCount; i++) {
+        struct Setting *s = &gSettings[i];
+        if (s->section != sec) { HideControl(s->ctl); continue; }
+        MoveControl(s->ctl, kPaneL + 14 + (s->kind == kKindPopup ? kLabelW : 0), kPaneT + 28 + row * 26);
+        ShowControl(s->ctl);
+        row++;
     }
+    InvalRect(&gWin->portRect);
 }
 
 static void Setup(void)
 {
     Rect r, screen = qd.screenBits.bounds;
     Str255 t;
-    short w = 436, h = 252;
 
-    SetRect(&r, 0, 0, w, h);
-    OffsetRect(&r, (screen.right - w) / 2, 80);
+    SetRect(&r, 0, 0, kWinW, kWinH);
+    OffsetRect(&r, (screen.right - kWinW) / 2, 80);
     gWin = NewCWindow(NULL, &r, "\pEncoreOS", true, kWindowDocumentProc, (WindowPtr)-1, true, 0);
     SetPort(gWin);
     SetThemeWindowBackground(gWin, kThemeBrushDialogBackgroundActive, false);
-    for (short g = 0; g < 2; g++) {
-        Rect gr = GroupRect(g);
-        PStr(t, kGroupTitles[g]);
-        NewControl(gWin, &gr, t, true, 0, 0, 1, kProcGroupBoxPrimary, 0);
-    }
-    short row[2] = { 0, 0 };
+    SetRect(&r, kPaneL, kPaneT, kPaneR, kPaneB);
+    gGroup = NewControl(gWin, &r, "\p", true, 0, 0, 1, kProcGroupBoxPrimary, 0);
+    SetRect(&r, kWinW - 120, kWinH - 36, kWinW - 16, kWinH - 16);
+    gRestart = NewControl(gWin, &r, "\pRestart Now", true, 0, 0, 1, kProcPushButton, 0);
+    HiliteControl(gRestart, 255);
+
+    short menu_id = 200;
     for (int i = 0; i < kSettingCount; i++) {
-        Rect gr = GroupRect(gSettings[i].group), cr;
-        SetRect(&cr, gr.left + 14, gr.top + 26 + row[gSettings[i].group] * 22,
-                gr.right - 14, gr.top + 44 + row[gSettings[i].group] * 22);
-        row[gSettings[i].group]++;
-        PStr(t, gSettings[i].label);
-        gSettings[i].ctl = NewControl(gWin, &cr, t, true, gSettings[i].value ? 1 : 0, 0, 1,
-                                      kProcCheckBox, i);
+        struct Setting *s = &gSettings[i];
+        PStr(t, s->label);
+        if (s->kind == kKindCheck) {
+            SetRect(&r, 0, 0, kPaneR - kPaneL - 28, 18);
+            s->ctl = NewControl(gWin, &r, t, false, s->value, 0, 1, kProcCheckBox, i);
+        } else {
+            MenuHandle m = NewMenu(menu_id, "\p");
+            char item[64];
+            Str255 it;
+            for (short k = 1; k <= FieldCount(s->choices); k++) {
+                Field(s->choices, k, item, sizeof item);
+                PStr(it, "x");
+                AppendMenu(m, it);               /* text set below: no metacharacters */
+                PStr(it, item);
+                SetMenuItemText(m, k, it);
+            }
+            InsertMenu(m, -1);
+            /* the label is drawn beside it (Draw), the popup takes the rest */
+            SetRect(&r, 0, 0, kPaneR - kPaneL - 28 - kLabelW, 20);
+            s->ctl = NewControl(gWin, &r, "\p", false, 0, menu_id, 0, kProcPopup + kPopupFixedWidth, i);
+            SetControlValue(s->ctl, s->value);
+            menu_id++;
+        }
+    }
+    ShowSection(kSecMacOS);
+}
+
+static void Changed(struct Setting *s)
+{
+    gDirty = true;
+    SavePrefs();                     /* control panels apply at once */
+    if (s->restart && !gNeedsRestart) {
+        gNeedsRestart = true;
+        HiliteControl(gRestart, 0);
     }
 }
 
 static void Click(Point where)
 {
     ControlHandle c;
+    Rect lr = ListRect();
     SetPort(gWin);
     GlobalToLocal(&where);
-    if (FindControl(where, gWin, &c) && TrackControl(c, where, NULL)) {
-        for (int i = 0; i < kSettingCount; i++) {
-            if (gSettings[i].ctl == c) {
-                gSettings[i].value = !gSettings[i].value;
-                SetControlValue(c, gSettings[i].value ? 1 : 0);
-                gDirty = true;
-                SavePrefs();      /* control panels apply at once */
-            }
+    if (PtInRect(where, &lr)) {
+        short sec = (where.v - lr.top - 2) / kRowH;
+        if (sec >= 0 && sec < kSectionCount && sec != gSection) ShowSection(sec);
+        return;
+    }
+    if (!FindControl(where, gWin, &c)) return;
+    short part = TrackControl(c, where, (ControlActionUPP)-1);
+    if (!part) return;
+    if (c == gRestart) {
+        ShutDwnStart();              /* Special > Restart, as Apple's panels do */
+        return;
+    }
+    for (int i = 0; i < kSettingCount; i++) {
+        struct Setting *s = &gSettings[i];
+        if (s->ctl != c) continue;
+        if (s->kind == kKindCheck) {
+            s->value = !s->value;
+            SetControlValue(c, s->value);
+        } else {
+            s->value = GetControlValue(c);
         }
+        Changed(s);
     }
 }
 
@@ -228,12 +415,16 @@ int main(void)
             else if (part == inContent && w == gWin) Click(ev.where);
             break;
         }
-        case keyDown:
+        case keyDown: {
+            char ch = ev.message & charCodeMask;
             if (ev.modifiers & cmdKey) {
-                char ch = ev.message & charCodeMask;
                 if (ch == 'q' || ch == 'Q' || ch == 'w' || ch == 'W') gQuit = true;
+            } else if (ch == 0x1e || ch == 0x1f) {      /* up/down arrows move in the list */
+                short sec = gSection + (ch == 0x1e ? -1 : 1);
+                if (sec >= 0 && sec < kSectionCount) ShowSection(sec);
             }
             break;
+        }
         default:
             break;
         }

@@ -41,6 +41,13 @@ part of the work.
    work the Mac way, seamlessly and fluidly, with one set of files for
    both. Every place where a user could tell is listed in
    `docs/design/seamless-linux-apps.md`; gaps there are bugs.
+10. **Everything is configured inside EncoreOS** (owner rule,
+   2026-12-18): every setting — how Mac OS 9 runs (memory, processor,
+   translation, display, network), Linux programs, startup, hardware —
+   is reachable from Apple's control panels made real or the EncoreOS
+   control panel, with Restart Now where a restart is needed. Nothing is
+   set by editing files, running commands, firmware setup or another
+   computer. `docs/design/encoreos-settings.md`.
 
 ## Current state
 
@@ -280,6 +287,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | Rule 9: Linux apps behave exactly like Mac OS 9 apps; drag and drop and menu-bar menus are required, not later/stretch | Owner requirement: seamless, fluid, files and interoperation as if native |
 | 2026-12-18 | Linux programs carry a small penguin badge (bottom right) on their classic icons, switchable | Owner request: they appear in the Finder and Application menu like Mac programs but can be told apart; bottom left is taken by the alias arrow; an original penguin, not Tux, avoids copying a mascot |
 | 2026-12-18 | Linux and native x86-64 programs run as ordinary host processes with all cores, RAM, instruction set and GPU; only Mac OS 9 programs are translated | Owner requirement; the Mac look (rules 8, 9) must cost them no speed. Target: within 5% of plain Linux |
+| 2026-12-18 | Rule 10: everything is configured inside EncoreOS; Mac OS machine settings (memory, processor, translation, MP, display, network, PC disks) live in the EncoreOS control panel, laid out like Mac OS 9's Sound panel, with Restart Now | Owner requirement; Apple's own panels keep the settings they already have, made real, so nothing is duplicated |
 | 2026-12-18 | Linux app icons are converted automatically and the originals are never shown; one switch turns it off (owner) | Owner request: everything should look like Mac OS 9; the switch is for users who prefer the apps' own icons |
 
 ## Milestones and checklist
@@ -488,9 +496,12 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Finding the app's own icon and caching the result: `encoreos icon app APP OUT.icns [--cache DIR]` (`tools/encoreos/icons/lookup.py`) — desktop ID or .desktop file → Icon= → hicolor (scalable SVG, else largest PNG) or pixmaps across XDG and Flatpak export dirs; cache keyed by the icon's hash and converter version; anything missing or unreadable gives the generic application icon, never the original. Checked on LibreOffice Writer (SVG) (2026-12-18)
   - [ ] Hook the converter into `encored`'s app install (Flatpak/AppStream icon lookup, cache on the Finder stub): automatic for every app, at install and at startup for existing apps; the app's own icon is never shown (generic classic icon until conversion is done) — owner requirement 2026-12-18
   - [x] "Use classic icons for Linux applications" switch (on by default) in the new EncoreOS control panel (`os/controlpanel`), saved to "EncoreOS Preferences" (2026-12-18)
+  - [x] EncoreOS control panel reorganised like Mac OS 9's Sound panel (sections on the left): Mac OS (Memory, Processor, Translation, Multiprocessing), Display, Network, PC Disks, Linux Apps (classic icons, penguin badge), Startup; pop-up menus and checkboxes, "Restart Now" lit when a setting needs a restart. Checked on 9.2.2: sections switch, Memory set to 1 GB, Restart Now restarts Mac OS, the preferences file holds every key (2026-12-18)
+  - [ ] `encored` applies EncoreOS Preferences: guest RAM/CPU/translation/network at the next Mac OS start, the rest at once; limits memory to what the PC can spare
   - [ ] `encored` reads the switch and swaps the stubs' icons at once
   - [x] Penguin badge marking Linux programs (owner request): original penguin drawn by `tools/encoreos/icons/badge.py`, bottom right at every size and depth, on converted and generic icons alike; on by default, `--no-badge` / `linux_badge=False`, cache keyed separately (2026-12-18)
-  - [ ] "Show the Linux badge on Linux programs" switch in the EncoreOS control panel; Get Info Kind "Linux application"
+  - [x] "Mark Linux applications with a penguin badge" switch in the EncoreOS control panel (2026-12-18)
+  - [ ] Get Info Kind "Linux application"
   - [ ] Linux programs as Finder application icons (`Applications (Linux)`) and in the Application menu with their badged small icon
 - [ ] Reuse check: free classic-Mac-style icon themes without Apple artwork
 - [ ] Draw the generic classic icon set (application, documents by MIME type, folders) and the first curated overrides
