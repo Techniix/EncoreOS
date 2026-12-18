@@ -32,6 +32,6 @@ PowerPC; without it StandardAlert silently showed nothing.
 
 Checked 2026-12-18 on Mac OS 9.2.2 (paravirt, EncoreOS firmware,
 1024x768): every pane, the alert, the progress bar and Restart; the
-Install Software pane and the Custom Installation window draw correctly.
-Not yet confirmed: that ticking a component there and clicking OK adds
-it to the list (my scripted clicks kept landing before the app was up).
+Install Software pane and the Custom Installation window draw correctly,
+and ticking Prompter and ZeroTier Networking then clicking OK adds both
+to the list.
