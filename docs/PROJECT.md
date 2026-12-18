@@ -391,6 +391,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Decide GRUB vs Limine for the release (Limine: BIOS+UEFI in one small loader; trying it was blocked pending the owner's approval to run its downloaded build)
 - [ ] Live mode and install mode; Startup Disk ↔ boot loader default
 - [ ] Install EncoreOS: Mac OS 9 style installer app in the live session (Welcome, Destination with safe partitioning via the Bridge, License, Install, Customize), Apple's own installer automated in the background, Apple's Setup Assistant on first boot (`docs/design/boot-experience.md`)
+  - [x] The app's interface (`os/installer`, Retro68, Appearance Manager): Welcome, Important Information, Select Destination (disk list with icons; other OSes dimmed and protected), License with the Agree/Disagree alert, Install with a progress bar, Installation Complete with Restart; keyboard: Return, Esc/Cmd-., arrows. Runs on Mac OS 9.2.2 (checked pane by pane); destination list and install are a marked demonstration until the Bridge exists (2026-12-18)
+  - [ ] Connect it to `encored` over the Bridge: real disks, partitioning, copying, Apple's installer in the background, restart; Customize pane
 - [ ] Real-Mac startup (`docs/design/boot-experience.md`): hidden boot loader, silent kernel, grey + Happy Mac splash from the user's disc, flicker-free hand-off to `macrt`
 - [ ] Startup chime from the initramfs: original EncoreOS chime by default, user-supplied sound optional; audit the disc for a startup sound
 - [ ] Startup key combinations: Option picker (incl. other OSes via BootNext), Shift/Space passed to Mac OS 9, Cmd-Option-P-R NVRAM reset, Cmd-V verbose, Cmd-Option-O-F "EncoreOS Firmware" console
