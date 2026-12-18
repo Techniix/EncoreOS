@@ -59,7 +59,18 @@ jobs:
           path: ext/classicvirtio
       - name: Install the Universal Interfaces
         if: steps.have.outputs.ok == '1'
-        run: /Retro68-build/bin/docker-entrypoint.sh true
+        run: |
+          # Download ourselves, following redirects (share links from
+          # Dropbox, cloud drives, etc. redirect), then hand the container
+          # a local file. The URL is never printed.
+          curl -fsSL --retry 3 "$INTERFACESFILE" -o /tmp/interfaces.img.bin
+          if head -c 512 /tmp/interfaces.img.bin | grep -qi "<html"; then
+            echo "The INTERFACESFILE link returned a web page, not the disk image."
+            echo "Use a direct-download link (for Dropbox, end it with ?dl=1)."
+            exit 1
+          fi
+          ls -l /tmp/interfaces.img.bin
+          INTERFACESFILE=/tmp/interfaces.img.bin /Retro68-build/bin/docker-entrypoint.sh true
       - name: Build
         if: steps.have.outputs.ok == '1'
         run: |
