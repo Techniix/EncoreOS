@@ -36,9 +36,9 @@ MAC_NEWWORLD. Mac OS 9.2.2 boots; all 467 probe cases match the
 baselines recorded on real QEMU mac99.
 ---
  hw/ppc/Kconfig           |  15 ++
- hw/ppc/encore_paravirt.c | 551 +++++++++++++++++++++++++++++++++++++++
+ hw/ppc/encore_paravirt.c | 557 +++++++++++++++++++++++++++++++++++++++
  hw/ppc/meson.build       |   1 +
- 3 files changed, 567 insertions(+)
+ 3 files changed, 573 insertions(+)
  create mode 100644 hw/ppc/encore_paravirt.c
 
 diff --git a/hw/ppc/Kconfig b/hw/ppc/Kconfig
@@ -66,10 +66,10 @@ index 347dcce..ad14fc8 100644
 +    select FW_CFG_PPC
 diff --git a/hw/ppc/encore_paravirt.c b/hw/ppc/encore_paravirt.c
 new file mode 100644
-index 0000000..7876ef8
+index 0000000..0730705
 --- /dev/null
 +++ b/hw/ppc/encore_paravirt.c
-@@ -0,0 +1,551 @@
+@@ -0,0 +1,557 @@
 +/*
 + * EncoreOS "paravirt" machine: the PowerPC machine macrt runs Mac OS 9 on.
 + *
@@ -157,7 +157,13 @@ index 0000000..7876ef8
 +
 +/* Value OpenBIOS expects in FW_CFG_PPC_VIACONFIG for "pmu" */
 +#define PV_VIA_CONFIG_PMU 1
-+#define PV_DEFAULT_NIC "sungem"
++/*
++ * Default NIC: virtio-net, driven by EncoreOS's Open Transport driver
++ * (guest/virtio-net, installed by the EncoreOS loader). sungem, which
++ * Mac OS drives with Apple's own driver, stays available with
++ * -nic model=sungem.
++ */
++#define PV_DEFAULT_NIC "virtio-net-pci"
 +
 +#define TYPE_PARAVIRT_MACHINE MACHINE_TYPE_NAME("paravirt")
 +typedef struct ParavirtMachineState {
