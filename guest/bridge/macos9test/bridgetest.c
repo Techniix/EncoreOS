@@ -12,6 +12,7 @@
 #include "../eb_methods.h"
 
 static short gRef;
+static void line(const char *s);
 
 static int d_send(void *ctx, const void *buf, uint32_t len)
 {
@@ -26,7 +27,10 @@ static int d_send(void *ctx, const void *buf, uint32_t len)
 
 static int d_recv(void *ctx, void *buf, uint32_t len)
 {
+    char b[80];
     ParamBlockRec pb;
+    snprintf(b, sizeof b, "  recv %lu bytes...", (unsigned long)len);
+    line(b);
     (void)ctx;
     memset(&pb, 0, sizeof pb);
     pb.ioParam.ioRefNum = gRef;
@@ -35,12 +39,18 @@ static int d_recv(void *ctx, void *buf, uint32_t len)
     return PBReadSync(&pb) || pb.ioParam.ioActCount != (long)len ? -1 : 0;
 }
 
-static char gLines[16][120];
+static char gLines[32][120];
 static int gCount;
+static WindowPtr gWin;
 
 static void line(const char *s)
 {
-    if (gCount < 16) snprintf(gLines[gCount++], sizeof gLines[0], "%s", s);
+    if (gCount < 32) snprintf(gLines[gCount++], sizeof gLines[0], "%s", s);
+    if (gWin) {   /* draw at once, so a hang shows where it happened */
+        SetPort(gWin);
+        MoveTo(10, 20 + (gCount - 1) * 16);
+        DrawText(gLines[gCount - 1], 0, (short)strlen(gLines[gCount - 1]));
+    }
 }
 
 static void svc(void *u, const char *k, uint32_t v)
@@ -66,6 +76,13 @@ int main(void)
     char b[160];
     InitGraf(&qd.thePort); InitFonts(); InitWindows(); InitMenus(); TEInit(); InitDialogs(NULL); InitCursor();
 
+    {
+        Rect wr;
+        SetRect(&wr, 60, 60, 620, 600);
+        gWin = NewWindow(NULL, &wr, "\pBridge Test", true, documentProc, (WindowPtr)-1, false, 0);
+        SetPort(gWin);
+        TextFont(4); TextSize(9);
+    }
     OSErr e = OpenDriver("\p.EncoreBridge", &gRef);
     snprintf(b, sizeof b, "OpenDriver .EncoreBridge: %d (ref %d)", e, gRef);
     line(b);
@@ -73,6 +90,7 @@ int main(void)
         eb_conn c;
         eb_init(&c, (eb_transport){ d_send, d_recv, NULL }, buf, sizeof buf);
         uint32_t proto = 0;
+        line("calling bridge.version...");
         int r = eb_bridge_version(&c, &proto, svc, NULL);
         snprintf(b, sizeof b, "bridge.version: %d, protocol %lu", r, (unsigned long)proto);
         line(b);
@@ -90,11 +108,6 @@ int main(void)
         line(b);
     }
 
-    Rect r;
-    SetRect(&r, 60, 80, 620, 80 + 40 + gCount * 16);
-    WindowPtr w = NewWindow(NULL, &r, "\pBridge Test", true, documentProc, (WindowPtr)-1, false, 0);
-    SetPort(w);
-    TextFont(4); TextSize(9);
     for (;;) {
         EventRecord ev;
         for (int i = 0; i < gCount; i++) {

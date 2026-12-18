@@ -51,7 +51,7 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-18 (13:40).*
+*Updated 2026-12-18 (15:25).*
 
 - **Works:**
   - **EncoreOS firmware** (`guest/firmware`, 2026-12-18): Mac OS 9.2.2
@@ -81,7 +81,11 @@ part of the work.
   - **Happy Mac splash** from the user's own ROM file (`encoreos splash-art`, `HAPPY_MAC=`), checked under SeaBIOS.
   - **EncoreOS Media Creator** (`os/mediacreator`, rule 8 look on every system): shared C core (disc check incl. damaged ROM files, image assembly, write + read-back SHA-256 verification); SDL2 + Platinum renderer for Linux (verified end to end), Windows and macOS (CI builds and draws every pane); Mac OS 9 version with the real Toolbox (verified on 9.2.2, output byte-identical). Install media = CI-built hybrid base + the user's disc in an appended partition; boots CD/USB, BIOS/UEFI with the disc found (`iso/macdisc`). USB sticks listed on Linux; Windows/Mac OS X stick support next.
   - **EncoreOS control panel** with sections like Mac OS 9's Sound panel, including Mac OS memory/processor/translation (rule 10), verified on 9.2.2.
-  - **Open bug:** Mac OS 9 can freeze waiting on a request to a second virtio-blk disk that never reaches the device (PROJECT.md M3 list).
+  - **Encore Bridge works end to end:** Mac OS 9 app → EncoreBridgeLib (generated from `bridge/schema.toml`) → `.EncoreBridge` virtio-console driver → `encored` (Rust) → reply; settings and Linux-app icons cross it.
+  - **Machine settings apply:** `encoreos launch` starts Mac OS with the control panel's memory/processor/network settings (1 GB verified in About This Computer).
+  - **Media Creator** also writes USB sticks on Windows and Mac OS X (built, untested on real sticks) and Linux (udisks2); CI makes ready-to-run zips with the base image.
+  - **Startup Disk chooser** lists Windows on BIOS and UEFI PCs.
+  - **virtio-blk freeze:** likely fixed (notification race; recovery path); 6 of 6 stress runs passed, kept open until a soak test.
   - `encoreos` CLI: `inspect`, `ls`, `verify`, `extract`, `pef`, `audit`,
     `oracle mkboot`, `oracle run`, `oracle snapshot`, `profile` (`ENCOREOS_QEMU` / `ENCOREOS_MACHINE` pick the emulator and machine, `ENCOREOS_NDRVLOADER` adds the virtio tablet).
   - Reads APM, HFS, HFS+ and wrapped discs, with no root needed.
@@ -530,7 +534,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 ### M10 System apps and new control panels
 - [x] Encore Bridge schema (`bridge/schema.toml`) and `encored` skeleton (`host/encored`, Rust): length-prefixed CBOR over vsock or a Unix socket; `bridge.version`, `prefs.get/set` (known keys only, now vs at-restart), `icons.for_app` (classic icons with the switches); a test keeps dispatch and schema in step; CI `host.yml` (2026-12-18)
 - [x] Bridge guest side: EncoreBridgeLib core (`guest/bridge`, TinyCBOR 7.1) and typed calls generated from the schema (`encoreos bridge-gen`); tested on Linux against a live encored (all methods, host errors), built for PowerPC with Retro68; CI checks the generated files and runs the test (2026-12-18)
-- [ ] Bridge transport on Mac OS 9: `.EncoreBridge` over a modern-only virtio console (`guest/virtio-bridge`; console rather than vsock: no vhost module needed) — driver builds, is installed by the firmware and opens; the first request doesn't reach encored yet (README has the next steps); test app `guest/bridge/macos9test`
+- [x] Bridge transport on Mac OS 9: `.EncoreBridge` over a modern-only virtio console (`guest/virtio-bridge`; console rather than vsock: no vhost module needed). End to end on 9.2.2: the Bridge Test app called bridge.version, prefs.set/get and icons.for_app through EncoreBridgeLib and the driver to encored, and received LibreOffice Writer's classic icon (14,452 bytes) (2026-12-18)
 - [ ] Bridge: asynchronous calls, EncoreBridgeLib as a CFM shared library; the EncoreOS control panel and installer calling it; encored runs as the EncoreOS user with polkit per method; macrt adds the Bridge device and starts encored
 - [ ] EncoreUIKit
 - [ ] Backstage (hardware inspector)

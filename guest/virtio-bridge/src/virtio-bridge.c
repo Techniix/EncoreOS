@@ -37,6 +37,7 @@ static uint32_t prxpage, ptxpage;
 static volatile uint32_t rxlens[RXBUFS];
 static volatile uint8_t ring[RING];
 static volatile uint32_t ring_head, ring_tail;   /* head: written by interrupts */
+static volatile uint32_t txlen, txdone;
 
 DriverDescription TheDriverDescription = {
 	kTheDescriptionSignature,
@@ -76,7 +77,11 @@ int DriverStop(void) { return noErr; }
 /* completions, at interrupt time */
 void DNotified(uint16_t q, volatile uint32_t *retlen)
 {
-	if (q != 0) return;                     /* transmit: QSend waits itself */
+	if (q == 1) {                           /* transmit finished */
+		txdone = 1;
+		return;
+	}
+	if (q != 0) return;
 	int i = retlen - rxlens;
 	uint32_t n = *retlen;
 	for (uint32_t k = 0; k < n; k++) {
@@ -98,7 +103,14 @@ int DriverWrite(IOParam *pb)
 		uint32_t n = pb->ioReqCount - pb->ioActCount;
 		if (n > 4096) n = 4096;
 		memcpy(txpage, src + pb->ioActCount, n);
-		QSend(1, 1, 0, (uint32_t []){ptxpage}, (uint32_t []){n}, NULL, true);
+		/* not QSend's own wait: it waits for a non-zero used length, and
+		   the device reports 0 for a buffer it only reads, so it never
+		   returned. Wait for the completion here instead. */
+		txdone = 0;
+		QSend(1, 1, 0, (uint32_t []){ptxpage}, (uint32_t []){n}, &txlen, false);
+		uint32_t deadline = TickCount() + 600;
+		while (!txdone)
+			if (TickCount() > deadline) return writErr;
 		pb->ioActCount += n;
 	}
 	return noErr;

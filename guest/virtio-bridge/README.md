@@ -21,10 +21,15 @@ Why a console rather than virtio-vsock (the design's first choice): it
 needs no vhost-vsock kernel module on the PC, works in every QEMU, and a
 single stream suits the Bridge, whose messages carry ids.
 
-**Status (2026-12-18): not working yet.** The EncoreOS firmware installs
-the driver on the device and Mac OS opens it, but the first request from
-the test app (`guest/bridge/macos9test`, "Bridge Test" in Startup Items)
-never reaches `encored` and the app waits. Next: log the port's state on
-the QEMU side (non-MULTIPORT port 0 "guest connected"), check that the
-transmit queue is notified, and make PBRead's timeout independent of
-TickCount.
+**Status (2026-12-18): working end to end.** In Mac OS 9.2.2, the
+"Bridge Test" app (`guest/bridge/macos9test`) called every method
+through EncoreBridgeLib and this driver to a live `encored`:
+bridge.version (protocol 1, three services), prefs.set
+(mac-memory-mb=768, which encored saved), prefs.get, and icons.for_app,
+which returned LibreOffice Writer's 14,452-byte classic icon family,
+converted on the PC, inside Mac OS 9.
+
+The first version hung in PBWrite: classicvirtio's QSend waits for a
+non-zero used length, and the device reports 0 for a buffer it only
+reads. The driver now waits for the transmit completion itself (with a
+timeout). Reads wait with a 10-second timeout.
