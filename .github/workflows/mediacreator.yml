@@ -1,0 +1,99 @@
+name: mediacreator
+
+# EncoreOS Media Creator (docs/design/media-creator.md): the SDL2 +
+# Platinum front end built and run on Linux, Windows and macOS. Each
+# runner draws every pane to a file (--shot) so the Mac OS 9 look can be
+# checked by eye on all three systems. No Mac OS disc is used in CI
+# (docs/clean-room.md): the disc pane is drawn with no disc chosen.
+
+on:
+  push:
+    paths: ["os/mediacreator/**", "guest/firmware/font_sys.*", ".github/workflows/mediacreator.yml"]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  SDL2_VERSION: "2.32.10"
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libsdl2-dev cmake
+      - run: |
+          cmake -S os/mediacreator -B build/mc -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/mc
+          mkdir -p shots
+          for p in 0 1 2 3 4 5; do build/mc/encoreos-media-creator --shot shots/linux-pane$p.bmp $p; done
+          build/mc/encoreos-media-creator --shot shots/linux-alert.bmp 3 "" --alert
+          build/mc/encoreos-media-creator --shot shots/linux-choose.bmp 1 "" --choose
+          # the disc check refuses what is not a Mac OS disc
+          head -c 4194304 /dev/zero > zero.img
+          ! build/mc/disccheck zero.img
+          build/mc/disccheck zero.img | grep -q '^not-mac'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mediacreator-linux
+          path: |
+            shots/
+            build/mc/encoreos-media-creator
+
+  windows-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq mingw-w64 cmake
+      - name: SDL2 for mingw
+        run: |
+          curl -sSL -o sdl.tgz https://github.com/libsdl-org/SDL/releases/download/release-$SDL2_VERSION/SDL2-devel-$SDL2_VERSION-mingw.tar.gz
+          tar xzf sdl.tgz
+          cat > mingw.cmake <<'TC'
+          set(CMAKE_SYSTEM_NAME Windows)
+          set(CMAKE_C_COMPILER x86_64-w64-mingw32-gcc)
+          set(CMAKE_RC_COMPILER x86_64-w64-mingw32-windres)
+          set(CMAKE_FIND_ROOT_PATH /usr/x86_64-w64-mingw32)
+          set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
+          TC
+      - run: |
+          cmake -S os/mediacreator -B build/mcw -DCMAKE_TOOLCHAIN_FILE=$PWD/mingw.cmake \
+            -DSDL2_DIR=$PWD/SDL2-$SDL2_VERSION/cmake -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_EXE_LINKER_FLAGS="-static-libgcc"
+          cmake --build build/mcw
+          mkdir -p dist
+          cp build/mcw/encoreos-media-creator.exe build/mcw/disccheck.exe dist/
+          cp SDL2-$SDL2_VERSION/x86_64-w64-mingw32/bin/SDL2.dll dist/
+      - uses: actions/upload-artifact@v4
+        with: { name: mediacreator-windows, path: dist/ }
+
+  windows-run:
+    needs: windows-build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: mediacreator-windows, path: dist }
+      - shell: bash
+        run: |
+          mkdir -p shots
+          for p in 0 1 2 3 4 5; do dist/encoreos-media-creator.exe --shot shots/windows-pane$p.bmp $p; done
+          dist/encoreos-media-creator.exe --shot shots/windows-choose.bmp 1 "" --choose
+          ls -la shots
+          test -s shots/windows-pane5.bmp
+      - uses: actions/upload-artifact@v4
+        with: { name: mediacreator-windows-shots, path: shots/ }
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install sdl2
+      - run: |
+          cmake -S os/mediacreator -B build/mc -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/mc
+          app="build/mc/EncoreOS Media Creator.app/Contents/MacOS/EncoreOS Media Creator"
+          mkdir -p shots
+          for p in 0 1 2 3 4 5; do "$app" --shot shots/macos-pane$p.bmp $p; done
+          "$app" --shot shots/macos-choose.bmp 1 "" --choose
+          test -s shots/macos-pane5.bmp
+      - uses: actions/upload-artifact@v4
+        with: { name: mediacreator-macos-shots, path: shots/ }

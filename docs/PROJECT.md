@@ -416,8 +416,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Live mode and install mode; Startup Disk ↔ boot loader default
 - [ ] EncoreOS Media Creator (`docs/design/media-creator.md`, owner requirement 2026-12-18): a Mac OS 9 style app like the installer that makes EncoreOS install media from the user's own disc; runs on Windows, Mac OS X, Mac OS 9 and Linux
   - [x] Design: shared portable C core (panes and texts, disc check, stick layout with FatFs), SDL2 + Platinum renderer on Windows/Mac OS X/Linux, Toolbox + Appearance on Mac OS 9 (2026-12-18)
-  - [ ] Shared core: panes and texts, disc check, image-file output
-  - [ ] Platinum renderer + SDL2 front end (Linux, Windows via mingw in CI)
+  - [x] Shared core: panes and texts (`core/panes.c`), disc check (`core/disc.c`: APM or bare HFS, catalog walk, blessed System Folder, System 'vers', "Mac OS ROM"; same result as the Python reader on both 9.2.2 install CDs and a 9.2.2 disk) (2026-12-18)
+  - [x] Platinum renderer + SDL2 front end (`platinum/`, `sdl/`): every pane, erase alert, Choose a File dialog, drag and drop, Mac keys; Linux run end to end under Xvfb (disc copied byte-identical); Windows built with mingw + SDL2 2.32.10; CI builds and draws every pane on Linux, Windows and macOS (2026-12-18)
+  - [ ] HFS+ discs in the disc check
+  - [ ] Output: stick layout (GPT + FAT32 via FatFs) and .img files; today a folder with the disc image and manifest
   - [ ] Mac OS 9 front end (Retro68)
   - [ ] USB writing per platform (udisks2, DiskArbitration/authopen, Windows physical drives); Mac OS X build in CI
   - [ ] Base download with checksum; first-start install from the copied disc image
@@ -598,6 +600,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | fsck.hfsplus (hfsprogs) | Independent validation of test HFS+ images | Complete for our use | none |
 | SheepShaver (kanjitalk755) | Design reference | Not used yet | Mine ROM patches, NQD acceleration and host driver designs in M3/M5 |
 | GRUB 2 (GPL-3.0+, Ubuntu packages) | PC boot loader: one image for BIOS and UEFI, CD and USB (`iso/`) | Used through `grub-mkrescue`; menu hidden; theme, keystatus | Chosen over Limine (2026-12-18); Secure Boot through signed shim |
+| SDL2 2.32.10 (zlib) | Media Creator window, input and drag and drop on Windows, Mac OS X, Linux | Video, events, hit testing, file drop | Latest 2.x; SDL3 when its Mac OS X range suits |
 | Limine 11.4.1 (BSD-2-Clause) | Compared as the boot loader (`iso/limine/`) | Linux protocol, hybrid ISO, bios-install | Not used; kept as a re-runnable comparison |
 | OpenBIOS (GPL-2.0) | Firmware of the oracle and of `paravirt` boots without a ROM file; reference for the EncoreOS firmware (device tree layout, VGA/VBE set-up, the compatibility `copyright` property) | Replaced by the EncoreOS firmware for ROM-file boots (2026-12-18); read, not linked | Move 9P boot over, then keep OpenBIOS only for the oracle's mac99 reference |
 | Fira Sans (SIL OFL 1.1) | Text in the boot loader's Startup Disk chooser (`iso/theme/fonts`, unmodified) and the firmware alert (`guest/firmware/font_sys.c`, rasterised by `tools/gen_font.py`) | Stand-in | Replace with EncoreOS's own bitmap system font |
