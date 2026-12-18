@@ -51,7 +51,7 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-18 (18:20).*
+*Updated 2026-12-18 (19:05).*
 
 - **In progress:** the base system for PCs (`os/buildroot`, M6). Written and tested piece by piece: Buildroot 2026.11 tree (defconfig, macrt/encored/encoreos-tools packages), initramfs hand-off to the SquashFS root (CD, USB, internal disk; BIOS and UEFI, in CI), data partition on internal installs, the session (Shut Down/Restart, first start from the user's disc, native display resolution, Platinum alerts), the startup chime with the control panel's settings. The first full image build is still running in CI (`buildroot.yml`, one at a time). Next: boot the built image in QEMU to the Finder, then live-stick data, the installer over the Bridge.
 
@@ -683,7 +683,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | Buildroot 2026.11 (GPL-2) | Base system for PCs (`os/buildroot`): toolchain, kernel, firmware, Mesa, SDL2, PipeWire, NetworkManager, BlueZ, QEMU package for macrt | Latest release (2026.11); external tree, no fork | Add Flatpak as our own package; LLVM for radeonsi/llvmpipe; follow each release |
 | hfsutils 3.2.6 (GPL-2) | Test oracle for `mkhfs` (blank HFS volumes) and the host-side install pipeline | Debian package in CI; not shipped in the image | Keep as oracle |
 | tinyalsa 2.0.0 (BSD-3) | Startup chime playback in the initramfs (`iso/chime/vendor/tinyalsa`, PCM + mixer, no plugins) | Latest release, vendored unchanged | Follow releases; plugins not needed |
-| WebOne 0.19.1 (BSD-3) | Candidate for the old-browser HTTPS gateway (`docs/design/secure-networking.md`) | Evaluating (C#/.NET 10, self-contained build) | Prototype, measure size and start time vs a Rust gateway |
+| WebOne 0.19.1 (BSD-3) | Old-browser HTTPS gateway (`docs/design/secure-networking.md`) | Prototype built in CI: 15 MB self-contained, ready in 0.73 s, 52 MB RSS, HTTP->HTTPS works | Package into the image; test with Mac OS 9 browsers; Protoweb routing |
 | Mbed TLS 3.6 LTS (as in KernelExEx) | Fallback guest-side TLS for Mac OS 9 without the Bridge | Planned, later | Same config and tests as KernelExEx |
 | MacintoshPi (GPL-2) | Planned boot/launcher approach | Not used yet | Adopt the launcher and boot-service design in M6 |
 | Classix (GPL-3) | Reference only | Can't be linked into `macrt` | none |

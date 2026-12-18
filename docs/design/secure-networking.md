@@ -84,8 +84,12 @@ reliable; and Protoweb's terms for automatic use.
 
 ## Checklist (M7)
 
-- [ ] Gateway prototype: WebOne self-contained build in CI, size and start
-      time measured; or the Rust alternative
+- [x] Gateway prototype (`.github/workflows/gateway.yml`): WebOne v0.19.1
+      self-contained single file for linux-x64 is 15 MB, answers 0.73 s
+      after start, 52 MB resident, and serves http://example.com to a
+      plain-HTTP client by fetching it over HTTPS (2026-12-18). Good
+      enough to adopt: WebOne it is, unless its TLS downgrade path for old
+      Mac browsers disappoints in tests
 - [ ] Gateway in the image as a service; Mac OS proxy settings (Internet
       control panel / Internet Config) pointed at it on install
 - [ ] Protoweb routing with live-web fallback; control panel setting, on by
