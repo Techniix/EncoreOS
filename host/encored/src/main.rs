@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! encored: the host side of the Encore Bridge (docs/design/system-apps.md).
+//!
+//! Mac OS 9 programs (control panels, the installer, Repertoire...) call a
+//! fixed, versioned set of host methods defined in `bridge/schema.toml`.
+//! Messages are length-prefixed CBOR maps over virtio-vsock (or a Unix
+//! socket while developing and in tests). The guest never gets a shell:
+//! only the methods in the dispatch table exist.
+//!
+//!   encored --vsock PORT        listen for the guest on virtio-vsock
+//!   encored --unix PATH         listen on a Unix socket (development)
+//!   ENCORED_STATE=DIR           where host-side settings are kept
+//!                               (default $XDG_STATE_HOME/encoreos)
+
+mod bridge;
+mod services;
+
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+fn serve<S: Read + Write>(mut stream: S, state: Arc<Mutex<services::State>>) {
+    loop {
+        let msg = match bridge::read_message(&mut stream) {
+            Ok(Some(m)) => m,
+            Ok(None) => return, // the guest closed the connection
+            Err(e) => {
+                eprintln!("encored: bad message: {e}");
+                return;
+            }
+        };
+        let reply = {
+            let mut st = state.lock().unwrap();
+            services::dispatch(&mut st, &msg)
+        };
+        if let Err(e) = bridge::write_message(&mut stream, &reply) {
+            eprintln!("encored: write failed: {e}");
+            return;
+        }
+    }
+}
+
+fn state_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("ENCORED_STATE") {
+        return PathBuf::from(d);
+    }
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state"));
+    base.join("encoreos")
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let state = Arc::new(Mutex::new(services::State::load(state_dir())));
+    match args.get(1).map(String::as_str) {
+        Some("--unix") if args.len() > 2 => {
+            let path = &args[2];
+            let _ = std::fs::remove_file(path);
+            let listener = std::os::unix::net::UnixListener::bind(path).expect("bind");
+            eprintln!("encored: listening on {path}");
+            for conn in listener.incoming().flatten() {
+                let st = state.clone();
+                std::thread::spawn(move || serve(conn, st));
+            }
+        }
+        Some("--vsock") if args.len() > 2 => {
+            let port: u32 = args[2].parse().expect("port");
+            let listener = vsock::VsockListener::bind(&vsock::VsockAddr::new(vsock::VMADDR_CID_ANY, port))
+                .expect("bind vsock");
+            eprintln!("encored: listening on vsock port {port}");
+            for conn in listener.incoming().flatten() {
+                let st = state.clone();
+                std::thread::spawn(move || serve(conn, st));
+            }
+        }
+        _ => {
+            eprintln!("usage: encored --vsock PORT | --unix PATH");
+            std::process::exit(2);
+        }
+    }
+}

@@ -1,0 +1,39 @@
+# Encore Bridge schema (docs/design/system-apps.md, "Encore Bridge").
+#
+# One file defines every method the guest may call on the host. Both
+# sides are checked against it: encored's dispatch table (a test fails if
+# a method is missing or extra) and, next, the generated EncoreBridgeLib
+# stubs for Mac OS 9.
+#
+# Wire format: each message is a 4-byte big-endian length, then a CBOR
+# map. Request {v, id, method, args}; reply {v, id, ok} or
+# {v, id, error: {code, message}}; event {v, method, args} (no id).
+# v is the protocol version below. Unknown methods get error "unknown".
+
+[bridge]
+version = 1
+
+[services.bridge]
+version = 1
+[services.bridge.methods.version]
+doc = "Protocol and service versions, so guest apps can grey out what the host lacks"
+args = {}
+returns = { protocol = "uint", services = "map<text,uint>" }
+
+[services.prefs]
+version = 1
+[services.prefs.methods.get]
+doc = "All EncoreOS settings the host holds (key=value, as in EncoreOS Preferences)"
+args = {}
+returns = { settings = "map<text,text>" }
+[services.prefs.methods.set]
+doc = "Set settings; those that apply at once (icons, PC disks, display size) are applied now, machine settings at the next Mac OS start"
+args = { settings = "map<text,text>" }
+returns = { applied = "array<text>", at_restart = "array<text>" }
+
+[services.icons]
+version = 1
+[services.icons.methods.for_app]
+doc = "A classic icon family ('icns' data) for a Linux program, converted and cached on the host; honours classic-linux-icons and linux-badge"
+args = { app = "text" }
+returns = { icns = "bytes", source = "text" }

@@ -292,6 +292,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | Linux programs carry a small penguin badge (bottom right) on their classic icons, switchable | Owner request: they appear in the Finder and Application menu like Mac programs but can be told apart; bottom left is taken by the alias arrow; an original penguin, not Tux, avoids copying a mascot |
 | 2026-12-18 | Linux and native x86-64 programs run as ordinary host processes with all cores, RAM, instruction set and GPU; only Mac OS 9 programs are translated | Owner requirement; the Mac look (rules 8, 9) must cost them no speed. Target: within 5% of plain Linux |
 | 2026-12-18 | Rule 10: everything is configured inside EncoreOS; Mac OS machine settings (memory, processor, translation, MP, display, network, PC disks) live in the EncoreOS control panel, laid out like Mac OS 9's Sound panel, with Restart Now | Owner requirement; Apple's own panels keep the settings they already have, made real, so nothing is duplicated |
+| 2026-12-18 | Bridge schema in TOML, not YAML | serde_yaml is deprecated upstream; the toml crate is maintained and the schema needs no YAML features |
 | 2026-12-18 | Linux app icons are converted automatically and the originals are never shown; one switch turns it off (owner) | Owner request: everything should look like Mac OS 9; the switch is for users who prefer the apps' own icons |
 
 ## Milestones and checklist
@@ -526,7 +527,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] **Gate:** Firefox from Flathub runs in a Platinum window with copy and paste to SimpleText
 
 ### M10 System apps and new control panels
-- [ ] Encore Bridge schema, generator, `encored` skeleton, EncoreBridgeLib
+- [x] Encore Bridge schema (`bridge/schema.toml`) and `encored` skeleton (`host/encored`, Rust): length-prefixed CBOR over vsock or a Unix socket; `bridge.version`, `prefs.get/set` (known keys only, now vs at-restart), `icons.for_app` (classic icons with the switches); a test keeps dispatch and schema in step; CI `host.yml` (2026-12-18)
+- [ ] Bridge: stub generator from the schema, virtio-vsock guest driver, EncoreBridgeLib (CFM), the EncoreOS control panel and installer calling it; encored runs as the EncoreOS user with polkit per method
 - [ ] EncoreUIKit
 - [ ] Backstage (hardware inspector)
 - [ ] Prompter terminal: `encored` pty service, libvterm port, Scrap Manager copy/paste, AppleScript `do script`, Finder drop → path, admin via polkit, "Allow Prompter" switch
@@ -631,6 +633,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | SheepShaver (kanjitalk755) | Design reference | Not used yet | Mine ROM patches, NQD acceleration and host driver designs in M3/M5 |
 | GRUB 2 (GPL-3.0+, Ubuntu packages) | PC boot loader: one image for BIOS and UEFI, CD and USB (`iso/`) | Used through `grub-mkrescue`; menu hidden; theme, keystatus | Chosen over Limine (2026-12-18); Secure Boot through signed shim |
 | Raspberry Pi Imager drivelist (Apache-2.0, 5970238) | Media Creator: USB stick listing on Windows and Mac OS X | Windows and macOS enumeration, display sanitising | Linux path (Qt/lsblk) not used: own sysfs code; Media Creator binaries become GPL-3.0+ |
+| ciborium 0.2 (Apache-2.0/MIT), vsock 0.5 (Apache-2.0), toml (MIT/Apache-2.0) | encored: CBOR framing, virtio-vsock listener, schema check in tests | Used as libraries | — |
 | SDL2 2.32.10 (zlib) | Media Creator window, input and drag and drop on Windows, Mac OS X, Linux | Video, events, hit testing, file drop | Latest 2.x; SDL3 when its Mac OS X range suits |
 | Limine 11.4.1 (BSD-2-Clause) | Compared as the boot loader (`iso/limine/`) | Linux protocol, hybrid ISO, bios-install | Not used; kept as a re-runnable comparison |
 | OpenBIOS (GPL-2.0) | Firmware of the oracle and of `paravirt` boots without a ROM file; reference for the EncoreOS firmware (device tree layout, VGA/VBE set-up, the compatibility `copyright` property) | Replaced by the EncoreOS firmware for ROM-file boots (2026-12-18); read, not linked | Move 9P boot over, then keep OpenBIOS only for the oracle's mac99 reference |

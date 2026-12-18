@@ -50,7 +50,7 @@ document fixes how those pieces fit together.
   driver exposes it to `EncoreBridgeLib`.
 - **Messages:** length-prefixed CBOR. Each message is `{v, id, method,
   args}`, and replies or events reuse `id`. The method set is defined in one
-  schema file (`bridge/schema.yaml`), from which both the guest C stubs and
+  schema file (`bridge/schema.toml`), from which both the guest C stubs and
   the host dispatch table are generated.
 - **Guest side:** `EncoreBridgeLib` is a CFM shared library. Calls are
   asynchronous: a completion routine runs at deferred-task time, or the

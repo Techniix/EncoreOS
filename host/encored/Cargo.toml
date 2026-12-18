@@ -1,0 +1,12 @@
+[package]
+name = "encored"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ciborium = "0.2.2"
+serde = { version = "1.0.230", features = ["derive"] }
+vsock = "0.5.5"
+
+[dev-dependencies]
+toml = "1.2.3"

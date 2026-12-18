@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The methods the guest may call (bridge/schema.toml). Anything not in
+//! `METHODS` is answered with error "unknown"; there is no generic escape
+//! hatch to the host.
+
+use crate::bridge::{get, map, text, PROTOCOL_VERSION};
+#[cfg(test)]
+use crate::bridge;
+use ciborium::value::Value;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::process::Command;
+
+/// (service, version, methods) - must match bridge/schema.toml (tested).
+pub const SERVICES: &[(&str, u64, &[&str])] = &[
+    ("bridge", 1, &["version"]),
+    ("prefs", 1, &["get", "set"]),
+    ("icons", 1, &["for_app"]),
+];
+
+/// Settings that take effect at once on the host; the rest wait for the
+/// next Mac OS start (docs/design/encoreos-settings.md).
+const APPLY_NOW: &[&str] = &["classic-linux-icons", "linux-badge", "disks-pc", "disks-home", "display-double"];
+
+/// Keys the guest may set: the EncoreOS control panel's settings. A key
+/// outside this list is refused rather than stored.
+const KNOWN_KEYS: &[&str] = &[
+    "mac-memory-mb", "mac-processor", "mac-translation", "mac-mp-all-cores",
+    "display-double", "display-gpu", "net-mode", "net-appletalk", "disks-pc", "disks-home",
+    "classic-linux-icons", "linux-badge", "always-show-chooser", "startup-sound",
+];
+
+pub struct State {
+    dir: PathBuf,
+    pub settings: BTreeMap<String, String>,
+}
+
+impl State {
+    pub fn load(dir: PathBuf) -> State {
+        let mut settings = BTreeMap::new();
+        if let Ok(text) = std::fs::read_to_string(dir.join("settings.conf")) {
+            for line in text.lines() {
+                if let Some((k, v)) = line.split_once('=') {
+                    if !line.starts_with('#') {
+                        settings.insert(k.trim().to_string(), v.trim().to_string());
+                    }
+                }
+            }
+        }
+        State { dir, settings }
+    }
+
+    fn save(&self) -> std::io::Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        let mut out = String::from("# EncoreOS settings (written by encored)\n");
+        for (k, v) in &self.settings {
+            out.push_str(&format!("{k}={v}\n"));
+        }
+        let tmp = self.dir.join("settings.conf.tmp");
+        std::fs::write(&tmp, out)?;
+        std::fs::rename(tmp, self.dir.join("settings.conf"))
+    }
+}
+
+fn reply_ok(id: &Value, ok: Value) -> Value {
+    map(vec![("v", Value::Integer(PROTOCOL_VERSION.into())), ("id", id.clone()), ("ok", ok)])
+}
+
+fn reply_err(id: &Value, code: &str, message: &str) -> Value {
+    map(vec![
+        ("v", Value::Integer(PROTOCOL_VERSION.into())),
+        ("id", id.clone()),
+        ("error", map(vec![("code", text(code)), ("message", text(message))])),
+    ])
+}
+
+pub fn dispatch(st: &mut State, msg: &Value) -> Value {
+    let id = get(msg, "id").cloned().unwrap_or(Value::Null);
+    let method = match get(msg, "method") {
+        Some(Value::Text(m)) => m.as_str(),
+        _ => return reply_err(&id, "bad-request", "no method"),
+    };
+    let empty = Value::Map(vec![]);
+    let args = get(msg, "args").unwrap_or(&empty);
+    match method {
+        "bridge.version" => {
+            let services = Value::Map(
+                SERVICES.iter().map(|(n, v, _)| (text(n), Value::Integer((*v).into()))).collect(),
+            );
+            reply_ok(&id, map(vec![("protocol", Value::Integer(PROTOCOL_VERSION.into())), ("services", services)]))
+        }
+        "prefs.get" => {
+            let s = Value::Map(st.settings.iter().map(|(k, v)| (text(k), text(v))).collect());
+            reply_ok(&id, map(vec![("settings", s)]))
+        }
+        "prefs.set" => prefs_set(st, &id, args),
+        "icons.for_app" => icons_for_app(st, &id, args),
+        _ => reply_err(&id, "unknown", "no such method"),
+    }
+}
+
+fn prefs_set(st: &mut State, id: &Value, args: &Value) -> Value {
+    let Some(Value::Map(entries)) = get(args, "settings") else {
+        return reply_err(id, "bad-args", "settings must be a map");
+    };
+    let mut new = Vec::new();
+    for (k, v) in entries {
+        match (k, v) {
+            (Value::Text(k), Value::Text(v)) if KNOWN_KEYS.contains(&k.as_str()) && v.len() <= 64 => {
+                new.push((k.clone(), v.clone()))
+            }
+            (Value::Text(k), _) => return reply_err(id, "bad-args", &format!("not a setting: {k}")),
+            _ => return reply_err(id, "bad-args", "keys and values must be text"),
+        }
+    }
+    let (mut now, mut later) = (Vec::new(), Vec::new());
+    for (k, v) in new {
+        if APPLY_NOW.contains(&k.as_str()) { now.push(text(&k)) } else { later.push(text(&k)) }
+        st.settings.insert(k, v);
+    }
+    if let Err(e) = st.save() {
+        return reply_err(id, "io", &e.to_string());
+    }
+    reply_ok(id, map(vec![("applied", Value::Array(now)), ("at_restart", Value::Array(later))]))
+}
+
+/// A classic icon family for a Linux program. Converting is EncoreOS's
+/// Python converter for now (`encoreos icon app`, tools/encoreos/icons),
+/// run without a shell, with the app name passed as one argument.
+fn icons_for_app(st: &mut State, id: &Value, args: &Value) -> Value {
+    let Some(Value::Text(app)) = get(args, "app") else {
+        return reply_err(id, "bad-args", "app must be text");
+    };
+    if app.is_empty() || app.len() > 255 || app.contains('\0') {
+        return reply_err(id, "bad-args", "bad app name");
+    }
+    if st.settings.get("classic-linux-icons").map(String::as_str) == Some("0") {
+        return reply_err(id, "off", "classic icons are turned off");
+    }
+    let cache = st.dir.join("icons");
+    let out = st.dir.join("icon-out.icns");
+    let mut cmd = Command::new(std::env::var("ENCOREOS_TOOL").unwrap_or_else(|_| "encoreos".into()));
+    cmd.args(["icon", "app", app.as_str()]).arg(&out).arg("--cache").arg(&cache);
+    if st.settings.get("linux-badge").map(String::as_str) == Some("0") {
+        cmd.arg("--no-badge");
+    }
+    let _ = std::fs::create_dir_all(&st.dir);
+    match cmd.output() {
+        Ok(o) if o.status.success() => {
+            let source = String::from_utf8_lossy(&o.stdout).trim().rsplit("from ").next().unwrap_or("").to_string();
+            match std::fs::read(&out) {
+                Ok(bytes) => reply_ok(id, map(vec![("icns", Value::Bytes(bytes)), ("source", text(&source))])),
+                Err(e) => reply_err(id, "io", &e.to_string()),
+            }
+        }
+        Ok(o) => reply_err(id, "convert", String::from_utf8_lossy(&o.stderr).trim()),
+        Err(e) => reply_err(id, "convert", &e.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call(st: &mut State, method: &str, args: Value) -> Value {
+        let msg = map(vec![("v", Value::Integer(1.into())), ("id", Value::Integer(7.into())),
+                           ("method", text(method)), ("args", args)]);
+        // round-trip through the wire format, as the guest would send it
+        let mut wire = Vec::new();
+        bridge::write_message(&mut wire, &msg).unwrap();
+        let back = bridge::read_message(&mut &wire[..]).unwrap().unwrap();
+        dispatch(st, &back)
+    }
+
+    fn tmp_state(name: &str) -> State {
+        let dir = std::env::temp_dir().join(format!("encored-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        State::load(dir)
+    }
+
+    #[test]
+    fn schema_matches_dispatch_table() {
+        let schema: toml::Value =
+            toml::from_str(&std::fs::read_to_string("../../bridge/schema.toml").unwrap()).unwrap();
+        let services = schema["services"].as_table().unwrap();
+        assert_eq!(services.len(), SERVICES.len(), "services in schema vs encored");
+        for (name, version, methods) in SERVICES {
+            let s = &services[*name];
+            assert_eq!(s["version"].as_integer().unwrap() as u64, *version, "{name} version");
+            let mut in_schema: Vec<&str> = s["methods"].as_table().unwrap().keys().map(String::as_str).collect();
+            in_schema.sort();
+            let mut ours = methods.to_vec();
+            ours.sort();
+            assert_eq!(in_schema, ours, "{name} methods");
+        }
+        assert_eq!(schema["bridge"]["version"].as_integer().unwrap() as u64, PROTOCOL_VERSION);
+    }
+
+    #[test]
+    fn version_and_unknown() {
+        let mut st = tmp_state("v");
+        let r = call(&mut st, "bridge.version", Value::Map(vec![]));
+        assert_eq!(get(&r, "id"), Some(&Value::Integer(7.into())));
+        assert!(get(get(&r, "ok").unwrap(), "services").is_some());
+        let r = call(&mut st, "shell.run", Value::Map(vec![]));
+        assert_eq!(get(get(&r, "error").unwrap(), "code"), Some(&text("unknown")));
+    }
+
+    #[test]
+    fn prefs_round_trip_and_persist() {
+        let mut st = tmp_state("p");
+        let set = map(vec![("settings", map(vec![("mac-memory-mb", text("1024")), ("linux-badge", text("0"))]))]);
+        let r = call(&mut st, "prefs.set", set);
+        let ok = get(&r, "ok").unwrap();
+        assert_eq!(get(ok, "applied"), Some(&Value::Array(vec![text("linux-badge")])));
+        assert_eq!(get(ok, "at_restart"), Some(&Value::Array(vec![text("mac-memory-mb")])));
+        let again = State::load(st.dir.clone());
+        assert_eq!(again.settings.get("mac-memory-mb").map(String::as_str), Some("1024"));
+        let r = call(&mut st, "prefs.get", Value::Map(vec![]));
+        let s = get(get(&r, "ok").unwrap(), "settings").unwrap();
+        assert_eq!(get(s, "linux-badge"), Some(&text("0")));
+    }
+
+    #[test]
+    fn prefs_refuses_unknown_keys() {
+        let mut st = tmp_state("u");
+        let r = call(&mut st, "prefs.set", map(vec![("settings", map(vec![("LD_PRELOAD", text("x"))]))]));
+        assert_eq!(get(get(&r, "error").unwrap(), "code"), Some(&text("bad-args")));
+        assert!(st.settings.is_empty());
+    }
+
+    #[test]
+    fn icons_honour_the_switch() {
+        let mut st = tmp_state("i");
+        st.settings.insert("classic-linux-icons".into(), "0".into());
+        let r = call(&mut st, "icons.for_app", map(vec![("app", text("org.example.App"))]));
+        assert_eq!(get(get(&r, "error").unwrap(), "code"), Some(&text("off")));
+    }
+}

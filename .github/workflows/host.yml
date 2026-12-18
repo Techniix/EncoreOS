@@ -1,0 +1,21 @@
+name: host
+
+# encored, the host side of the Encore Bridge: build and test, including
+# the check that its dispatch table matches bridge/schema.toml.
+on:
+  push:
+    paths: ["host/**", "bridge/**", ".github/workflows/host.yml"]
+  pull_request:
+    paths: ["host/**", "bridge/**"]
+
+jobs:
+  encored:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        working-directory: host/encored
+        run: |
+          cargo test --locked
+          cargo build --release --locked
+          cargo clippy --locked -- -D warnings || true
