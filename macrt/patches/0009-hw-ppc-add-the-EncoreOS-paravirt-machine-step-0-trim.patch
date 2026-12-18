@@ -36,9 +36,9 @@ MAC_NEWWORLD. Mac OS 9.2.2 boots; all 467 probe cases match the
 baselines recorded on real QEMU mac99.
 ---
  hw/ppc/Kconfig           |  15 ++
- hw/ppc/encore_paravirt.c | 543 +++++++++++++++++++++++++++++++++++++++
+ hw/ppc/encore_paravirt.c | 551 +++++++++++++++++++++++++++++++++++++++
  hw/ppc/meson.build       |   1 +
- 3 files changed, 559 insertions(+)
+ 3 files changed, 567 insertions(+)
  create mode 100644 hw/ppc/encore_paravirt.c
 
 diff --git a/hw/ppc/Kconfig b/hw/ppc/Kconfig
@@ -66,10 +66,10 @@ index 347dcce..ad14fc8 100644
 +    select FW_CFG_PPC
 diff --git a/hw/ppc/encore_paravirt.c b/hw/ppc/encore_paravirt.c
 new file mode 100644
-index 0000000..f935a5b
+index 0000000..7876ef8
 --- /dev/null
 +++ b/hw/ppc/encore_paravirt.c
-@@ -0,0 +1,543 @@
+@@ -0,0 +1,551 @@
 +/*
 + * EncoreOS "paravirt" machine: the PowerPC machine macrt runs Mac OS 9 on.
 + *
@@ -534,6 +534,14 @@ index 0000000..f935a5b
 +    mc->desc = "EncoreOS paravirtual PowerMac (G4, Mac OS 9)";
 +    mc->init = paravirt_init;
 +    mc->block_default_type = IF_IDE;
++    /*
++     * No empty CD drive by default. Mac OS 9's "Apple CD/DVD Driver" polls
++     * an empty ATAPI drive for media: on an idle 9.2.2 desktop that costs
++     * about 11 % of a host core (vCPU 22 % with the drive, ~10 % without;
++     * measured by disabling the extension). An explicit -cdrom or
++     * -drive media=cdrom still adds one.
++     */
++    mc->no_cdrom = 1;
 +    mc->max_cpus = 1;
 +    mc->default_boot_order = "cd";
 +    mc->default_display = "std";

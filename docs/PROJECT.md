@@ -213,6 +213,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-17 | `paravirt` starts as a trimmed mac99 and loses Apple chips one at a time | Mac OS 9 boots from the first commit, so every step is checked by the probes |
 | 2026-12-17 | Oracle machine selectable with `ENCOREOS_MACHINE` (default `mac99,via=pmu`) | Same probes run on upstream mac99 and on macrt's `paravirt` |
 | 2026-12-17 | Commit oracle probe results as baselines | They are behaviour, not code; native overlays (M8) can be checked against them in CI without Apple software |
+| 2026-12-18 | `paravirt` has no default CD drive (`no_cdrom`) | Apple CD/DVD Driver polls an empty ATAPI drive at about 11 % of a host core at idle; an explicit `-cdrom` still adds one |
 
 ## Milestones and checklist
 
@@ -277,7 +278,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] USB: Mac OS 9 needs a USB controller to boot (with none, the Mac OS ROM spins at a grey screen even with virtio input); a bare OHCI is enough. `paravirt,usb-input=off` drops the USB keyboard/mouse; macrt 0008 batches OHCI frames 16 at a time while nothing is attached: idle 10.7% → 8.5% of a core, main loop 3.7% → 1.3% (2026-12-17)
 - [ ] Idle: remaining wake-ups (main loop ~600/s, vCPU ~500/s with batching on). Guest exception rates at the idle desktop (QEMU `log int`, 10 s, paravirt with virtio input): ~6,600 program exceptions/s, all `tw`/`twi` traps at two adjacent addresses in the Mac OS ROM's 0x6806xxxx code; ~950 `sc`/s; ~320 FPU-unavailable/s (lazy FP switching); ~270 decrementer/s; ~7 external/s. Identical with OHCI batching on or off. Each trap is a TB exit and exception round trip, so a cheaper trap/`rfi` path (or keeping those TBs in the jump cache across the BAT toggles) is the next idle lever
   - 2026-12-17, installed 9.2.2 disk on `paravirt`: vCPU 23 % of a core, ~19,100 traps/s, ~16.5 M guest instructions/s, 44 % of them in the 0x6806xxxx code that holds the traps. The traps are part of the idle loop (one per ~870 instructions), so a cheaper trap path is worth only ~1–2 % of a core; the lever is the amount of guest code per wake-up. Details and tools: `research/idle/`
-- [ ] Idle: find why the installed disk idles at ~3× the install CD's cost (confirm an extensions-off boot first, then compare the region profiles)
+- [x] Idle: find why the installed disk idles at ~2× the install CD's cost (2026-12-18: Apple CD/DVD Driver polling QEMU's default empty IDE CD drive; `paravirt` now sets `no_cdrom`; vCPU 22 % → 9–10 %; `research/idle/`)
+- [ ] Startup keys (Shift for extensions off, C, Option, Command-Option-P-R) don't reach Mac OS with virtio-only input: the keyboard NDRV starts after the check. Needs the boot manager (M6) or early KeyMap seeding by the loader
+- [ ] ISO images: mount through a virtio device and our driver, never an emulated ATAPI drive (an empty ATAPI drive costs ~11 % of a core at idle)
 - [x] classicvirtio 9P driver built with Universal Interfaces (MPW 3.5 GM, owner-supplied, kept out of the repo): "Host Files" volume from a host folder, readable and writable from the Finder on mac99 and `paravirt`; oracle option `ENCOREOS_SHARE`; macrt builds with VirtFS (2026-12-17)
 - [x] virtio-blk driver read-write: EncoreOS patches add writes, reliable mounting (accRun re-posting) and one driver instance per device; Finder writes verified on the host image (2026-12-17)
 - [x] `paravirt` machine options `macos-rom` / `ndrvloader` replace the loader devices and boot-command (2026-12-17)

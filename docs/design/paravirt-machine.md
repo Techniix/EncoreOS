@@ -18,7 +18,7 @@ installed disk never enter the repository.
 
 | Device | Role today | Replacement | What it needs |
 |---|---|---|---|
-| IDE (MacIO ATA) | unused when booting from virtio | — | Nothing; drives just aren't attached. The controller lives inside MacIO and goes with it |
+| IDE (MacIO ATA) | unused when booting from virtio | — | Drives just aren't attached. `paravirt` no longer adds QEMU's default empty CD drive (`no_cdrom`): Apple CD/DVD Driver polls an empty ATAPI drive and that cost ~11 % of a host core at idle (`research/idle/`). The controller lives inside MacIO and goes with it |
 | CD-ROM | only for the one-time install | — | Script the install (`encoreos oracle install`) |
 | OHCI USB controller | must exist or Mac OS 9 doesn't boot | stays | Idle-batched (patch 0008); USB devices optional |
 | USB keyboard/mouse | off with `usb-input=off` | virtio-input | Done (classicvirtio + EncoreOS keyboard support) |

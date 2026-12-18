@@ -46,3 +46,36 @@ Conclusions:
   did not change it, but whether extensions were actually off was not
   confirmed. Finding what the installed system runs at idle that the CD
   does not is the next step.
+
+## Found: Apple CD/DVD Driver polling an empty CD drive
+
+Startup keys did not work for the extensions-off test (the Shift check
+happens before the virtio keyboard driver runs, and the USB attempt
+was too late), so the extensions were disabled offline instead, on
+throwaway copies of the disk image (hfsutils `hrename` into an
+"Extensions (Disabled)" folder). vCPU over 30 s at the idle Finder:
+
+| Disabled | vCPU |
+|---|---|
+| nothing | 22 % |
+| Extensions, Control Panels, Startup Items | 10 % |
+| Control Panels only | 24 % |
+| Extensions only | 10 % |
+| first 84 / 42 / 21 / 10 extensions | 11 / 11 / 11 / 10 % |
+| first 5 | 19 % |
+| Apple Audio Extension | 22 % |
+| Apple Enet + Apple Enet DLPI Support | 19 % |
+| AirPort Driver | 19 % |
+| **Apple CD/DVD Driver** | **10 %** |
+
+`paravirt` inherited QEMU's default empty IDE CD drive (`ide-cd` on the
+MacIO ATA bus); the driver keeps polling it for a disc. Fix: the
+machine sets `no_cdrom`, so the empty drive is gone unless `-cdrom` asks
+for one. Result on the unmodified installed disk: vCPU **9–10 %** of a
+core at idle (from 22 %), Finder normal. 
+
+Readings within one setup vary by about ±1.5 points between runs (the
+19 % rows may be noise or a small Ethernet/AirPort cost; sungem goes
+away with the virtio-net work anyway). When EncoreOS mounts ISO images
+it should do it through a virtio device and our own driver, not an
+emulated ATAPI drive, or the same cost comes back.
