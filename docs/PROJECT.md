@@ -322,7 +322,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Run the probe suites on the EncoreOS firmware: 479/479 match, booting the eMac install CD from IDE (2026-12-18; `ENCOREOS_FIRMWARE` + `ENCOREOS_MACOS_ROM` in the oracle)
   - [x] Make the EncoreOS firmware the default for `paravirt` ROM-file boots: the machine uses `encoreos-fw.elf` when `macos-rom=` is set and the file is among its firmware files (`macrt/build.sh` puts it there; CI builds it in `firmware.yml` and `macrt.yml`); `-bios` still picks OpenBIOS (2026-12-18)
   - [ ] Drop OpenBIOS-only workarounds where the EncoreOS firmware is used (`no_cdrom` review, host relaunch on restart no longer needed)
-  - [ ] EncoreOS firmware: find the CD's ATA bus and unit instead of assuming the first bus (`bootpath` fallback today)
+  - [x] EncoreOS firmware: find the CD's ATA bus and unit (ATAPI signature on MacIO's two ATA buses) instead of assuming the first bus; checked with the CD on bus 0 unit 0 and bus 1 unit 1 (2026-12-18)
   - [x] EncoreOS firmware: boot from a CD image — the eMac install CD boots to its Finder (2026-12-18; ROM file from `macos-rom=`, Mac OS's own ATA driver reads the CD)
   - [ ] EncoreOS firmware: boot from 9P — `bootpath` now prefers a virtio 9P share like the loader did, and a "Host Files" share mounts next to the startup disk (2026-12-18); starting Mac OS from a System Folder on the share is untested
   - [ ] EncoreOS firmware: hand the ROM file size over fw_cfg instead of finding the file's end in zeroed RAM

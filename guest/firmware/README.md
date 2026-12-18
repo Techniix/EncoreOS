@@ -54,8 +54,8 @@ PowerPC cross compiler (`gcc-powerpc-linux-gnu`):
    compatibility `copyright` property, and starts the client.
 
 Result (2026-12-18): Mac OS 9.2.2 starts from a virtio disk to the Finder
-with no OpenBIOS, and from the install CD on IDE (bootpath falls back to
-the first ATA bus); all 7 probe suites match (479/479) on it, run with
+with no OpenBIOS, and from the install CD on IDE (with no virtio disk,
+bootpath names the first ATAPI device found on MacIO's ATA buses); all 7 probe suites match (479/479) on it, run with
 `ENCOREOS_FIRMWARE=fw.elf ENCOREOS_MACOS_ROM=rom` in the oracle; **Restart works** (the firmware starts cleanly from
 reset, which OpenBIOS could not) and **Shut Down powers the machine off**.
 
@@ -79,8 +79,7 @@ before booting.
    `no_cdrom` where it was for OpenBIOS, host relaunch on restart).
 9. Booting from a System Folder on a 9P share (bootpath already prefers
    the share, as the loader did; a "Host Files" share mounts next to the
-   startup disk, checked; booting from the share itself untested), and
-   finding the CD's ATA bus instead of assuming the first one.
+   startup disk, checked; booting from the share itself untested).
 
 `-prom-env` settings reach the firmware the way they reached OpenBIOS:
 QEMU writes them into NVRAM's "system" partition and the firmware copies

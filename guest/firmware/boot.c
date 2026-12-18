@@ -173,6 +173,48 @@ static struct dt_node *find_virtio(struct dt_node *n, uint32_t legacy, uint32_t 
     return NULL;
 }
 
+/*
+ * A CD on MacIO's ATA buses (ata-3@20000 and ata-3@21000, registers every
+ * 16 bytes): select each unit and look for the ATAPI signature (cylinder
+ * registers 0x14/0xeb) that a packet device leaves after reset.
+ */
+static uint32_t macio_base(void)
+{
+    struct dt_node *m = dt_find("/pci@f2000000/mac-io@c");
+    struct dt_prop *a = m ? dt_find_prop(m, "assigned-addresses") : NULL;
+    return a && a->len >= 20 ? ((uint32_t *)a->data)[2] : 0;
+}
+
+static int find_atapi(char *path, int *len)
+{
+    uint32_t base = macio_base();
+    if (!base) return 0;
+    static const uint32_t bus[2] = { 0x20000, 0x21000 };
+    for (int b = 0; b < 2; b++) {
+        volatile uint8_t *r = (volatile uint8_t *)(base + bus[b]);
+        for (int unit = 0; unit < 2; unit++) {
+            r[6 << 4] = 0xa0 | (unit << 4);
+            __asm__ volatile("eieio; sync");
+            for (volatile int d = 0; d < 1000; d++) ;
+            uint8_t lc = r[4 << 4], hc = r[5 << 4];
+            if (lc == 0x14 && hc == 0xeb) {
+                char unit_c = '0' + unit;
+                int l = 0;
+                static const char pre[] = "/pci@f2000000/mac-io@c/ata-3@";
+                memcpy(path, pre, sizeof pre - 1); l = sizeof pre - 1;
+                memcpy(path + l, b ? "21000" : "20000", 5); l += 5;
+                memcpy(path + l, "/cd@", 4); l += 4;
+                path[l++] = unit_c;
+                path[l] = 0;
+                *len = l;
+                fw_log("boot: ATAPI device on ata-3@%s unit %d\n", b ? "21000" : "20000", unit);
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static void set_bootpath(void)
 {
     struct dt_node *disk = find_virtio(dt_root, 0x1009, 0x1049);   /* 9P */
@@ -181,11 +223,9 @@ static void set_bootpath(void)
     int l;
     if (disk) {
         l = dt_path(disk, path, 280);
-    } else {
-        /* no virtio disk: a CD on MacIO's first ATA bus (experimental) */
-        static const char cd[] = "/pci@f2000000/mac-io@c/ata-3@20000/cd@0";
-        memcpy(path, cd, sizeof cd);
-        l = sizeof cd - 1;
+    } else if (!find_atapi(path, &l)) {
+        fw_log("boot: no virtio disk or CD for bootpath\n");
+        return;
     }
     memcpy(path + l, ":,\\\\:tbxi", 10);
     dt_prop_str(dt_find("/chosen"), "bootpath", path);
