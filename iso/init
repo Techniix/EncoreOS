@@ -8,11 +8,9 @@ mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
 echo 0 > /proc/sys/kernel/printk 2>/dev/null
 for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /dev/dri/card0 ] && break; sleep 0.2; done
-# take the screen from the Linux text console, then the splash paints the
-# classic grey in the mode already set (splash/splash.c)
-for vt in /sys/class/vtconsole/vtcon*; do
-    grep -q "frame buffer" "$vt/name" 2>/dev/null && echo 0 > "$vt/bind"
-done
+# the splash takes the display as DRM master in the mode already set
+# (splash/splash.c); the text console stays bound underneath it (unbinding
+# it on a BIOS PC handed the screen to vgacon and left it black)
 /bin/splash 2>/dev/ttyS0 &
 splash_pid=$!
 # keys held at power-on (from the boot loader), for macrt's
@@ -46,6 +44,12 @@ EOF2
         /bin/chooser /theme/chooser.bgra 1024 768 /theme/encoreos.bgra "$@" 2>/dev/ttyS0
         chosen=$?
         echo "EncoreOS chooser: entry $chosen chosen" > /dev/ttyS0
+        if [ "$chosen" = 1 ]; then
+            # verbose start: the text console shows again once the
+            # chooser has let go of the display
+            echo 7 > /proc/sys/kernel/printk
+            dmesg > /dev/tty0
+        fi
         if [ "$chosen" -ge 2 ] && [ "$chosen" -lt 255 ]; then
             # another system: start it through the firmware's BootNext
             set -- $ids
