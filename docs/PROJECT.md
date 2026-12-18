@@ -239,6 +239,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | The firmware takes the virtio NDRVs out of the existing driver loader image instead of a new channel | Reuse: nothing changes in the driver build or the machine; the loader becomes a container. A fw_cfg file per driver can replace it later |
 | 2026-12-18 | Firmware log mirrored to the MacIO ESCC (first serial port) | Mac OS reuses the RAM log within a second; serial survives and costs nothing |
 | 2026-12-18 | Firmware gives client virtual claims addresses below 2 GiB | The first version gave 0xfffc0000, over the firmware's own ROM; OpenBIOS gave 0x7fd50000 |
+| 2026-12-18 | `paravirt` defaults to the EncoreOS firmware for ROM-file boots, OpenBIOS otherwise | It passes the probes (479/479), boots the installed disk and the install CD, and fixes Restart; OpenBIOS stays for 9P boot and as a fallback until those move over |
 
 ## Milestones and checklist
 
@@ -319,7 +320,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Firmware pieces 4–6: client interface, memory/MMU model with a lazily filled hashed page table, NDRV install (virtio NDRVs taken from the loader image, display NDRV from fw_cfg), VBE display set-up, Mac OS ROM file boot. **Mac OS 9.2.2 boots to the Finder without OpenBIOS; Restart and Shut Down work** (2026-12-18)
   - [ ] Firmware piece 7: on-screen error console
   - [x] Run the probe suites on the EncoreOS firmware: 479/479 match, booting the eMac install CD from IDE (2026-12-18; `ENCOREOS_FIRMWARE` + `ENCOREOS_MACOS_ROM` in the oracle)
-  - [ ] Make the EncoreOS firmware the default for `paravirt` (machine default `-bios`, CI build of the firmware) and drop OpenBIOS-only workarounds
+  - [x] Make the EncoreOS firmware the default for `paravirt` ROM-file boots: the machine uses `encoreos-fw.elf` when `macos-rom=` is set and the file is among its firmware files (`macrt/build.sh` puts it there; CI builds it in `firmware.yml` and `macrt.yml`); `-bios` still picks OpenBIOS (2026-12-18)
+  - [ ] Drop OpenBIOS-only workarounds where the EncoreOS firmware is used (`no_cdrom` review, host relaunch on restart no longer needed)
   - [ ] EncoreOS firmware: find the CD's ATA bus and unit instead of assuming the first bus (`bootpath` fallback today)
   - [x] EncoreOS firmware: boot from a CD image — the eMac install CD boots to its Finder (2026-12-18; ROM file from `macos-rom=`, Mac OS's own ATA driver reads the CD)
   - [ ] EncoreOS firmware: boot from 9P
@@ -355,7 +357,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Display NDRV offers host-supplied modes (2026-12-18: QEMU's own `qemu_vga.ndrv` rebuilt from source with EDID detailed timings, a single default mode and a 60 Hz rate; `paravirt,display-ndrv=`; boots at 1920×1080; `guest/qemu-vga`)
 - [ ] Live resize: host window size → EDID preferred mode → driver re-reads and switches
 - [ ] Sound: virtio-sound driver + 'sdev' component (`guest/virtio-sound`, in progress 2026-12-18: device and component work, Sound panel lists "Virtual Sound", stream runs; the Sound Manager does not route sounds to it yet)
-- [ ] Restart: fixed on the EncoreOS firmware (2026-12-18: Restart returns to the Finder, Shut Down powers off); stays open until that firmware is the default. After Mac OS has run, a reset leaves OpenBIOS looping (upstream `mac99` too, so not ours; NIP fff2xxxx with MSR 0 and the time base not reset). Clearing RAM or reformatting NVRAM at reset did not help (tried 2026-12-18, reverted). Plan: the host runs QEMU with `-no-reboot` and relaunches it on a guest restart (M5 `encored`); the EncoreOS firmware (M3) should reset cleanly
+- [x] Restart: fixed by the EncoreOS firmware, now the default for ROM-file boots (2026-12-18: Restart returns to the Finder, Shut Down powers off). Under OpenBIOS (still selectable with `-bios`) it remains broken, as upstream. After Mac OS has run, a reset leaves OpenBIOS looping (upstream `mac99` too, so not ours; NIP fff2xxxx with MSR 0 and the time base not reset). Clearing RAM or reformatting NVRAM at reset did not help (tried 2026-12-18, reverted). Plan: the host runs QEMU with `-no-reboot` and relaunches it on a guest restart (M5 `encored`); the EncoreOS firmware (M3) should reset cleanly
 - [ ] **Gate:** Finder on a real monitor with sound
 
 ### M6 Bare-metal ISO generator

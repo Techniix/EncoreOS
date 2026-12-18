@@ -6,7 +6,9 @@
 # QEMU_SRC defaults to build/macrt/qemu. If it doesn't exist it is cloned
 # at the pinned tag. The tree must be at the pinned commit with no local
 # changes; the series in macrt/patches is then applied with `git apply`.
-# Output: BUILD_DIR/qemu-system-ppc (default build/macrt/out).
+# Output: BUILD_DIR/qemu-system-ppc (default build/macrt/out), with the
+# EncoreOS firmware in its data directory when a PowerPC cross compiler
+# (gcc-powerpc-linux-gnu) is installed.
 #
 # Environment: MACRT_TARGETS (default ppc-softmmu), MACRT_CONFIGURE_ARGS
 # (extra configure flags), MACRT_JOBS (ninja -j).
@@ -48,4 +50,17 @@ cd "$out"
 "$src/configure" --target-list="$targets" --enable-plugins --enable-virtfs \
     --disable-docs --disable-werror ${MACRT_CONFIGURE_ARGS:-}
 ninja ${MACRT_JOBS:+-j "$MACRT_JOBS"}
+
+# EncoreOS firmware (guest/firmware): the paravirt machine uses it instead
+# of OpenBIOS when it boots a Mac OS ROM file and finds encoreos-fw.elf
+# among its firmware files. Put it next to openbios-ppc in the build's
+# data directory (needs a PowerPC cross compiler; skipped without one).
+if command -v "${CC:-powerpc-linux-gnu-gcc}" >/dev/null 2>&1; then
+    "$repo/guest/firmware/build.sh" "$out/encoreos-fw" >/dev/null
+    datadir=$(dirname "$(find "$out/qemu-bundle" -name openbios-ppc | head -n 1)")
+    cp "$out/encoreos-fw/encoreos-fw.elf" "$datadir/"
+    echo "macrt: EncoreOS firmware in $datadir"
+else
+    echo "macrt: no PowerPC cross compiler; paravirt keeps OpenBIOS" >&2
+fi
 echo "macrt: built $out/qemu-system-ppc"

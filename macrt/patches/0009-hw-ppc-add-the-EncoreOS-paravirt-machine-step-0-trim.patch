@@ -36,9 +36,9 @@ MAC_NEWWORLD. Mac OS 9.2.2 boots; all 467 probe cases match the
 baselines recorded on real QEMU mac99.
 ---
  hw/ppc/Kconfig           |  15 +
- hw/ppc/encore_paravirt.c | 583 +++++++++++++++++++++++++++++++++++++++
+ hw/ppc/encore_paravirt.c | 602 +++++++++++++++++++++++++++++++++++++++
  hw/ppc/meson.build       |   1 +
- 3 files changed, 599 insertions(+)
+ 3 files changed, 618 insertions(+)
  create mode 100644 hw/ppc/encore_paravirt.c
 
 diff --git a/hw/ppc/Kconfig b/hw/ppc/Kconfig
@@ -66,10 +66,10 @@ index 347dcce..ad14fc8 100644
 +    select FW_CFG_PPC
 diff --git a/hw/ppc/encore_paravirt.c b/hw/ppc/encore_paravirt.c
 new file mode 100644
-index 0000000..1184ced
+index 0000000..102e641
 --- /dev/null
 +++ b/hw/ppc/encore_paravirt.c
-@@ -0,0 +1,583 @@
+@@ -0,0 +1,602 @@
 +/*
 + * EncoreOS "paravirt" machine: the PowerPC machine macrt runs Mac OS 9 on.
 + *
@@ -152,6 +152,13 @@ index 0000000..1184ced
 +#define NDRV_VGA_FILENAME "qemu_vga.ndrv"
 +
 +#define PROM_FILENAME "openbios-ppc"
++/*
++ * EncoreOS's own firmware (EncoreOS guest/firmware, MIT). Used by default
++ * when the machine starts the user's Mac OS ROM file (macos-rom=) and the
++ * file is found among the firmware files; OpenBIOS otherwise, or with an
++ * explicit -bios.
++ */
++#define ENCOREOS_FW_FILENAME "encoreos-fw.elf"
 +#define PROM_BASE 0xfff00000
 +#define PROM_SIZE (1 * MiB)
 +
@@ -220,7 +227,7 @@ index 0000000..1184ced
 +    char *filename;
 +    IrqLines *openpic_irqs;
 +    int i, j, k, ppc_boot_device, machine_arch, bios_size = -1;
-+    const char *bios_name = machine->firmware ?: PROM_FILENAME;
++    const char *bios_name = machine->firmware;
 +    MemoryRegion *bios = g_new(MemoryRegion, 1);
 +    PCIBus *pci_bus;
 +    bool has_pmu;
@@ -252,7 +259,19 @@ index 0000000..1184ced
 +    }
 +    memory_region_add_subregion(get_system_memory(), 0, machine->ram);
 +
-+    /* OpenBIOS for now; replaced by an EncoreOS loader for the user's ROM */
++    if (!bios_name) {
++        char *fw = NULL;
++
++        bios_name = PROM_FILENAME;
++        if (PARAVIRT_MACHINE(machine)->macos_rom) {
++            fw = qemu_find_file(QEMU_FILE_TYPE_BIOS, ENCOREOS_FW_FILENAME);
++        }
++        if (fw) {
++            bios_name = ENCOREOS_FW_FILENAME;
++            g_free(fw);
++        }
++    }
++
 +    memory_region_init_rom(bios, NULL, "paravirt.bios", PROM_SIZE,
 +                           &error_fatal);
 +    memory_region_add_subregion(get_system_memory(), PROM_BASE, bios);
