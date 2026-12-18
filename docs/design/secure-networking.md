@@ -92,8 +92,15 @@ reliable; and Protoweb's terms for automatic use.
       Mac browsers disappoints in tests
 - [ ] Gateway in the image as a service; Mac OS proxy settings (Internet
       control panel / Internet Config) pointed at it on install
-- [ ] Protoweb routing with live-web fallback; control panel setting, on by
-      default; never HTTPS
+- [x] Protoweb routing (`host/webgate`, Rust, std only): CONNECT always to
+      the HTTPS gateway; plain http/ftp to Protoweb first while
+      `net-protoweb` is on (default), replayed to the gateway when Protoweb
+      is unreachable or answers 502/503/504; server choice
+      `net-protoweb-server` (t1, second, 56k); settings read per connection,
+      so changes apply at once; encored accepts both keys. Tests with fake
+      servers (2026-12-18). Still to confirm on a real network: what
+      Protoweb returns for a site it does not host
+- [ ] Control panel: Network section rows for the two Protoweb settings
 - [ ] EncoreOS root certificate for the CONNECT gateway, installed into Mac
       OS's stores; verification failures shown as Mac-style error pages
 - [ ] Bridge `tls` service + EncoreTLS library for Mac programs; fixed

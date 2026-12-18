@@ -21,7 +21,8 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
 
 /// Settings that take effect at once on the host; the rest wait for the
 /// next Mac OS start (docs/design/encoreos-settings.md).
-const APPLY_NOW: &[&str] = &["classic-linux-icons", "linux-badge", "disks-pc", "disks-home", "display-double"];
+const APPLY_NOW: &[&str] = &["classic-linux-icons", "linux-badge", "disks-pc", "disks-home", "display-double",
+    "net-protoweb", "net-protoweb-server"];
 
 /// Keys the guest may set: the EncoreOS control panel's settings. A key
 /// outside this list is refused rather than stored.
@@ -29,6 +30,7 @@ const KNOWN_KEYS: &[&str] = &[
     "mac-memory-mb", "mac-processor", "mac-translation", "mac-mp-all-cores",
     "display-double", "display-gpu", "net-mode", "net-appletalk", "disks-pc", "disks-home",
     "classic-linux-icons", "linux-badge", "always-show-chooser", "startup-sound",
+    "net-protoweb", "net-protoweb-server",
 ];
 
 pub struct State {

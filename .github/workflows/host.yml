@@ -9,6 +9,18 @@ on:
     paths: ["host/**", "bridge/**", "guest/bridge/**"]
 
 jobs:
+  webgate:
+    # the web proxy Mac OS uses: Protoweb for plain HTTP/FTP with live-web
+    # fallback, HTTPS only to the HTTPS gateway (docs/design/secure-networking.md)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        working-directory: host/webgate
+        run: |
+          cargo test --locked
+          cargo clippy --locked -- -D warnings
+          cargo build --release --locked
   session-tools:
     # the EncoreOS session's helpers (mkhfs against hfsutils' hformat,
     # qmpwatch, macdisc)
