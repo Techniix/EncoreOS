@@ -1,0 +1,61 @@
+EncoreOS: block driver: 64-bit (wide) positions for disks over 2 GB
+
+The File Manager positions with 64 bits on volumes over 2 GB
+(kWidePosOffsetBit in ioPosMode, XIOParam.ioWPosOffset); the driver read
+only the 32-bit ioPosOffset, so I/O past 2 GB went to wrong sectors.
+Also answer Driver Gestalt kdgWide.
+
+--- a/device-block.c
++++ b/device-block.c
+@@ -84,6 +84,22 @@
+ 	char sector[512];
+ } ;
+ 
++// EncoreOS: the byte position of a Read or Write call. On volumes over
++// 2 GB the File Manager positions with 64 bits: kWidePosOffsetBit (bit 8)
++// set in ioPosMode and the offset in XIOParam's ioWPosOffset (Inside
++// Macintosh: Files, "Large volume support"; TN1189). The 32-bit
++// ioPosOffset then means nothing, and using it sent reads and writes past
++// 2 GB to the wrong sectors (the Media Creator hung writing there).
++// Without the bit, ioPosOffset is an unsigned 32-bit position.
++#define ENCORE_WIDE_POS_MASK 0x0100
++static uint64_t ioPosition(IOParam *pb) {
++	if (pb->ioPosMode & ENCORE_WIDE_POS_MASK) {
++		XIOParam *x = (XIOParam *)pb;
++		return ((uint64_t)(uint32_t)x->ioWPosOffset.hi << 32) | (uint32_t)x->ioWPosOffset.lo;
++	}
++	return (uint32_t)pb->ioPosOffset;
++}
++
+ static void installDrive(void);
+ static void removeDrive(void);
+ static struct DrvQEl *findDrive(short num);
+@@ -229,7 +245,7 @@
+ 
+ 	// Might take a few goes if there is mem fragmentation
+ 	while (pb->ioActCount != pb->ioReqCount) {
+-		fixedbuf->request.sector = firstblock + (pb->ioPosOffset+pb->ioActCount)/512;
++		fixedbuf->request.sector = firstblock + (ioPosition(pb)+pb->ioActCount)/512;
+ 
+ 		unsigned long n = buffers - 2; // two buffers reserved for request (16b) and status (1b)
+ 		if (0) { // enable for a stress test
+@@ -275,7 +291,7 @@
+ 	fixedbuf->request.type = 1; // VIRTIO_BLK_T_OUT
+ 
+ 	while (pb->ioActCount != pb->ioReqCount) {
+-		fixedbuf->request.sector = firstblock + (pb->ioPosOffset+pb->ioActCount)/512;
++		fixedbuf->request.sector = firstblock + (ioPosition(pb)+pb->ioActCount)/512;
+ 
+ 		unsigned long n = buffers - 2;
+ 		GetPhysical((LogicalToPhysicalTable *)memblocks, &n);
+@@ -592,6 +608,10 @@
+ 			err = dgInterface(gpb);
+ 		} else if (gpb->driverGestaltSelector == 'devt') {
+ 			err = dgDeviceType(gpb);
++		} else if (gpb->driverGestaltSelector == 'wide') {
++			// EncoreOS: we take 64-bit positions (ioPosition above)
++			gpb->driverGestaltResponse = 1;
++			err = noErr;
+ 		}
+ 	}
+ 
