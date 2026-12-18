@@ -48,6 +48,29 @@ stop_splash() {
     rm -f /run/encoreos/splash.pid
 }
 
+# The Mac screen size: the PC display's own (preferred) mode, so Mac OS
+# draws at native resolution; halved on large displays when "Double the
+# size of everything on large displays" is on (default), and halved while
+# it would not fit the 16 MB of video memory at 32 bits. SDL scales the
+# result to the full screen. Widths are rounded down to a multiple of 16
+# (1366 -> 1360). 1024x768 when no display reports a mode.
+mac_screen() {
+    mode=""
+    for c in /sys/class/drm/card*-*; do
+        [ "$(cat "$c/status" 2>/dev/null)" = connected ] || continue
+        mode=$(head -n 1 "$c/modes" 2>/dev/null)
+        [ -n "$mode" ] && break
+    done
+    w=${mode%%x*}; h=${mode#*x}; h=${h%%[!0-9]*}
+    case "$w$h" in ''|*[!0-9]*) echo 1024x768; return ;; esac
+    double=$(sed -n 's/^display-double=//p' "$data/settings.conf" 2>/dev/null)
+    if [ "${double:-1}" = 1 ] && [ "$w" -ge 2560 ]; then w=$((w / 2)); h=$((h / 2)); fi
+    while [ $((w * h * 4)) -gt 16777216 ]; do w=$((w / 2)); h=$((h / 2)); done
+    w=$((w / 16 * 16))                   # Mac video modes: multiples of 16 wide
+    [ "$w" -lt 640 ] || [ "$h" -lt 480 ] && { echo 1024x768; return; }
+    echo "${w}x${h}"
+}
+
 # start macrt with the given drives; print how Mac OS left it
 run_macrt() {
     # machine settings saved by the EncoreOS control panel (rule 10), the
@@ -69,9 +92,7 @@ run_macrt() {
     fi
     # extra keys for this start (first start: C, to start from the disc)
     [ -n "${hold:-}" ] && keys=${keys:+$keys,}$hold
-    # the Mac screen: 1024x768 for now, scaled by SDL to the PC's display,
-    # which keeps the splash's KMS mode (next: the display's own size)
-    res=1024x768
+    res=$(mac_screen)
     machine="paravirt,usb-input=off,macos-rom=$rom"
     [ -f "$share/ndrvloader" ] && machine="$machine,ndrvloader=$share/ndrvloader"
     [ -f "$share/qemu_vga.ndrv" ] && machine="$machine,display-ndrv=$share/qemu_vga.ndrv"

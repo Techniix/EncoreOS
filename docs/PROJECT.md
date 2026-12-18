@@ -447,7 +447,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Larger Mac OS disks than 2 GB (HFS+ / Drive Setup on virtio); mouse in the alerts
   - [ ] Automate Apple's installer inside the session (the Install EncoreOS app over the Bridge), instead of the user running it
   - [ ] Flatpak as an own Buildroot package (not in Buildroot 2026.11); radeonsi + llvmpipe (Mesa with LLVM)
-  - [ ] Mac screen at the PC display's own size (firmware and display NDRV modes) instead of 1024x768 scaled
+  - [x] Mac screen at the PC display's own size: the session reads the display's preferred mode from KMS (sysfs), halves it on displays 2560 wide or more when "Double the size of everything" is on, keeps it within 16 MB of video memory, rounds the width to 16; Mac OS 9.2.2 checked running at 1920x1080 under macrt (2026-12-18)
+  - [ ] More video memory for 4K without doubling (paravirt VGA vgamem), and following display changes (hot-plug) while Mac OS runs
   - [ ] ndrvloader image and display NDRV in the image (classicvirtio universal build artifact into `out/guest` in `buildroot.yml`)
 - [ ] PC boot loader supports both legacy BIOS (MBR) and UEFI, on USB sticks and internal disks (owner requirement 2026-12-17); KMS session starting `macrt` (MacintoshPi launcher approach)
   - [x] Prototype (`iso/`): one hybrid GRUB image boots from CD and USB stick with BIOS and with UEFI (all four checked under QEMU, in CI); hidden, instant, Option/Alt shows the menu (2026-12-18)
