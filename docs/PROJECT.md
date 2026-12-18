@@ -421,7 +421,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Platinum renderer + SDL2 front end (`platinum/`, `sdl/`): every pane, erase alert, Choose a File dialog, drag and drop, Mac keys; Linux run end to end under Xvfb (disc copied byte-identical); Windows built with mingw + SDL2 2.32.10; CI builds and draws every pane on Linux, Windows and macOS (2026-12-18)
   - [ ] HFS+ discs in the disc check
   - [x] Media layout: one hybrid image for CD/DVD and USB, BIOS and UEFI: the CI-built base (`DISC_PARTITION_MB=1024 iso/build-proto.sh`) has an appended partition (MBR 4 / GPT, type 0x83) that receives the user's disc image unchanged; the initramfs finds it (`iso/macdisc`) on CD and USB under BIOS and UEFI (2026-12-18). Replaces the FatFs data-partition plan: nothing is rebuilt or patched on the user's computer
-  - [ ] Media Creator outputs: "Bootable USB stick" (write + verify by read-back hash) and "ISO image file" (same bytes to a file), from the base plus the disc
+  - [x] Media Creator outputs: "Bootable USB stick" and "ISO image file" from the base plus the disc, written then verified by read-back SHA-256 (`core/media.c`, `core/sha256.c`); ISO output checked end to end on Linux (byte-identical to the dd reference, hash = sha256sum, corruption caught); Linux sticks listed from sysfs (2026-12-18)
+  - [ ] USB sticks on Windows and Mac OS X: vendor Raspberry Pi Imager's drivelist (Apache-2.0) behind `sdl/usb.h`; lock/dismount (Windows), unmount + authopen (Mac OS X)
+  - [ ] Linux: open the stick through udisks2 OpenDevice (polkit) instead of needing device permission; test on real sticks
+  - [ ] Base image download (release asset) with checksum; until then `--base`
   - [ ] Mac OS 9 front end (Retro68)
   - [ ] USB writing per platform (udisks2, DiskArbitration/authopen, Windows physical drives); Mac OS X build in CI
   - [ ] Base download with checksum; first-start install from the copied disc image

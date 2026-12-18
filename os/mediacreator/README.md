@@ -35,11 +35,29 @@ checked. Checked against the Python reader on the eMac and PowerBook G4
 9.2.2 install CDs and a 9.2.2 hard disk image (all "ok", same name and
 version).
 
+## Making the media (`core/media.c`)
+
+The install image is the EncoreOS base (`iso/build-proto.sh` with
+`DISC_PARTITION_MB`) with the user's disc image copied unchanged to the
+start of the base's MBR partition 4. The same bytes go to a USB stick or
+to an ISO image file, so one image boots CD/DVD and USB, BIOS and UEFI.
+The job is stepped by the front end; it hashes (SHA-256, `core/sha256.c`,
+from FIPS 180-4) what it writes, flushes, then reads the destination
+back and compares, as Raspberry Pi Imager and balenaEtcher do.
+
+    mkmedia BASE DISC OUT [--no-verify] [--corrupt]   # the same, from a shell
+
 ## Status (2026-12-18)
 
-- Works on Linux (driven end to end under Xvfb with the keyboard: the
-  disc image was copied byte-identical and the manifest written) and
-  builds for Windows (mingw, CI runs it on Windows) and macOS (CI).
-- The only destination so far is a folder ("EncoreOS Install Media")
-  holding the disc image and a manifest. USB sticks, the stick layout
-  (GPT, FAT32 with FatFs) and the EncoreOS base are next.
+- Linux: driven end to end under Xvfb with the keyboard; the ISO image
+  it wrote is byte-identical to one assembled with dd and its SHA-256
+  matches sha256sum; `mkmedia --corrupt` (a byte changed after writing)
+  is caught by verification. USB sticks are listed from sysfs (removable
+  or on a USB bus, never a disk holding /, /boot, /usr, /home or /var),
+  their volumes unmounted through udisks; writing them needs permission
+  to the device until udisks2's OpenDevice is used. Not yet tried on a
+  real stick.
+- Windows and Mac OS X: build in CI and run; ISO output only until the
+  drive listing (Raspberry Pi Imager's drivelist) is wired in.
+- The base image is found with `--base FILE`, `ENCOREOS_BASE`, or
+  `encoreos-base.img` next to the program; downloading it comes later.

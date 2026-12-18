@@ -64,8 +64,9 @@ void mc_body(const mc_state *s, char *out, int size)
         break;
     case MC_DEST:
         snprintf(out, size,
-                 "Choose where to put EncoreOS. Only removable disks are listed. "
-                 "Everything on the disk you choose will be erased.");
+                 "Choose where to put EncoreOS: a USB stick (everything on it will be "
+                 "erased; only removable disks are listed), or an ISO image file to burn "
+                 "to a DVD or to start a virtual machine from.");
         break;
     case MC_READY:
         snprintf(out, size,
@@ -74,22 +75,24 @@ void mc_body(const mc_state *s, char *out, int size)
                  d && d->is_device ? "\n\nEverything on this disk will be erased." : "");
         break;
     case MC_CREATING:
-        snprintf(out, size, "Please wait while the install media is created.");
+        snprintf(out, size, "Please wait while the install media is created and checked.");
         break;
     case MC_DONE:
         if (s->failed)
             snprintf(out, size, "The install media could not be created.\n\n%s", s->error);
         else if (d && d->is_device)
             snprintf(out, size,
-                     "EncoreOS install media is ready on \"%s\".\n\n"
+                     "EncoreOS install media is ready on \"%s\", and was checked by reading "
+                     "it back.\n\n"
                      "To install EncoreOS, put the stick in the PC and start it from the stick "
                      "(the PC's boot menu key is usually F12, F11, F8 or Esc). Hold down the "
                      "Option (Alt) key while it starts to see the Startup Disk window.",
                      d->name);
         else
             snprintf(out, size,
-                     "The install media was saved as \"%s\".\n\n"
-                     "Write it to a USB stick, or start a virtual machine from it.",
+                     "The ISO image was saved as \"%s\" and checked.\n\n"
+                     "Burn it to a DVD, write it to a USB stick, or start a virtual machine "
+                     "from it. It starts PCs with BIOS and with UEFI.",
                      d ? d->path : "");
         break;
     default:

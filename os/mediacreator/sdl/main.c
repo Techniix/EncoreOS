@@ -12,9 +12,12 @@
  *                                    draw one pane to a file, no window
  *                                    (PANE 0..5; for docs and CI)
  *
- * Prototype limits (docs/design/media-creator.md): the only destination
- * so far is a folder with the disc image and a manifest; USB sticks and
- * the EncoreOS base come next.
+ *   --base FILE (or ENCOREOS_BASE, or encoreos-base.img next to the
+ *   program): the EncoreOS base image (iso/build-proto.sh with
+ *   DISC_PARTITION_MB); downloading it comes later.
+ *
+ * Outputs: a USB stick (written, then verified by reading it back) or an
+ * ISO image file (same bytes, also verified).
  */
 #include <SDL.h>
 #include <dirent.h>
@@ -24,14 +27,13 @@
 #include <sys/stat.h>
 
 #include "../core/panes.h"
+#include "../core/stdio_io.h"
+#include "usb.h"
 #include "../platinum/platinum.h"
 
 #ifdef _WIN32
-#include <direct.h>
-#define mkdir_p(p) _mkdir(p)
 #define PATH_SEP '\\'
 #else
-#define mkdir_p(p) mkdir(p, 0755)
 #define PATH_SEP '/'
 #endif
 
@@ -91,12 +93,26 @@ static void list_destinations(void)
 #ifdef _WIN32
     if (!home) home = getenv("USERPROFILE");
 #endif
-    st.dest_count = 1;
-    mc_dest *d = &st.dests[0];
-    snprintf(d->name, sizeof d->name, "Folder \"EncoreOS Install Media\" in your home folder");
-    snprintf(d->path, sizeof d->path, "%s%cEncoreOS Install Media", home ? home : ".", PATH_SEP);
+    st.dest_count = mc_usb_list(st.dests, MC_MAX_DESTS - 1);
+    mc_dest *d = &st.dests[st.dest_count++];
+    snprintf(d->name, sizeof d->name, "ISO image file \"EncoreOS Install.iso\" in your home folder");
+    snprintf(d->path, sizeof d->path, "%s%cEncoreOS Install.iso", home ? home : ".", PATH_SEP);
     d->is_device = 0;
-    /* USB sticks: next step (udisks2, DiskArbitration, Windows drives) */
+    if (st.dest_sel >= st.dest_count) st.dest_sel = 0;
+}
+
+static char base_path[1024];
+
+static void find_base(const char *arg)
+{
+    const char *env = getenv("ENCOREOS_BASE");
+    if (arg) snprintf(base_path, sizeof base_path, "%s", arg);
+    else if (env) snprintf(base_path, sizeof base_path, "%s", env);
+    else {
+        char *dir = SDL_GetBasePath();
+        snprintf(base_path, sizeof base_path, "%sencoreos-base.img", dir ? dir : "");
+        SDL_free(dir);
+    }
 }
 
 /* ---- the "Choose a File" dialog (Navigation Services style) ---- */
@@ -167,63 +183,68 @@ static void chooser_open_selected(void)
     }
 }
 
-/* ---- creating (prototype: copy the disc and write a manifest) ---- */
+/* ---- creating: assemble, write and verify (core/media.c) ---- */
 
-static FILE *copy_in, *copy_out;
-static long long copy_done, copy_size;
+static FILE *f_base, *f_disc, *f_dest;
+static mc_job job;
+
+static void close_all(void)
+{
+    if (f_base) fclose(f_base);
+    if (f_disc) fclose(f_disc);
+    if (f_dest) fclose(f_dest);
+    f_base = f_disc = f_dest = NULL;
+}
 
 static void fail(const char *why)
 {
     st.failed = 1;
     snprintf(st.error, sizeof st.error, "%s", why);
-    if (copy_in) fclose(copy_in);
-    if (copy_out) fclose(copy_out);
-    copy_in = copy_out = NULL;
+    close_all();
     st.pane = MC_DONE;
 }
 
 static void start_create(void)
 {
     const mc_dest *d = &st.dests[st.dest_sel];
-    char path[1024];
-    mkdir_p(d->path);
-    snprintf(path, sizeof path, "%s%cmanifest.txt", d->path, PATH_SEP);
-    FILE *m = fopen(path, "w");
-    if (!m) { fail("The destination folder could not be written."); return; }
-    fprintf(m, "encoreos-install-media 0\nvolume %s\nversion %s\ndisc mac-os-disc.img\n",
-            st.disc.volume, st.disc.version);
-    fclose(m);
-    copy_in = fopen(st.disc_path, "rb");
-    snprintf(path, sizeof path, "%s%cmac-os-disc.img", d->path, PATH_SEP);
-    copy_out = fopen(path, "wb");
-    if (!copy_in || !copy_out) { fail("The disc image could not be copied."); return; }
-    fseek(copy_in, 0, SEEK_END);
-    copy_size = ftell(copy_in);
-    fseek(copy_in, 0, SEEK_SET);
-    copy_done = 0;
+    f_base = fopen(base_path, "rb");
+    if (!f_base) { fail("The EncoreOS base image (encoreos-base.img) was not found next to the Media Creator."); return; }
+    f_disc = fopen(st.disc_path, "rb");
+    if (!f_disc) { fail("The Mac OS disc image could not be opened."); return; }
+    f_dest = d->is_device ? mc_usb_open(d) : fopen(d->path, "w+b");
+    if (!f_dest) {
+        fail(d->is_device ? "The USB stick could not be opened for writing. The Media Creator needs permission to write to it."
+                          : "The ISO image file could not be created.");
+        return;
+    }
+    if (mc_job_start(&job, &mc_stdio_io, f_base, mc_stdio_size(f_base), f_disc,
+                     mc_stdio_size(f_disc), f_dest, 1)) {
+        fail(job.error);
+        return;
+    }
     st.progress = 0;
-    snprintf(st.status, sizeof st.status, "Copying \"%s\"...", st.disc.volume);
 }
 
 static void step_create(void)
 {
-    static char buf[4 << 20];
-    if (!copy_in) return;
-    size_t n = fread(buf, 1, sizeof buf, copy_in);
-    if (n && fwrite(buf, 1, n, copy_out) != n) { fail("The destination is full."); return; }
-    copy_done += n;
-    st.progress = copy_size ? (int)(copy_done * 1000 / copy_size) : 1000;
-    if (n < sizeof buf) {
-        fclose(copy_in); copy_in = NULL;
-        if (fclose(copy_out)) { copy_out = NULL; fail("The destination could not be written."); return; }
-        copy_out = NULL;
+    static uint8_t buf[8 << 20];
+    if (!f_dest) return;
+    Uint32 until = SDL_GetTicks() + 40;   /* keep the window responsive */
+    while (job.phase < MC_JOB_DONE && SDL_GetTicks() < until) mc_job_step(&job, buf, sizeof buf);
+    st.progress = mc_job_permille(&job);
+    snprintf(st.status, sizeof st.status,
+             job.phase == MC_JOB_VERIFYING ? "Verifying..." : "Writing EncoreOS and \"%s\"...",
+             st.disc.volume);
+    if (job.phase == MC_JOB_FAILED) { fail(job.error); return; }
+    if (job.phase == MC_JOB_DONE) {
+        close_all();
         st.pane = MC_DONE;
     }
 }
 
 static void stop_create(void)
 {
-    if (copy_in) fail("Creating the install media was stopped.");
+    if (f_dest) fail("Creating the install media was stopped. The disk or file is incomplete.");
 }
 
 /* ---- drawing ---- */
@@ -312,9 +333,10 @@ static void draw(void)
         pt_rect in = pt_list_frame(&canvas, rect_list);
         for (int i = 0; i < st.dest_count; i++)
             pt_list_row(&canvas, in, i, 22, st.dests[i].name,
-                        st.dests[i].is_device ? PT_ICON_DRIVE : PT_ICON_FOLDER, i == st.dest_sel);
-        pt_text(&canvas, in.x + 8, in.y + 22 * st.dest_count + 4,
-                "USB sticks will be listed here in a later version.", pt_regular, PT_DIM);
+                        st.dests[i].is_device ? PT_ICON_DRIVE : PT_ICON_DISC, i == st.dest_sel);
+        if (st.dest_count == 1)
+            pt_text(&canvas, in.x + 8, in.y + 26, "No USB stick found. Plug one in to see it here.",
+                    pt_regular, PT_DIM);
     } else if (st.pane == MC_CREATING || (st.pane == MC_DONE && !st.failed)) {
         pt_progress(&canvas, (pt_rect){ x, y, w, 14 }, st.pane == MC_DONE ? 1000 : st.progress);
         if (st.pane == MC_CREATING)
@@ -350,7 +372,9 @@ static void do_continue(void)
         break;
     case MC_CREATING: stop_create(); break;
     case MC_DONE: quit = 1; break;
-    default: mc_next(&st);
+    default:
+        mc_next(&st);
+        if (st.pane == MC_DEST) list_destinations();
     }
 }
 
@@ -428,10 +452,16 @@ static int shot(const char *out, int pane, const char *disc, const char *extra)
         snprintf(st.dests[0].name, sizeof st.dests[0].name, "SanDisk Ultra (32 GB)");
         alert = 1;
     }
+    if (extra && !strcmp(extra, "--usb")) {   /* a sample stick, for the docs */
+        memmove(&st.dests[1], &st.dests[0], sizeof st.dests[0]);
+        snprintf(st.dests[0].name, sizeof st.dests[0].name, "SanDisk Ultra (32 GB)");
+        st.dests[0].is_device = 1;
+        st.dest_count = 2;
+    }
     if (extra && !strcmp(extra, "--choose")) open_chooser();
     if (pane == MC_CREATING) {
         st.progress = 420;
-        snprintf(st.status, sizeof st.status, "Copying \"%s\"...", st.disc.volume);
+        snprintf(st.status, sizeof st.status, "Writing EncoreOS and \"%s\"...", st.disc.volume);
     }
     draw();
     SDL_Surface *s = SDL_CreateRGBSurfaceFrom(pixels, WIN_W, WIN_H, 32, WIN_W * 4,
@@ -443,6 +473,9 @@ static int shot(const char *out, int pane, const char *disc, const char *extra)
 
 int main(int argc, char **argv)
 {
+    const char *base_arg = NULL;
+    if (argc >= 3 && !strcmp(argv[1], "--base")) { base_arg = argv[2]; argv += 2; argc -= 2; }
+    find_base(base_arg);
     list_destinations();
     if (argc >= 4 && !strcmp(argv[1], "--shot"))
         return shot(argv[2], atoi(argv[3]), argc > 4 ? argv[4] : NULL, argc > 5 ? argv[5] : NULL);

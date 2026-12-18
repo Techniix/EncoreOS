@@ -26,6 +26,13 @@ jobs:
           cmake --build build/mc
           mkdir -p shots
           for p in 0 1 2 3 4 5; do build/mc/encoreos-media-creator --shot shots/linux-pane$p.bmp $p; done
+          build/mc/encoreos-media-creator --shot shots/linux-dest-usb.bmp 2 "" --usb
+          # write + verify through the core: a fake base (MBR entry 4 at 1 MiB) and disc
+          python3 -c "import struct;b=bytearray(4<<20);b[446+48+4]=0x83;struct.pack_into(\"<II\",b,446+48+8,2048,4096);b[510:512]=b\"\\x55\\xaa\";open(\"base.img\",\"wb\").write(b)"
+          head -c 1000000 /dev/urandom > disc.img
+          build/mc/mkmedia base.img disc.img out.img
+          cmp -i 0:1048576 -n 1000000 disc.img out.img
+          ! build/mc/mkmedia base.img disc.img bad.img --corrupt
           build/mc/encoreos-media-creator --shot shots/linux-alert.bmp 3 "" --alert
           build/mc/encoreos-media-creator --shot shots/linux-choose.bmp 1 "" --choose
           # the disc check refuses what is not a Mac OS disc
