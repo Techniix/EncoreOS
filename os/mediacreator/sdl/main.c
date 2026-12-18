@@ -186,6 +186,7 @@ static void chooser_open_selected(void)
 /* ---- creating: assemble, write and verify (core/media.c) ---- */
 
 static FILE *f_base, *f_disc, *f_dest;
+static void *usb;                 /* the open stick, when writing one */
 static mc_job job;
 
 static void close_all(void)
@@ -193,7 +194,9 @@ static void close_all(void)
     if (f_base) fclose(f_base);
     if (f_disc) fclose(f_disc);
     if (f_dest) fclose(f_dest);
+    if (usb) mc_usb_close(usb);
     f_base = f_disc = f_dest = NULL;
+    usb = NULL;
 }
 
 static void fail(const char *why)
@@ -211,24 +214,31 @@ static void start_create(void)
     if (!f_base) { fail("The EncoreOS base image (encoreos-base.img) was not found next to the Media Creator."); return; }
     f_disc = fopen(st.disc_path, "rb");
     if (!f_disc) { fail("The Mac OS disc image could not be opened."); return; }
-    f_dest = d->is_device ? mc_usb_open(d) : fopen(d->path, "w+b");
-    if (!f_dest) {
-        fail(d->is_device ? "The USB stick could not be opened for writing. The Media Creator needs permission to write to it."
-                          : "The ISO image file could not be created.");
-        return;
+    const mc_io *dest_io = &mc_stdio_io;
+    void *dest = NULL;
+    if (d->is_device) {
+        char err[200];
+        if (mc_usb_open(d, &dest_io, &usb, err, sizeof err)) { fail(err); return; }
+        dest = usb;
+    } else {
+        f_dest = fopen(d->path, "w+b");
+        if (!f_dest) { fail("The ISO image file could not be created."); return; }
+        dest = f_dest;
     }
     if (mc_job_start(&job, &mc_stdio_io, f_base, mc_stdio_size(f_base), f_disc,
-                     mc_stdio_size(f_disc), f_dest, 1)) {
+                     mc_stdio_size(f_disc), dest, 1)) {
         fail(job.error);
         return;
     }
+    job.dest_io = dest_io;
     st.progress = 0;
 }
 
 static void step_create(void)
 {
-    static uint8_t buf[8 << 20];
-    if (!f_dest) return;
+    /* sector-aligned: sticks are written unbuffered */
+    static uint8_t buf[8 << 20] __attribute__((aligned(4096)));
+    if (!f_dest && !usb) return;
     Uint32 until = SDL_GetTicks() + 40;   /* keep the window responsive */
     while (job.phase < MC_JOB_DONE && SDL_GetTicks() < until) mc_job_step(&job, buf, sizeof buf);
     st.progress = mc_job_permille(&job);
@@ -244,7 +254,7 @@ static void step_create(void)
 
 static void stop_create(void)
 {
-    if (f_dest) fail("Creating the install media was stopped. The disk or file is incomplete.");
+    if (f_dest || usb) fail("Creating the install media was stopped. The disk or file is incomplete.");
 }
 
 /* ---- drawing ---- */

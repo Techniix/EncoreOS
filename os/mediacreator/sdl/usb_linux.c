@@ -11,6 +11,7 @@
  */
 #define _GNU_SOURCE
 #include "usb.h"
+#include "../core/stdio_io.h"
 
 #include <dirent.h>
 #include <stdlib.h>
@@ -82,7 +83,7 @@ int mc_usb_list(mc_dest *out, int max)
     return n;
 }
 
-FILE *mc_usb_open(const mc_dest *d)
+int mc_usb_open(const mc_dest *d, const mc_io **io, void **h, char *err, int errlen)
 {
     /* unmount the stick's volumes through udisks (polkit allows this for
        removable disks without a password on desktop systems) */
@@ -99,5 +100,17 @@ FILE *mc_usb_open(const mc_dest *d)
         }
         fclose(m);
     }
-    return fopen(d->path, "r+b");
+    FILE *f = fopen(d->path, "r+b");
+    if (!f) {
+        snprintf(err, errlen, "The USB stick could not be opened for writing. The Media Creator needs permission to write to it.");
+        return -1;
+    }
+    *io = &mc_stdio_io;
+    *h = f;
+    return 0;
+}
+
+void mc_usb_close(void *h)
+{
+    if (h) fclose(h);
 }

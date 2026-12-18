@@ -4,7 +4,7 @@
 #     cmake -S os/mediacreator -B build/mc && cmake --build build/mc
 #   Mac OS 9: the Retro68 front end (os/mediacreator/macos9), later
 cmake_minimum_required(VERSION 3.16)
-project(EncoreOSMediaCreator C)
+project(EncoreOSMediaCreator C CXX)
 set(CMAKE_C_STANDARD 99)
 
 set(FW ${CMAKE_CURRENT_SOURCE_DIR}/../../guest/firmware)
@@ -12,8 +12,16 @@ add_library(mccore STATIC core/disc.c core/panes.c core/media.c core/sha256.c co
 target_include_directories(mccore PUBLIC core)
 
 find_package(SDL2 REQUIRED)
+# USB sticks: our sysfs code on Linux; Raspberry Pi Imager's drive
+# enumeration (vendor/drivelist, Apache-2.0) on Windows and macOS
+set(CMAKE_CXX_STANDARD 17)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(USB_SRC sdl/usb_linux.c)
+elseif(WIN32)
+    set(USB_SRC sdl/usb_drivelist.cpp vendor/drivelist/drivelist_windows.cpp sdl/mediacreator.rc)
+elseif(APPLE)
+    enable_language(OBJCXX)
+    set(USB_SRC sdl/usb_drivelist.cpp vendor/drivelist/drivelist_darwin.mm)
 else()
     set(USB_SRC sdl/usb_none.c)
 endif()
@@ -21,6 +29,12 @@ add_executable(encoreos-media-creator WIN32
     sdl/main.c ${USB_SRC} platinum/platinum.c ${FW}/font_sys.c)
 target_include_directories(encoreos-media-creator PRIVATE platinum)
 target_link_libraries(encoreos-media-creator PRIVATE mccore SDL2::SDL2main SDL2::SDL2)
+if(WIN32)
+    target_link_libraries(encoreos-media-creator PRIVATE setupapi cfgmgr32 ole32 shell32 uuid)
+elseif(APPLE)
+    target_link_libraries(encoreos-media-creator PRIVATE "-framework Foundation" "-framework Cocoa"
+        "-framework DiskArbitration" "-framework IOKit" "-framework Security")
+endif()
 if(NOT WIN32)
     target_compile_definitions(encoreos-media-creator PRIVATE _DEFAULT_SOURCE _FILE_OFFSET_BITS=64)
     target_compile_definitions(mccore PRIVATE _FILE_OFFSET_BITS=64)

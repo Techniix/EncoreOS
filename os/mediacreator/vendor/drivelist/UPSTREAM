@@ -1,0 +1,5 @@
+Raspberry Pi Imager drive enumeration (src/drivelist/), Apache-2.0
+Upstream: https://github.com/raspberrypi/rpi-imager
+Commit: 5970238 (2026-12-11)
+Files: drivelist.h, drivelist_windows.cpp, drivelist_darwin.mm (unchanged)
+Used by: ../../sdl/usb_drivelist.cpp (Windows and Mac OS X USB stick listing)

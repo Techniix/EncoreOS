@@ -436,7 +436,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] HFS+ discs in the disc check
   - [x] Media layout: one hybrid image for CD/DVD and USB, BIOS and UEFI: the CI-built base (`DISC_PARTITION_MB=1024 iso/build-proto.sh`) has an appended partition (MBR 4 / GPT, type 0x83) that receives the user's disc image unchanged; the initramfs finds it (`iso/macdisc`) on CD and USB under BIOS and UEFI (2026-12-18). Replaces the FatFs data-partition plan: nothing is rebuilt or patched on the user's computer
   - [x] Media Creator outputs: "Bootable USB stick" and "ISO image file" from the base plus the disc, written then verified by read-back SHA-256 (`core/media.c`, `core/sha256.c`); ISO output checked end to end on Linux (byte-identical to the dd reference, hash = sha256sum, corruption caught); Linux sticks listed from sysfs (2026-12-18)
-  - [ ] USB sticks on Windows and Mac OS X: vendor Raspberry Pi Imager's drivelist (Apache-2.0) behind `sdl/usb.h`; lock/dismount (Windows), unmount + authopen (Mac OS X)
+  - [x] USB sticks on Windows and Mac OS X: Raspberry Pi Imager's drivelist (Apache-2.0, vendored unchanged) behind `sdl/usb.h`; Windows locks/dismounts volumes and writes the physical drive unbuffered (administrator manifest); Mac OS X unmounts and opens the raw disk through authopen; the job's destination has its own mc_io. Built (mingw locally, macOS in CI) (2026-12-18)
+  - [ ] Try USB writing on real sticks on Windows, Mac OS X and Linux; macOS 26: privileged helper instead of authopen (as Raspberry Pi Imager does)
   - [ ] Linux: open the stick through udisks2 OpenDevice (polkit) instead of needing device permission; test on real sticks
   - [ ] Base image download (release asset) with checksum; until then `--base`
   - [x] Mac OS 9 front end (`os/mediacreator/macos9`, Retro68, Toolbox + Appearance, same core): disc chosen with the Open dialog and checked on 9.2.2, ISO saved with the Save dialog, written and verified, byte-identical to the Linux reference; built in CI (2026-12-18)
@@ -623,6 +624,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | fsck.hfsplus (hfsprogs) | Independent validation of test HFS+ images | Complete for our use | none |
 | SheepShaver (kanjitalk755) | Design reference | Not used yet | Mine ROM patches, NQD acceleration and host driver designs in M3/M5 |
 | GRUB 2 (GPL-3.0+, Ubuntu packages) | PC boot loader: one image for BIOS and UEFI, CD and USB (`iso/`) | Used through `grub-mkrescue`; menu hidden; theme, keystatus | Chosen over Limine (2026-12-18); Secure Boot through signed shim |
+| Raspberry Pi Imager drivelist (Apache-2.0, 5970238) | Media Creator: USB stick listing on Windows and Mac OS X | Windows and macOS enumeration, display sanitising | Linux path (Qt/lsblk) not used: own sysfs code; Media Creator binaries become GPL-3.0+ |
 | SDL2 2.32.10 (zlib) | Media Creator window, input and drag and drop on Windows, Mac OS X, Linux | Video, events, hit testing, file drop | Latest 2.x; SDL3 when its Mac OS X range suits |
 | Limine 11.4.1 (BSD-2-Clause) | Compared as the boot loader (`iso/limine/`) | Linux protocol, hybrid ISO, bios-install | Not used; kept as a re-runnable comparison |
 | OpenBIOS (GPL-2.0) | Firmware of the oracle and of `paravirt` boots without a ROM file; reference for the EncoreOS firmware (device tree layout, VGA/VBE set-up, the compatibility `copyright` property) | Replaced by the EncoreOS firmware for ROM-file boots (2026-12-18); read, not linked | Move 9P boot over, then keep OpenBIOS only for the oracle's mac99 reference |

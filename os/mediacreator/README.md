@@ -59,8 +59,20 @@ back and compares, as Raspberry Pi Imager and balenaEtcher do.
   their volumes unmounted through udisks; writing them needs permission
   to the device until udisks2's OpenDevice is used. Not yet tried on a
   real stick.
-- Windows and Mac OS X: build in CI and run; ISO output only until the
-  drive listing (Raspberry Pi Imager's drivelist) is wired in.
+- Windows and Mac OS X: USB sticks are listed with Raspberry Pi Imager's
+  drive enumeration (`vendor/drivelist`, Apache-2.0, commit 5970238,
+  unchanged): only USB, SD/MMC or removable disks that are not system,
+  virtual or read-only. Windows locks and dismounts the stick's volumes
+  and writes `\\.\PhysicalDriveN` unbuffered (the program asks for
+  administrator rights in its manifest); Mac OS X runs `diskutil
+  unmountDisk` and opens `/dev/rdiskN` through `authopen`, which asks for
+  an administrator password. Built in CI; **not yet tried on real
+  sticks**. On macOS 26 Raspberry Pi Imager uses a privileged helper
+  because writes through authopen's descriptor are restricted there; the
+  same is needed here.
+- Licence: with the Apache-2.0 drive enumeration linked in, the Windows
+  and Mac OS X builds are distributed under GPL-3.0-or-later (EncoreOS's
+  own code is GPL-2.0-or-later, which allows it).
 - Mac OS 9 (2026-12-18, Mac OS 9.2.2 on paravirt): the eMac 9.2.2 disc
   image was chosen with the Open dialog and checked ("eMac Install CD
   (Mac OS 9.2.2)"), the ISO saved with the Save dialog, written and

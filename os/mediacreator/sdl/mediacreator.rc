@@ -1,0 +1,3 @@
+// EncoreOS Media Creator: Windows manifest (writing whole disks needs
+// administrator rights, as for Rufus and balenaEtcher)
+1 24 "mediacreator.manifest"

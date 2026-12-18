@@ -26,7 +26,7 @@ int mc_job_start(mc_job *job, const mc_io *io, void *base, uint64_t base_size, v
                  uint64_t disc_size, void *dest, int verify)
 {
     memset(job, 0, sizeof *job);
-    job->io = io; job->base = base; job->disc = disc; job->dest = dest;
+    job->io = io; job->dest_io = io; job->base = base; job->disc = disc; job->dest = dest;
     job->disc_size = disc_size; job->verify = verify;
     if (mc_media_layout(io, base, base_size, &job->layout)) {
         snprintf(job->error, sizeof job->error, "The EncoreOS base image is damaged or not an EncoreOS base.");
@@ -78,7 +78,7 @@ mc_job_phase mc_job_step(mc_job *j, uint8_t *buf, uint32_t n)
     case MC_JOB_WRITING: {
         uint32_t take = total - j->pos < n ? (uint32_t)(total - j->pos) : n;
         if (image_read(j, j->pos, buf, take)) return fail(j, "The Mac OS disc or the EncoreOS base could not be read.");
-        if (j->io->write(j->dest, j->pos, buf, take)) return fail(j, "Writing failed. The disk may be full, locked or removed.");
+        if (j->dest_io->write(j->dest, j->pos, buf, take)) return fail(j, "Writing failed. The disk may be full, locked or removed.");
         mc_sha256_update(&j->written, buf, take);
         j->pos += take;
         if (j->pos >= total) {
@@ -88,12 +88,12 @@ mc_job_phase mc_job_step(mc_job *j, uint8_t *buf, uint32_t n)
         return j->phase;
     }
     case MC_JOB_FLUSHING:
-        if (j->io->flush && j->io->flush(j->dest)) return fail(j, "Writing failed while finishing. The disk may have been removed.");
+        if (j->dest_io->flush && j->dest_io->flush(j->dest)) return fail(j, "Writing failed while finishing. The disk may have been removed.");
         j->pos = 0;
         return j->phase = j->verify ? MC_JOB_VERIFYING : MC_JOB_DONE;
     case MC_JOB_VERIFYING: {
         uint32_t take = total - j->pos < n ? (uint32_t)(total - j->pos) : n;
-        if (j->io->read(j->dest, j->pos, buf, take)) return fail(j, "The written disk could not be read back.");
+        if (j->dest_io->read(j->dest, j->pos, buf, take)) return fail(j, "The written disk could not be read back.");
         mc_sha256_update(&j->readback, buf, take);
         j->pos += take;
         if (j->pos >= total) {

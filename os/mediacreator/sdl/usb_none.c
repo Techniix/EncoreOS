@@ -1,7 +1,14 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-/* Until the Windows and Mac OS X drive listing lands (Raspberry Pi
- * Imager's drivelist, Apache-2.0): no sticks, ISO output only. */
+/* Systems without a USB stick backend: ISO output only. */
+#include <stdio.h>
+
 #include "usb.h"
 
 int mc_usb_list(mc_dest *out, int max) { (void)out; (void)max; return 0; }
-FILE *mc_usb_open(const mc_dest *d) { (void)d; return NULL; }
+int mc_usb_open(const mc_dest *d, const mc_io **io, void **h, char *err, int errlen)
+{
+    (void)d; (void)io; (void)h;
+    snprintf(err, errlen, "Writing USB sticks is not available on this system.");
+    return -1;
+}
+void mc_usb_close(void *h) { (void)h; }
