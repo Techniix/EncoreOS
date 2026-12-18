@@ -31,20 +31,33 @@ cd "$src"
 
 CDEFS="-DTYPE_BOOL -Dbool=_Bool -Dtrue=1 -Dfalse=0 -Wno-scalar-storage-order -Wall"
 INC="-I$here/include -include $here/compat.h"
-SUPPORT="keyboard.c transport-ndrv.c virtqueue.c allocator-ndrv.c runtime-ndrv.c log-ndrv.c log.c printf.c panic.c interruptmask.c scrollwheel.c cleanup.c"
+DEVICES=${DEVICES:-input}
+ALLSUPPORT=$(ls *.c | grep -v -e '^device-' -e '^standalone-' -e '^ndrvloader.c$' -e '-classic.c$' | tr '\n' ' ')
+# The input driver builds from a known subset; others need all support files.
+INPUTSUPPORT="keyboard.c transport-ndrv.c virtqueue.c allocator-ndrv.c runtime-ndrv.c log-ndrv.c log.c printf.c panic.c interruptmask.c scrollwheel.c cleanup.c"
 
-powerpc-apple-macos-gcc -o "$out/ndrv-input.so" $CDEFS $INC \
-    -Os -ffunction-sections -fdata-sections \
-    -T ndrv.lds -Wl,-bE:ndrv.exp -Wl,--gc-sections -Wl,--gc-keep-exported \
-    device-input.c $SUPPORT \
-    -lDriverServicesLib -lNameRegistryLib -lPCILib -lVideoServicesLib \
-    -lDriverLoaderLib -lInterfaceLib -lControlsLib
-MakePEF -o "$out/ndrv-input" "$out/ndrv-input.so"
+: > "$out/allndrv"
+status=0
+for dev in $DEVICES; do
+    if [ "$dev" = input ]; then SUPPORT=$INPUTSUPPORT; else SUPPORT=$ALLSUPPORT; fi
+    if powerpc-apple-macos-gcc -o "$out/ndrv-$dev.so" $CDEFS $INC \
+        -Os -ffunction-sections -fdata-sections \
+        -T ndrv.lds -Wl,-bE:ndrv.exp -Wl,--gc-sections -Wl,--gc-keep-exported \
+        device-$dev.c $SUPPORT \
+        -lDriverServicesLib -lNameRegistryLib -lPCILib -lVideoServicesLib \
+        -lDriverLoaderLib -lInterfaceLib -lControlsLib \
+       && MakePEF -o "$out/ndrv-$dev" "$out/ndrv-$dev.so"; then
+        cat "$out/ndrv-$dev" >> "$out/allndrv"
+    else
+        echo "build of the $dev driver failed"; status=1
+    fi
+done
 
 # The loader embeds build/ndrv/allndrv (ndrvloader.s .incbin)
 mkdir -p build/ndrv
-cp "$out/ndrv-input" build/ndrv/allndrv
+cp "$out/allndrv" build/ndrv/allndrv
 powerpc-apple-macos-gcc $CDEFS -Os -e entrytvec \
     -Wl,--section-start=.data=0x100000 -Wl,--section-start=.text=0x200000 \
     -o "$out/ndrvloader" ndrvloader.s ndrvloader.c
 ls -l "$out"
+exit $status
