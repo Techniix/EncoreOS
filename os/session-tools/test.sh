@@ -9,7 +9,10 @@
 # - Apple's own checker (fsck_hfs from hfsprogs, when installed) finds
 #   every volume mkhfs makes clean: Disk First Aid would otherwise report
 #   damage Mac OS cannot repair;
-# - qmpwatch builds; macdisc builds and finds no Mac OS on a blank volume.
+# - qmpwatch builds; macdisc finds no Mac OS on a blank volume, and on a
+#   stand-in installed system (HFS and HFS Plus) passes the installed
+#   check, copies the ROM and builds the HFS wrapper System fork;
+# - mkhfs -p writes the HFS wrapper (TN1150), -w and -r work.
 #   os/session-tools/test.sh
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -203,6 +206,78 @@ sys.exit(0 if ok else 1)
 PY
     then echo "ok   mkhfs -p: forks and type/creator read back (EncoreOS HFS Plus reader)"
     else echo "FAIL mkhfs -p read back"; fail=1; fi
+    # the disc check on HFS Plus and HFS (macdisc, os/mediacreator/core/
+    # disc.c), with a stand-in installed system of our own: a System file
+    # whose resource fork has 'vers' 1 = 9.2.2 and a made-up 'boot' 22460,
+    # and a "Mac OS ROM" starting with <CHRP-BOOT>, in a blessed folder
+    python3 - "$t" <<'PY'
+import struct, sys
+t = sys.argv[1]
+def fork(res):
+    data = b''; refs = []
+    for typ, rid, body in res:
+        refs.append((typ, rid, len(data))); data += struct.pack('>I', len(body)) + body
+    tl = struct.pack('>h', len(res) - 1); rl = b''
+    for k, (typ, rid, off) in enumerate(refs):
+        tl += typ + struct.pack('>hH', 0, 2 + 8 * len(res) + 12 * k)
+        rl += struct.pack('>hhI4x', rid, -1, off)
+    mlen = 28 + len(tl) + len(rl)
+    h = struct.pack('>IIII', 256, 256 + len(data), len(data), mlen)
+    return h + bytes(240) + data + h + bytes(8) + struct.pack('>HH', 28, mlen) + tl + rl
+def macbinary(path, name, tc, data, rsrc):
+    h = bytearray(128); h[1] = len(name); h[2:2 + len(name)] = name; h[65:73] = tc
+    struct.pack_into('>II', h, 83, len(data), len(rsrc))
+    pad = lambda b: b + bytes(-len(b) % 128)
+    open(path, 'wb').write(bytes(h) + pad(data) + pad(rsrc))
+boot = bytes(range(256)) * 24
+vers = bytes([9, 0x22, 0x80, 0, 0, 0, 5]) + b'9.2.2' + bytes([5]) + b'9.2.2'
+macbinary(t + '/sys.mb', b'System', b'zsysMACS', b'', fork([(b'vers', 1, vers), (b'boot', 22460, boot), (b'KCHR', 0, b'keys')]))
+macbinary(t + '/rom.mb', b'Mac OS ROM', b'tbxichrp', b'<CHRP-BOOT>\n' + bytes(5000), b'')
+open(t + '/boot.bin', 'wb').write(boot)
+PY
+    bless() {  # bless folder 16 (System Folder, the first item mkhfs adds)
+        python3 - "$1" <<'PY'
+import struct, sys
+f = open(sys.argv[1], 'r+b'); f.seek(1024); m = f.read(512)
+if struct.unpack('>H', m[124:126])[0] == 0x482B:      # into the wrapped HFS Plus volume
+    bs = struct.unpack('>I', m[20:24])[0]
+    off = struct.unpack('>H', m[28:30])[0] * 512 + struct.unpack('>H', m[126:128])[0] * bs + 1024 + 80
+else:
+    off = 1024 + 92
+f.seek(off); f.write(struct.pack('>I', 16))
+PY
+    }
+    for fmt in -p ""; do
+        rm -f "$t/i.img"
+        "$t/mkhfs" $fmt -a "System Folder:System=$t/sys.mb" -a "System Folder:Mac OS ROM=$t/rom.mb" "$t/i.img" 64
+        bless "$t/i.img"
+        what=${fmt:+HFS Plus}; what=${what:-HFS}
+        if "$t/macdisc" --installed "$t/i.img" | grep -q "^Macintosh HD	9.2.2$" \
+           && "$t/macdisc" --rom "$t/i.img" 0 "$t/rom.out" && [ "$(head -c 11 "$t/rom.out")" = "<CHRP-BOOT>" ] \
+           && [ "$(stat -c %s "$t/rom.out")" = 5012 ]; then
+            echo "ok   macdisc: installed check and ROM copy on $what"
+        else echo "FAIL macdisc on $what"; fail=1; fi
+        if "$t/macdisc" --wrapper-system "$t/i.img" 0 "$t/ws.rsrc" && python3 - "$t/ws.rsrc" "$t/boot.bin" <<'PY'
+import struct, sys
+d = open(sys.argv[1], 'rb').read(); boot = open(sys.argv[2], 'rb').read()
+doff, moff, dlen, mlen = struct.unpack('>IIII', d[:16]); m = d[moff:moff + mlen]
+tl = struct.unpack('>H', m[24:26])[0]; n = struct.unpack('>h', m[tl:tl + 2])[0] + 1; got = {}
+for i in range(n):
+    typ, c, ro = struct.unpack('>4shH', m[tl + 2 + 8 * i:tl + 10 + 8 * i])
+    rid, _, a = struct.unpack('>hhI', m[tl + ro:tl + ro + 8]); o = doff + (a & 0xffffff)
+    got[(typ, rid)] = d[o + 4:o + 4 + struct.unpack('>I', d[o:o + 4])[0]]
+sys.exit(0 if got.get((b'boot', 2)) == boot and got.get((b'KCHR', 0)) == b'keys'
+         and b'EncoreOS' in got.get((b'vers', 1), b'') and len(got) == 3 else 1)
+PY
+        then echo "ok   macdisc --wrapper-system on $what: 'boot' 22460 as 'boot' 2, KCHR, our 'vers'"
+        else echo "FAIL macdisc --wrapper-system on $what"; fail=1; fi
+    done
+    rm -f "$t/i.img"
+    "$t/mkhfs" -p "$t/i.img" 64
+    if ! "$t/macdisc" --wrapper-system "$t/i.img" 0 "$t/ws.rsrc" 2>/dev/null && [ ! -e "$t/ws.rsrc" ] \
+       && ! "$t/macdisc" --installed "$t/i.img" >/dev/null; then
+        echo "ok   macdisc: a blank HFS Plus disk is not installed and has no startup code"
+    else echo "FAIL macdisc on a blank HFS Plus disk"; fail=1; fi
     # the 32-file volume (catalog leaves under an index node)
     if fsck.hfs -n "$t/c.img" 2>&1 | grep -q "appears to be OK"; then
         echo "ok   fsck_hfs: 32 files under an index node are clean"

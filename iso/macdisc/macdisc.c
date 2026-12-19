@@ -15,6 +15,12 @@
  *               copies the "Mac OS ROM" file of the disc at OFFSET in FILE
  *               (a device or image) to OUT (first start: macrt boots with
  *               the ROM from the user's own disc)
+ *   macdisc --wrapper-system FILE OFFSET OUT
+ *               writes to OUT the resource fork for the System file of the
+ *               HFS wrapper around the user's HFS Plus Mac disk, built from
+ *               the disc's own System file (mc_disc_read_wrapper_system:
+ *               Mac OS starts up from HFS Plus through that code, which is
+ *               Apple's and so comes from the user's disc; mkhfs -w)
  *   macdisc --installed FILE
  *               exit 0 if FILE holds a Mac OS that can start (blessed
  *               System Folder with System and Mac OS ROM, 9.0.4 or later):
@@ -71,14 +77,16 @@ static int wr(void *ctx, const void *buf, uint32_t len)
 
 int main(int argc, char **argv)
 {
-    if (argc == 5 && !strcmp(argv[1], "--rom")) {
+    if (argc == 5 && (!strcmp(argv[1], "--rom") || !strcmp(argv[1], "--wrapper-system"))) {
+        int rom = !strcmp(argv[1], "--rom");
         struct src s = { open(argv[2], O_RDONLY | O_CLOEXEC), strtoull(argv[3], NULL, 0) };
         if (s.fd < 0) { perror(argv[2]); return 1; }
         out_fd = open(argv[4], O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
         if (out_fd < 0) { perror(argv[4]); return 1; }
-        long n = mc_disc_read_rom(rd, &s, wr, NULL);
+        long n = rom ? mc_disc_read_rom(rd, &s, wr, NULL) : mc_disc_read_wrapper_system(rd, &s, wr, NULL);
         if (n < 0 || fsync(out_fd) || close(out_fd)) {
-            fprintf(stderr, "macdisc: could not copy the Mac OS ROM file\n");
+            fprintf(stderr, rom ? "macdisc: could not copy the Mac OS ROM file\n"
+                                : "macdisc: the disc's System file has no HFS wrapper startup code\n");
             unlink(argv[4]);
             return 1;
         }

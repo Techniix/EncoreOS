@@ -98,13 +98,43 @@ mac_screen() {
     echo "${w}x${h}"
 }
 
-# A blank 2 GB "Macintosh HD" with EncoreOS's own Mac programs already in
-# place (/usr/share/encoreos/mac, laid out as on the disk, MacBinary
-# files): Apple's installer installs into the existing System Folder and
-# keeps them, so EncoreOS Display, the EncoreOS control panel and the rest
-# are there from the first start (os/session-tools/mkhfs.c -a).
+# The size of a new Mac OS disk, in MB ($1: hfsplus or hfs): mac-disk-size
+# if set, otherwise the free space on the data partition less 4 GB kept for
+# EncoreOS (updates, logs, caches), at most 128 GB (the largest disks of
+# the Mac OS 9 era: ATA's 28-bit limit) and at least 2 GB; Mac OS Standard
+# (HFS) disks at most 2047 MB, what Apple's installer expects of a disk it
+# did not initialise. Empty when even 2 GB does not fit with 1 GB to spare.
+mac_disk_mb() {
+    free=$(df -Pm "$data" 2>/dev/null | awk 'NR == 2 { print $4 }')
+    case $free in ''|*[!0-9]*) free=0 ;; esac
+    want=$(setting mac-disk-size)
+    case $want in
+        ''|auto|*[!0-9]*) want=$((free - 4096)); [ "$want" -gt 131072 ] && want=131072 ;;
+    esac
+    [ "$want" -lt 2048 ] && want=2048
+    [ "$1" = hfs ] && [ "$want" -gt 2047 ] && want=2047
+    if [ $((want + 1024)) -gt "$free" ]; then
+        [ $((2048 + 1024)) -le "$free" ] && { [ "$1" = hfs ] && echo 2047 || echo 2048; return; }
+        return
+    fi
+    echo "$want"
+}
+
+# A blank "Macintosh HD" ($1) with EncoreOS's own Mac programs already in
+# place (/usr/share/encoreos/mac, laid out as on the disk, MacBinary files):
+# Apple's installer installs into the existing System Folder and keeps
+# them, so EncoreOS Display, the EncoreOS control panel and the rest are
+# there from the first start (os/session-tools/mkhfs.c -a).
+#
+# Mac OS Extended (HFS Plus) when $2 names a wrapper System resource fork
+# (macdisc --wrapper-system: the startup code that lets Mac OS 9 start up
+# from HFS Plus, from the user's own disc; mkhfs -p -w), sized by
+# mac_disk_mb; otherwise, or with mac-disk-format=hfs, Mac OS Standard,
+# 2 GB at most. Either way the space is reserved on the PC's disk (-r), so
+# Mac OS never counts on space that is not there.
 make_mac_disk() {
-    set -- "$1"
+    disk=$1 wrapsys=$2
+    set --
     mac=$share/mac
     if [ -d "$mac" ]; then
         list=$(cd "$mac" && find . -type f -name '*.bin' | sort)
@@ -116,8 +146,17 @@ make_mac_disk() {
         done
         IFS=$old_ifs
     fi
-    disk=$1; shift
-    mkhfs -l "Macintosh HD" "$@" "$disk" 2047
+    if [ -n "$wrapsys" ] && [ -s "$wrapsys" ] && [ "$(setting mac-disk-format)" != hfs ]; then
+        mb=$(mac_disk_mb hfsplus)
+        [ -n "$mb" ] || return 1
+        log "Mac disk: Mac OS Extended, $mb MB"
+        mkhfs -p -w "$wrapsys" -r -l "Macintosh HD" "$@" "$disk" "$mb"
+    else
+        mb=$(mac_disk_mb hfs)
+        [ -n "$mb" ] || return 1
+        log "Mac disk: Mac OS Standard, $mb MB"
+        mkhfs -r -l "Macintosh HD" "$@" "$disk" "$mb"
+    fi
 }
 
 # start macrt with the given drives; print how Mac OS left it
@@ -231,11 +270,18 @@ install_from_disc() {
             return
         fi
     fi
-    if [ ! -f "$newdisk" ] && ! make_mac_disk "$newdisk"; then
+    # the startup code for an HFS Plus Mac disk, from the disc's own System
+    # file; a disc without it gets a Mac OS Standard disk
+    wrapsys=/run/encoreos/wrapper-system.rsrc
+    if [ ! -f "$newdisk" ] && ! macdisc --wrapper-system "$dev" "$offset" "$wrapsys"; then
+        log "the disc has no HFS Plus startup code: Mac OS Standard disk"
+        wrapsys=
+    fi
+    if [ ! -f "$newdisk" ] && ! make_mac_disk "$newdisk" "$wrapsys"; then
         log "could not create the Mac OS disk"
         stop_splash
         alert -b "Restart" "There is not enough room to install Mac OS." \
-            "EncoreOS needs 2 GB for the Mac OS disk (Macintosh HD)."
+            "EncoreOS needs 3 GB of free space: 2 GB for the Mac OS disk (Macintosh HD) and 1 GB to spare."
         echo guest-reset-pc
         return
     fi
