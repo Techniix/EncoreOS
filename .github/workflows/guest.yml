@@ -52,6 +52,10 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           cmake --build build/wifistrip
           test -s build/wifistrip/WifiStrip.bin
+          cmake -S os/wifi/panel -B build/wifipanel \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake --build build/wifipanel
+          test -s build/wifipanel/WifiPanel.bin
       - name: Build EncoreBridgeLib (guest side of the Encore Bridge)
         run: |
           cmake -S guest/bridge -B build/bridge \

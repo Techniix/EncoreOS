@@ -8,6 +8,8 @@ side (NetworkManager), reached through encored's `wifi` Bridge service
 | Folder | What it is |
 |---|---|
 | `strip/` | **EncoreOS Wi-Fi**, a Control Strip module: the signal in the strip; a menu with Turn Wi-Fi Off/On, the networks in range (signal and padlock icons, the current one marked), Other Network... A new secured network asks for its password (bullets as typed); a wrong one comes back as a Mac OS notification. |
+| `panel/` | **Wi-Fi**, the control panel: status and address, Turn Wi-Fi Off/On, the networks in range with band and saved state, Join, Forget, Other Network..., Refresh |
+| `core/wifimac.c` | Toolbox code shared by both: the Bridge connection (with a rest after failures), the glyphs as icon suites, the join dialog |
 | `core/` | Portable C shared by the module and (next) the control panel: network lines from `wifi.scan`, UTF-8 to and from Mac OS Roman, EncoreOS's own 16x16 Wi-Fi glyphs as `ics#`/`ics8` data |
 | `tests/` | `wificore_test` (Linux, in CI) |
 | `tools/pef-set-main.py` | Points a PEF's main at its exported `ControlStripModule`, as the Control Strip requires |

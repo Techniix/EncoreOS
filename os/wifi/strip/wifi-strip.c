@@ -45,8 +45,7 @@
 #include <stdio.h>
 
 #include "strip_compat.h"
-#include "../core/wificore.h"
-#include "../../../guest/bridge/eb_methods.h"
+#include "../core/wifimac.h"
 
 #define kMenuID       245            /* temporary, for the length of one click */
 #define kPollTicks    120            /* status every 2 s ... */
@@ -55,16 +54,11 @@
 #define kCellW        30
 #define kBufSize      16384
 
-enum { kGlyphOff, kGlyphSearch, kGlyphBars1, kGlyphCount = kGlyphBars1 + 4 };
 
 typedef struct {
-    short bridgeRef;                 /* .EncoreBridge, 0 = not open */
-    Boolean bridgeTried;
+    wm_bridge bridge;
+    Boolean joinedHere;              /* the join in progress started from this menu */
     uint8_t *buf;                    /* Bridge message buffer (system heap) */
-    eb_conn conn;                    /* one for the module's life: ids keep rising */
-    Boolean connReady;
-    unsigned long retryAt;           /* after a failed call, when to try again */
-    unsigned long backoff;
     /* the last wifi.status */
     char state[24];
     char ssid[96];
@@ -75,7 +69,7 @@ typedef struct {
     unsigned long lastPoll;
     Boolean bridgeDown;              /* no encored: the cell shows Off */
     /* drawing */
-    Handle glyph[2][kGlyphCount];    /* [lock][kind] icon suites, made once */
+    wm_glyphs glyphs;                /* icon suites, made once, system heap */
     GrafPtr cachePort;
     Rect cacheRect;
     Boolean haveCache;
@@ -87,70 +81,7 @@ typedef struct {
     NMRec nm;
     Str255 nmText;
     Boolean nmUp;
-    /* the password dialog's typed characters (the field shows bullets) */
-    char typed[96];
-    short typedLen;
-    short pwItem;
 } State;
-
-/* --- the Encore Bridge ---------------------------------------------------- */
-
-static int BridgeSend(void *ctx, const void *b, uint32_t n)
-{
-    ParamBlockRec pb;
-    memset(&pb, 0, sizeof pb);
-    pb.ioParam.ioRefNum = *(short *)ctx;
-    pb.ioParam.ioBuffer = (Ptr)b;
-    pb.ioParam.ioReqCount = (long)n;
-    return PBWriteSync(&pb) || pb.ioParam.ioActCount != (long)n ? -1 : 0;
-}
-
-static int BridgeRecv(void *ctx, void *b, uint32_t n)
-{
-    ParamBlockRec pb;
-    memset(&pb, 0, sizeof pb);
-    pb.ioParam.ioRefNum = *(short *)ctx;
-    pb.ioParam.ioBuffer = (Ptr)b;
-    pb.ioParam.ioReqCount = (long)n;
-    return PBReadSync(&pb) || pb.ioParam.ioActCount != (long)n ? -1 : 0;
-}
-
-/* The connection, if the Bridge is there and not resting after a failure.
- * A call to a host that does not answer waits for the driver's 10-second
- * timeout with the Toolbox held, so after a failure the module waits 30
- * seconds, then a minute, two, up to five, before the next try; one
- * answered call resets that. encored is restarted by systemd in a second,
- * so in practice this only matters when it is missing altogether. */
-static eb_conn *Bridge(State *st)
-{
-    if (!st->bridgeRef && !st->bridgeTried) {
-        st->bridgeTried = true;
-        if (OpenDriver("\p.EncoreBridge", &st->bridgeRef) != noErr) st->bridgeRef = 0;
-    }
-    if (!st->bridgeRef || !st->buf) return NULL;
-    if (st->retryAt && TickCount() < st->retryAt) return NULL;
-    if (!st->connReady) {
-        eb_init(&st->conn, (eb_transport){ BridgeSend, BridgeRecv, &st->bridgeRef }, st->buf, kBufSize);
-        /* start the ids somewhere of our own, apart from other programs on
-         * the same stream (the control panel, the installer) */
-        st->conn.next_id = (uint32_t)TickCount() << 8;
-        st->connReady = true;
-    }
-    return &st->conn;
-}
-
-/* Note how a call went: a transport failure starts or lengthens the rest. */
-static int Done(State *st, int r)
-{
-    if (r == EB_ERR_TRANSPORT || r == EB_ERR_REPLY) {
-        st->backoff = st->backoff ? (st->backoff * 2 > 18000 ? 18000 : st->backoff * 2) : 1800;
-        st->retryAt = TickCount() + st->backoff;
-    } else {
-        st->backoff = 0;
-        st->retryAt = 0;
-    }
-    return r;
-}
 
 static void Poll(State *st)
 {
@@ -158,8 +89,8 @@ static void Poll(State *st)
     char prev[24];
     strcpy(prev, st->state);
     st->lastPoll = TickCount();
-    if (!(c = Bridge(st))) { st->bridgeDown = true; strcpy(st->state, "no-device"); return; }
-    if (Done(st, eb_wifi_status(c, st->state, sizeof st->state, st->ssid, sizeof st->ssid, &st->signal,
+    if (!(c = wm_conn(&st->bridge))) { st->bridgeDown = true; strcpy(st->state, "no-device"); return; }
+    if (wm_done(&st->bridge, eb_wifi_status(c, st->state, sizeof st->state, st->ssid, sizeof st->ssid, &st->signal,
                        st->security, sizeof st->security, st->band, sizeof st->band,
                        NULL, 0, st->message, sizeof st->message)) != EB_OK) {
         st->bridgeDown = true;
@@ -167,9 +98,12 @@ static void Poll(State *st)
         return;
     }
     st->bridgeDown = false;
-    /* a join that started from this menu has failed: say so, once */
-    if (!strcmp(prev, "joining") && (!strcmp(st->state, "bad-password") || !strcmp(st->state, "not-found")
-                                     || !strcmp(st->state, "failed") || !strcmp(st->state, "unsupported"))) {
+    /* A join started from this menu has failed: say so, once. A join
+     * started from the control panel is the panel's to report. */
+    if (!st->joinedHere || !strcmp(st->state, "joining")) return;
+    st->joinedHere = false;
+    if (!strcmp(st->state, "bad-password") || !strcmp(st->state, "not-found")
+        || !strcmp(st->state, "failed") || !strcmp(st->state, "unsupported")) {
         char name[64], msg[200];
         int n;
         wc_utf8_to_mac(st->ssid, name, sizeof name);
@@ -201,38 +135,11 @@ static int RadioOn(const State *st)
 
 /* --- drawing -------------------------------------------------------------- */
 
-static Handle MakeGlyph(int bars, int lock)
-{
-    uint8_t px[16][16], ics[64], ics8[256];
-    Handle suite = NULL, h1, h8;
-    wc_glyph(bars, lock, px);
-    wc_ics1(px, ics);
-    wc_ics8(px, ics8);
-    if (NewIconSuite(&suite) != noErr || !suite) return NULL;
-    if (PtrToHand(ics, &h1, 64) == noErr) AddIconToSuite(h1, suite, 'ics#');
-    if (PtrToHand(ics8, &h8, 256) == noErr) AddIconToSuite(h8, suite, 'ics8');
-    return suite;
-}
-
-static Handle Glyph(State *st, int kind, int lock)
-{
-    if (!st->glyph[lock][kind]) {
-        int bars = kind == kGlyphOff ? WC_GLYPH_OFF : kind == kGlyphSearch ? WC_GLYPH_SEARCHING
-                 : kind - kGlyphBars1 + 1;
-        /* icon suites in the system heap: the strip outlives every application */
-        THz save = GetZone();
-        SetZone(SystemZone());
-        st->glyph[lock][kind] = MakeGlyph(bars, lock);
-        SetZone(save);
-    }
-    return st->glyph[lock][kind];
-}
-
 static short CellGlyph(const State *st)
 {
-    if (!RadioOn(st)) return kGlyphOff;
-    if (!Joined(st)) return kGlyphSearch;
-    return (short)(kGlyphBars1 + wc_bars(st->signal) - 1);
+    if (!RadioOn(st)) return WM_GLYPH_OFF;
+    if (!Joined(st)) return WM_GLYPH_SEARCH;
+    return (short)wm_kind_for_signal(st->signal);
 }
 
 /* Never draw through a cached port that may have gone away (a closed
@@ -268,7 +175,7 @@ static void DrawCell(State *st, const Rect *r, Boolean erase)
     g.right = (short)(g.left + 16);
     g.bottom = (short)(g.top + 16);
     if (st) {
-        Handle s = Glyph(st, CellGlyph(st), 0);
+        Handle s = wm_glyph(&st->glyphs, CellGlyph(st), 0);
         if (s) PlotIconSuite(&g, atAbsoluteCenter, ttNone, s);
     }
     /* the pop-up arrow every menu module has, at the right edge */
@@ -280,138 +187,9 @@ static void DrawCell(State *st, const Rect *r, Boolean erase)
     }
 }
 
-/* --- the password dialog --------------------------------------------------- */
-
-/* A dialog item list built in memory (the module carries no resources):
- * {placeholder, rect, type, data} per item. */
-static void AddItem(Handle h, short t, short l, short b, short r, unsigned char type, const char *text)
+static void InContext(ModalFilterUPP filter, short *item)
 {
-    long at = GetHandleSize(h);
-    size_t n = strlen(text);
-    long len = 4 + 8 + 2 + (long)n + (n & 1);
-    unsigned char *p;
-    SetHandleSize(h, at + len);
-    if (MemError()) return;
-    p = (unsigned char *)*h + at;
-    memset(p, 0, (size_t)len);
-    ((short *)(p + 4))[0] = t; ((short *)(p + 4))[1] = l;
-    ((short *)(p + 4))[2] = b; ((short *)(p + 4))[3] = r;
-    p[12] = type;
-    p[13] = (unsigned char)n;
-    memcpy(p + 14, text, n);
-    (*(short *)*h)++;
-}
-
-enum { kBtn = 4, kStat = 8 | 128, kEdit = 16 };
-
-/* The password field shows a bullet for each character; the characters
- * themselves are kept here. Editing is typing and Delete at the end, the
- * way Mac OS password fields worked. */
-static pascal Boolean PasswordFilter(DialogPtr d, EventRecord *e, short *item)
-{
-    State *st = (State *)GetWRefCon(d);     /* no writable globals in a strip module */
-    if (e->what == keyDown || e->what == autoKey) {
-        unsigned char ch = (unsigned char)(e->message & charCodeMask);
-        if (ch == 0x0D || ch == 0x03) { *item = 1; return true; }
-        if (ch == 0x1B || (ch == '.' && (e->modifiers & cmdKey))) { *item = 2; return true; }
-        if (st && ((DialogPeek)d)->editField + 1 == st->pwItem) {
-            if (e->modifiers & cmdKey) { e->what = nullEvent; return false; }   /* no paste into it */
-            SelectDialogItemText(d, st->pwItem, 32767, 32767);
-            if (ch == 0x08) {
-                if (st->typedLen > 0) st->typedLen--;
-            } else if (ch >= 0x20 && ch != 0x7F && ch != 0x1C && ch != 0x1D && ch != 0x1E && ch != 0x1F) {
-                if (st->typedLen < (short)sizeof st->typed - 1) {
-                    st->typed[st->typedLen++] = (char)ch;
-                    e->message = (e->message & ~charCodeMask) | 0xA5;      /* a bullet */
-                } else e->what = nullEvent;
-            } else if (ch != 0x09) e->what = nullEvent;                     /* arrows would desync */
-        }
-    }
-    return false;
-}
-
-/* Ask for a password (and, for "Other Network", the name). Returns true
- * when Join was clicked; name and password come back as UTF-8. */
-static Boolean AskJoin(State *st, const char *macName, char *nameOut, size_t nameSize, char *pwOut, size_t pwSize)
-{
-    Handle items = NewHandle(2);
-    DialogPtr d;
-    short hit = 0, top, nameItem = 0, t;
-    Rect r;
-    Handle ih;
-    Str255 s;
-    char prompt[160];
-    ModalFilterUPP upp;
-    Boolean other = macName == NULL;
-
-    if (!items) return false;
-    *(short *)*items = -1;                       /* count minus one */
-    AddItem(items, 104, 300, 124, 370, kBtn, "Join");
-    AddItem(items, 104, 214, 124, 284, kBtn, "Cancel");
-    if (other)
-        snprintf(prompt, sizeof prompt, "Type the name of the Wi-Fi network to join, and its password if it has one.");
-    else
-        snprintf(prompt, sizeof prompt, "The Wi-Fi network \322%s\323 needs a password.", macName);
-    AddItem(items, 12, 64, 44, 370, kStat, prompt);
-    top = 52;
-    if (other) {
-        AddItem(items, (short)(top + 3), 64, (short)(top + 19), 140, kStat, "Name:");
-        AddItem(items, (short)(top + 2), 144, (short)(top + 18), 366, kEdit, "");
-        nameItem = 5;
-        top = (short)(top + 26);
-        st->pwItem = 7;
-    } else {
-        st->pwItem = 5;
-        top = (short)(top + 12);
-    }
-    AddItem(items, (short)(top + 3), 64, (short)(top + 19), 140, kStat, "Password:");
-    AddItem(items, (short)(top + 2), 144, (short)(top + 18), 366, kEdit, "");
-    /* items: 1 Join, 2 Cancel, 3 prompt, [4 Name:, 5 name,] Password:, password */
-    SetRect(&r, 0, 0, 382, 136);
-    {
-        /* centred on the main screen, a little above the middle */
-        Rect sc = (*GetMainDevice())->gdRect;
-        OffsetRect(&r, (short)((sc.right - sc.left - 382) / 2), (short)((sc.bottom - sc.top - 136) / 3));
-    }
-    d = NewDialog(NULL, &r, "\pWi-Fi", false, 5 /* movableDBoxProc */, (WindowPtr)-1, false, (long)st, items);
-    if (!d) return false;
-    SetDialogDefaultItem(d, 1);
-    SetDialogCancelItem(d, 2);
-    st->typedLen = 0;
-    ShowWindow(d);
-    SelectDialogItemText(d, other ? nameItem : st->pwItem, 0, 32767);
-    /* the network icon at the left, as Mac OS alerts have theirs */
-    {
-        GrafPtr save;
-        Rect ir = { 14, 16, 46, 48 };
-        GetPort(&save);
-        SetPort(d);
-        DrawDialog(d);
-        if (Glyph(st, kGlyphBars1 + 3, 1)) PlotIconSuite(&ir, atAbsoluteCenter, ttNone, Glyph(st, kGlyphBars1 + 3, 1));
-        SetPort(save);
-    }
-    upp = NewModalFilterUPP(PasswordFilter);
-    do {
-        SBModalDialogInContext(upp, &hit);
-        if (hit == 1 && other) {
-            GetDialogItem(d, nameItem, &t, &ih, &r);
-            GetDialogItemText(ih, s);
-            if (s[0] == 0) { SysBeep(1); hit = 0; }
-        }
-    } while (hit != 1 && hit != 2);
-    if (hit == 1) {
-        if (other) {
-            GetDialogItem(d, nameItem, &t, &ih, &r);
-            GetDialogItemText(ih, s);
-            wc_mac_to_utf8((const char *)s + 1, s[0], nameOut, nameSize);
-        }
-        wc_mac_to_utf8(st->typed, (size_t)st->typedLen, pwOut, pwSize);
-    }
-    memset(st->typed, 0, sizeof st->typed);
-    st->typedLen = 0;
-    DisposeRoutineDescriptor((UniversalProcPtr)upp);
-    DisposeDialog(d);
-    return hit == 1;
+    SBModalDialogInContext(filter, item);
 }
 
 /* --- the menu ------------------------------------------------------------- */
@@ -436,9 +214,10 @@ static void Join(State *st, const char *ssid, const char *password, Boolean hidd
 {
     eb_conn *c;
     char state[24];
-    if (!(c = Bridge(st))) { SysBeep(1); return; }
-    if (Done(st, eb_wifi_join(c, ssid, password, hidden ? 1 : 0, state, sizeof state)) == EB_OK) {
+    if (!(c = wm_conn(&st->bridge))) { SysBeep(1); return; }
+    if (wm_done(&st->bridge, eb_wifi_join(c, ssid, password, hidden ? 1 : 0, state, sizeof state)) == EB_OK) {
         strcpy(st->state, "joining");
+        st->joinedHere = true;
         strncpy(st->ssid, ssid, sizeof st->ssid - 1);
     } else {
         SysBeep(1);
@@ -455,7 +234,7 @@ static void Click(State *st, const Rect *cell)
 
     Poll(st);
     st->netCount = 0;
-    if (RadioOn(st) && (c = Bridge(st))) Done(st, eb_wifi_scan(c, 0, AddNet, st));
+    if (RadioOn(st) && (c = wm_conn(&st->bridge))) wm_done(&st->bridge, eb_wifi_scan(c, 0, AddNet, st));
 
     m = NewMenu(kMenuID, "\pWi-Fi");
     if (!m) return;
@@ -482,7 +261,7 @@ static void Click(State *st, const Rect *cell)
             if (n->current || (!strcmp(st->state, "joining") && !strcmp(n->ssid, st->ssid)))
                 SetItemMark(m, item, sdevMenuItemMark);
             SetMenuItemIconHandle(m, item, kMenuIconSuiteType,
-                                  Glyph(st, kGlyphBars1 + wc_bars(n->signal) - 1, wc_needs_password(n->security)));
+                                  wm_glyph(&st->glyphs, wm_kind_for_signal(n->signal), wc_needs_password(n->security)));
         }
         if (st->netCount == 0) {
             AppendMenu(m, "\px");
@@ -504,8 +283,8 @@ static void Click(State *st, const Rect *cell)
     DisposeMenu(m);
 
     if (chosen <= 0) return;
-    if (chosen == power && (c = Bridge(st))) {
-        Done(st, eb_wifi_power(c, RadioOn(st) ? 0 : 1));
+    if (chosen == power && (c = wm_conn(&st->bridge))) {
+        wm_done(&st->bridge, eb_wifi_power(c, RadioOn(st) ? 0 : 1));
         Poll(st);
     } else if (first && chosen >= first && chosen < first + st->netCount) {
         wc_net *n = &st->nets[chosen - first];
@@ -515,12 +294,14 @@ static void Click(State *st, const Rect *cell)
             Join(st, n->ssid, "", false);
         } else {
             wc_utf8_to_mac(n->ssid, name, sizeof name);
-            if (AskJoin(st, name, NULL, 0, pw, sizeof pw)) Join(st, n->ssid, pw, false);
+            if (wm_ask_join(InContext, wm_glyph(&st->glyphs, WM_GLYPH_BARS1 + 3, 1), name, NULL, 0, pw, sizeof pw))
+                Join(st, n->ssid, pw, false);
             memset(pw, 0, sizeof pw);
         }
     } else if (chosen == other) {
         char ssid[96], pw[160];
-        if (AskJoin(st, NULL, ssid, sizeof ssid, pw, sizeof pw)) Join(st, ssid, pw, true);
+        if (wm_ask_join(InContext, wm_glyph(&st->glyphs, WM_GLYPH_BARS1 + 3, 1), NULL, ssid, sizeof ssid, pw, sizeof pw))
+            Join(st, ssid, pw, true);
         memset(pw, 0, sizeof pw);
     }
 }
@@ -558,15 +339,15 @@ pascal long ControlStripModule(long message, long params, Rect *statusRect, Graf
         State *ns = (State *)NewPtrSysClear(sizeof(State));
         if (!ns) return -1;                    /* the strip leaves the module out */
         ns->buf = (uint8_t *)NewPtrSys(kBufSize);
+        wm_bridge_init(&ns->bridge, ns->buf, ns->buf ? kBufSize : 0);
+        ns->glyphs.sys = true;
         ns->shown = -1;
         Poll(ns);
         return (long)ns;
     }
     case sdevCloseModule:
         if (st) {
-            for (int l = 0; l < 2; l++)
-                for (int k = 0; k < kGlyphCount; k++)
-                    if (st->glyph[l][k]) DisposeIconSuite(st->glyph[l][k], true);
+            wm_glyphs_dispose(&st->glyphs);
             if (st->nmUp) NMRemove(&st->nm);
             if (st->buf) DisposePtr((Ptr)st->buf);
             DisposePtr((Ptr)st);

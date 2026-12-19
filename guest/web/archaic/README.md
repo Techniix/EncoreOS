@@ -25,5 +25,6 @@ the same page through WRP's ISMAP pages, and a click on a link inside the
 picture followed it. Not yet checked: real sites (no general web access
 from the build workspace), forms and typing, scrolling speed.
 
-Next: a name resolver over Open Transport, the window fitted to EncoreOS's
-look, and these changes offered upstream.
+Names are not needed: Archaic only ever connects to WRP, and WRP resolves
+the sites. Next: the window fitted to EncoreOS's look, and these changes
+offered upstream.
