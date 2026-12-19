@@ -12,6 +12,11 @@
  * Address map: memory BARs from 0x80000000 (the bus's memory hole), I/O
  * BARs from 0x1000 in the bus's I/O space (seen by the CPU at 0xf2000000),
  * as OpenBIOS assigns them (research/ofw/devtree-paravirt-openbios.txt).
+ * Memory BARs are placed largest first once every function is sized: BAR
+ * sizes are powers of two, so in that order each one is naturally aligned
+ * with no gaps. In bus order a large aperture (an emulated Radeon with 64
+ * MiB of video memory has a 128 MiB one) left most of the window unused
+ * for alignment and the rest no longer fitted.
  *
  * Copyright (c) 2026 Techniix. SPDX-License-Identifier: MIT
  */
@@ -23,7 +28,7 @@
 #define CONFIG_DATA 0xf2c00000u
 
 #define MEM_BASE 0x80000000u
-#define MEM_END  0x90000000u   /* the host bridge decodes 256 MiB of memory space */
+#define MEM_END  0xf0000000u   /* macrt's paravirt PCI hole: 1.75 GiB (macrt patch 0012) */
 #define IO_BASE  0x00001000u
 #define IO_END   0x00800000u
 
@@ -106,20 +111,38 @@ int pci_scan(struct pci_fn *fns, int max)
                 io = align_up(io, size);
                 bar->addr = io;
                 io += size;
+                cfg_write32(devfn, reg, bar->addr);
             } else {
-                mem = align_up(mem, size < 0x1000 ? 0x1000 : size);
-                bar->addr = mem;
-                mem += size;
+                if (bar->size < 0x1000) bar->size = 0x1000;
+                bar->addr = 0;               /* placed below, largest first */
             }
-            cfg_write32(devfn, reg, bar->addr);
-            if (bar->mem64) {
-                cfg_write32(devfn, reg + 4, 0);
-                b++;
-            }
+            if (bar->mem64) b++;
         }
-        /* I/O, memory, bus master */
-        cfg_write16(devfn, 0x04, cmd | 7);
+        f->command = cmd;
     }
+
+    /* memory BARs, largest first (sizes are powers of two) */
+    for (;;) {
+        struct pci_fn *bf = 0;
+        struct pci_bar *best = 0;
+        for (int i = 0; i < n; i++)
+            for (int b = 0; b < fns[i].nbars; b++) {
+                struct pci_bar *bar = &fns[i].bar[b];
+                if (!bar->io && !bar->addr && (!best || bar->size > best->size)) {
+                    best = bar;
+                    bf = &fns[i];
+                }
+            }
+        if (!best) break;
+        mem = align_up(mem, best->size);
+        best->addr = mem;
+        mem += best->size;
+        cfg_write32(bf->devfn, best->reg, best->addr);
+        if (best->mem64) cfg_write32(bf->devfn, best->reg + 4, 0);
+    }
+    /* I/O, memory, bus master */
+    for (int i = 0; i < n; i++)
+        cfg_write16(fns[i].devfn, 0x04, fns[i].command | 7);
     if (mem > MEM_END || io > IO_END)
         fw_log("pci: address space exhausted\n");
     return n;

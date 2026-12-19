@@ -1,0 +1,6 @@
+ClassicMac guestcd/classicmac-display/display.c (MIT), commit
+8572400b665bc358f5459abaa0a4dcb115836ff0, itself derived from RetroBoot
+Display (guest/rbdisplay/rbdisplay.c, RetroBoot commit 1860881, MIT).
+EncoreOS changes: the option is named encoreos-display; the program is
+EncoreOS Display (creator 'EnDs'); comments describe how EncoreOS passes
+the size.

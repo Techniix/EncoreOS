@@ -9,3 +9,4 @@
 0009-hw-ppc-add-the-EncoreOS-paravirt-machine-step-0-trim.patch
 0010-target-ppc-yield-the-host-CPU-while-Mac-OS-9-s-idle-.patch
 0011-hw-display-ati-Radeon-R100-with-3D-on-host-GL-from-C.patch
+0012-hw-ppc-paravirt-1.75-GiB-PCI-memory-window.patch

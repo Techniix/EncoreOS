@@ -31,6 +31,7 @@ const KNOWN_KEYS: &[&str] = &[
     "display-double", "display-gpu", "net-mode", "net-appletalk", "disks-pc", "disks-home",
     "classic-linux-icons", "linux-badge", "always-show-chooser", "startup-sound",
     "net-protoweb", "net-protoweb-server",
+    "display-vram-mb", "display-size", "display-refresh", "display-hw-cursor", "display-advanced",
 ];
 
 pub struct State {

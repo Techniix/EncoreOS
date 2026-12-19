@@ -137,7 +137,7 @@ static void add_pci(struct pci_fn *fns, int nfn, uint32_t pic)
     dt_prop_cells(host, "reg", host_reg, 2);
     static const uint32_t ranges[] = {
         0x01000000, 0, 0x00000000, 0xf2000000, 0, 0x00800000,   /* I/O */
-        0x02000000, 0, 0x80000000, 0x80000000, 0, 0x10000000,   /* memory */
+        0x02000000, 0, 0x80000000, 0x80000000, 0, 0x70000000,   /* memory: macrt's 1.75 GiB hole */
     };
     dt_prop_cells(host, "ranges", ranges, 12);
     static const uint32_t bus_range[] = {0, 0};

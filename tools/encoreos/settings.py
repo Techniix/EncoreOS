@@ -22,9 +22,21 @@ Machine settings and how they are applied:
 - ``display-gpu``: ``1`` gives Mac OS the emulated ATI Radeon R100
   (macrt patch 0011) instead of the paravirtual display, so the ATI
   extensions installed from the user's disc draw OpenGL and RAVE 3D on the
-  PC's GPU. 32 MB of video memory: the ATI driver keeps its back buffer
-  near the top of a 32 MB card, and with 16 MB every 3D frame was drawn
-  off the end of video memory (black screen, Quake III, 2026-12-18).
+  PC's GPU.
+- ``display-vram-mb``: the Radeon's video memory, 16, 32, 64 or 128 MB
+  (default 64). 128 MB is the most an R100 addresses (its offset registers
+  are 27 bits) and needs macrt's 1.75 GiB PCI window (patch 0012). Below
+  32 MB the ATI driver's back buffer falls off the end of video memory and
+  3D frames are black (Quake III, 2026-12-18), so 16 is accepted only for
+  2D use and reported.
+- ``display-size``: ``auto`` (the monitor's size, as the session works it
+  out) or ``WIDTHxHEIGHT``. With the Radeon the size becomes the card's
+  EDID mode and ``-prom-env encoreos-display=WxH`` for the EncoreOS
+  Display extension (guest/display).
+- ``display-refresh``: the refresh rate the card's EDID offers, 50 to 240
+  Hz (default 60).
+- ``display-hw-cursor``: ``1`` (default) lets the ATI driver use the card's
+  hardware cursor.
 - ``mac-translation`` and ``mac-mp-all-cores`` are recorded for macrt's
   translation options and Multiprocessing Services work (not applied yet).
 """
@@ -44,11 +56,38 @@ DEFAULTS = {
     "mac-mp-all-cores": "1",
     "net-mode": "nat",
     "display-gpu": "0",
+    "display-vram-mb": "64",
+    "display-size": "auto",
+    "display-refresh": "60",
+    "display-hw-cursor": "1",
 }
 
-# the emulated Radeon, as ClassicMac/RetroBoot run it (no option ROM: the
-# EncoreOS firmware sets the card up; hardware cursor for the ATI driver)
-RADEON = "ati-vga,id=gpu,model=r100,vgamem_mb=32,romfile=,guest_hwcursor=on"
+VRAM_SIZES = (16, 32, 64, 128)
+
+
+
+def radeon_device(vram_mb: int = 64, size: tuple[int, int] | None = None,
+                  refresh: int = 60, hw_cursor: bool = True) -> str:
+    """The emulated Radeon's -device line (no option ROM: the EncoreOS
+    firmware sets the card up). ``size`` becomes the EDID's preferred
+    mode."""
+    dev = (f"ati-vga,id=gpu,model=r100,vgamem_mb={vram_mb},romfile=,"
+           f"guest_hwcursor={'on' if hw_cursor else 'off'},refresh_rate={refresh * 1000},"
+           f"x-vblank-hz={refresh}")
+    if size:
+        dev += f",xres={size[0]},yres={size[1]}"
+    return dev
+
+
+def parse_size(text: str) -> tuple[int, int] | None:
+    """``WIDTHxHEIGHT`` within what Mac OS 9 and the R100 can show."""
+    w, sep, h = text.lower().partition("x")
+    if not sep or not w.isdigit() or not h.isdigit():
+        return None
+    w, h = int(w), int(h)
+    if not (640 <= w <= 4096 and 480 <= h <= 4096):
+        return None
+    return w, h
 
 CPU_MODELS = {"g4": "g4", "g3": "750"}
 
@@ -97,6 +136,10 @@ class Machine:
     cpu: str
     net: str
     gpu: bool = False
+    vram_mb: int = 64
+    size: tuple[int, int] | None = None
+    refresh: int = 60
+    hw_cursor: bool = True
     notes: list[str] = field(default_factory=list)
 
     def qemu_args(self) -> list[str]:
@@ -104,7 +147,10 @@ class Machine:
         if self.net == "nat":
             args += ["-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0"]
         if self.gpu:
-            args += ["-vga", "none", "-device", RADEON]
+            args += ["-vga", "none", "-device",
+                     radeon_device(self.vram_mb, self.size, self.refresh, self.hw_cursor)]
+            if self.size:
+                args += ["-prom-env", f"encoreos-display={self.size[0]}x{self.size[1]}"]
         return args
 
 
@@ -137,7 +183,31 @@ def machine_from(prefs: dict[str, str], host_mb: int | None = None) -> Machine:
     gpu = p["display-gpu"] == "1"
     if p["display-gpu"] not in ("0", "1"):
         notes.append(f"display-gpu={p['display-gpu']!r} not understood; using 0")
-    return Machine(mem, cpu, net, gpu, notes)
+    try:
+        vram = int(p["display-vram-mb"])
+    except ValueError:
+        vram = 0
+    if vram not in VRAM_SIZES:
+        notes.append(f"display-vram-mb={p['display-vram-mb']!r} not understood; using 64")
+        vram = 64
+    if gpu and vram < 32:
+        notes.append("16 MB of video memory is too little for 3D on the Radeon (black frames); use 32 or more")
+    size = None
+    if p["display-size"] != "auto":
+        size = parse_size(p["display-size"])
+        if size is None:
+            notes.append(f"display-size={p['display-size']!r} not understood; using the monitor's size")
+        elif size[0] * size[1] * 4 > vram * 2 ** 20 // 2:
+            notes.append(f"{size[0]}x{size[1]} needs more video memory than {vram} MB leaves for 3D")
+    try:
+        refresh = int(p["display-refresh"])
+    except ValueError:
+        refresh = 0
+    if not 50 <= refresh <= 240:
+        notes.append(f"display-refresh={p['display-refresh']!r} not understood; using 60")
+        refresh = 60
+    cursor = p["display-hw-cursor"] != "0"
+    return Machine(mem, cpu, net, gpu, vram, size, refresh, cursor, notes)
 
 
 def launch_args(disk: Path, qemu: str, macos_rom: str, ndrvloader: str,

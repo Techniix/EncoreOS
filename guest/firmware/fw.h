@@ -70,7 +70,7 @@ struct pci_fn {
     uint16_t vendor, device;
     uint32_t class_rev;
     uint8_t irq_pin, min_grant, max_latency, cache_line;
-    uint16_t status;
+    uint16_t status, command;
     int nbars;
     struct pci_bar bar[6];
 };

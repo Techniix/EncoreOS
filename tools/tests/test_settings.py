@@ -50,6 +50,27 @@ def test_display_gpu_gives_the_radeon():
     args = m.qemu_args()
     assert args[args.index("-vga") + 1] == "none"
     dev = args[args.index("-vga") + 3]
-    assert dev.startswith("ati-vga,") and "model=r100" in dev and "vgamem_mb=32" in dev
+    assert dev.startswith("ati-vga,") and "model=r100" in dev and "vgamem_mb=64" in dev
+    assert "guest_hwcursor=on" in dev and "refresh_rate=60000" in dev
+    assert "-prom-env" not in args                 # auto size: the session decides
     m = machine_from({"display-gpu": "yes"}, host_mb=8192)
     assert not m.gpu and any("display-gpu" in n for n in m.notes)
+
+
+def test_graphics_settings():
+    m = machine_from({"display-gpu": "1", "display-vram-mb": "128", "display-size": "1360x768",
+                      "display-refresh": "75", "display-hw-cursor": "0"}, host_mb=8192)
+    args = m.qemu_args()
+    dev = args[args.index("-vga") + 3]
+    assert "vgamem_mb=128" in dev and "xres=1360,yres=768" in dev
+    assert "refresh_rate=75000" in dev and "x-vblank-hz=75" in dev and "guest_hwcursor=off" in dev
+    assert args[args.index("-prom-env") + 1] == "encoreos-display=1360x768"
+    assert not m.notes
+    m = machine_from({"display-gpu": "1", "display-vram-mb": "1024", "display-size": "huge",
+                      "display-refresh": "1000"}, host_mb=8192)
+    assert m.vram_mb == 64 and m.size is None and m.refresh == 60 and len(m.notes) == 3
+    m = machine_from({"display-gpu": "1", "display-vram-mb": "16"}, host_mb=8192)
+    assert m.vram_mb == 16 and any("too little" in n for n in m.notes)
+    m = machine_from({"display-gpu": "1", "display-vram-mb": "32", "display-size": "4096x4096"},
+                     host_mb=8192)
+    assert any("more video memory" in n for n in m.notes)

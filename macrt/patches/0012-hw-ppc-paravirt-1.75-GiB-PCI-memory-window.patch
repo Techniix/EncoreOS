@@ -1,0 +1,59 @@
+From e8674b769a2734232e697c38715b89e5c883df31 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 20:30:28 -0500
+Subject: [PATCH] hw/ppc/paravirt: 1.75 GiB PCI memory window
+
+mac99's Uni-North PCI host maps only 256 MiB of PCI memory space
+(0x80000000-0x8fffffff). An emulated ATI Radeon's linear aperture is
+twice its video memory, so 128 MiB of VRAM needs a 256 MiB BAR and
+nothing else fits; 64 MiB already failed once the other devices' BARs
+were added.
+
+The paravirt machine now maps its own alias of the host bridge's PCI
+memory space, 0x80000000-0xefffffff. Guest RAM ends below 2 GiB (macrt
+allows at most 1.5 GiB) and the Uni-North, MacIO and ISA windows start
+at 0xf0000000, so this space was unused. The EncoreOS firmware
+allocates BARs in the larger window and reports it in the PCI host's
+"ranges".
+
+Checked: Mac OS 9.2.2 starts on the Radeon with vgamem_mb=128 and
+Quake III runs.
+---
+ hw/ppc/encore_paravirt.c | 21 ++++++++++++++++++---
+ 1 file changed, 18 insertions(+), 3 deletions(-)
+
+diff --git a/hw/ppc/encore_paravirt.c b/hw/ppc/encore_paravirt.c
+index 102e641..4919895 100644
+--- a/hw/ppc/encore_paravirt.c
++++ b/hw/ppc/encore_paravirt.c
+@@ -288,9 +288,24 @@ static void paravirt_init(MachineState *machine)
+     sysbus_realize_and_unref(s, &error_fatal);
+     sysbus_mmio_map(s, 0, 0xf2800000);
+     sysbus_mmio_map(s, 1, 0xf2c00000);
+-    /* PCI hole */
+-    memory_region_add_subregion(get_system_memory(), 0x80000000,
+-                                sysbus_mmio_get_region(s, 2));
++    /*
++     * PCI hole: 0x80000000-0xefffffff (1.75 GiB) instead of mac99's 256 MiB.
++     * Guest RAM ends below 2 GiB (macrt allows at most 1.5 GiB), and the
++     * Uni-North, MacIO and ISA windows start at 0xf0000000, so the space in
++     * between is free. A large window lets an emulated ATI Radeon have up
++     * to 128 MiB of video memory (its linear aperture is twice that) next
++     * to the other devices' BARs. The EncoreOS firmware allocates BARs in
++     * this window and describes it in the PCI host's "ranges".
++     */
++    {
++        UNINHostState *uh = UNI_NORTH_PCI_HOST_BRIDGE(uninorth_pci_dev);
++        MemoryRegion *hole = g_new(MemoryRegion, 1);
++
++        memory_region_init_alias(hole, OBJECT(uninorth_pci_dev),
++                                 "paravirt-pci-hole", &uh->pci_mmio,
++                                 0x80000000ULL, 0x70000000ULL);
++        memory_region_add_subregion(get_system_memory(), 0x80000000, hole);
++    }
+     /* Register 8 MB of ISA IO space */
+     memory_region_add_subregion(get_system_memory(), 0xf2000000,
+                                 sysbus_mmio_get_region(s, 3));
+-- 
+2.43.0
+

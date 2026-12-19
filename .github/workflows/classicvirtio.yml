@@ -83,6 +83,10 @@ jobs:
           export PATH=/Retro68-build/toolchain/bin:$PATH
           guest/classicvirtio/build-universal.sh ext/classicvirtio build/classicvirtio-universal 2>&1 | tee build-universal.log
           guest/qemu-vga/build.sh ext/QemuMacDrivers build/classicvirtio-universal 2>&1 | tee -a build-universal.log
+          cmake -S guest/display -B build/display \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake 2>&1 | tee -a build-universal.log
+          cmake --build build/display 2>&1 | tee -a build-universal.log
+          cp build/display/EncoreOSDisplay.bin build/classicvirtio-universal/
       - uses: actions/upload-artifact@v4
         if: steps.have.outputs.ok == '1' && always()
         with:
@@ -92,3 +96,4 @@ jobs:
             build/classicvirtio-universal/ndrvloader
             build/classicvirtio-universal/ndrv-*
             build/classicvirtio-universal/qemu_vga.ndrv
+            build/classicvirtio-universal/EncoreOSDisplay.bin

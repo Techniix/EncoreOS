@@ -308,6 +308,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | Blank Mac OS disk at first start: own `mkhfs` (C, from the published HFS format) instead of packaging hfsutils | Only a blank volume is needed; hfsutils' 1998 autoconf build does not cross-compile cleanly and fails under modern C; our output is checked byte for byte against hfsutils' hformat in CI |
 | 2026-12-18 | Install from the disc at first start: the user's disc starts in macrt with C held next to a blank Macintosh HD, as on a real Mac | Exactly the Mac experience; Apple's own installer makes the bootable System (the CD's System refuses to run from anything else). Automating it through the Install EncoreOS app comes next |
 | 2026-12-18 | 3D for Mac OS is opt-in (`display-gpu`, off by default) with 32 MB of Radeon video memory | The Radeon path is verified only under llvmpipe here; the paravirtual display stays the tested default until real hardware confirms it. 32 MB matches ClassicMac and is required: the ATI driver places its back buffer near the top of a 32 MB card |
+| 2026-12-18 | Radeon video memory up to 128 MB (default 64), not the 1–2 GB asked about | 128 MB is the R100's own addressing limit (27-bit offsets) and Mac OS 9's 32-bit address space holds RAM and every PCI BAR (the aperture is twice the VRAM); OS 9 games targeted 16–64 MB cards |
+| 2026-12-18 | Screen size on the Radeon through the card's EDID plus a small startup extension (ClassicMac Display, MIT) rather than patching ATI's driver | ATI's driver already offers the EDID mode; the Display Manager switch is what Monitors does; no Apple code is touched |
 
 ## Milestones and checklist
 
@@ -527,6 +529,16 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Screen size: the ATI driver starts at 640x480 on a disk set up with the VGA; set the display mode the session wants (Display Manager over the Bridge, or the card's EDID/xres)
   - [x] Session and `launch_args` use the Radeon (`-vga none -device ati-vga,model=r100,vgamem_mb=32,romfile=,guest_hwcursor=on`, ClassicMac's settings) when `display-gpu=1`; off by default until tested on real hardware (2026-12-18)
   - [ ] Present the Radeon's scanout through macrt's KMS output without a copy (today each flip is read back from GL)
+- [ ] Graphics settings (`docs/design/graphics.md`, owner request 2026-12-18: configured like memory and processor, 86Box-style options, advanced ones behind a switch)
+  - [x] Settings `display-gpu`, `display-vram-mb` (16/32/64/128), `display-size` (auto or WxH), `display-refresh` (50–240 Hz, also the card's vblank rate), `display-hw-cursor`; applied by the session and `encoreos launch`, accepted by encored (2026-12-18)
+  - [x] macrt patch 0012: paravirt PCI window 1.75 GiB; firmware places memory BARs largest first and reports the window, so the Radeon gets up to 128 MB (the R100's limit); Mac OS 9.2.2 and Quake III run with 128 MB (2026-12-18)
+  - [x] EncoreOS Display extension (guest/display, from ClassicMac Display, MIT): sets Mac OS to the session's size from `-prom-env encoreos-display=WxH`; the card's EDID offers that exact size (1360x768 checked) (2026-12-18)
+  - [ ] Put EncoreOS's guest software (EncoreOS Display, the control panel, the Bridge extension) into the Mac's System Folder after Apple's installer finishes
+  - [ ] Control panel: Display section gets Graphics card, Video memory, Screen size, Refresh rate, Hardware cursor, and an Advanced switch
+  - [ ] Scaling filter (sharp/smooth/sharp-smooth), integer scaling, aspect ratio in macrt's display output
+  - [ ] Screen shaders through librashader: built-in CRT, Scan lines, LCD presets (EncoreOS's own) and any RetroArch preset file (Advanced)
+  - [ ] 3D resolution 1x–4x, MSAA 2x–8x, anisotropic filtering in ati_gl (Advanced; needs zero-copy presentation)
+  - [ ] Vertical sync, frame-rate limit, frame-time overlay; renderer choice GPU/software (Advanced)
 - [ ] DrawSprocket and Glide later; Radeon 9000/9700 (Ptolemy Optics) only if the R100 is not enough
 - [ ] ZeroTier built in: bundle the MPL-2.0 zerotier-one client (no controller); bridge a ZeroTier network to the guest's virtio-net so OS 9 TCP/IP and AppleTalk games see peers
 - [ ] Wi-Fi supplicant: iwd vs wpa_supplicant for WPA3/SAE and 6 GHz; decide and log
