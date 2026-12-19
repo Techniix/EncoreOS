@@ -1,0 +1,16 @@
+[Unit]
+Description=EncoreOS web proxy for Mac OS (webgate: Protoweb or the HTTPS gateway)
+After=encoreos-webone.service
+Wants=encoreos-webone.service
+WantsMountsFor=/var/lib/encoreos
+
+[Service]
+# Mac OS reaches it as 10.0.2.2:3128 through macrt's user networking; it
+# reads the control panel's Protoweb settings from settings.conf for every
+# connection
+ExecStart=/usr/bin/webgate --listen 127.0.0.1:3128 --gateway 127.0.0.1:8080 --settings /var/lib/encoreos/settings.conf
+DynamicUser=yes
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

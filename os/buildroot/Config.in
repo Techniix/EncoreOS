@@ -1,3 +1,5 @@
 source "$BR2_EXTERNAL_ENCOREOS_PATH/package/encored/Config.in"
 source "$BR2_EXTERNAL_ENCOREOS_PATH/package/encoreos-guest/Config.in"
 source "$BR2_EXTERNAL_ENCOREOS_PATH/package/encoreos-tools/Config.in"
+source "$BR2_EXTERNAL_ENCOREOS_PATH/package/webgate/Config.in"
+source "$BR2_EXTERNAL_ENCOREOS_PATH/package/encoreos-webone/Config.in"

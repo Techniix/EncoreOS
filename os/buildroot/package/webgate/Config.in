@@ -1,0 +1,9 @@
+config BR2_PACKAGE_WEBGATE
+	bool "webgate"
+	depends on BR2_PACKAGE_HOST_RUSTC_TARGET_ARCH_SUPPORTS
+	select BR2_PACKAGE_HOST_RUSTC
+	help
+	  The web proxy Mac OS 9 uses in EncoreOS (host/webgate): plain
+	  HTTP and FTP to Protoweb first (control panel setting, on by
+	  default), everything else and Protoweb's misses to the HTTPS
+	  gateway (encoreos-webone). docs/design/secure-networking.md

@@ -1,0 +1,18 @@
+config BR2_PACKAGE_ENCOREOS_WEBONE
+	bool "encoreos-webone"
+	depends on BR2_TOOLCHAIN_USES_GLIBC
+	depends on BR2_INSTALL_LIBSTDCPP
+	select BR2_PACKAGE_OPENSSL
+	select BR2_PACKAGE_CA_CERTIFICATES
+	help
+	  WebOne (atauenis/webone, BSD-3-Clause), the HTTPS gateway for
+	  old Mac browsers: they ask for plain HTTP and WebOne fetches the
+	  page over modern TLS. A self-contained .NET single-file build
+	  made outside Buildroot (CI: buildroot.yml), installed in
+	  /usr/lib/encoreos/webone and listening on 127.0.0.1:8080 only.
+	  .NET's TLS uses the target's OpenSSL and CA certificates.
+
+config BR2_PACKAGE_ENCOREOS_WEBONE_PAYLOAD
+	string "payload directory"
+	depends on BR2_PACKAGE_ENCOREOS_WEBONE
+	default "$(BR2_EXTERNAL_ENCOREOS_PATH)/../../out/webone"

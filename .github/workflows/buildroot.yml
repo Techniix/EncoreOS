@@ -11,7 +11,11 @@ on:
       - "os/buildroot/**"
       - "macrt/**"
       - "host/encored/**"
+      - "host/webgate/**"
       - "guest/firmware/**"
+      - "guest/display/**"
+      - "os/controlpanel/**"
+      - "os/session-tools/**"
       - ".github/workflows/buildroot.yml"
   workflow_dispatch:
 
@@ -69,6 +73,26 @@ jobs:
           fi
           sudo chown -R "$(id -u)" out/guest
           find out/guest/mac -type f | sort
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Build WebOne (the HTTPS gateway; self-contained .NET single file)
+        run: |
+          git clone --quiet --depth 1 --branch v0.19.1 https://github.com/atauenis/webone.git "$RUNNER_TEMP/webone"
+          ( cd "$RUNNER_TEMP/webone" &&
+            dotnet publish WebOne.csproj -c Release -r linux-x64 --self-contained true \
+              -p:PublishSingleFile=true -p:InvariantGlobalization=true -o "$GITHUB_WORKSPACE/out/webone" >/dev/null )
+          cp "$RUNNER_TEMP/webone/LICENSE.txt" out/webone/
+          # EncoreOS: loopback only (webgate is the only client), logs and
+          # the gateway's own certificate authority in systemd's writable
+          # directories (the app directory is on the read-only root)
+          sed -i -e 's|^;IP=127.0.0.1|IP=127.0.0.1|' \
+                 -e 's|^AppendLogFile=.*|AppendLogFile=/var/log/webone/webone.log|' \
+                 -e 's|^TemporaryDirectory=.*|TemporaryDirectory=/tmp|' \
+                 -e 's|^SslCertificate=.*|SslCertificate=/var/lib/webone/ssl.crt|' \
+                 -e 's|^SslPrivateKey=.*|SslPrivateKey=/var/lib/webone/ssl.key|' out/webone/webone.conf
+          grep -E '^(IP|Port|AppendLogFile|SslCertificate)=' out/webone/webone.conf
+          du -sh out/webone
       - name: Fetch Buildroot ${{ env.BUILDROOT_TAG }}
         run: git clone --quiet --depth 1 --branch "$BUILDROOT_TAG" https://gitlab.com/buildroot.org/buildroot.git "$RUNNER_TEMP/buildroot"
       - name: Prepare macrt (pinned QEMU + macrt/patches)
@@ -113,6 +137,10 @@ jobs:
           test -x "$t/usr/bin/encored"
           test -f "$t/usr/share/qemu/encoreos-fw.elf"
           test -x "$t/usr/libexec/encoreos/session"
+          test -x "$t/usr/bin/webgate"
+          test -x "$t/usr/lib/encoreos/webone/webone"
+          grep -q '^IP=127.0.0.1' "$t/usr/lib/encoreos/webone/webone.conf"
+          ls "$t"/usr/lib/libssl.so.3 "$t"/usr/lib/libstdc++.so.6 >/dev/null
           # the runner's readelf reads x86-64 ELF (the Bootlin toolchain's
           # prefix is not x86_64-buildroot-linux-gnu)
           readelf -d "$t/usr/bin/qemu-system-ppc" | grep -q libSDL2

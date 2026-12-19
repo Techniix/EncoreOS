@@ -1,0 +1,19 @@
+[Unit]
+Description=EncoreOS HTTPS gateway for old Mac browsers (WebOne)
+After=network.target
+
+[Service]
+# listens on 127.0.0.1:8080 only (IP= in its webone.conf); webgate sends it
+# HTTPS tunnels and the live-web requests (docs/design/secure-networking.md)
+ExecStart=/usr/lib/encoreos/webone/webone --daemon
+WorkingDirectory=/usr/lib/encoreos/webone
+DynamicUser=yes
+LogsDirectory=webone
+Environment=DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 DOTNET_BUNDLE_EXTRACT_BASE_DIR=/var/cache/webone
+CacheDirectory=webone
+# its own certificate authority (for old browsers that speak HTTPS to it)
+StateDirectory=webone
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
