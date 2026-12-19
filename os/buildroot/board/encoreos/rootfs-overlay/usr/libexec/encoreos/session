@@ -62,6 +62,23 @@ setting() { sed -n "s/^$1=//p" "$data/settings.conf" 2>/dev/null | tail -n 1; }
 # else scaled to 2048 wide (2560x1080 -> 2048x864, 5120x1440 -> 2048x576). SDL scales the result to
 # the full screen. Widths are rounded down to a multiple of 16
 # (1366 -> 1360). 1024x768 when no display reports a mode.
+# The screen Mac OS goes on: a laptop's own panel (eDP, LVDS, DSI) when it
+# is lit, otherwise the first connected monitor; prints its sysfs
+# connector (/sys/class/drm/cardN-NAME). Laptops with two GPUs (an Acer
+# Nitro 5: Intel or AMD for the panel, NVIDIA beside it with the HDMI
+# port) have connectors on both cards, and SDL takes whichever card it
+# reads first unless told (SDL_KMSDRM_DEVICE_INDEX, set from this).
+display_connector() {
+    first=""
+    for c in /sys/class/drm/card*-*; do
+        [ "$(cat "$c/status" 2>/dev/null)" = connected ] || continue
+        [ -n "$(head -n 1 "$c/modes" 2>/dev/null)" ] || continue
+        case "${c##*/}" in *-eDP-*|*-LVDS-*|*-DSI-*) echo "$c"; return ;; esac
+        [ -n "$first" ] || first=$c
+    done
+    [ -n "$first" ] && echo "$first"
+}
+
 mac_screen() {
     limit=$((${1:-16} * 1048576)); maxw=8192
     if [ "${2:-}" = radeon ]; then limit=$((limit / 2)); maxw=2048; fi
@@ -77,11 +94,8 @@ mac_screen() {
         esac ;;
     esac
     mode=""
-    for c in /sys/class/drm/card*-*; do
-        [ "$(cat "$c/status" 2>/dev/null)" = connected ] || continue
-        mode=$(head -n 1 "$c/modes" 2>/dev/null)
-        [ -n "$mode" ] && break
-    done
+    c=$(display_connector)
+    [ -n "$c" ] && mode=$(head -n 1 "$c/modes" 2>/dev/null)
     w=${mode%%x*}; h=${mode#*x}; h=${h%%[!0-9]*}
     case "$w$h" in ''|*[!0-9]*) echo 1024x768; return ;; esac
     # double on high-density monitors (1440 lines and more: 2560x1440,
@@ -248,6 +262,9 @@ run_macrt() {
         log "encored is not running: starting Mac OS without the Bridge"
     fi
     rm -f "$qmp"
+    # SDL draws on the card holding the chosen screen
+    conn=$(display_connector)
+    case "$conn" in */card[0-9]*-*) card_index=${conn##*/card}; export SDL_KMSDRM_DEVICE_INDEX=${card_index%%-*} ;; esac
     stop_splash
     SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-kmsdrm} "$qemu" \
         -M "$machine" -cpu "$cpu" -m "$mem" -g "${res}x32" \

@@ -18,3 +18,23 @@ fstab="$TARGET/etc/fstab"
 touch "$fstab"
 grep -q ENCOREOS-DATA "$fstab" || echo \
   "LABEL=ENCOREOS-DATA /var/lib/encoreos ext4 noatime,nofail,x-systemd.device-timeout=5s 0 2" >> "$fstab"
+# NVIDIA firmware for nouveau, which Buildroot's linux-firmware package has
+# no option for: the GSP and signed firmware of Turing and later (GTX 16,
+# RTX 20/30/40/50, e.g. an Acer Nitro 5's GTX 1650 and the owner's RTX
+# 5070). Without it nouveau cannot run these cards beyond a bare display,
+# and Blackwell (RTX 50) not at all. Taken from the linux-firmware source
+# Buildroot already downloaded and built (same version, same licence file,
+# LICENCE.nvidia, installed beside it). Symlinks are kept: the chips share
+# most files.
+fw=$(ls -d "${BUILD_DIR:-/nonexistent}"/linux-firmware-*/nvidia 2>/dev/null | head -n 1)
+if [ -n "$fw" ]; then
+    mkdir -p "$TARGET/lib/firmware/nvidia"
+    for chip in "$fw"/tu1* "$fw"/ga1* "$fw"/ad1* "$fw"/gb* "$fw"/gh1*; do
+        [ -e "$chip" ] && cp -a "$chip" "$TARGET/lib/firmware/nvidia/"
+    done
+    cp "$fw/../LICENCE.nvidia" "$TARGET/lib/firmware/" 2>/dev/null || true
+    # a link to a chip left out would be a missing file at runtime: say so
+    find "$TARGET/lib/firmware/nvidia" -xtype l -exec echo "post-build: dangling NVIDIA firmware link:" {} \; >&2
+else
+    echo "post-build: linux-firmware source not found; no NVIDIA firmware" >&2
+fi
