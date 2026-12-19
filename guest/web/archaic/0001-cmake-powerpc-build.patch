@@ -1,0 +1,21 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index 07da7f9..f060527 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -2,10 +2,15 @@
+ # main.c's main is archaic_main: mac.c's main starts the Toolbox, then calls it.
+ cmake_minimum_required(VERSION 3.10)
+ project(Archaic C)
++if(CMAKE_SYSTEM_PROCESSOR MATCHES "powerpc" OR CMAKE_C_COMPILER MATCHES "powerpc")
++  set(ARCHAIC_DNR dnr_ppc.c ppccompat.c)
++else()
++  set(ARCHAIC_DNR dnr.c)
++endif()
+ 
+ add_application(Archaic
+     main.c html.c http.c gif.c pic.c update.c
+-    mac.c nmactcp.c dnr.c archaic.r
++    mac.c nmactcp.c ${ARCHAIC_DNR} archaic.r
+     CREATOR "ArcH")
+ 
+ target_compile_options(Archaic PRIVATE -O2 -std=gnu89 -Wall -Wno-unused-parameter)

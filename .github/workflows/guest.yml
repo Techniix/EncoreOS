@@ -41,6 +41,11 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           cmake --build build/controlpanel
           test -s build/controlpanel/EncoreOSPanel.bin
+      - name: Build Archaic for PowerPC (Full web client)
+        run: |
+          apt-get install -y -qq git >/dev/null 2>&1 || true
+          sh guest/web/archaic/build.sh build/archaic
+          test -s build/archaic/Archaic.bin
       - name: Build the Wi-Fi Control Strip module
         run: |
           cmake -S os/wifi/strip -B build/wifistrip \
