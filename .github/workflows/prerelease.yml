@@ -1,0 +1,143 @@
+# EncoreOS preview: a GitHub pre-release with everything needed to try
+# EncoreOS on a PC, built from what CI has already built and checked:
+#   - the EncoreOS base image made from the Buildroot system image
+#     (iso/build-proto.sh with ROOTFS and an empty disc partition), booted
+#     once under QEMU to see the initramfs hand over to the system;
+#   - the EncoreOS Media Creator for Windows, Linux and macOS, each with
+#     that base next to it (where it looks first), and for Mac OS 9;
+#   - SHA256SUMS.
+# The Media Creator puts the user's own Mac OS 9 disc image into the base's
+# disc partition; nothing of Apple's is in the release.
+#
+# Runs when this file changes on main, or by hand (Actions > prerelease >
+# Run workflow). It uses the image build of its own commit when there is
+# one (waiting for it to finish), otherwise the latest successful one on
+# main; the same for the Mac OS 9 apps; the Media Creators come from the
+# latest successful mediacreator run on main. Publishes with the
+# workflow's own token as a pre-release tagged preview-DATE-COMMIT.
+name: prerelease
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/prerelease.yml"]
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: prerelease
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends grub-pc-bin \
+            grub-efi-amd64-bin grub-common xorriso mtools cpio busybox-static python3-pil \
+            qemu-system-x86 ovmf gdisk dosfstools grub2-common squashfs-tools zstd e2fsprogs \
+            zip xz-utils >/dev/null
+      - name: Pick the builds
+        run: |
+          # the run of workflow $1 for this commit, once finished; else the
+          # latest successful one on main
+          pick() {
+            for i in $(seq 1 120); do
+              st=$(gh run list -R "$R" -w "$1" --commit "$GITHUB_SHA" -L 1 --json status,conclusion,databaseId \
+                   -q '.[0] | "\(.status) \(.conclusion) \(.databaseId)"')
+              case "$st" in
+                "") break ;;
+                "completed success "*) echo "${st##* }"; return ;;
+                completed*) break ;;
+              esac
+              sleep 60
+            done
+            gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
+          }
+          img=$(pick buildroot); mc=$(pick mediacreator); apps=$(pick guest)
+          echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
+          for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
+          {
+            echo "IMG_RUN=$img"; echo "MC_RUN=$mc"; echo "APPS_RUN=$apps"
+            echo "IMG_SHA=$(gh run view "$img" -R "$R" --json headSha -q .headSha)"
+            echo "MC_SHA=$(gh run view "$mc" -R "$R" --json headSha -q .headSha)"
+          } >> "$GITHUB_ENV"
+      - name: Download
+        run: |
+          gh run download "$IMG_RUN" -R "$R" -n encoreos-rootfs -D sys
+          gh run download "$MC_RUN" -R "$R" -n mediacreator-windows -D win
+          gh run download "$MC_RUN" -R "$R" -n mediacreator-linux -D lin
+          gh run download "$MC_RUN" -R "$R" -n mediacreator-macos-app -D "mac/EncoreOS Media Creator.app"
+          gh run download "$APPS_RUN" -R "$R" -n guest-apps -D apps || true
+          ls -la sys win
+      - name: EncoreOS base image from the system image
+        run: |
+          ROOTFS=sys/rootfs.squashfs DISC_PARTITION_MB=1024 iso/build-proto.sh encoreos-base.img sys/bzImage
+          ls -la encoreos-base.img
+      - name: Boot it once (BIOS, no disc) and see the hand-over to the system
+        run: |
+          timeout 600 qemu-system-x86_64 -m 2048 -drive file=encoreos-base.img,format=raw,if=virtio,snapshot=on \
+            -display none -serial file:serial.log -no-reboot >/dev/null 2>&1 &
+          q=$!
+          for i in $(seq 1 120); do
+            grep -aq "EncoreOS system on" serial.log 2>/dev/null && break
+            sleep 5
+          done
+          kill $q 2>/dev/null || true
+          tr -d '\r' < serial.log | head -20
+          grep -aq "EncoreOS system on" serial.log
+      - name: Packages
+        run: |
+          mkdir -p out
+          d="pkg-win/EncoreOS Media Creator"; mkdir -p "$d"
+          cp win/encoreos-media-creator.exe win/SDL2.dll encoreos-base.img "$d/"
+          (cd pkg-win && zip -qr9 ../out/EncoreOS-Media-Creator-Windows.zip .)
+          d="pkg-lin/EncoreOS Media Creator"; mkdir -p "$d"
+          cp lin/build/mc/encoreos-media-creator encoreos-base.img "$d/"
+          chmod +x "$d/encoreos-media-creator"
+          (cd pkg-lin && zip -qr9 ../out/EncoreOS-Media-Creator-Linux.zip .)
+          res="mac/EncoreOS Media Creator.app/Contents/Resources"; mkdir -p "$res"
+          cp encoreos-base.img "$res/"
+          chmod +x "mac/EncoreOS Media Creator.app/Contents/MacOS/EncoreOS Media Creator"
+          (cd mac && zip -qry9 ../out/EncoreOS-Media-Creator-macOS.zip "EncoreOS Media Creator.app")
+          xz -T0 -6 -c encoreos-base.img > out/encoreos-base.img.xz
+          mc9=$(find apps -name EncoreOSMediaCreator.bin | head -n 1)
+          [ -n "$mc9" ] && cp "$mc9" "out/EncoreOS-Media-Creator-MacOS9.bin"
+          (cd out && sha256sum * > SHA256SUMS)
+          ls -la out
+      - name: Publish the pre-release
+        run: |
+          tag="preview-$(date -u +%Y%m%d)-${GITHUB_SHA:0:7}"
+          cat > notes.md <<EOF
+          A preview of EncoreOS to try on a PC. Not tested on real hardware yet: reports welcome.
+
+          **What you need:** a PC (x86-64, BIOS or UEFI), a USB stick of 4 GB or more (its contents are replaced), and a **disc image** of your own Mac OS 9 install CD, 9.0.4 to 9.2.2 (an .iso/.img/.toast/.dmg made from the CD; the Media Creator reads images, not CD drives). Tested with an eMac 9.2.2 install CD.
+
+          **Steps**
+          1. Download the Media Creator for the system you have, unzip it, and keep \`encoreos-base.img\` next to the program (inside the app on macOS).
+          2. Open it, choose your Mac OS 9 disc image and the USB stick, and let it write and verify.
+          3. Boot the PC from the stick (on most laptops F12 gives a boot menu).
+          4. EncoreOS makes the Mac's hard disk, starts Apple's installer from your disc and runs it for you: click **Agree** on Apple's licence. When it finishes, Mac OS starts.
+
+          **Good to know**
+          - This preview keeps everything in RAM when run from the stick: Mac OS is installed again at each start, and nothing is kept after you shut down. Keeping the Mac disk on the stick or the PC's disk comes next.
+          - With under 3 GB of RAM, Mac OS gets 256 MB of memory so the installation fits.
+          - The programs are not signed: Windows may show SmartScreen (More info, Run anyway); on macOS, Control-click the app and choose Open. On Linux, writing to a stick uses udisks2.
+          - \`EncoreOS-Media-Creator-MacOS9.bin\` (when present) is the Mac OS 9 version (MacBinary); it writes an ISO image and needs \`encoreos-base.img\` from \`encoreos-base.img.xz\`.
+
+          Built from: system image ${IMG_SHA:0:7} (run $IMG_RUN), Media Creator ${MC_SHA:0:7} (run $MC_RUN).
+          EOF
+          gh release delete "$tag" -R "$R" -y --cleanup-tag 2>/dev/null || true
+          gh release create "$tag" -R "$R" --prerelease --target "$GITHUB_SHA" \
+            --title "EncoreOS preview $(date -u +%Y-%m-%d)" --notes-file notes.md out/*
+          echo "published $tag"

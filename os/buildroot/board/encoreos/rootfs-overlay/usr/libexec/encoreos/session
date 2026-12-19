@@ -185,6 +185,13 @@ run_macrt() {
     [ "$mem" -gt "$half" ] && mem=$half
     [ "$mem" -gt 1536 ] && mem=1536
     [ "$mem" -lt 128 ] && mem=128
+    # a PC with under 3 GB running from RAM (live media, no data partition
+    # yet) also holds the Mac disk, the installer helper and macrt's code
+    # cache in that RAM: 256 MB for Mac OS (plenty for 9.2.2 and its
+    # installer) leaves room for them on a 2 GB PC
+    if ! data_on_disk && [ "$(awk '/MemTotal/ {print $2}' /proc/meminfo)" -lt 3145728 ] && [ "$mem" -gt 256 ]; then
+        mem=256
+    fi
     [ "$cpu" = g3 ] && cpu=750 || cpu=g4
     # graphics, the same rules as tools/encoreos/settings.py
     # (display_args): the standard display or, with display-gpu=1, the

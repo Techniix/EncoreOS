@@ -26,13 +26,12 @@ Windows from Linux: mingw-w64 and SDL2's mingw development files
 
 ## The disc check
 
-Finds the HFS volume (bare, or in an Apple partition map with 512- or
-2048-byte blocks), walks the catalog B*-tree for the blessed System
+Finds the HFS or HFS Plus volume (bare, inside an HFS wrapper, or in an
+Apple partition map with 512- or 2048-byte blocks), walks the catalog B*-tree for the blessed System
 Folder's System and "Mac OS ROM" files, and reads 'vers' 1 from the
 System file's resource fork, and checks that the "Mac OS ROM" file
 starts with its Open Firmware boot script. Accepts Mac OS 9.0.4 to
-9.2.2; explains anything else in plain words. HFS+ volumes are recognised but not yet
-checked. Checked against the Python reader: the eMac 9.2.2 install CD and a
+9.2.2; explains anything else in plain words. Checked against the Python reader: the eMac 9.2.2 install CD and a
 9.2.2 hard disk image are "ok" with the same name and version; the
 PowerBook G4 9.2.2 CD on record, whose ROM file is all zeros, is
 "damaged", as `encoreos verify` also says.

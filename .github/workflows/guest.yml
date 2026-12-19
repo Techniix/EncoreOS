@@ -82,3 +82,4 @@ jobs:
             build/fpbench/EncoreOSFPBench.bin
             build/cpubench/EncoreOSCPUBench.bin
             build/launcher/EncoreOSLauncher.bin
+            build/mc9/EncoreOSMediaCreator.bin
