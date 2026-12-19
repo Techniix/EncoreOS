@@ -142,6 +142,9 @@ run_macrt() {
     case "$rate" in ''|*[!0-9]*) rate=60 ;; esac
     [ "$rate" -ge 50 ] && [ "$rate" -le 240 ] || rate=60
     card=std; [ "$(setting display-gpu)" = 1 ] && card=radeon
+    # web gateway (webgate on the PC, 10.0.2.2 from Mac OS): EncoreOS Web
+    # Proxy (guest/webproxy) sets Internet Config's proxies from this
+    proxy=10.0.2.2:3128; [ "$(setting net-gateway)" = 0 ] && proxy=off
     # scaling to the monitor (macrt patch 0013)
     ENCOREOS_SCALE_FILTER=$(setting display-filter)
     case "$ENCOREOS_SCALE_FILTER" in sharp|smooth|sharp-smooth) ;; *) ENCOREOS_SCALE_FILTER=sharp-smooth ;; esac
@@ -192,6 +195,7 @@ run_macrt() {
         -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
         $bridge \
         -audiodev "$audio,id=snd0" -device virtio-sound-pci,audiodev=snd0 \
+        -prom-env "encoreos-proxy=$proxy" \
         -rtc base=localtime -name encoreos,debug-threads=on -no-reboot \
         -qmp "unix:$qmp,server,wait=off" \
         ${keys:+-fw_cfg name=opt/encoreos/startup-keys,string=$keys} \

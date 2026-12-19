@@ -113,6 +113,8 @@ static struct Setting gSettings[] = {
       "Through the PC's connection;Directly to the PC's network", "nat;bridged", 1, true, NULL },
     { kSecNetwork, kKindCheck, "net-appletalk", "AppleTalk with Macs on the network",
       NULL, NULL, 0, true, NULL },
+    { kSecNetwork, kKindCheck, "net-gateway", "Use EncoreOS's web gateway (modern HTTPS)",
+      NULL, NULL, 1, true, NULL },
     { kSecDisks, kKindCheck, "disks-pc", "Show the PC's disks in the Finder",
       NULL, NULL, 1, false, NULL },
     { kSecDisks, kKindCheck, "disks-home", "Show my Linux home folder as a disk",

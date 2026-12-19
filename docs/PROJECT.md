@@ -521,7 +521,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Bundled browser (`docs/design/browser.md`, owner request 2026-12-18): Classilla through webgate now; "EncoreOS Navigator" later — a Navigator-feel Mac OS 9 front end (original art, no Netscape marks) on WPE WebKit running on the Linux side
 - [ ] Modern TLS and Protoweb (`docs/design/secure-networking.md`, owner requirement 2026-12-18): a Linux-side gateway for old Mac programs (HTTPS for them, KernelExEx's fixed TLS policy), EncoreTLS over the Bridge for new programs, Protoweb on by default for plain HTTP/FTP with live-web fallback, never HTTPS through Protoweb
   - [x] Image: webgate (Buildroot cargo package from host/webgate, 127.0.0.1:3128) and WebOne 0.19.1 (self-contained .NET single file built in buildroot.yml; loopback only; log, temp and its CA in systemd's writable directories) as systemd services; OpenSSL and CA certificates for .NET's TLS (2026-12-19)
-  - [ ] Mac side: the EncoreOS control panel sets Internet Config's HTTP/FTP/HTTPS proxies to 10.0.2.2:3128 (macrt user networking reaches the PC's loopback there), with a switch to turn it off
+  - [x] Mac side: EncoreOS Web Proxy (guest/webproxy, background extension) sets Internet Config's HTTP and FTP proxies to 10.0.2.2:3128 at every start from `-prom-env encoreos-proxy=...`; "off" turns them off only if they still point at the gateway. Control panel Network: "Use EncoreOS's web gateway" (net-gateway, default on). Checked on 9.2.2: Internet Preferences holds 10.0.2.2:3128 (2026-12-19)
+  - [ ] Classilla and other browsers with their own proxy settings: preset them to the gateway
   - [ ] Check on a booted image: Classilla through webgate loads an HTTPS site; Protoweb pages with net-protoweb=1
 - [x] Open Transport driver over virtio-net (TCP/IP panel works for real) (2026-12-18, done early in M3; see above)
 - [ ] Chooser printer driver → CUPS
