@@ -1,7 +1,7 @@
-From 2b43853bfab4b86c868ec62f58378b3d61588554 Mon Sep 17 00:00:00 2001
+From 206c9fd0186d16166cc67f4661463b7740f4e856 Mon Sep 17 00:00:00 2001
 From: Techniix <Techniix@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 21:16:11 -0500
-Subject: [PATCH] ui/sdl2: EncoreOS scaling filters (sharp, smooth,
+Subject: [PATCH 13/14] ui/sdl2: EncoreOS scaling filters (sharp, smooth,
  sharp-smooth)
 
 macrt shows Mac OS full screen through SDL's 2D renderer on KMS, scaled

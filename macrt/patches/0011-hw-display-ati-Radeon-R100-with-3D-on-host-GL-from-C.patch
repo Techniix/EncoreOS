@@ -1,7 +1,7 @@
-From 6d0d73ea694b5b1b1447431b7756757aa807362e Mon Sep 17 00:00:00 2001
+From 1c45505ea06faf7a6bea09999fcc36cdb8c7aa38 Mon Sep 17 00:00:00 2001
 From: Techniix <Techniix@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 19:29:50 -0500
-Subject: [PATCH] hw/display/ati: Radeon R100 with 3D on host GL (from
+Subject: [PATCH 11/14] hw/display/ati: Radeon R100 with 3D on host GL (from
  ClassicMac/RetroBoot)
 
 The emulated ATI Radeon R100 (ati-vga,model=r100) with its command

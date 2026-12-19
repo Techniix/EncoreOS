@@ -1,7 +1,7 @@
-From e8674b769a2734232e697c38715b89e5c883df31 Mon Sep 17 00:00:00 2001
+From 2d2b72e36785e3457bff74c2e9bee20cfb7ceefb Mon Sep 17 00:00:00 2001
 From: Techniix <Techniix@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 20:30:28 -0500
-Subject: [PATCH] hw/ppc/paravirt: 1.75 GiB PCI memory window
+Subject: [PATCH 12/14] hw/ppc/paravirt: 1.75 GiB PCI memory window
 
 mac99's Uni-North PCI host maps only 256 MiB of PCI memory space
 (0x80000000-0x8fffffff). An emulated ATI Radeon's linear aperture is

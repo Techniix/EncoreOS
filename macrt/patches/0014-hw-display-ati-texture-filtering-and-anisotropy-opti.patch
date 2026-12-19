@@ -1,7 +1,8 @@
-From 4303218fb0b13ce2b412fd527c77274e996a7634 Mon Sep 17 00:00:00 2001
+From 65d71417ff77882b99e5a45be65521456677079b Mon Sep 17 00:00:00 2001
 From: Techniix <Techniix@users.noreply.github.com>
 Date: Fri, 18 Dec 2026 22:23:04 -0500
-Subject: [PATCH] hw/display/ati: texture filtering and anisotropy options
+Subject: [PATCH 14/14] hw/display/ati: texture filtering and anisotropy
+ options
 
 Two EncoreOS options for the Radeon's GL renderer, set from the
 EncoreOS control panel's advanced graphics settings
