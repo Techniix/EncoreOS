@@ -14,3 +14,4 @@
 0014-hw-display-ati-texture-filtering-and-anisotropy-opti.patch
 0015-target-ppc-EncoreOS-hypercall-Mac-OS-9-code-calling-.patch
 0016-ui-sdl2-do-not-resize-a-full-screen-window.patch
+0017-target-ppc-encore_hcall-copy-non-overlapping-memmove.patch

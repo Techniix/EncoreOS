@@ -1,0 +1,64 @@
+From af25fbb409a3b091a2502164b345513e8d117d27 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 00:23:38 -0500
+Subject: [PATCH] target/ppc/encore_hcall: copy non-overlapping memmoves
+ directly
+
+encore.memmove went through a bounce buffer for every copy (read the
+source out, then write the destination), so the bytes were copied twice.
+When the two ranges do not overlap in Mac OS's address space it now
+copies page piece to page piece with one memmove each, after the same
+whole-range fault probes as before; MMIO pages and overlapping ranges
+keep the bounce path.
+
+Mac OS 9.2.2, 8 MB copy (EncoreOS hctest): 4.7 ms -> 3.9 ms native,
+BlockMoveData 11.5 ms; all hctest checks, including both overlapping
+directions compared with BlockMoveData, pass.
+---
+ target/ppc/encore_hcall.c | 30 ++++++++++++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+
+diff --git a/target/ppc/encore_hcall.c b/target/ppc/encore_hcall.c
+index 4d971ad..afcb9cb 100644
+--- a/target/ppc/encore_hcall.c
++++ b/target/ppc/encore_hcall.c
+@@ -205,6 +205,36 @@ static int hc_memmove(CPUPPCState *env, uint32_t dst, uint32_t src,
+     }
+     touch(env, src, len, MMU_DATA_LOAD, ra);
+     touch(env, dst, len, MMU_DATA_STORE, ra);
++    if (dst + len <= src || src + len <= dst) {
++        /*
++         * No overlap in Mac OS's address space: copy straight from page to
++         * page, one copy instead of two through the bounce buffer.
++         * (Aliased host pages would only matter for overlap, and memmove
++         * handles each piece.) Falls back below for MMIO pages.
++         */
++        int mmu_idx = ppc_env_mmu_index(env, false);
++        uint32_t done = 0;
++        while (done < len) {
++            uint32_t s = src + done, d = dst + done;
++            uint32_t n = MIN(len - done,
++                             MIN(TARGET_PAGE_SIZE - (s & ~TARGET_PAGE_MASK),
++                                 TARGET_PAGE_SIZE - (d & ~TARGET_PAGE_MASK)));
++            void *hs = NULL, *hd = NULL;
++            int fs = probe_access_flags(env, s, n, MMU_DATA_LOAD, mmu_idx, false, &hs, ra);
++            int fd = probe_access_flags(env, d, n, MMU_DATA_STORE, mmu_idx, false, &hd, ra);
++            if (!hs || !hd || ((fs | fd) & (TLB_MMIO | TLB_INVALID_MASK))) {
++                break;                          /* the bounce path below */
++            }
++            memmove(hd, hs, n);
++            done += n;
++        }
++        if (done == len) {
++            return HC_OK;
++        }
++        src += done;
++        dst += done;
++        len -= done;
++    }
+     buf = g_malloc(MIN(len, step) ? MIN(len, step) : 1);
+     /* overlapping with dst after src: copy from the end */
+     bool backwards = dst > src && dst < src + len;
+-- 
+2.43.0
+

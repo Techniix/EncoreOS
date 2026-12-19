@@ -62,7 +62,7 @@ The PowerPC half is any Mac program or extension: it calls `EncoreHCallLookup("v
 |---|---|---|
 | One call | 32 ns | – |
 | CRC-32 of 8 MB | 1.5 ms (same result) | 94.7 ms (61× slower) |
-| Copy 8 MB | 4.7 ms | 13.3 ms (BlockMoveData) |
+| Copy 8 MB | 3.9 ms (direct page-to-page copy, macrt 0017; 4.7 ms before) | 11.5–13.3 ms (BlockMoveData) |
 | Overlapping memmove, both directions | identical to BlockMoveData | – |
 | demo.hostinfo | "Linux … x86_64" in a Mac buffer | – |
 
