@@ -51,9 +51,10 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-19 (01:00).*
+*Updated 2026-12-19 (03:45).*
 
 - **In progress:** the base system for PCs (`os/buildroot`, M6). The full image builds in CI (about 30 minutes from cache) and boots under QEMU: no login anywhere, the Platinum first-start alert, and with a disc on the media the session finds it, makes Macintosh HD (with EncoreOS's Mac programs pre-placed) and starts macrt on the installer CD. The first start now drives Apple's installer for the person (they only agree to Apple's licence) and restarts into the new Mac OS. Next: confirm the whole first start on the next CI image (macrt patch 0016 for KMS full screen, the owner's guest-drivers release, Python/Tesseract), then live-stick data and the Install EncoreOS app over the Bridge.
+- **Mac disks over 2 GB (2026-12-19, night):** the first-start Macintosh HD is now Mac OS Extended (HFS Plus) in the HFS wrapper Mac OS 9 starts up from, sized from the PC's free space (up to 128 GB) and reserved on the PC's disk; the wrapper's startup code is copied from the user's own disc (`macdisc --wrapper-system`), never shipped. Proven on macrt: a 32 GB disk installed by Apple's installer and started to the 9.2.2 desktop. The disc check (`core/disc.c`) reads HFS Plus now. Next: confirm on the next CI image; first-start disk-size choice; growing the disk later.
 - **Also new (2026-12-18/19):** emulated ATI Radeon with host GL (Quake III demo runs, 38.6 fps timedemo on llvmpipe); Graphics section in the control panel (card, video memory up to 128 MB, screen size incl. ultrawide, refresh, scaling filter, advanced texture filtering/anisotropy); hypercall from Mac OS 9 code to native x86-64 code (32 ns per call, native modules; `docs/design/hypercall.md`); web gateway in the image (webgate + WebOne) with Mac OS's proxy set automatically; final review plan (`docs/final-review.md`).
 
 - **Works:**
