@@ -53,10 +53,11 @@ jobs:
           # latest successful one on main
           pick() {
             for i in $(seq 1 120); do
+              # "// empty": no run for this commit gives nothing, not "null null null"
               st=$(gh run list -R "$R" -w "$1" --commit "$GITHUB_SHA" -L 1 --json status,conclusion,databaseId \
-                   -q '.[0] | "\(.status) \(.conclusion) \(.databaseId)"')
+                   -q '.[0] // empty | "\(.status) \(.conclusion) \(.databaseId)"')
               case "$st" in
-                "") break ;;
+                ""|null*) break ;;
                 "completed success "*) echo "${st##* }"; return ;;
                 completed*) break ;;
               esac
