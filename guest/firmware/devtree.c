@@ -302,11 +302,13 @@ void build_tree(struct pci_fn *fns, int nfn)
     };
     for (unsigned i = 0; i < sizeof aliases / sizeof aliases[0]; i++)
         if (dt_find(aliases[i][1])) dt_prop_str(al, aliases[i][0], aliases[i][1]);
-    /* an emulated ATI Radeon sits wherever QEMU put it: "screen" is it */
+    /* a display QEMU put in another slot (an emulated ATI Radeon, or the
+     * standard VGA added with -device VGA,vgamem_mb=... for large
+     * screens): "screen" is the first one found */
     if (!dt_find_prop(al, "screen")) {
         struct dt_node *pci = dt_find("/pci@f2000000");
         for (struct dt_node *c = pci ? pci->child : NULL; c; c = c->peer) {
-            if (c->name && !fw_strcmp(c->name, "ATY,Rage6p")) {
+            if (c->name && (!fw_strcmp(c->name, "ATY,Rage6p") || !fw_strcmp(c->name, "QEMU,VGA"))) {
                 char path[80];
                 if (dt_path(c, path, sizeof path) > 0) dt_prop_str(al, "screen", path);
                 break;

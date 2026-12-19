@@ -454,7 +454,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Automate Apple's installer inside the session (the Install EncoreOS app over the Bridge), instead of the user running it
   - [ ] Flatpak as an own Buildroot package (not in Buildroot 2026.11); radeonsi + llvmpipe (Mesa with LLVM)
   - [x] Mac screen at the PC display's own size: the session reads the display's preferred mode from KMS (sysfs), halves it on displays 2560 wide or more when "Double the size of everything" is on, keeps it within 16 MB of video memory, rounds the width to 16; Mac OS 9.2.2 checked running at 1920x1080 under macrt (2026-12-18)
-  - [ ] More video memory for 4K without doubling (paravirt VGA vgamem), and following display changes (hot-plug) while Mac OS runs
+  - [x] More video memory for 4K without doubling: `display-vram-mb` sizes the standard VGA too (2026-12-18)
+  - [ ] Following display changes (hot-plug) while Mac OS runs
   - [ ] ndrvloader image and display NDRV in the image (classicvirtio universal build artifact into `out/guest` in `buildroot.yml`)
 - [ ] PC boot loader supports both legacy BIOS (MBR) and UEFI, on USB sticks and internal disks (owner requirement 2026-12-17); KMS session starting `macrt` (MacintoshPi launcher approach)
   - [x] Prototype (`iso/`): one hybrid GRUB image boots from CD and USB stick with BIOS and with UEFI (all four checked under QEMU, in CI); hidden, instant, Option/Alt shows the menu (2026-12-18)
@@ -536,7 +537,11 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Put EncoreOS's guest software (EncoreOS Display, the control panel, the Bridge extension) into the Mac's System Folder after Apple's installer finishes
   - [x] Control panel: Display (Screen size, Refresh rate, Double size) and a new Graphics section (Graphics card, Video memory, Hardware cursor); checked on 9.2.2 on the Radeon (2026-12-18)
   - [ ] Control panel: "Show advanced options" switch once the advanced options below exist
-  - [ ] Scaling filter (sharp/smooth/sharp-smooth), integer scaling, aspect ratio in macrt's display output
+  - [x] Scaling filter (Sharp and smooth by default, Sharp, Smooth) and whole-multiple scaling in macrt's SDL output (patch 0013), set in Display; aspect ratio always kept (2026-12-18)
+  - [x] Ultrawide monitors (owner request 2026-12-18): native size by default (2560x1080, 3440x1440, 3840x1600, 5120x1440 on the standard display with enough video memory; 3440x1440 checked on 9.2.2), "Double the size" now keys on 1440+ lines so 2560x1080 stays native; ultrawide sizes in the Screen size menu; video memory setting applies to the standard display too (-device VGA,vgamem_mb); firmware finds the VGA in any slot (2026-12-18)
+  - [ ] Radeon above 2048 wide: ATI's Mac OS 9 driver drops the EDID (2560x1080 and 3440x1440 fall back to its fixed list), so the session gives it 1712x720 / 2048x864 / 2048x576 and SDL scales; find out whether a different EDID (lower pixel clock, reduced blanking) gets it accepted
+  - [ ] Stretch-to-fill aspect option (needs absolute mouse mapping without SDL's logical size)
+  - [ ] Hardware cursor shows a magenta square at 640x480 after a mode change on the Radeon (seen once at 3440x1440 fallback); investigate
   - [ ] Screen shaders through librashader: built-in CRT, Scan lines, LCD presets (EncoreOS's own) and any RetroArch preset file (Advanced)
   - [ ] 3D resolution 1x–4x, MSAA 2x–8x, anisotropic filtering in ati_gl (Advanced; needs zero-copy presentation)
   - [ ] Vertical sync, frame-rate limit, frame-time overlay; renderer choice GPU/software (Advanced)

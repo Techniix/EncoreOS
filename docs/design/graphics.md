@@ -40,6 +40,25 @@ Below 32 MB, the ATI driver puts its back buffer past the end of video
 memory and 3D frames come out black. 16 MB is accepted for 2D use only,
 and the control panel says so.
 
+### Ultrawide monitors
+
+Ultrawide monitors run at their native size by default: 2560×1080,
+3440×1440, 3840×1600 and 5120×1440. The standard display shows them
+directly once it has enough video memory (64 MB covers 5120×1440).
+
+"Double the size of everything" halves monitors with 1440 or more lines.
+So 3440×1440 becomes 1720×720, rounded down to 1712×720, and a 2560×1080
+ultrawide keeps its native size.
+
+The Radeon is limited by ATI's Mac OS 9 driver. Above 2048 pixels wide,
+the driver ignores the monitor's EDID and offers only its own list. The
+session therefore gives it the widest size that fits:
+
+- It halves the screen while that keeps at least 720 lines, otherwise it
+  scales to 2048 wide.
+- 2560×1080 becomes 2048×864, and 5120×1440 becomes 2048×576.
+- SDL scales the result to the monitor.
+
 ### Screen size and refresh rate
 
 **Screen size** is either "Same as the monitor" (the default) or a fixed
@@ -75,8 +94,8 @@ possible, because the host owns the final image.
 
 | Option | Values | Where it runs | Advanced |
 |---|---|---|---|
-| Scaling filter | Sharp (nearest), Smooth (bilinear), Sharp-smooth (integer scale, then bilinear for the rest) | macrt display output | no |
-| Integer scaling | on/off | macrt display output | no |
+| Scaling filter (done, patch 0013) | Sharp and smooth (default: nearest up to the next whole multiple, then bilinear down), Sharp (nearest), Smooth (bilinear) | macrt SDL output | no |
+| Integer scaling (done) | on/off | macrt SDL output | no |
 | Aspect ratio | Fill, Keep 4:3, Keep the Mac's | macrt display output | no |
 | Screen shader | None, CRT, Scan lines, LCD grid, or a RetroArch `.slangp`/`.glslp` preset file | final pass over the Mac screen (librashader, MPL-2.0) | preset file only |
 | 3D resolution | 1×, 2×, 3×, 4× (the Radeon renders 3D at a multiple of the Mac's size, like Dolphin's internal resolution) | ati_gl framebuffers; needs zero-copy presentation | yes |
@@ -105,8 +124,9 @@ How the pieces fit:
    `encoreos launch`.
 2. Graphics section in the control panel (Display → Graphics card, Video
    memory, Screen size, Refresh rate, plus the Advanced switch).
-3. Scaling filter, integer scaling and aspect ratio in macrt's display
-   output.
+3. Done: scaling filter and integer scaling in macrt's display output
+   (aspect ratio is always kept; stretch-to-fill comes later). Ultrawide
+   sizes.
 4. Zero-copy presentation of the Radeon on KMS.
 5. librashader screen shaders, with built-in CRT, Scan lines and LCD
    presets written for EncoreOS.

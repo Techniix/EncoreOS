@@ -1,0 +1,210 @@
+From 2b43853bfab4b86c868ec62f58378b3d61588554 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 21:16:11 -0500
+Subject: [PATCH] ui/sdl2: EncoreOS scaling filters (sharp, smooth,
+ sharp-smooth)
+
+macrt shows Mac OS full screen through SDL's 2D renderer on KMS, scaled
+from the Mac's screen size to the monitor. Upstream lets SDL pick its
+default scale quality, so pixels are either uneven (nearest at a
+fractional scale) or blurred (bilinear).
+
+EncoreOS's control panel now chooses (docs/design/graphics.md):
+
+  ENCOREOS_SCALE_FILTER=sharp         nearest neighbour
+  ENCOREOS_SCALE_FILTER=smooth        bilinear
+  ENCOREOS_SCALE_FILTER=sharp-smooth  (default) nearest up to the next
+                                      whole multiple at or above the
+                                      output, then bilinear down to it
+  ENCOREOS_INTEGER_SCALE=1            whole multiples only (borders),
+                                      SDL_RenderSetIntegerScale
+
+sharp-smooth draws the guest texture into a target texture k times its
+size (k = ceil(output / guest) on the axis the aspect ratio limits, at
+most 8) and that target, bilinear, to the window. Every Mac pixel keeps
+the same width and edges soften by under one output pixel: the same
+idea as RetroArch's sharp-bilinear shaders, without a GL context. When
+the output is not larger than the guest screen it is plain bilinear.
+
+SDL 2 applies the logical size to texture targets as well, so it is
+lifted while drawing into the target and set again for the window; the
+logical size stays in place for the window because it keeps the aspect
+ratio and maps absolute mouse coordinates to guest pixels.
+
+Checked under Xvfb: 1024x768 Mac OS 9 in a 2560x1440 window is drawn
+1920x1440 (k=2, then bilinear to 1.875x) with even pixel widths.
+---
+ include/ui/sdl2.h |   2 +
+ ui/sdl2-2d.c      | 115 ++++++++++++++++++++++++++++++++++++++++++++--
+ 2 files changed, 114 insertions(+), 3 deletions(-)
+
+diff --git a/include/ui/sdl2.h b/include/ui/sdl2.h
+index dbe6e3d..6aac1e6 100644
+--- a/include/ui/sdl2.h
++++ b/include/ui/sdl2.h
+@@ -32,6 +32,8 @@ struct sdl2_console {
+     DisplaySurface *surface;
+     DisplayOptions *opts;
+     SDL_Texture *texture;
++    SDL_Texture *sharp;          /* sharp-smooth: integer-scaled copy */
++    int sharp_k;
+     SDL_Window *real_window;
+     SDL_Renderer *real_renderer;
+     int idx;
+diff --git a/ui/sdl2-2d.c b/ui/sdl2-2d.c
+index 7305238..42ae5ec 100644
+--- a/ui/sdl2-2d.c
++++ b/ui/sdl2-2d.c
+@@ -28,6 +28,105 @@
+ #include "ui/input.h"
+ #include "ui/sdl2.h"
+ 
++/*
++ * EncoreOS: how the guest screen is scaled to the monitor. Set by the
++ * EncoreOS session from the control panel's Display settings
++ * (docs/design/graphics.md):
++ *
++ *   ENCOREOS_SCALE_FILTER   sharp         nearest neighbour
++ *                           smooth        bilinear
++ *                           sharp-smooth  (default) nearest to the next
++ *                                         whole multiple at or above the
++ *                                         screen, then bilinear down to
++ *                                         it: crisp pixels, even widths
++ *   ENCOREOS_INTEGER_SCALE  1             whole multiples only (borders)
++ *
++ * The aspect ratio is always kept (SDL logical size), so absolute mouse
++ * coordinates stay in guest pixels.
++ */
++enum { SCALE_SHARP, SCALE_SMOOTH, SCALE_SHARP_SMOOTH };
++
++static int sdl2_2d_filter(void)
++{
++    static int filter = -1;
++    if (filter < 0) {
++        const char *f = g_getenv("ENCOREOS_SCALE_FILTER");
++        filter = !f ? SCALE_SHARP_SMOOTH :
++                 !strcmp(f, "sharp") ? SCALE_SHARP :
++                 !strcmp(f, "smooth") ? SCALE_SMOOTH : SCALE_SHARP_SMOOTH;
++    }
++    return filter;
++}
++
++static bool sdl2_2d_integer(void)
++{
++    const char *v = g_getenv("ENCOREOS_INTEGER_SCALE");
++    return v && !strcmp(v, "1");
++}
++
++/*
++ * sharp-smooth's whole multiple: the guest size scaled up to the first
++ * whole multiple at or above the output size (nearest neighbour), then
++ * bilinear down to the output. Every guest pixel stays the same width and
++ * edges only soften by part of an output pixel. 1 when the output is not
++ * larger than the guest screen.
++ */
++static int sdl2_2d_multiple(struct sdl2_console *scon)
++{
++    int ow = 0, oh = 0, w = surface_width(scon->surface), h = surface_height(scon->surface);
++    if (SDL_GetRendererOutputSize(scon->real_renderer, &ow, &oh) || w <= 0 || h <= 0) {
++        return 1;
++    }
++    /* the scale the logical size keeps (aspect ratio), as a fraction */
++    if ((int64_t)ow * h < (int64_t)oh * w) {
++        return ow <= w ? 1 : MIN(8, (ow + w - 1) / w);
++    }
++    return oh <= h ? 1 : MIN(8, (oh + h - 1) / h);
++}
++
++static void sdl2_2d_present(struct sdl2_console *scon)
++{
++    SDL_RenderClear(scon->real_renderer);
++    if (sdl2_2d_filter() == SCALE_SHARP_SMOOTH && !sdl2_2d_integer()) {
++        int k = sdl2_2d_multiple(scon);
++        /* no larger copy needed: plain bilinear (a smaller window) */
++        SDL_SetTextureScaleMode(scon->texture, k > 1 ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
++        if (k > 1) {
++            int w = surface_width(scon->surface), h = surface_height(scon->surface);
++            if (!scon->sharp || scon->sharp_k != k) {
++                if (scon->sharp) {
++                    SDL_DestroyTexture(scon->sharp);
++                }
++                scon->sharp = SDL_CreateTexture(scon->real_renderer, SDL_PIXELFORMAT_ARGB8888,
++                                                SDL_TEXTUREACCESS_TARGET, w * k, h * k);
++                scon->sharp_k = k;
++                if (scon->sharp) {
++                    SDL_SetTextureScaleMode(scon->sharp, SDL_ScaleModeLinear);
++                }
++            }
++            /*
++             * SDL 2 applies the logical size to texture targets too, so it
++             * is lifted while drawing the whole-multiple copy and set again
++             * for the window (where it keeps the aspect ratio and maps the
++             * mouse to guest pixels).
++             */
++            SDL_RenderSetLogicalSize(scon->real_renderer, 0, 0);
++            if (scon->sharp && !SDL_SetRenderTarget(scon->real_renderer, scon->sharp)) {
++                SDL_RenderCopy(scon->real_renderer, scon->texture, NULL, NULL);
++                SDL_SetRenderTarget(scon->real_renderer, NULL);
++                SDL_RenderSetLogicalSize(scon->real_renderer, w, h);
++                SDL_RenderClear(scon->real_renderer);
++                SDL_RenderCopy(scon->real_renderer, scon->sharp, NULL, NULL);
++                SDL_RenderPresent(scon->real_renderer);
++                return;
++            }
++            SDL_RenderSetLogicalSize(scon->real_renderer, w, h);
++        }
++    }
++    SDL_RenderCopy(scon->real_renderer, scon->texture, NULL, NULL);
++    SDL_RenderPresent(scon->real_renderer);
++}
++
+ void sdl2_2d_update(DisplayChangeListener *dcl,
+                     int x, int y, int w, int h)
+ {
+@@ -51,9 +150,7 @@ void sdl2_2d_update(DisplayChangeListener *dcl,
+     SDL_UpdateTexture(scon->texture, &rect,
+                       surface_data(surf) + surface_data_offset,
+                       surface_stride(surf));
+-    SDL_RenderClear(scon->real_renderer);
+-    SDL_RenderCopy(scon->real_renderer, scon->texture, NULL, NULL);
+-    SDL_RenderPresent(scon->real_renderer);
++    sdl2_2d_present(scon);
+ }
+ 
+ void sdl2_2d_switch(DisplayChangeListener *dcl,
+@@ -71,6 +168,11 @@ void sdl2_2d_switch(DisplayChangeListener *dcl,
+         SDL_DestroyTexture(scon->texture);
+         scon->texture = NULL;
+     }
++    if (scon->sharp) {
++        SDL_DestroyTexture(scon->sharp);
++        scon->sharp = NULL;
++        scon->sharp_k = 0;
++    }
+ 
+     if (surface_is_placeholder(new_surface) && qemu_console_get_index(dcl->con)) {
+         sdl2_window_destroy(scon);
+@@ -88,6 +190,7 @@ void sdl2_2d_switch(DisplayChangeListener *dcl,
+     SDL_RenderSetLogicalSize(scon->real_renderer,
+                              surface_width(new_surface),
+                              surface_height(new_surface));
++    SDL_RenderSetIntegerScale(scon->real_renderer, sdl2_2d_integer());
+ 
+     switch (surface_format(scon->surface)) {
+     case PIXMAN_x1r5g5b5:
+@@ -121,6 +224,12 @@ void sdl2_2d_switch(DisplayChangeListener *dcl,
+                                       SDL_TEXTUREACCESS_STREAMING,
+                                       surface_width(new_surface),
+                                       surface_height(new_surface));
++    if (scon->texture) {
++        /* sharp-smooth draws this one into the whole-multiple copy */
++        SDL_SetTextureScaleMode(scon->texture,
++                                sdl2_2d_filter() == SCALE_SMOOTH ?
++                                SDL_ScaleModeLinear : SDL_ScaleModeNearest);
++    }
+     sdl2_2d_redraw(scon);
+ }
+ 
+-- 
+2.43.0
+

@@ -71,6 +71,26 @@ def test_graphics_settings():
     assert m.vram_mb == 64 and m.size is None and m.refresh == 60 and len(m.notes) == 3
     m = machine_from({"display-gpu": "1", "display-vram-mb": "16"}, host_mb=8192)
     assert m.vram_mb == 16 and any("too little" in n for n in m.notes)
-    m = machine_from({"display-gpu": "1", "display-vram-mb": "32", "display-size": "4096x4096"},
+    m = machine_from({"display-gpu": "1", "display-vram-mb": "32", "display-size": "2048x2100"},
                      host_mb=8192)
     assert any("more video memory" in n for n in m.notes)
+
+
+def test_standard_display_video_memory_and_ultrawide():
+    m = machine_from({"display-size": "3440x1440"}, host_mb=8192)
+    args = m.qemu_args()
+    dev = args[args.index("-vga") + 3]
+    assert dev.startswith("VGA,vgamem_mb=64") and "xres=3440,yres=1440" in dev and not m.notes
+    m = machine_from({"display-gpu": "1", "display-size": "3440x1440"}, host_mb=8192)
+    assert m.size is None and any("wider" in n for n in m.notes)
+    m = machine_from({"display-vram-mb": "16", "display-size": "5120x1440"}, host_mb=8192)
+    assert any("more video memory" in n for n in m.notes)
+
+
+def test_scaling_filter():
+    m = machine_from({}, host_mb=8192)
+    assert m.env() == {"ENCOREOS_SCALE_FILTER": "sharp-smooth", "ENCOREOS_INTEGER_SCALE": "0"}
+    m = machine_from({"display-filter": "sharp", "display-integer-scale": "1"}, host_mb=8192)
+    assert m.env() == {"ENCOREOS_SCALE_FILTER": "sharp", "ENCOREOS_INTEGER_SCALE": "1"}
+    m = machine_from({"display-filter": "blurry"}, host_mb=8192)
+    assert m.filter == "sharp-smooth" and m.notes

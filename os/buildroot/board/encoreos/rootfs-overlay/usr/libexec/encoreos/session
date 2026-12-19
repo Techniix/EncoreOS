@@ -52,22 +52,26 @@ stop_splash() {
 setting() { sed -n "s/^$1=//p" "$data/settings.conf" 2>/dev/null | tail -n 1; }
 
 # The Mac screen size: the PC display's own (preferred) mode, so Mac OS
-# draws at native resolution; halved on large displays when "Double the
-# size of everything on large displays" is on (default), and halved while
-# it would not fit the 16 MB of video memory at 32 bits. SDL scales the
-# result to the full screen. Widths are rounded down to a multiple of 16
+# draws at native resolution, ultrawide monitors included; halved on
+# high-density monitors (1440 lines or more) when "Double the size of
+# everything on large displays" is on (default), or the size chosen in the
+# control panel (display-size). Limits: the standard display may use all of
+# its video memory ($1 MB); the Radeon half of it (the rest is for 3D) and
+# at most 2048 pixels wide (ATI's Mac OS 9 driver ignores the monitor's
+# EDID above that), so a wider screen is halved while that keeps 720 lines,
+# else scaled to 2048 wide (2560x1080 -> 2048x864, 5120x1440 -> 2048x576). SDL scales the result to
+# the full screen. Widths are rounded down to a multiple of 16
 # (1366 -> 1360). 1024x768 when no display reports a mode.
 mac_screen() {
-    # the screen may use half of the Radeon's video memory ($1 MB; the rest
-    # is for 3D buffers and textures), or 16 MB on the paravirtual display
-    limit=16777216
-    [ "${1:-0}" -gt 0 ] && limit=$(($1 * 524288))
+    limit=$((${1:-16} * 1048576)); maxw=8192
+    if [ "${2:-}" = radeon ]; then limit=$((limit / 2)); maxw=2048; fi
     want=$(setting display-size)
     case "$want" in
     [0-9]*x[0-9]*)
         w=${want%x*}; h=${want#*x}
         case "$w$h" in *[!0-9]*) ;; *)
-            if [ "$w" -ge 640 ] && [ "$h" -ge 480 ] && [ $((w * h * 4)) -le "$limit" ]; then
+            if [ "$w" -ge 640 ] && [ "$h" -ge 480 ] && [ "$w" -le "$maxw" ] &&
+               [ $((w * h * 4)) -le "$limit" ]; then
                 echo "${w}x${h}"; return
             fi ;;
         esac ;;
@@ -80,11 +84,17 @@ mac_screen() {
     done
     w=${mode%%x*}; h=${mode#*x}; h=${h%%[!0-9]*}
     case "$w$h" in ''|*[!0-9]*) echo 1024x768; return ;; esac
-    double=$(sed -n 's/^display-double=//p' "$data/settings.conf" 2>/dev/null)
-    if [ "${double:-1}" = 1 ] && [ "$w" -ge 2560 ]; then w=$((w / 2)); h=$((h / 2)); fi
-    while [ $((w * h * 4)) -gt "$limit" ]; do w=$((w / 2)); h=$((h / 2)); done
+    # double on high-density monitors (1440 lines and more: 2560x1440,
+    # 3440x1440, 3840x2160), not on a 2560x1080 ultrawide
+    if [ "$(setting display-double)" != 0 ] && [ "$h" -ge 1440 ]; then w=$((w / 2)); h=$((h / 2)); fi
+    while [ "$w" -gt "$maxw" ]; do       # too wide for the card's driver
+        if [ $((h / 2)) -ge 720 ]; then w=$((w / 2)); h=$((h / 2)); else h=$((h * maxw / w)); w=$maxw; fi
+    done
+    while [ $((w * h * 4)) -gt "$limit" ] && [ $((h / 2)) -ge 480 ]; do w=$((w / 2)); h=$((h / 2)); done
     w=$((w / 16 * 16))                   # Mac video modes: multiples of 16 wide
-    [ "$w" -lt 640 ] || [ "$h" -lt 480 ] && { echo 1024x768; return; }
+    if [ "$w" -lt 640 ] || [ "$h" -lt 480 ] || [ $((w * h * 4)) -gt "$limit" ]; then
+        echo 1024x768; return
+    fi
     echo "${w}x${h}"
 }
 
@@ -101,19 +111,20 @@ run_macrt() {
     [ "$mem" -lt 128 ] && mem=128
     [ "$cpu" = g3 ] && cpu=750 || cpu=g4
     # graphics, the same rules as tools/encoreos/settings.py
-    # (radeon_device): display-gpu=1 gives Mac OS the emulated ATI Radeon
-    # R100 (macrt patch 0011) so the ATI extensions from the user's disc
-    # draw 3D on the PC's GPU
-    gpu=""; vram=0
-    if [ "$(setting display-gpu)" = 1 ]; then
-        vram=$(setting display-vram-mb)
-        case "$vram" in 16|32|64|128) ;; *) vram=64 ;; esac
-        rate=$(setting display-refresh)
-        case "$rate" in ''|*[!0-9]*) rate=60 ;; esac
-        [ "$rate" -ge 50 ] && [ "$rate" -le 240 ] || rate=60
-        cursor=on; [ "$(setting display-hw-cursor)" = 0 ] && cursor=off
-        gpu="-vga none -device ati-vga,id=gpu,model=r100,vgamem_mb=$vram,romfile=,guest_hwcursor=$cursor,refresh_rate=${rate}000,x-vblank-hz=$rate"
-    fi
+    # (display_args): the standard display or, with display-gpu=1, the
+    # emulated ATI Radeon R100 (macrt patch 0011) so the ATI extensions
+    # from the user's disc draw 3D on the PC's GPU
+    vram=$(setting display-vram-mb)
+    case "$vram" in 16|32|64|128) ;; *) vram=64 ;; esac
+    rate=$(setting display-refresh)
+    case "$rate" in ''|*[!0-9]*) rate=60 ;; esac
+    [ "$rate" -ge 50 ] && [ "$rate" -le 240 ] || rate=60
+    card=std; [ "$(setting display-gpu)" = 1 ] && card=radeon
+    # scaling to the monitor (macrt patch 0013)
+    ENCOREOS_SCALE_FILTER=$(setting display-filter)
+    case "$ENCOREOS_SCALE_FILTER" in sharp|smooth|sharp-smooth) ;; *) ENCOREOS_SCALE_FILTER=sharp-smooth ;; esac
+    ENCOREOS_INTEGER_SCALE=0; [ "$(setting display-integer-scale)" = 1 ] && ENCOREOS_INTEGER_SCALE=1
+    export ENCOREOS_SCALE_FILTER ENCOREOS_INTEGER_SCALE
     # keys held at power-on, only for the first start of this boot
     keys=""
     if [ ! -e /run/encoreos/keys-used ]; then
@@ -123,11 +134,16 @@ run_macrt() {
     fi
     # extra keys for this start (first start: C, to start from the disc)
     [ -n "${hold:-}" ] && keys=${keys:+$keys,}$hold
-    res=$(mac_screen "$vram")
-    if [ -n "$gpu" ]; then
+    res=$(mac_screen "$vram" "$card")
+    edid="xres=${res%x*},yres=${res#*x},refresh_rate=${rate}000"
+    if [ "$card" = radeon ]; then
+        cursor=on; [ "$(setting display-hw-cursor)" = 0 ] && cursor=off
         # the card's EDID offers this exact mode, and EncoreOS Display
         # (guest/display) switches Mac OS to it at startup
-        gpu="$gpu,xres=${res%x*},yres=${res#*x} -prom-env encoreos-display=$res"
+        gpu="-vga none -device ati-vga,id=gpu,model=r100,vgamem_mb=$vram,romfile=,guest_hwcursor=$cursor,x-vblank-hz=$rate,$edid -prom-env encoreos-display=$res"
+    else
+        # EncoreOS's qemu_vga.ndrv starts at -g and offers the EDID mode
+        gpu="-vga none -device VGA,vgamem_mb=$vram,$edid"
     fi
     machine="paravirt,usb-input=off,macos-rom=$rom"
     [ -f "$share/ndrvloader" ] && machine="$machine,ndrvloader=$share/ndrvloader"

@@ -492,7 +492,7 @@ def _cmd_launch(args) -> int:
     if args.dry_run:
         print(" ".join(cmd))
         return 0
-    return subprocess.call(cmd)
+    return subprocess.call(cmd, env={**os.environ, **m.env()})
 
 
 def _cmd_bridge_gen(args) -> int:

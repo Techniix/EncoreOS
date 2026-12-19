@@ -23,20 +23,28 @@ Machine settings and how they are applied:
   (macrt patch 0011) instead of the paravirtual display, so the ATI
   extensions installed from the user's disc draw OpenGL and RAVE 3D on the
   PC's GPU.
-- ``display-vram-mb``: the Radeon's video memory, 16, 32, 64 or 128 MB
-  (default 64). 128 MB is the most an R100 addresses (its offset registers
+- ``display-vram-mb``: video memory, 16, 32, 64 or 128 MB (default 64),
+  for either card; the standard display can then show 3440x1440 and
+  5120x1440 natively. 128 MB is the most an R100 addresses (its offset registers
   are 27 bits) and needs macrt's 1.75 GiB PCI window (patch 0012). Below
   32 MB the ATI driver's back buffer falls off the end of video memory and
   3D frames are black (Quake III, 2026-12-18), so 16 is accepted only for
   2D use and reported.
 - ``display-size``: ``auto`` (the monitor's size, as the session works it
-  out) or ``WIDTHxHEIGHT``. With the Radeon the size becomes the card's
+  out, ultrawide included) or ``WIDTHxHEIGHT``; at most 2048 wide on the
+  Radeon (its Mac OS driver's limit). With the Radeon the size becomes the card's
   EDID mode and ``-prom-env encoreos-display=WxH`` for the EncoreOS
   Display extension (guest/display).
 - ``display-refresh``: the refresh rate the card's EDID offers, 50 to 240
   Hz (default 60).
 - ``display-hw-cursor``: ``1`` (default) lets the ATI driver use the card's
   hardware cursor.
+- ``display-filter``: how the Mac screen is scaled to the monitor:
+  ``sharp`` (nearest), ``smooth`` (bilinear) or ``sharp-smooth`` (default:
+  nearest up to the next whole multiple, then bilinear down; macrt patch
+  0013). ``display-integer-scale`` ``1`` scales by whole multiples only,
+  with borders. Passed to macrt as ENCOREOS_SCALE_FILTER and
+  ENCOREOS_INTEGER_SCALE (``Machine.env``).
 - ``mac-translation`` and ``mac-mp-all-cores`` are recorded for macrt's
   translation options and Multiprocessing Services work (not applied yet).
 """
@@ -60,9 +68,18 @@ DEFAULTS = {
     "display-size": "auto",
     "display-refresh": "60",
     "display-hw-cursor": "1",
+    "display-filter": "sharp-smooth",
+    "display-integer-scale": "0",
 }
 
+FILTERS = ("sharp", "smooth", "sharp-smooth")
+
 VRAM_SIZES = (16, 32, 64, 128)
+
+# ATI's Mac OS 9 driver ignores the monitor's EDID (and offers only its own
+# list) above 2048 pixels wide: 2560x1080 and 3440x1440 failed, 2048 is the
+# top of its list (2026-12-18)
+RADEON_MAX_WIDTH = 2048
 
 
 
@@ -85,7 +102,7 @@ def parse_size(text: str) -> tuple[int, int] | None:
     if not sep or not w.isdigit() or not h.isdigit():
         return None
     w, h = int(w), int(h)
-    if not (640 <= w <= 4096 and 480 <= h <= 4096):
+    if not (640 <= w <= 8192 and 480 <= h <= 4096):
         return None
     return w, h
 
@@ -140,7 +157,14 @@ class Machine:
     size: tuple[int, int] | None = None
     refresh: int = 60
     hw_cursor: bool = True
+    filter: str = "sharp-smooth"
+    integer_scale: bool = False
     notes: list[str] = field(default_factory=list)
+
+    def env(self) -> dict[str, str]:
+        """Environment for macrt's display output (scaling)."""
+        return {"ENCOREOS_SCALE_FILTER": self.filter,
+                "ENCOREOS_INTEGER_SCALE": "1" if self.integer_scale else "0"}
 
     def qemu_args(self) -> list[str]:
         args = ["-cpu", self.cpu, "-m", str(self.memory_mb)]
@@ -151,6 +175,14 @@ class Machine:
                      radeon_device(self.vram_mb, self.size, self.refresh, self.hw_cursor)]
             if self.size:
                 args += ["-prom-env", f"encoreos-display={self.size[0]}x{self.size[1]}"]
+        else:
+            # the standard display with the chosen video memory (3440x1440
+            # needs more than QEMU's default 16 MB); EncoreOS's qemu_vga.ndrv
+            # offers the EDID mode
+            dev = f"VGA,vgamem_mb={self.vram_mb},refresh_rate={self.refresh * 1000}"
+            if self.size:
+                dev += f",xres={self.size[0]},yres={self.size[1]}"
+            args += ["-vga", "none", "-device", dev]
         return args
 
 
@@ -197,8 +229,13 @@ def machine_from(prefs: dict[str, str], host_mb: int | None = None) -> Machine:
         size = parse_size(p["display-size"])
         if size is None:
             notes.append(f"display-size={p['display-size']!r} not understood; using the monitor's size")
-        elif size[0] * size[1] * 4 > vram * 2 ** 20 // 2:
-            notes.append(f"{size[0]}x{size[1]} needs more video memory than {vram} MB leaves for 3D")
+        elif gpu and size[0] > RADEON_MAX_WIDTH:
+            notes.append(f"{size[0]}x{size[1]} is wider than ATI's driver allows "
+                         f"({RADEON_MAX_WIDTH}); using the monitor's size")
+            size = None
+        elif size[0] * size[1] * 4 > vram * 2 ** 20 // (2 if gpu else 1):
+            notes.append(f"{size[0]}x{size[1]} needs more video memory than {vram} MB"
+                         + (" leaves for 3D" if gpu else ""))
     try:
         refresh = int(p["display-refresh"])
     except ValueError:
@@ -207,7 +244,12 @@ def machine_from(prefs: dict[str, str], host_mb: int | None = None) -> Machine:
         notes.append(f"display-refresh={p['display-refresh']!r} not understood; using 60")
         refresh = 60
     cursor = p["display-hw-cursor"] != "0"
-    return Machine(mem, cpu, net, gpu, vram, size, refresh, cursor, notes)
+    filt = p["display-filter"]
+    if filt not in FILTERS:
+        notes.append(f"display-filter={filt!r} not understood; using sharp-smooth")
+        filt = "sharp-smooth"
+    integer = p["display-integer-scale"] == "1"
+    return Machine(mem, cpu, net, gpu, vram, size, refresh, cursor, filt, integer, notes)
 
 
 def launch_args(disk: Path, qemu: str, macos_rom: str, ndrvloader: str,

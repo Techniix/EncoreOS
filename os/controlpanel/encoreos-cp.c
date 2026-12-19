@@ -63,7 +63,7 @@ static const char *const kSections[kSectionCount] = {
 static const char *const kNotes[kSectionCount] = {
     "Changes here take effect when Mac OS restarts.",
     "Mac OS starts at this size; Monitors can change it until it restarts.",
-    "Changes here take effect when Mac OS restarts.",
+    "The Radeon needs 32 MB or more for 3D, and shows at most 2048 wide.",
     "Changes here take effect when Mac OS restarts.",
     "PC disks appear on the desktop like any other disk.",
     "When classic icons are off, Linux applications show their own icons.",
@@ -81,17 +81,25 @@ static struct Setting gSettings[] = {
       NULL, NULL, 1, true, NULL },
     { kSecDisplay, kKindPopup, "display-size", "Screen size:",
       "Same as the monitor;1024 x 768;1152 x 870;1280 x 720;1280 x 1024;1360 x 768;"
-      "1600 x 900;1600 x 1200;1920 x 1080;1920 x 1200;2560 x 1440",
-      "auto;1024x768;1152x870;1280x720;1280x1024;1360x768;1600x900;1600x1200;1920x1080;1920x1200;2560x1440",
+      "1600 x 900;1600 x 1200;1920 x 1080;1920 x 1200;2560 x 1440;"
+      "1712 x 720 (ultrawide);1920 x 800 (ultrawide);2048 x 864 (ultrawide);"
+      "2560 x 1080 (ultrawide);3440 x 1440 (ultrawide);3840 x 1600 (ultrawide);"
+      "5120 x 1440 (super ultrawide)",
+      "auto;1024x768;1152x870;1280x720;1280x1024;1360x768;1600x900;1600x1200;1920x1080;1920x1200;2560x1440;"
+      "1712x720;1920x800;2048x864;2560x1080;3440x1440;3840x1600;5120x1440",
       1, true, NULL },
     { kSecDisplay, kKindPopup, "display-refresh", "Refresh rate:",
       "60 Hz;75 Hz;85 Hz;100 Hz;120 Hz;144 Hz", "60;75;85;100;120;144", 1, true, NULL },
+    { kSecDisplay, kKindPopup, "display-filter", "Scaling:",
+      "Sharp and smooth;Sharp (square pixels);Smooth", "sharp-smooth;sharp;smooth", 1, true, NULL },
     { kSecDisplay, kKindCheck, "display-double", "Double the size of everything on large displays",
       NULL, NULL, 1, false, NULL },
+    { kSecDisplay, kKindCheck, "display-integer-scale", "Scale by whole multiples only (borders)",
+      NULL, NULL, 0, true, NULL },
     { kSecGraphics, kKindPopup, "display-gpu", "Graphics card:",
       "Standard (2D);ATI Radeon (3D on the PC's GPU)", "0;1", 1, true, NULL },
     { kSecGraphics, kKindPopup, "display-vram-mb", "Video memory:",
-      "16 MB (2D only);32 MB;64 MB;128 MB", "16;32;64;128", 3, true, NULL },
+      "16 MB;32 MB;64 MB;128 MB", "16;32;64;128", 3, true, NULL },
     { kSecGraphics, kKindCheck, "display-hw-cursor", "Use the graphics card's hardware cursor",
       NULL, NULL, 1, true, NULL },
     { kSecNetwork, kKindPopup, "net-mode", "Connect:",

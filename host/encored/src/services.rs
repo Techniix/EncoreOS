@@ -32,6 +32,7 @@ const KNOWN_KEYS: &[&str] = &[
     "classic-linux-icons", "linux-badge", "always-show-chooser", "startup-sound",
     "net-protoweb", "net-protoweb-server",
     "display-vram-mb", "display-size", "display-refresh", "display-hw-cursor", "display-advanced",
+    "display-filter", "display-integer-scale",
 ];
 
 pub struct State {
