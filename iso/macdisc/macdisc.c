@@ -21,6 +21,11 @@
  *               the disc's own System file (mc_disc_read_wrapper_system:
  *               Mac OS starts up from HFS Plus through that code, which is
  *               Apple's and so comes from the user's disc; mkhfs -w)
+ *   macdisc --volume FILE OFFSET
+ *               prints where the disc's Mac OS volume starts, in bytes from
+ *               OFFSET (0 for a disc copied as its HFS partition, the
+ *               Apple_HFS partition's start for a whole disc): the session
+ *               starts Mac OS from that volume through the virtio disk driver
  *   macdisc --installed FILE
  *               exit 0 if FILE holds a Mac OS that can start (blessed
  *               System Folder with System and Mac OS ROM, 9.0.4 or later):
@@ -90,6 +95,15 @@ int main(int argc, char **argv)
             unlink(argv[4]);
             return 1;
         }
+        return 0;
+    }
+    if (argc == 4 && !strcmp(argv[1], "--volume")) {
+        struct src s = { open(argv[2], O_RDONLY | O_CLOEXEC), strtoull(argv[3], NULL, 0) };
+        if (s.fd < 0) { perror(argv[2]); return 1; }
+        mc_disc_info info;
+        mc_disc_check(rd, &s, &info);
+        if (info.status != MC_DISC_OK) return 1;
+        printf("%llu\n", (unsigned long long)info.volume_offset);
         return 0;
     }
     if (argc == 3 && !strcmp(argv[1], "--installed")) {
