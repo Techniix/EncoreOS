@@ -13,3 +13,4 @@
 0013-ui-sdl2-EncoreOS-scaling-filters-sharp-smooth-sharp-.patch
 0014-hw-display-ati-texture-filtering-and-anisotropy-opti.patch
 0015-target-ppc-EncoreOS-hypercall-Mac-OS-9-code-calling-.patch
+0016-ui-sdl2-do-not-resize-a-full-screen-window.patch

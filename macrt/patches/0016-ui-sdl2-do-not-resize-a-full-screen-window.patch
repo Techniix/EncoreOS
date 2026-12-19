@@ -1,0 +1,47 @@
+From ab91944310715c3e8937115112875f385aff2347 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 23:42:19 -0500
+Subject: [PATCH] ui/sdl2: do not resize a full-screen window
+
+The EncoreOS session runs macrt full screen through SDL's KMS/DRM
+backend. Each time the guest changes its screen size (firmware, then
+Mac OS), sdl2_window_resize called SDL_SetWindowSize, and on KMS/DRM that
+sets a new video mode of the guest's size. The connector seldom has that
+mode: SDL logs "Could not set videomode on CRTC", and from then on every
+page flip fails with ENOSPC ("Could not queue pageflip: -28") and the
+screen stays black. Seen booting the first EncoreOS image under QEMU with
+virtio-gpu at the first start (Mac OS installer CD), 2026-12-19.
+
+A full-screen window (SDL_WINDOW_FULLSCREEN_DESKTOP) already covers the
+display, and the renderer's logical size scales any guest size into it,
+so the resize is skipped when gui_fullscreen is set. Windowed use is
+unchanged.
+---
+ ui/sdl2.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/ui/sdl2.c b/ui/sdl2.c
+index 3543fe6..1f53a71 100644
+--- a/ui/sdl2.c
++++ b/ui/sdl2.c
+@@ -148,6 +148,17 @@ void sdl2_window_resize(struct sdl2_console *scon)
+     if (!scon->real_window) {
+         return;
+     }
++    /*
++     * EncoreOS: a full-screen window already covers the display, and the
++     * logical size scales the new guest size into it. Resizing it anyway
++     * makes SDL's KMS/DRM backend set a new video mode, which the
++     * connector usually does not have: "Could not set videomode on CRTC",
++     * then every page flip fails with ENOSPC and the screen stays black
++     * (EncoreOS image on virtio-gpu, 2026-12-19).
++     */
++    if (gui_fullscreen) {
++        return;
++    }
+ 
+     SDL_SetWindowSize(scon->real_window,
+                       surface_width(scon->surface),
+-- 
+2.43.0
+
