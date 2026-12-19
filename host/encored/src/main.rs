@@ -15,6 +15,7 @@
 mod bridge;
 mod disks;
 mod services;
+mod wifi;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;

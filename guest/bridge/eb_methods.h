@@ -29,5 +29,21 @@ int eb_disks_list(eb_conn *c, void (*disks_each)(void *user, const char *item), 
 
 /* One disk: size in MB, model, whether it is removable, the systems found on its partitions (Windows, Linux, EncoreOS, Mac) so the installer can protect them, and the largest unpartitioned space in MB (where EncoreOS can go next to them); read-only */
 int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, size_t model_size, uint32_t *removable, void (*systems_each)(void *user, const char *item), void *systems_user, uint32_t *free_mb);
+#define EB_WIFI_VERSION 1
+
+/* The radio and the current network: state (no-device, off, idle, joining, connected, bad-password, not-found, unsupported, failed), network name, signal 0-100, security, band, IPv4 address, and the reason when a join failed */
+int eb_wifi_status(eb_conn *c, char *state, size_t state_size, char *ssid, size_t ssid_size, uint32_t *signal, char *security, size_t security_size, char *band, size_t band_size, char *address, size_t address_size, char *message, size_t message_size);
+
+/* Networks in range, one line each: name TAB signal(0-100) TAB security (empty, WEP, WPA, WPA2, WPA3, WPA2/WPA3, Enterprise, Enhanced Open) TAB band (2.4 GHz, 5 GHz, 6 GHz) TAB current(0/1) TAB saved(0/1); current first, then strongest; fresh=1 asks the radio for a new scan */
+int eb_wifi_scan(eb_conn *c, uint32_t fresh, void (*networks_each)(void *user, const char *item), void *networks_user);
+
+/* Start joining a network (password empty for open or saved networks; hidden=1 for one that does not broadcast its name); returns at once, the outcome shows in wifi.status. The password is kept in a root-only NetworkManager file, never on a command line */
+int eb_wifi_join(eb_conn *c, const char *ssid, const char *password, uint32_t hidden, char *state, size_t state_size);
+
+/* Forget a saved network and its password */
+int eb_wifi_forget(eb_conn *c, const char *ssid, uint32_t *removed);
+
+/* Turn the Wi-Fi radio on (on=1) or off (on=0) */
+int eb_wifi_power(eb_conn *c, uint32_t on);
 
 #endif

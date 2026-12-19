@@ -6,6 +6,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 #include "../eb_methods.h"
@@ -31,6 +32,24 @@ static void disk_item(void *u, const char *d)
     if (!first_disk[0]) snprintf(first_disk, sizeof first_disk, "%s", d);
 }
 
+static int nets;
+static char first_net[128], saved_net[64];
+static void net_item(void *u, const char *line)
+{
+    (void)u;
+    if (!nets++) snprintf(first_net, sizeof first_net, "%s", line);
+    size_t n = strlen(line);
+    if (n > 2 && !strcmp(line + n - 2, "\t1")) snprintf(saved_net, sizeof saved_net, "%.*s", (int)strcspn(line, "\t"), line);
+    printf("  network: %s\n", line);
+}
+
+static int has_arg(int argc, char **argv, const char *a)
+{
+    for (int i = 2; i < argc; i++)
+        if (!strcmp(argv[i], a)) return 1;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -46,7 +65,7 @@ int main(int argc, char **argv)
     uint32_t proto = 0;
     int r = eb_bridge_version(&c, &proto, svc, NULL);
     printf("bridge.version: %d protocol %u\n", r, proto);
-    bad |= r != EB_OK || proto != EB_PROTOCOL_VERSION || services != 4;
+    bad |= r != EB_OK || proto != EB_PROTOCOL_VERSION || services != 5;
 
     const char *k[] = { "linux-badge", "mac-memory-mb" }, *v[] = { "1", "1024" };
     r = eb_prefs_set(&c, k, v, 2, item, "applied", item, "at restart");
@@ -79,7 +98,39 @@ int main(int argc, char **argv)
     printf("disks.info bad name: %d (%s)\n", r, c.error);
     bad |= r != EB_ERR_HOST || strcmp(c.error, "not-found");
 
-    if (argc > 2 && !strcmp(argv[2], "noicons")) {
+    /* wifi: always answers; with "fakewifi" encored runs tests/fake-nmcli.sh */
+    char state[32] = "", ssid[64] = "", sec[32] = "", band[16] = "", addr[48] = "", msg[200] = "";
+    uint32_t signal = 0;
+    r = eb_wifi_status(&c, state, sizeof state, ssid, sizeof ssid, &signal, sec, sizeof sec, band, sizeof band,
+                       addr, sizeof addr, msg, sizeof msg);
+    printf("wifi.status: %d, %s\n", r, state);
+    bad |= r != EB_OK || !state[0];
+    if (has_arg(argc, argv, "fakewifi")) {
+        nets = 0;
+        r = eb_wifi_scan(&c, 1, net_item, NULL);
+        printf("wifi.scan: %d, %d networks\n", r, nets);
+        bad |= r != EB_OK || nets != 3 || strcmp(first_net, "Singleton Mesh\t88\tWPA2/WPA3\t5 GHz\t0\t0")
+               || strcmp(saved_net, "Shop Guest");
+        r = eb_wifi_join(&c, "Neighbour 6E", "wrongpass", 0, state, sizeof state);
+        printf("wifi.join: %d, %s\n", r, state);
+        bad |= r != EB_OK || strcmp(state, "joining");
+        for (int i = 0; i < 30; i++) {
+            eb_wifi_status(&c, state, sizeof state, ssid, sizeof ssid, &signal, sec, sizeof sec, band, sizeof band,
+                           addr, sizeof addr, msg, sizeof msg);
+            if (strcmp(state, "joining")) break;
+            usleep(100000);
+        }
+        printf("wifi.status after a wrong password: %s \"%s\" (%s)\n", state, ssid, msg);
+        bad |= strcmp(state, "bad-password") || strcmp(ssid, "Neighbour 6E");
+        r = eb_wifi_forget(&c, "Shop Guest", &signal);
+        printf("wifi.forget: %d, %u removed\n", r, signal);
+        bad |= r != EB_OK || signal != 1;
+        r = eb_wifi_power(&c, 0);
+        printf("wifi.power off: %d\n", r);
+        bad |= r != EB_OK;
+    }
+
+    if (has_arg(argc, argv, "noicons")) {
         close(fd);
         printf(bad ? "FAILED\n" : "all ok (icons skipped)\n");
         return bad;

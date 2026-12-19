@@ -1,0 +1,681 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The `wifi` Bridge service: Wi-Fi managed from inside Mac OS 9.
+//!
+//! The AirPort-style Control Strip module and the Wi-Fi control panel
+//! (docs/PROJECT.md, "Wi-Fi managed inside Mac OS 9") call this service;
+//! Mac OS itself only ever sees an ordinary Ethernet link, so every Mac
+//! program keeps working whatever the PC's radio is doing.
+//!
+//! The backend is NetworkManager through `nmcli` in terse mode, which is a
+//! stable, documented interface, needs no D-Bus crate and is what the image
+//! already carries (NetworkManager + wpa_supplicant with WPA3/SAE). Every
+//! nmcli call goes through [`Runner`], so the tests drive the parser and
+//! the join logic with recorded nmcli output instead of a real radio.
+//!
+//! Passwords never appear on a command line (where any local process could
+//! read them in /proc/PID/cmdline). A new network is written as a
+//! NetworkManager keyfile, mode 0600, into NetworkManager's own directory,
+//! loaded with `nmcli connection load` and brought up with
+//! `nmcli connection up`; the secret stays in that root-only file, which is
+//! also where NetworkManager would have stored it, and the network joins by
+//! itself at the next start.
+//!
+//! Joining takes seconds (association, the 4-way handshake, DHCP), so
+//! `wifi.join` only starts it, on a thread, and returns at once; the Mac
+//! side polls `wifi.status`, which reports "joining" and then the outcome
+//! ("connected", "bad-password", "not-found", "failed"). The Mac never
+//! waits on the radio with the Toolbox blocked.
+
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+/// Runs one nmcli command and returns its standard output, or its error
+/// text when it fails. Replaced by a recording fake in tests.
+pub trait Runner: Send + Sync {
+    fn run(&self, args: &[&str]) -> Result<String, String>;
+}
+
+/// The real thing: `nmcli` (or `$ENCORED_NMCLI`), no shell, stdin closed so
+/// nmcli can never stop and wait for a password prompt.
+pub struct Nmcli;
+
+impl Runner for Nmcli {
+    fn run(&self, args: &[&str]) -> Result<String, String> {
+        let prog = std::env::var("ENCORED_NMCLI").unwrap_or_else(|_| "nmcli".into());
+        let out = Command::new(prog)
+            .args(args)
+            .env("LC_ALL", "C") // nmcli's error texts are matched below
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|e| format!("nmcli: {e}"))?;
+        if out.status.success() {
+            Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+        } else {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            Err(if err.is_empty() { format!("nmcli exited with {}", out.status) } else { err })
+        }
+    }
+}
+
+/// One network in range, strongest access point per name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Network {
+    pub ssid: String,
+    /// 0-100, NetworkManager's scale
+    pub signal: u32,
+    /// "", "WEP", "WPA", "WPA2", "WPA3", "WPA2/WPA3", "Enterprise", "Enhanced Open"
+    pub security: String,
+    /// "2.4 GHz", "5 GHz", "6 GHz" (6 GHz is Wi-Fi 6E or 7)
+    pub band: String,
+    pub current: bool,
+    pub known: bool,
+}
+
+impl Network {
+    /// The wire form for `wifi.scan`: tab-separated, in schema order.
+    pub fn line(&self) -> String {
+        format!("{}\t{}\t{}\t{}\t{}\t{}", clean(&self.ssid), self.signal, self.security, self.band,
+                u8::from(self.current), u8::from(self.known))
+    }
+}
+
+/// What `wifi.status` reports.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Status {
+    /// no-device, off, idle, joining, connected, bad-password, not-found, failed
+    pub state: String,
+    pub ssid: String,
+    pub signal: u32,
+    pub security: String,
+    pub band: String,
+    pub address: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Join {
+    None,
+    Running(String),
+    Failed { ssid: String, code: String, message: String },
+}
+
+pub struct Wifi {
+    runner: Arc<dyn Runner>,
+    /// NetworkManager's keyfile directory (a temporary directory in tests)
+    pub nm_dir: PathBuf,
+    join: Arc<Mutex<Join>>,
+}
+
+impl Wifi {
+    pub fn new(runner: Arc<dyn Runner>) -> Wifi {
+        let nm_dir = std::env::var_os("ENCORED_NM_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("/etc/NetworkManager/system-connections"));
+        Wifi { runner, nm_dir, join: Arc::new(Mutex::new(Join::None)) }
+    }
+
+    fn nm(&self, args: &[&str]) -> Result<String, String> {
+        self.runner.run(args)
+    }
+
+    /// The first Wi-Fi device and its NetworkManager state, if the PC has one.
+    fn device(&self) -> Option<(String, String)> {
+        let out = self.nm(&["-t", "-e", "yes", "-f", "DEVICE,TYPE,STATE", "device"]).ok()?;
+        out.lines().map(split_terse).find(|f| f.len() >= 3 && f[1] == "wifi").map(|f| (f[0].clone(), f[2].clone()))
+    }
+
+    /// SSIDs with a saved NetworkManager profile, with the profiles' UUIDs.
+    fn known(&self) -> Vec<(String, String)> {
+        let Ok(out) = self.nm(&["-t", "-e", "yes", "-f", "UUID,TYPE", "connection", "show"]) else { return vec![] };
+        let mut v = Vec::new();
+        for f in out.lines().map(split_terse) {
+            if f.len() >= 2 && f[1] == "802-11-wireless" {
+                if let Ok(ssid) = self.nm(&["-g", "802-11-wireless.ssid", "connection", "show", "uuid", &f[0]]) {
+                    v.push((ssid.trim_end_matches('\n').to_string(), f[0].clone()));
+                }
+            }
+        }
+        v
+    }
+
+    /// The networks in range. `fresh` asks the radio for a new scan (a few
+    /// seconds); otherwise NetworkManager's own periodic results are used,
+    /// rescanning only if they are older than 30 s.
+    pub fn scan(&self, fresh: bool) -> Result<Vec<Network>, (String, String)> {
+        if self.device().is_none() {
+            return Err(("no-device".into(), "This computer has no Wi-Fi card that EncoreOS can use.".into()));
+        }
+        let out = self
+            .nm(&["-t", "-e", "yes", "-f", "IN-USE,SSID,SIGNAL,FREQ,SECURITY", "device", "wifi", "list",
+                  "--rescan", if fresh { "yes" } else { "auto" }])
+            .map_err(|e| ("failed".to_string(), e))?;
+        let known: Vec<String> = self.known().into_iter().map(|(s, _)| s).collect();
+        Ok(parse_scan(&out, &known))
+    }
+
+    pub fn status(&self) -> Status {
+        let mut s = Status::default();
+        let Some((dev, state)) = self.device() else {
+            s.state = "no-device".into();
+            return s;
+        };
+        let radio = self.nm(&["radio", "wifi"]).unwrap_or_default();
+        let job = self.join.lock().unwrap().clone();
+        s.state = if radio.trim() == "disabled" || state == "unavailable" {
+            "off".into()
+        } else if state == "connected" {
+            "connected".into()
+        } else if state.starts_with("connecting") {
+            "joining".into()
+        } else {
+            "idle".into()
+        };
+        if s.state != "off" {
+            if let Ok(out) = self.nm(&["-t", "-e", "yes", "-f", "IN-USE,SSID,SIGNAL,FREQ,SECURITY", "device", "wifi",
+                                       "list", "--rescan", "no"]) {
+                if let Some(n) = parse_scan(&out, &[]).into_iter().find(|n| n.current) {
+                    s.ssid = n.ssid;
+                    s.signal = n.signal;
+                    s.security = n.security;
+                    s.band = n.band;
+                }
+            }
+        }
+        if s.state == "connected" {
+            if let Ok(a) = self.nm(&["-g", "IP4.ADDRESS", "device", "show", &dev]) {
+                s.address = a.lines().next().unwrap_or("").split('/').next().unwrap_or("").to_string();
+            }
+        }
+        // A join started from the Mac outranks what the device says, until
+        // the device is connected to that very network.
+        match job {
+            Join::Running(ssid) if !(s.state == "connected" && s.ssid == ssid) => {
+                s.state = "joining".into();
+                s.ssid = ssid;
+            }
+            Join::Failed { ssid, code, message } if !(s.state == "connected" && s.ssid == ssid) => {
+                s.state = code;
+                s.ssid = ssid;
+                s.message = message;
+            }
+            _ => {}
+        }
+        s
+    }
+
+    /// Start joining a network; the outcome shows in `status`.
+    /// `password` is empty for open networks and for saved ones.
+    pub fn join(&self, ssid: &str, password: &str, hidden: bool) -> Result<(), (String, String)> {
+        if ssid.is_empty() || ssid.len() > 32 {
+            return Err(("bad-args".into(), "A network name is 1 to 32 bytes.".into()));
+        }
+        if password.len() > 128 || password.chars().any(|c| c.is_control()) {
+            return Err(("bad-args".into(), "That password has characters a network password cannot have.".into()));
+        }
+        let Some((dev, _)) = self.device() else {
+            return Err(("no-device".into(), "This computer has no Wi-Fi card that EncoreOS can use.".into()));
+        };
+        {
+            let mut j = self.join.lock().unwrap();
+            if matches!(*j, Join::Running(_)) {
+                return Err(("busy".into(), "Already joining a network.".into()));
+            }
+            *j = Join::Running(ssid.to_string());
+        }
+        let runner = self.runner.clone();
+        let job = self.join.clone();
+        let nm_dir = self.nm_dir.clone();
+        let known = self.known();
+        let security = if hidden {
+            None
+        } else {
+            self.nm(&["-t", "-e", "yes", "-f", "IN-USE,SSID,SIGNAL,FREQ,SECURITY", "device", "wifi", "list",
+                      "--rescan", "no"])
+                .ok()
+                .and_then(|o| parse_scan(&o, &[]).into_iter().find(|n| n.ssid == ssid).map(|n| n.security))
+        };
+        let (ssid, password) = (ssid.to_string(), password.to_string());
+        let work = move || {
+            let outcome = join_now(&*runner, &nm_dir, &dev, &ssid, &password, hidden, security, &known);
+            *job.lock().unwrap() = match outcome {
+                Ok(()) => Join::None,
+                Err((code, message)) => Join::Failed { ssid, code, message },
+            };
+        };
+        if cfg!(test) { work() } else { std::thread::spawn(work); }
+        Ok(())
+    }
+
+    /// Forget a saved network: its profiles (and their stored passwords) go.
+    pub fn forget(&self, ssid: &str) -> Result<u32, (String, String)> {
+        let mut n = 0;
+        for (s, uuid) in self.known() {
+            if s == ssid {
+                self.nm(&["connection", "delete", "uuid", &uuid]).map_err(|e| ("failed".to_string(), e))?;
+                n += 1;
+            }
+        }
+        let mut j = self.join.lock().unwrap();
+        if matches!(&*j, Join::Failed { ssid: s, .. } if s == ssid) {
+            *j = Join::None;
+        }
+        Ok(n)
+    }
+
+    /// Turn the radio on or off (AirPort's "Turn AirPort Off").
+    pub fn power(&self, on: bool) -> Result<(), (String, String)> {
+        self.nm(&["radio", "wifi", if on { "on" } else { "off" }]).map(|_| ()).map_err(|e| ("failed".into(), e))
+    }
+}
+
+/// The work of one join, off the Bridge thread.
+#[allow(clippy::too_many_arguments)]
+fn join_now(nm: &dyn Runner, nm_dir: &std::path::Path, dev: &str, ssid: &str, password: &str, hidden: bool,
+            security: Option<String>, known: &[(String, String)]) -> Result<(), (String, String)> {
+    let existing = known.iter().find(|(s, _)| s == ssid).map(|(_, u)| u.clone());
+    let uuid = match (&existing, password.is_empty()) {
+        // a saved network: its stored password is used
+        (Some(u), true) => u.clone(),
+        _ => {
+            let Some(sec) = security.or(if hidden { Some(if password.is_empty() { "" } else { "WPA2" }.into()) } else { None })
+            else {
+                return Err(("not-found".into(), format!("The network \u{201c}{ssid}\u{201d} is not in range.")));
+            };
+            if sec == "Enterprise" || sec == "WEP" {
+                return Err(("unsupported".into(), format!("{sec} networks are not supported yet.")));
+            }
+            if !sec.is_empty() && sec != "Enhanced Open" && password.is_empty() {
+                return Err(("bad-password".into(), "This network needs a password.".into()));
+            }
+            if sec.starts_with("WPA") && sec != "WPA3" && !(8..=63).contains(&password.len())
+                && !(password.len() == 64 && password.chars().all(|c| c.is_ascii_hexdigit())) {
+                return Err(("bad-password".into(), "A WPA2 password is 8 to 63 characters.".into()));
+            }
+            // a new password for a saved network replaces its profile
+            if let Some(u) = &existing {
+                let _ = nm.run(&["connection", "delete", "uuid", u]);
+            }
+            let uuid = new_uuid();
+            let path = nm_dir.join(format!("encoreos-{uuid}.nmconnection"));
+            write_keyfile(&path, &uuid, ssid, &sec, password, hidden)
+                .map_err(|e| ("failed".to_string(), format!("Could not save the network: {e}")))?;
+            let p = path.to_string_lossy().into_owned();
+            if let Err(e) = nm.run(&["connection", "load", &p]) {
+                let _ = std::fs::remove_file(&path);
+                return Err(("failed".into(), e));
+            }
+            uuid
+        }
+    };
+    match nm.run(&["--wait", "45", "connection", "up", "uuid", &uuid, "ifname", dev]) {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            let code = classify(&e);
+            // a profile we just made for a wrong password is not kept
+            if existing.is_none() || !password.is_empty() {
+                if code == "bad-password" {
+                    let _ = nm.run(&["connection", "delete", "uuid", &uuid]);
+                }
+            }
+            let message = match code {
+                "bad-password" => format!("The password for \u{201c}{ssid}\u{201d} is not correct."),
+                "not-found" => format!("The network \u{201c}{ssid}\u{201d} is not in range."),
+                _ => e,
+            };
+            Err((code.into(), message))
+        }
+    }
+}
+
+/// nmcli's activation errors in Mac OS words.
+fn classify(err: &str) -> &'static str {
+    let e = err.to_ascii_lowercase();
+    if e.contains("secrets were required") || e.contains("no-secrets") || e.contains("supplicant-disconnect")
+        || e.contains("802.1x supplicant") {
+        "bad-password"
+    } else if e.contains("ssid-not-found") || e.contains("no network with ssid") {
+        "not-found"
+    } else {
+        "failed"
+    }
+}
+
+/// A random UUID (version 4) from the kernel's generator.
+fn new_uuid() -> String {
+    if let Ok(u) = std::fs::read_to_string("/proc/sys/kernel/random/uuid") {
+        return u.trim().to_string();
+    }
+    let mut b = [0u8; 16];
+    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
+        let _ = std::io::Read::read_exact(&mut f, &mut b);
+    }
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
+    format!("{}-{}-{}-{}-{}", &h[0..8], &h[8..12], &h[12..16], &h[16..20], &h[20..32])
+}
+
+/// A NetworkManager keyfile (nm-settings-keyfile(5)). The SSID is written
+/// as its byte list, which is exact for any name (spaces, semicolons,
+/// non-ASCII); the password with GKeyFile's escapes.
+fn keyfile(uuid: &str, ssid: &str, security: &str, password: &str, hidden: bool) -> String {
+    let bytes: String = ssid.bytes().map(|b| format!("{b};")).collect();
+    let mut k = format!(
+        "[connection]\nid={}\nuuid={uuid}\ntype=wifi\nautoconnect=true\n\n[wifi]\nmode=infrastructure\nssid={bytes}\n",
+        escape(&clean(ssid))
+    );
+    if hidden {
+        k.push_str("hidden=true\n");
+    }
+    let mgmt = match security {
+        "" => None,
+        "Enhanced Open" => Some("owe"),
+        "WPA3" => Some("sae"),
+        _ => Some("wpa-psk"), // WPA, WPA2 and WPA2/WPA3 transition networks
+    };
+    if let Some(m) = mgmt {
+        k.push_str(&format!("\n[wifi-security]\nkey-mgmt={m}\n"));
+        if m != "owe" {
+            k.push_str(&format!("psk={}\n", escape(password)));
+        }
+    }
+    k.push_str("\n[ipv4]\nmethod=auto\n\n[ipv6]\nmethod=auto\n");
+    k
+}
+
+fn write_keyfile(path: &std::path::Path, uuid: &str, ssid: &str, security: &str, password: &str, hidden: bool)
+    -> std::io::Result<()> {
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+    f.write_all(keyfile(uuid, ssid, security, password, hidden).as_bytes())?;
+    f.sync_all()
+}
+
+/// GKeyFile value escapes.
+fn escape(s: &str) -> String {
+    let mut o = String::new();
+    for (i, c) in s.chars().enumerate() {
+        match c {
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\t' => o.push_str("\\t"),
+            '\r' => o.push_str("\\r"),
+            ' ' if i == 0 => o.push_str("\\s"),
+            c => o.push(c),
+        }
+    }
+    o
+}
+
+/// A network name safe for the tab-separated wire form.
+fn clean(s: &str) -> String {
+    s.chars().map(|c| if c.is_control() { '?' } else { c }).collect()
+}
+
+/// Split one line of `nmcli -t -e yes` output: fields are separated by
+/// ':', and a literal ':' or '\' inside a field is escaped with '\'.
+pub fn split_terse(line: &str) -> Vec<String> {
+    let mut fields = vec![String::new()];
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                if let Some(n) = chars.next() {
+                    fields.last_mut().unwrap().push(n);
+                }
+            }
+            ':' => fields.push(String::new()),
+            c => fields.last_mut().unwrap().push(c),
+        }
+    }
+    fields
+}
+
+fn band(freq: &str) -> String {
+    let mhz: u32 = freq.split_whitespace().next().and_then(|f| f.parse().ok()).unwrap_or(0);
+    match mhz {
+        2400..=2500 => "2.4 GHz",
+        4900..=5900 => "5 GHz",
+        5925..=7125 => "6 GHz",
+        _ => "",
+    }
+    .into()
+}
+
+/// nmcli's SECURITY column ("WPA2", "WPA2 WPA3", "WPA3", "WPA1 WPA2",
+/// "WPA2 802.1X", "OWE", "WEP", "") in the words the control panel shows.
+fn security(s: &str) -> String {
+    let w: Vec<&str> = s.split_whitespace().collect();
+    if w.is_empty() || w == ["--"] {
+        return String::new();
+    }
+    if w.contains(&"802.1X") {
+        return "Enterprise".into();
+    }
+    let has = |x: &str| w.contains(&x);
+    if has("OWE") && !has("WPA2") && !has("WPA3") {
+        return "Enhanced Open".into();
+    }
+    match (has("WPA3"), has("WPA2"), has("WPA1"), has("WEP")) {
+        (true, true, _, _) => "WPA2/WPA3",
+        (true, false, _, _) => "WPA3",
+        (false, true, _, _) => "WPA2",
+        (false, false, true, _) => "WPA",
+        (_, _, _, true) => "WEP",
+        _ => "WPA2",
+    }
+    .into()
+}
+
+/// `IN-USE,SSID,SIGNAL,FREQ,SECURITY` lines, one per access point, into one
+/// entry per network name: the strongest access point (the one in use, if
+/// any, decides "current"); hidden networks (no name) are left out, since
+/// they are joined through "Other..."; current network first, then by
+/// signal, then by name.
+pub fn parse_scan(out: &str, known: &[String]) -> Vec<Network> {
+    let mut nets: Vec<Network> = Vec::new();
+    for f in out.lines().map(split_terse) {
+        if f.len() < 5 || f[1].is_empty() {
+            continue;
+        }
+        let n = Network {
+            ssid: f[1].clone(),
+            signal: f[2].trim().parse::<u32>().unwrap_or(0).min(100),
+            security: security(&f[4]),
+            band: band(&f[3]),
+            current: f[0].trim() == "*",
+            known: known.contains(&f[1]),
+        };
+        match nets.iter_mut().find(|m| m.ssid == n.ssid) {
+            Some(m) => {
+                let cur = m.current || n.current;
+                if n.current || (!m.current && n.signal > m.signal) {
+                    *m = n;
+                }
+                m.current = cur;
+            }
+            None => nets.push(n),
+        }
+    }
+    nets.sort_by(|a, b| b.current.cmp(&a.current).then(b.signal.cmp(&a.signal)).then(a.ssid.cmp(&b.ssid)));
+    nets
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    /// nmcli stand-in: answers from a table of (argument prefix, reply) and
+    /// records every call, so tests can check that no password reaches argv.
+    pub struct Fake {
+        pub replies: Mutex<Vec<(Vec<String>, Result<String, String>)>>,
+        pub calls: Mutex<Vec<Vec<String>>>,
+    }
+
+    impl Fake {
+        pub fn new(table: &[(&[&str], Result<&str, &str>)]) -> Arc<Fake> {
+            Arc::new(Fake {
+                replies: Mutex::new(
+                    table.iter()
+                        .map(|(a, r)| (a.iter().map(|s| s.to_string()).collect(),
+                                       r.map(str::to_string).map_err(str::to_string)))
+                        .collect(),
+                ),
+                calls: Mutex::new(vec![]),
+            })
+        }
+        pub fn set(&self, prefix: &[&str], r: Result<&str, &str>) {
+            let p: Vec<String> = prefix.iter().map(|s| s.to_string()).collect();
+            let mut t = self.replies.lock().unwrap();
+            t.retain(|(a, _)| *a != p);
+            t.insert(0, (p, r.map(str::to_string).map_err(str::to_string)));
+        }
+    }
+
+    impl Runner for Fake {
+        fn run(&self, args: &[&str]) -> Result<String, String> {
+            self.calls.lock().unwrap().push(args.iter().map(|s| s.to_string()).collect());
+            for (prefix, r) in self.replies.lock().unwrap().iter() {
+                if args.len() >= prefix.len() && prefix.iter().zip(args).all(|(p, a)| p == a) {
+                    return r.clone();
+                }
+            }
+            Ok(String::new())
+        }
+    }
+
+    // Recorded with NetworkManager 1.52 (`-t -e yes`); one network has two
+    // access points (2.4 and 5 GHz), names with ':' and '\' are escaped.
+    pub const SCAN: &str = "\
+ :Shop Guest:42:2437 MHz:\n\
+*:Singleton Mesh:88:5180 MHz:WPA2 WPA3\n\
+ :Singleton Mesh:61:2412 MHz:WPA2 WPA3\n\
+ :Neighbour 6E:35:6115 MHz:WPA3\n\
+ :Cafe\\: Free\\\\Fast:20:2462 MHz:OWE\n\
+ :Office:50:5500 MHz:WPA2 802.1X\n\
+ :::5745 MHz:WPA2\n\
+ :Old Router:12:2412 MHz:WPA1 WPA2\n";
+
+    pub const LIST: &[&str] = &["-t", "-e", "yes", "-f", "IN-USE,SSID,SIGNAL,FREQ,SECURITY", "device", "wifi", "list"];
+    pub const DEV: &[&str] = &["-t", "-e", "yes", "-f", "DEVICE,TYPE,STATE", "device"];
+
+    #[test]
+    fn terse_fields_and_escapes() {
+        assert_eq!(split_terse(" :Cafe\\: Free\\\\Fast:20"), vec![" ", "Cafe: Free\\Fast", "20"]);
+        assert_eq!(split_terse("a::b"), vec!["a", "", "b"]);
+    }
+
+    #[test]
+    fn scan_merges_access_points_and_names_security() {
+        let nets = parse_scan(SCAN, &["Old Router".to_string()]);
+        let names: Vec<&str> = nets.iter().map(|n| n.ssid.as_str()).collect();
+        assert_eq!(names, ["Singleton Mesh", "Office", "Shop Guest", "Neighbour 6E", "Cafe: Free\\Fast", "Old Router"]);
+        let mesh = &nets[0];
+        assert!(mesh.current);
+        assert_eq!((mesh.signal, mesh.band.as_str(), mesh.security.as_str()), (88, "5 GHz", "WPA2/WPA3"));
+        assert_eq!(nets[1].security, "Enterprise");
+        assert_eq!(nets[2].security, "");
+        assert_eq!((nets[3].band.as_str(), nets[3].security.as_str()), ("6 GHz", "WPA3"));
+        assert_eq!(nets[4].security, "Enhanced Open");
+        assert_eq!(nets[5].security, "WPA2");
+        assert!(nets[5].known && !nets[0].known);
+        assert_eq!(nets[0].line(), "Singleton Mesh\t88\tWPA2/WPA3\t5 GHz\t1\t0");
+    }
+
+    #[test]
+    fn keyfile_is_exact_for_odd_names_and_passwords() {
+        let k = keyfile("u-1", "Caf\u{e9}; Net", "WPA3", " p\\w", false);
+        assert!(k.contains("ssid=67;97;102;195;169;59;32;78;101;116;\n"), "{k}");
+        assert!(k.contains("key-mgmt=sae\npsk=\\sp\\\\w\n"), "{k}");
+        let k = keyfile("u-2", "Shop Guest", "", "", true);
+        assert!(!k.contains("wifi-security") && k.contains("hidden=true"));
+        assert!(keyfile("u-3", "x", "WPA2/WPA3", "12345678", false).contains("key-mgmt=wpa-psk"));
+        assert!(!keyfile("u-4", "x", "Enhanced Open", "", false).contains("psk="));
+    }
+
+    fn wifi(fake: &Arc<Fake>, name: &str) -> Wifi {
+        let mut w = Wifi::new(fake.clone());
+        w.nm_dir = std::env::temp_dir().join(format!("encored-nm-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&w.nm_dir);
+        w
+    }
+
+    #[test]
+    fn join_writes_a_private_keyfile_and_never_passes_the_password() {
+        use std::os::unix::fs::PermissionsExt;
+        let fake = Fake::new(&[(DEV, Ok("wlp5s0:wifi:disconnected\n")), (LIST, Ok(SCAN))]);
+        let w = wifi(&fake, "join");
+        w.join("Neighbour 6E", "correct horse", false).unwrap();
+        assert_eq!(w.status().state, "idle", "the fake device never connects, but the join itself succeeded");
+        let files: Vec<_> = std::fs::read_dir(&w.nm_dir).unwrap().flatten().collect();
+        assert_eq!(files.len(), 1);
+        let meta = files[0].metadata().unwrap();
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        let text = std::fs::read_to_string(files[0].path()).unwrap();
+        assert!(text.contains("key-mgmt=sae\npsk=correct horse\n"));
+        let calls = fake.calls.lock().unwrap();
+        assert!(calls.iter().all(|c| !c.iter().any(|a| a.contains("correct horse"))), "password on a command line");
+        assert!(calls.iter().any(|c| c[..2] == ["connection", "load"]));
+        assert!(calls.iter().any(|c| c.starts_with(&["--wait".into(), "45".into(), "connection".into(), "up".into()])
+                                     && c.ends_with(&["ifname".into(), "wlp5s0".into()])));
+    }
+
+    #[test]
+    fn wrong_password_is_reported_and_not_kept() {
+        let fake = Fake::new(&[(DEV, Ok("wlp5s0:wifi:disconnected\n")), (LIST, Ok(SCAN)),
+            (&["--wait"], Err("Error: Connection activation failed: Secrets were required, but not provided."))]);
+        let w = wifi(&fake, "bad");
+        w.join("Singleton Mesh", "wrongpass", false).unwrap();
+        let s = w.status();
+        assert_eq!((s.state.as_str(), s.ssid.as_str()), ("bad-password", "Singleton Mesh"));
+        assert_eq!(s.message, "The password for \u{201c}Singleton Mesh\u{201d} is not correct.");
+        assert!(fake.calls.lock().unwrap().iter().any(|c| c[..2] == ["connection", "delete"]));
+        // too short for WPA2: refused before anything is written
+        w.join("Singleton Mesh", "short", false).unwrap();
+        assert_eq!(w.status().state, "bad-password");
+        assert_eq!(w.status().message, "A WPA2 password is 8 to 63 characters.");
+    }
+
+    #[test]
+    fn saved_networks_join_by_name_and_can_be_forgotten() {
+        let fake = Fake::new(&[(DEV, Ok("wlp5s0:wifi:connected\n")), (LIST, Ok(SCAN)),
+            (&["-t", "-e", "yes", "-f", "UUID,TYPE", "connection", "show"],
+             Ok("aaaa-1:802-11-wireless\nbbbb-2:802-3-ethernet\ncccc-3:802-11-wireless\n")),
+            (&["-g", "802-11-wireless.ssid", "connection", "show", "uuid", "aaaa-1"], Ok("Singleton Mesh\n")),
+            (&["-g", "802-11-wireless.ssid", "connection", "show", "uuid", "cccc-3"], Ok("Old Router\n")),
+            (&["-g", "IP4.ADDRESS"], Ok("192.168.86.31/24\n")),
+            (&["radio", "wifi"], Ok("enabled\n"))]);
+        let w = wifi(&fake, "saved");
+        w.join("Singleton Mesh", "", false).unwrap();
+        assert!(fake.calls.lock().unwrap().iter().any(|c| c.contains(&"aaaa-1".to_string()) && c.contains(&"up".to_string())));
+        assert!(std::fs::read_dir(&w.nm_dir).is_err(), "no new profile for a saved network");
+        let s = w.status();
+        assert_eq!((s.state.as_str(), s.ssid.as_str(), s.address.as_str(), s.signal), ("connected", "Singleton Mesh", "192.168.86.31", 88));
+        let nets = w.scan(false).unwrap();
+        assert!(nets.iter().find(|n| n.ssid == "Old Router").unwrap().known);
+        assert_eq!(w.forget("Old Router").unwrap(), 1);
+        assert!(fake.calls.lock().unwrap().iter().any(|c| *c == ["connection", "delete", "uuid", "cccc-3"]));
+    }
+
+    #[test]
+    fn no_card_off_and_unsupported() {
+        let fake = Fake::new(&[(DEV, Ok("enp4s0:ethernet:connected\nlo:loopback:unmanaged\n"))]);
+        let w = wifi(&fake, "none");
+        assert_eq!(w.status().state, "no-device");
+        assert_eq!(w.scan(false).unwrap_err().0, "no-device");
+        fake.set(DEV, Ok("wlan0:wifi:unavailable\n"));
+        fake.set(&["radio", "wifi"], Ok("disabled\n"));
+        assert_eq!(w.status().state, "off");
+        fake.set(DEV, Ok("wlan0:wifi:disconnected\n"));
+        fake.set(LIST, Ok(SCAN));
+        w.join("Office", "pw-for-office", false).unwrap();
+        assert_eq!(w.status().state, "unsupported");
+        w.join("Not Here", "whatever1", false).unwrap();
+        assert_eq!(w.status().state, "not-found");
+    }
+}

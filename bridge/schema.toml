@@ -48,3 +48,30 @@ returns = { disks = "array<text>" }
 doc = "One disk: size in MB, model, whether it is removable, the systems found on its partitions (Windows, Linux, EncoreOS, Mac) so the installer can protect them, and the largest unpartitioned space in MB (where EncoreOS can go next to them); read-only"
 args = { disk = "text" }
 returns = { size_mb = "uint", model = "text", removable = "uint", systems = "array<text>", free_mb = "uint" }
+
+# Wi-Fi managed inside Mac OS 9: the AirPort-style Control Strip module and
+# the Wi-Fi control panel (docs/PROJECT.md). NetworkManager on the Linux
+# side; Mac OS only ever sees an ordinary Ethernet link. Text is UTF-8;
+# the Mac side converts network names for display.
+[services.wifi]
+version = 1
+[services.wifi.methods.status]
+doc = "The radio and the current network: state (no-device, off, idle, joining, connected, bad-password, not-found, unsupported, failed), network name, signal 0-100, security, band, IPv4 address, and the reason when a join failed"
+args = {}
+returns = { state = "text", ssid = "text", signal = "uint", security = "text", band = "text", address = "text", message = "text" }
+[services.wifi.methods.scan]
+doc = "Networks in range, one line each: name TAB signal(0-100) TAB security (empty, WEP, WPA, WPA2, WPA3, WPA2/WPA3, Enterprise, Enhanced Open) TAB band (2.4 GHz, 5 GHz, 6 GHz) TAB current(0/1) TAB saved(0/1); current first, then strongest; fresh=1 asks the radio for a new scan"
+args = { fresh = "uint" }
+returns = { networks = "array<text>" }
+[services.wifi.methods.join]
+doc = "Start joining a network (password empty for open or saved networks; hidden=1 for one that does not broadcast its name); returns at once, the outcome shows in wifi.status. The password is kept in a root-only NetworkManager file, never on a command line"
+args = { ssid = "text", password = "text", hidden = "uint" }
+returns = { state = "text" }
+[services.wifi.methods.forget]
+doc = "Forget a saved network and its password"
+args = { ssid = "text" }
+returns = { removed = "uint" }
+[services.wifi.methods.power]
+doc = "Turn the Wi-Fi radio on (on=1) or off (on=0)"
+args = { on = "uint" }
+returns = {}

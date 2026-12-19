@@ -208,3 +208,162 @@ int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, 
     }
     return EB_OK;
 }
+
+int eb_wifi_status(eb_conn *c, char *state, size_t state_size, char *ssid, size_t ssid_size, uint32_t *signal, char *security, size_t security_size, char *band, size_t band_size, char *address, size_t address_size, char *message, size_t message_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "wifi.status", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "state", &v) == CborNoError) {
+        size_t l = state_size;
+        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, state, &l, NULL))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "ssid", &v) == CborNoError) {
+        size_t l = ssid_size;
+        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, ssid, &l, NULL))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "signal", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (signal) *signal = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "security", &v) == CborNoError) {
+        size_t l = security_size;
+        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, security, &l, NULL))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "band", &v) == CborNoError) {
+        size_t l = band_size;
+        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, band, &l, NULL))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "address", &v) == CborNoError) {
+        size_t l = address_size;
+        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, address, &l, NULL))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "message", &v) == CborNoError) {
+        size_t l = message_size;
+        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, message, &l, NULL))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
+struct eb_wifi_scan_args {
+    uint32_t fresh;
+};
+static CborError eb_wifi_scan_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_wifi_scan_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "fresh");
+    e |= cbor_encode_uint(m, a->fresh);
+    return e;
+}
+int eb_wifi_scan(eb_conn *c, uint32_t fresh, void (*networks_each)(void *user, const char *item), void *networks_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_wifi_scan_args a = { fresh };
+    int r = eb_call(c, "wifi.scan", eb_wifi_scan_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "networks", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[128];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (networks_each) networks_each(networks_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_wifi_join_args {
+    const char *ssid;
+    const char *password;
+    uint32_t hidden;
+};
+static CborError eb_wifi_join_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_wifi_join_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "ssid");
+    e |= cbor_encode_text_stringz(m, a->ssid);
+    e |= cbor_encode_text_stringz(m, "password");
+    e |= cbor_encode_text_stringz(m, a->password);
+    e |= cbor_encode_text_stringz(m, "hidden");
+    e |= cbor_encode_uint(m, a->hidden);
+    return e;
+}
+int eb_wifi_join(eb_conn *c, const char *ssid, const char *password, uint32_t hidden, char *state, size_t state_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_wifi_join_args a = { ssid, password, hidden };
+    int r = eb_call(c, "wifi.join", eb_wifi_join_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "state", &v) == CborNoError) {
+        size_t l = state_size;
+        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, state, &l, NULL))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
+struct eb_wifi_forget_args {
+    const char *ssid;
+};
+static CborError eb_wifi_forget_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_wifi_forget_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "ssid");
+    e |= cbor_encode_text_stringz(m, a->ssid);
+    return e;
+}
+int eb_wifi_forget(eb_conn *c, const char *ssid, uint32_t *removed)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_wifi_forget_args a = { ssid };
+    int r = eb_call(c, "wifi.forget", eb_wifi_forget_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "removed", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (removed) *removed = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
+struct eb_wifi_power_args {
+    uint32_t on;
+};
+static CborError eb_wifi_power_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_wifi_power_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "on");
+    e |= cbor_encode_uint(m, a->on);
+    return e;
+}
+int eb_wifi_power(eb_conn *c, uint32_t on)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_wifi_power_args a = { on };
+    int r = eb_call(c, "wifi.power", eb_wifi_power_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}

@@ -17,6 +17,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("prefs", 1, &["get", "set"]),
     ("icons", 1, &["for_app"]),
     ("disks", 1, &["list", "info"]),
+    ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
 ];
 
 /// Settings that take effect at once on the host; the rest wait for the
@@ -41,6 +42,8 @@ pub struct State {
     /// where the disks service looks (fake trees in tests)
     pub sysfs: PathBuf,
     pub dev: PathBuf,
+    /// Wi-Fi through NetworkManager (a recorded nmcli in tests)
+    pub wifi: crate::wifi::Wifi,
 }
 
 impl State {
@@ -55,7 +58,8 @@ impl State {
                 }
             }
         }
-        State { dir, settings, sysfs: PathBuf::from("/sys"), dev: PathBuf::from("/dev") }
+        State { dir, settings, sysfs: PathBuf::from("/sys"), dev: PathBuf::from("/dev"),
+                wifi: crate::wifi::Wifi::new(std::sync::Arc::new(crate::wifi::Nmcli)) }
     }
 
     fn save(&self) -> std::io::Result<()> {
@@ -117,7 +121,55 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             },
             _ => reply_err(&id, "bad-args", "disk must be text"),
         },
+        m if m.starts_with("wifi.") => wifi(st, &id, m, args),
         _ => reply_err(&id, "unknown", "no such method"),
+    }
+}
+
+fn uint_arg(args: &Value, key: &str) -> u64 {
+    match get(args, key) {
+        Some(Value::Integer(i)) => u64::try_from(*i).unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// The wifi service (src/wifi.rs); errors carry Mac-ready sentences.
+fn wifi(st: &mut State, id: &Value, method: &str, args: &Value) -> Value {
+    let w = &st.wifi;
+    let err = |(code, message): (String, String)| reply_err(id, &code, &message);
+    match method {
+        "wifi.status" => {
+            let s = w.status();
+            reply_ok(id, map(vec![
+                ("state", text(&s.state)), ("ssid", text(&s.ssid)), ("signal", Value::Integer(s.signal.into())),
+                ("security", text(&s.security)), ("band", text(&s.band)), ("address", text(&s.address)),
+                ("message", text(&s.message)),
+            ]))
+        }
+        "wifi.scan" => match w.scan(uint_arg(args, "fresh") != 0) {
+            Ok(nets) => reply_ok(id, map(vec![("networks", Value::Array(nets.iter().map(|n| text(&n.line())).collect()))])),
+            Err(e) => err(e),
+        },
+        "wifi.join" => {
+            let Some(Value::Text(ssid)) = get(args, "ssid") else { return reply_err(id, "bad-args", "ssid must be text") };
+            let password = match get(args, "password") { Some(Value::Text(p)) => p.as_str(), _ => "" };
+            match w.join(ssid, password, uint_arg(args, "hidden") != 0) {
+                Ok(()) => reply_ok(id, map(vec![("state", text("joining"))])),
+                Err(e) => err(e),
+            }
+        }
+        "wifi.forget" => match get(args, "ssid") {
+            Some(Value::Text(ssid)) => match w.forget(ssid) {
+                Ok(n) => reply_ok(id, map(vec![("removed", Value::Integer(n.into()))])),
+                Err(e) => err(e),
+            },
+            _ => reply_err(id, "bad-args", "ssid must be text"),
+        },
+        "wifi.power" => match w.power(uint_arg(args, "on") != 0) {
+            Ok(()) => reply_ok(id, map(vec![])),
+            Err(e) => err(e),
+        },
+        _ => reply_err(id, "unknown", "no such method"),
     }
 }
 
@@ -296,6 +348,28 @@ mod tests {
         // only listed disks: no reading arbitrary device paths
         let r = call(&mut st, "disks.info", map(vec![("disk", text("../etc/shadow"))]));
         assert_eq!(get(get(&r, "error").unwrap(), "code"), Some(&text("not-found")));
+    }
+
+    #[test]
+    fn wifi_over_the_bridge() {
+        use crate::wifi::tests::{Fake, DEV, LIST, SCAN};
+        let fake = Fake::new(&[(DEV, Ok("wlp5s0:wifi:disconnected\n")), (LIST, Ok(SCAN)), (&["radio", "wifi"], Ok("enabled\n"))]);
+        let mut st = tmp_state("w");
+        st.wifi = crate::wifi::Wifi::new(fake.clone());
+        st.wifi.nm_dir = st.dir.join("nm");
+        let r = call(&mut st, "wifi.scan", map(vec![("fresh", Value::Integer(1.into()))]));
+        let Some(Value::Array(nets)) = get(get(&r, "ok").unwrap(), "networks") else { panic!("{r:?}") };
+        assert_eq!(nets[0], text("Singleton Mesh\t88\tWPA2/WPA3\t5 GHz\t1\t0"));
+        assert!(fake.calls.lock().unwrap().iter().any(|c| c.ends_with(&["--rescan".into(), "yes".into()])));
+        let r = call(&mut st, "wifi.join", map(vec![("ssid", text("Neighbour 6E")), ("password", text("hunter22"))]));
+        assert_eq!(get(get(&r, "ok").unwrap(), "state"), Some(&text("joining")));
+        let r = call(&mut st, "wifi.status", Value::Map(vec![]));
+        assert_eq!(get(get(&r, "ok").unwrap(), "state"), Some(&text("idle")));
+        let r = call(&mut st, "wifi.join", Value::Map(vec![]));
+        assert_eq!(get(get(&r, "error").unwrap(), "code"), Some(&text("bad-args")));
+        let r = call(&mut st, "wifi.power", map(vec![("on", Value::Integer(0.into()))]));
+        assert!(get(&r, "ok").is_some());
+        assert!(fake.calls.lock().unwrap().iter().any(|c| *c == ["radio", "wifi", "off"]));
     }
 
     #[test]

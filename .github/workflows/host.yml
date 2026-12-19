@@ -52,7 +52,10 @@ jobs:
           gcc -std=gnu99 -O2 -Wall -Ivendor/tinycbor -o ebtest tests/ebtest.c eb.c eb_methods.c \
             vendor/tinycbor/cborencoder.c vendor/tinycbor/cborencoder_close_container_checked.c \
             vendor/tinycbor/cborparser.c vendor/tinycbor/cborparser_dup_string.c vendor/tinycbor/cborerrorstrings.c
-          ENCORED_STATE=$RUNNER_TEMP/state ../../host/encored/target/release/encored --unix $RUNNER_TEMP/eb.sock &
+          # Wi-Fi through tests/fake-nmcli.sh: no radio on the runner
+          mkdir -p $RUNNER_TEMP/nm
+          ENCORED_STATE=$RUNNER_TEMP/state ENCORED_NMCLI=$PWD/tests/fake-nmcli.sh ENCORED_NM_DIR=$RUNNER_TEMP/nm \
+            ../../host/encored/target/release/encored --unix $RUNNER_TEMP/eb.sock &
           sleep 1
-          ./ebtest $RUNNER_TEMP/eb.sock noicons
+          ./ebtest $RUNNER_TEMP/eb.sock noicons fakewifi
 

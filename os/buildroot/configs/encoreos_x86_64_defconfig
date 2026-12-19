@@ -88,7 +88,12 @@ BR2_PACKAGE_LUA=y
 BR2_PACKAGE_LUA_5_4=y
 BR2_PACKAGE_WIREPLUMBER=y
 BR2_PACKAGE_NETWORK_MANAGER=y
+# nmcli: encored's wifi Bridge service drives NetworkManager through it
+BR2_PACKAGE_NETWORK_MANAGER_CLI=y
 BR2_PACKAGE_WPA_SUPPLICANT=y
+# NetworkManager reaches wpa_supplicant only over D-Bus; without this no
+# Wi-Fi card ever leaves "unavailable"
+BR2_PACKAGE_WPA_SUPPLICANT_DBUS=y
 BR2_PACKAGE_WPA_SUPPLICANT_NL80211=y
 BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y
 BR2_PACKAGE_BLUEZ5_UTILS=y
