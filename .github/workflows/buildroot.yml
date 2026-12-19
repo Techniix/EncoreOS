@@ -113,9 +113,12 @@ jobs:
           test -x "$t/usr/bin/encored"
           test -f "$t/usr/share/qemu/encoreos-fw.elf"
           test -x "$t/usr/libexec/encoreos/session"
-          "$out/host/bin/x86_64-buildroot-linux-gnu-readelf" -d "$t/usr/bin/qemu-system-ppc" | grep -q libSDL2
+          # the runner's readelf reads x86-64 ELF (the Bootlin toolchain's
+          # prefix is not x86_64-buildroot-linux-gnu)
+          readelf -d "$t/usr/bin/qemu-system-ppc" | grep -q libSDL2
           strings "$t/usr/bin/qemu-system-ppc" | grep -q paravirt
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: encoreos-rootfs
           path: |
