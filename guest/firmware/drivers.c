@@ -111,6 +111,81 @@ static void display_init(struct pci_fn *f, struct dt_node *n)
     fw_log("display: %dx%dx%d at %x\n", w, h, d, fb);
 }
 
+/*
+ * Emulated ATI Radeon R100 (QEMU ati-vga,model=r100, from ClassicMac/
+ * RetroBoot, GPL-2): it has no FCode ROM and no Bochs VBE registers, so
+ * the boot mode is programmed through the ATI CRTC registers in its MMIO
+ * BAR (BAR 2), as the RetroBoot OpenBIOS patch does. Mac OS's own ATI
+ * extensions take over the card later; no NDRV is given to it.
+ */
+#define ATI_CRTC_GEN_CNTL     0x0050
+#define ATI_CRTC_EXT_CNTL     0x0054
+#define ATI_DAC_CNTL          0x0058
+#define ATI_CNFG_CNTL         0x00e0
+#define ATI_CRTC_H_TOTAL_DISP 0x0200
+#define ATI_CRTC_H_SYNC       0x0204
+#define ATI_CRTC_V_TOTAL_DISP 0x0208
+#define ATI_CRTC_V_SYNC       0x020c
+#define ATI_CRTC_OFFSET       0x0224
+#define ATI_CRTC_OFFSET_CNTL  0x0228
+#define ATI_CRTC_PITCH        0x022c
+
+static void ati_out(uint32_t mmio, uint32_t reg, uint32_t v)
+{
+    /* little-endian register, big-endian CPU */
+    *(volatile uint32_t *)(mmio + reg) = __builtin_bswap32(v);
+    __asm__ volatile("eieio" ::: "memory");
+}
+
+static uint32_t ati_in(uint32_t mmio, uint32_t reg)
+{
+    return __builtin_bswap32(*(volatile uint32_t *)(mmio + reg));
+}
+
+static void ati_display_init(struct pci_fn *f, struct dt_node *n)
+{
+    uint32_t fb = 0, mmio = 0;
+    for (int b = 0; b < f->nbars; b++) {
+        if (f->bar[b].reg == 0x10) fb = f->bar[b].addr;
+        if (f->bar[b].reg == 0x18) mmio = f->bar[b].addr;
+    }
+    if (!fb || !mmio) { fw_log("display: ATI BARs missing\n"); return; }
+    uint16_t w = fwcfg_u16(FW_CFG_PPC_WIDTH), h = fwcfg_u16(FW_CFG_PPC_HEIGHT);
+    uint16_t d = fwcfg_u16(FW_CFG_PPC_DEPTH);
+    if (!w || !h) { w = 1024; h = 768; }
+    uint32_t pixw, bpp, swap;
+    switch (d) {
+    case 8:  pixw = 2; bpp = 8;  swap = 0; break;
+    case 15: pixw = 3; bpp = 16; swap = 1; break;
+    case 16: pixw = 4; bpp = 16; swap = 1; break;
+    default: pixw = 6; bpp = 32; swap = 2; d = 32; break;
+    }
+    ati_out(mmio, ATI_CNFG_CNTL, swap);           /* aperture 0 byte swap */
+    ati_out(mmio, ATI_CRTC_H_TOTAL_DISP, ((uint32_t)(w / 8 - 1) << 16) | (w / 8 + 39));
+    ati_out(mmio, ATI_CRTC_H_SYNC, (w + 16) | (12u << 16));
+    ati_out(mmio, ATI_CRTC_V_TOTAL_DISP, ((uint32_t)(h - 1) << 16) | (h + 44));
+    ati_out(mmio, ATI_CRTC_V_SYNC, (h + 10) | (2u << 16));
+    ati_out(mmio, ATI_CRTC_OFFSET, 0);
+    ati_out(mmio, ATI_CRTC_OFFSET_CNTL, 0);
+    ati_out(mmio, ATI_CRTC_PITCH, ((w + 7) / 8) | (((uint32_t)(w + 7) / 8) << 16));
+    ati_out(mmio, ATI_DAC_CNTL, ati_in(mmio, ATI_DAC_CNTL) | 0x100);
+    ati_out(mmio, ATI_CRTC_GEN_CNTL, 0x03000000 | (pixw << 8));
+    ati_out(mmio, ATI_CRTC_EXT_CNTL, 0x00008000);
+    uint32_t lb = w * (bpp / 8);
+    uint32_t grey = bpp == 8 ? 0x80808080u : bpp == 16 ? 0x42104210u : 0x00808080u;
+    for (uint32_t y = 0; y < h; y++) {
+        volatile uint32_t *row = (uint32_t *)(fb + y * lb);
+        for (uint32_t x = 0; x < lb / 4; x++) row[x] = grey;
+    }
+    dt_prop_u32(n, "width", w);
+    dt_prop_u32(n, "height", h);
+    dt_prop_u32(n, "depth", d);
+    dt_prop_u32(n, "linebytes", lb);
+    dt_prop_u32(n, "address", fb);
+    console_init(fb, w, h, d, lb);
+    fw_log("display: ATI Radeon %dx%dx%d at %x\n", w, h, d, fb);
+}
+
 /* ---- options from NVRAM ----
  *
  * QEMU writes -prom-env settings into NVRAM as an Open Firmware "system"
@@ -222,6 +297,11 @@ static void install(struct dt_node *n, struct pci_fn *fns, int nfn,
     for (struct dt_node *c = n->child; c; c = c->peer) install(c, fns, nfn, vga_ndrv, vga_len);
     if (!dt_find_prop(n, "assigned-addresses")) return;   /* PCI functions only */
     uint32_t ven = prop32(n, "vendor-id"), dev = prop32(n, "device-id");
+    if (ven == 0x1002 && dev == 0x5144) {
+        for (int i = 0; i < nfn; i++)
+            if (fns[i].vendor == 0x1002 && fns[i].device == 0x5144) ati_display_init(&fns[i], n);
+        return;
+    }
     if (ven == 0x1234 && dev == 0x1111) {
         for (int i = 0; i < nfn; i++)
             if (fns[i].vendor == 0x1234 && fns[i].device == 0x1111) display_init(&fns[i], n);

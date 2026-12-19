@@ -72,6 +72,10 @@ static const char *pci_name(const struct pci_fn *f, const char **type)
     if (f->vendor == 0x106b && f->device == 0x0022) { *type = "mac-io"; return "mac-io"; }
     if ((cls >> 8) == 0x0c03) { *type = "usb"; return "usb"; }
     if (f->vendor == 0x1234 && f->device == 0x1111) { *type = "display"; return "QEMU,VGA"; }
+    /* emulated ATI Radeon R100 (QEMU ati-vga,model=r100): named as the
+       PCI Radeon Mac Edition's FCode names it, so Mac OS 9's own "ATI
+       Driver Update" extension matches it and drives the card (3D) */
+    if (f->vendor == 0x1002 && f->device == 0x5144) { *type = "display"; return "ATY,Rage6p"; }
     if (f->vendor == 0x1af4 && (f->device == 0x1000 || f->device == 0x1041)) { *type = "network"; return "virtio-net"; }
     if ((cls >> 16) == 0x01) { *type = "scsi"; return "scsi"; }
     char *q = buf;
@@ -189,6 +193,9 @@ static void add_pci(struct pci_fn *fns, int nfn, uint32_t pic)
         if (f->vendor == 0x1234 && f->device == 0x1111) {
             static const char *const vga[] = {"VGA", 0};
             dt_prop_strs(n, "compatible", vga);
+        } else if (f->vendor == 0x1002 && f->device == 0x5144) {
+            static const char *const ati[] = {"ATY,Rage6p", 0};
+            dt_prop_strs(n, "compatible", ati);
         } else if (f->vendor == 0x1af4 && type) {
             const char *compat[] = {c1, c1, c2, 0};
             dt_prop_strs(n, "compatible", compat);
@@ -199,7 +206,7 @@ static void add_pci(struct pci_fn *fns, int nfn, uint32_t pic)
         if (type && !fw_strcmp(type, "usb"))
             dt_prop_u32(n, "#address-cells", 1);
         if (type && !fw_strcmp(type, "display")) {
-            dt_prop_str(n, "model", "QEMU VGA");
+            dt_prop_str(n, "model", f->vendor == 0x1002 ? "ATY,Rage6p" : "QEMU VGA");
             uint16_t w = fwcfg_u16(FW_CFG_PPC_WIDTH), h = fwcfg_u16(FW_CFG_PPC_HEIGHT);
             uint16_t d = fwcfg_u16(FW_CFG_PPC_DEPTH);
             dt_prop_u32(n, "width", w);
@@ -295,6 +302,17 @@ void build_tree(struct pci_fn *fns, int nfn)
     };
     for (unsigned i = 0; i < sizeof aliases / sizeof aliases[0]; i++)
         if (dt_find(aliases[i][1])) dt_prop_str(al, aliases[i][0], aliases[i][1]);
+    /* an emulated ATI Radeon sits wherever QEMU put it: "screen" is it */
+    if (!dt_find_prop(al, "screen")) {
+        struct dt_node *pci = dt_find("/pci@f2000000");
+        for (struct dt_node *c = pci ? pci->child : NULL; c; c = c->peer) {
+            if (c->name && !fw_strcmp(c->name, "ATY,Rage6p")) {
+                char path[80];
+                if (dt_path(c, path, sizeof path) > 0) dt_prop_str(al, "screen", path);
+                break;
+            }
+        }
+    }
     /* keep virtio0 (set while adding PCI) after the others, as OpenBIOS */
     struct dt_prop *v0 = dt_find_prop(al, "virtio0");
     if (v0) { char p[72]; memcpy(p, v0->data, v0->len); dt_prop_str(al, "virtio0", p); }

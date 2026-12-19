@@ -520,6 +520,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] File Sharing panel and Users & Groups configure netatalk (AFP) and Samba (SMB) on the host for the same folders
 - [ ] Virtual modem for Modem / Remote Access
 - [ ] 3D for Mac OS programs: emulated ATI Radeon R100 with host GL through EGL (ClassicMac/RetroBoot QEMU `hw/display/ati*`, GPL-2), driven by the ATI extensions already installed from the user's disc (ATI Radeon 3D Accelerator, OpenGLRendererATI, QuickDraw 3D RAVE: present on the eMac 9.2.2 install); firmware device node `ATY,Rage6p`; replaces the API-shim plan (`docs/research/reuse-audit-2026-12-18.md` A1)
+  - [x] macrt patch 0011: ClassicMac/RetroBoot's R100 model with host GL (EGL/GLES on Linux) rebased to QEMU 10.2.4; EncoreOS firmware names the card `ATY,Rage6p`, programs its boot mode through the ATI CRTC, gives it no NDRV and points `screen` at it; Mac OS 9.2.2 boots to the Finder with its own ATI driver driving the card (`-vga none -device ati-vga,model=r100`) (2026-12-18)
+  - [ ] A 3D test program in CI (OpenGL and RAVE draws through the card, checked from the host); game checks (Bugdom, Quake III, Unreal Tournament) by hand
+  - [ ] Screen size: the ATI driver starts at 640x480 on a disk set up with the VGA; set the display mode the session wants (Display Manager over the Bridge, or the card's EDID/xres)
+  - [ ] Session and launch_args: use the Radeon when `display-gpu` is on; present its scanout through macrt's KMS output without a copy
 - [ ] DrawSprocket and Glide later; Radeon 9000/9700 (Ptolemy Optics) only if the R100 is not enough
 - [ ] ZeroTier built in: bundle the MPL-2.0 zerotier-one client (no controller); bridge a ZeroTier network to the guest's virtio-net so OS 9 TCP/IP and AppleTalk games see peers
 - [ ] Wi-Fi supplicant: iwd vs wpa_supplicant for WPA3/SAE and 6 GHz; decide and log
