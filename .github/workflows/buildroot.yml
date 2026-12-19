@@ -12,6 +12,7 @@ on:
       - "macrt/**"
       - "host/encored/**"
       - "host/webgate/**"
+      - "host/native/**"
       - "guest/firmware/**"
       - "guest/display/**"
       - "guest/webproxy/**"

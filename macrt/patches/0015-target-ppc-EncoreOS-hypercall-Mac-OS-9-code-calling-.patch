@@ -1,0 +1,673 @@
+From b0a072d0f2d207648c355c42437d694b3058bacc Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 23:03:22 -0500
+Subject: [PATCH] target/ppc: EncoreOS hypercall, Mac OS 9 code calling native
+ code
+
+One reserved PowerPC instruction, 0x18454E43 ("\x18ENC", primary opcode
+6, unused on every 32-bit PowerPC Mac OS 9 runs on), becomes a direct
+call of native code in macrt (target/ppc/encore_hcall.c,
+docs/design/hypercall.md in EncoreOS). It complements the Encore Bridge
+(virtio console, out of process) for work called often or on large
+buffers.
+
+Convention: r3 service, r4-r10 arguments (Mac OS logical addresses,
+translated by the guest's own MMU), r3 status, r4/r5 results; nothing
+else changes. The translator emits a helper call when it decodes the
+word and the CPU's encore-hcall property is on (default); otherwise the
+word stays an illegal instruction as before.
+
+Built-in services: version, CRC-32 (zlib), memmove (overlap-safe through
+a bounce buffer), memset, lookup by name. They touch every page of
+their buffers with faulting probes first, so Mac OS virtual memory can
+page a buffer in and the instruction restarts before anything is
+written; writes go through probe_access, which keeps translated code
+coherent. MMIO pages fall back to byte accesses.
+
+Native modules: shared libraries in ENCOREOS_NATIVE_DIR (default
+/usr/lib/encoreos/native) exporting encore_native_init, loaded on the
+first lookup (encore_native.h, MIT, ABI 1). They reach guest memory only
+through non-faulting accessors (read, write, and zero-copy per-page host
+pointers) and report missing pages as an error.
+
+hw/ppc/paravirt: when the CPU has the hypercall, fw_cfg file
+opt/encoreos/hypercall tells the EncoreOS firmware, which adds
+"encoreos,hypercall" to the device tree's root; Mac code checks it in
+the Name Registry before using the instruction.
+
+Measured in Mac OS 9.2.2 (EncoreOS guest/hypercall/test, all checks
+against the same work done in PowerPC code): one call 32 ns; CRC-32 of
+8 MB 1.5 ms native vs 94.7 ms PowerPC (61x), identical result; 8 MB copy
+4.7 ms vs BlockMoveData 13.3 ms; overlapping memmove both ways identical
+to BlockMoveData; a native module (demo.hostinfo) writes the host's
+uname into a held Mac buffer.
+---
+ hw/ppc/encore_paravirt.c   |  11 +
+ target/ppc/cpu.h           |   5 +
+ target/ppc/cpu_init.c      |   2 +
+ target/ppc/encore_hcall.c  | 432 +++++++++++++++++++++++++++++++++++++
+ target/ppc/encore_native.h |  57 +++++
+ target/ppc/helper.h        |   3 +
+ target/ppc/meson.build     |   3 +
+ target/ppc/translate.c     |   9 +
+ 8 files changed, 522 insertions(+)
+ create mode 100644 target/ppc/encore_hcall.c
+ create mode 100644 target/ppc/encore_native.h
+
+diff --git a/hw/ppc/encore_paravirt.c b/hw/ppc/encore_paravirt.c
+index 4919895..93e9da8 100644
+--- a/hw/ppc/encore_paravirt.c
++++ b/hw/ppc/encore_paravirt.c
+@@ -481,6 +481,17 @@ static void paravirt_init(MachineState *machine)
+         g_free(filename);
+     }
+ 
++    /*
++     * EncoreOS hypercall (target/ppc/encore_hcall.c): the firmware turns
++     * this into the "encoreos,hypercall" property on the device tree's
++     * root, which Mac code checks before using the instruction.
++     */
++    if (cpu && cpu->encore_hcall) {
++        static const char hcall_version[] = "1";
++        fw_cfg_add_file(fw_cfg, "opt/encoreos/hypercall", g_strdup(hcall_version),
++                        sizeof(hcall_version) - 1);
++    }
++
+     qemu_register_boot_set(fw_cfg_boot_set, fw_cfg);
+ }
+ 
+diff --git a/target/ppc/cpu.h b/target/ppc/cpu.h
+index 44e187d..cd3ddff 100644
+--- a/target/ppc/cpu.h
++++ b/target/ppc/cpu.h
+@@ -31,6 +31,9 @@
+ 
+ #define CPU_RESOLVING_TYPE TYPE_POWERPC_CPU
+ 
++/* EncoreOS hypercall: primary opcode 6 + "ENC" (target/ppc/encore_hcall.c) */
++#define ENCORE_HCALL_INSN 0x18454E43u
++
+ #define TARGET_PAGE_BITS_64K 16
+ #define TARGET_PAGE_BITS_16M 24
+ 
+@@ -1540,6 +1543,8 @@ struct ArchCPU {
+     bool rtas_stopped_state;
+     /* Ptolemy-inspired Mac OS 9 idle task `sc` detection (excp_helper.c) */
+     bool os9_idle_sc;
++    /* EncoreOS hypercall instruction (encore_hcall.c) */
++    bool encore_hcall;
+     uint32_t os9_idle_calls;
+     uint32_t os9_idle_sleep_us;
+     uint32_t os9_idle_streak;
+diff --git a/target/ppc/cpu_init.c b/target/ppc/cpu_init.c
+index 0082d70..b190322 100644
+--- a/target/ppc/cpu_init.c
++++ b/target/ppc/cpu_init.c
+@@ -63,6 +63,8 @@ static const Property powerpc_cpu_properties[] = {
+     DEFINE_PROP_UINT32("os9-idle-calls", PowerPCCPU, os9_idle_calls, 128),
+     DEFINE_PROP_UINT32("os9-idle-sleep-us", PowerPCCPU, os9_idle_sleep_us,
+                        1000),
++    /* EncoreOS hypercall instruction 0x18454E43 (encore_hcall.c) */
++    DEFINE_PROP_BOOL("encore-hcall", PowerPCCPU, encore_hcall, true),
+ };
+ 
+ static inline void vscr_init(CPUPPCState *env, uint32_t val)
+diff --git a/target/ppc/encore_hcall.c b/target/ppc/encore_hcall.c
+new file mode 100644
+index 0000000..4d971ad
+--- /dev/null
++++ b/target/ppc/encore_hcall.c
+@@ -0,0 +1,432 @@
++/*
++ * EncoreOS hypercalls: Mac OS 9 code calling native x86-64 code in macrt.
++ *
++ * Copyright (c) 2026 Techniix
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ *
++ * EncoreOS's Mac-side programs reach Linux in two ways:
++ *
++ *  - the Encore Bridge (virtio console + CBOR, served by encored): any
++ *    service, out of process, tens of microseconds per call;
++ *  - this hypercall: one reserved PowerPC instruction that TCG turns into
++ *    a direct call of native code in macrt, for work called often or on
++ *    large buffers (docs/design/hypercall.md).
++ *
++ * The instruction is 0x18454E43 ("\x18ENC"): primary opcode 6, reserved
++ * on every 32-bit PowerPC Mac OS 9 runs on (ISA 3.1 uses it only for
++ * 64-bit lxvp/stxvp), so no Mac program contains it. Firmware advertises
++ * it with the "encoreos,hypercall" property on the device tree's root;
++ * code must check that before using it (on a real Mac it is an illegal
++ * instruction).
++ *
++ * Calling convention (the PowerPC SysV/Mac OS register roles):
++ *   r3        service number
++ *   r4..r10   arguments (guest virtual addresses are 32-bit, translated
++ *             with the guest's own MMU, so Mac OS logical addresses work
++ *             with virtual memory on)
++ *   r3 out    status: 0 ok, negative EncoreHCallStatus
++ *   r4, r5    results
++ * Other registers, CR, XER and memory outside the named buffers are left
++ * alone. A call runs to completion before the next guest instruction;
++ * guest interrupts are taken after it.
++ *
++ * Faults: the built-in services touch every page of their buffers first
++ * (raising the guest's ordinary DSI, so Mac OS virtual memory pages them
++ * in and the instruction is executed again from the start) and only then
++ * read or write, so a fault never leaves a buffer half-written. Native
++ * modules (loaded from ENCOREOS_NATIVE_DIR) get non-faulting accessors
++ * and see an error instead; their Mac callers hold their buffers in
++ * memory (HoldMemory) first.
++ *
++ * Writes go through probe_access, which keeps translated code coherent
++ * (a buffer that holds PowerPC code is retranslated when written).
++ */
++
++#include "qemu/osdep.h"
++#include "qemu/error-report.h"
++#include "qemu/main-loop.h"
++#include "cpu.h"
++#include "exec/helper-proto.h"
++#include "exec/target_page.h"
++#include "accel/tcg/cpu-ldst.h"
++#include "accel/tcg/probe.h"
++#include "exec/tlb-flags.h"
++#include "encore_native.h"
++#include <zlib.h>
++#include <dlfcn.h>
++#include <dirent.h>
++
++enum {
++    HC_OK = 0,
++    HC_ENOSYS = -1,         /* no such service */
++    HC_EINVAL = -2,         /* bad arguments */
++    HC_EFAULT = -3,         /* a buffer is not accessible (native modules) */
++};
++
++/* built-in services */
++enum {
++    HC_VERSION = 0,         /* -> r4 version, r5 number of services */
++    HC_CRC32 = 1,           /* r4 addr, r5 len, r6 crc -> r4 crc (zlib) */
++    HC_MEMMOVE = 2,         /* r4 dst, r5 src, r6 len (overlap allowed) */
++    HC_MEMSET = 3,          /* r4 dst, r5 byte, r6 len */
++    HC_LOOKUP = 4,          /* r4 addr of a C string name -> r4 service */
++    HC_BUILTIN_END,
++};
++
++#define HC_VERSION_NUMBER 1
++#define HC_MAX_LEN (1u << 30)    /* one call works on at most 1 GiB */
++#define HC_NATIVE_BASE 0x100
++#define HC_MAX_NATIVE 256
++
++typedef struct {
++    char name[48];
++    EncoreNativeFn fn;
++} NativeService;
++
++static NativeService native[HC_MAX_NATIVE];
++static int native_count;
++static bool native_loaded;
++
++/* ---- guest memory, page by page ---- */
++
++typedef int (*ChunkFn)(void *arg, void *host, uint32_t len);
++
++/*
++ * Visit [addr, addr+len) one host-contiguous piece at a time. With
++ * nonfault a missing page ends the walk with HC_EFAULT; otherwise the
++ * guest fault is raised (unwinding to the hypercall instruction).
++ * MMIO pages are copied through a bounce buffer with ordinary accesses.
++ */
++static int for_each_chunk(CPUPPCState *env, uint32_t addr, uint32_t len,
++                          MMUAccessType type, bool nonfault, uintptr_t ra,
++                          ChunkFn fn, void *arg)
++{
++    int mmu_idx = ppc_env_mmu_index(env, false);
++
++    while (len) {
++        uint32_t in_page = TARGET_PAGE_SIZE - (addr & ~TARGET_PAGE_MASK);
++        uint32_t n = MIN(len, in_page);
++        void *host = NULL;
++        int flags = probe_access_flags(env, addr, n, type, mmu_idx, nonfault,
++                                       &host, ra);
++        int r;
++
++        if (flags & TLB_INVALID_MASK) {
++            return HC_EFAULT;
++        }
++        if (host && !(flags & TLB_MMIO)) {
++            r = fn(arg, host, n);
++        } else {
++            uint8_t bounce[TARGET_PAGE_SIZE];
++            if (type == MMU_DATA_LOAD) {
++                for (uint32_t i = 0; i < n; i++) {
++                    bounce[i] = cpu_ldub_data_ra(env, addr + i, ra);
++                }
++            }
++            r = fn(arg, bounce, n);
++            if (type == MMU_DATA_STORE) {
++                for (uint32_t i = 0; i < n; i++) {
++                    cpu_stb_data_ra(env, addr + i, bounce[i], ra);
++                }
++            }
++        }
++        if (r) {
++            return r;
++        }
++        addr += n;
++        len -= n;
++    }
++    return HC_OK;
++}
++
++static int touch_chunk(void *arg, void *host, uint32_t len)
++{
++    return 0;
++}
++
++/* raise any fault on the range now, before anything is changed */
++static void touch(CPUPPCState *env, uint32_t addr, uint32_t len,
++                  MMUAccessType type, uintptr_t ra)
++{
++    for_each_chunk(env, addr, len, type, false, ra, touch_chunk, NULL);
++}
++
++/* ---- built-in services ---- */
++
++static int crc_chunk(void *arg, void *host, uint32_t len)
++{
++    uLong *crc = arg;
++    *crc = crc32(*crc, host, len);
++    return 0;
++}
++
++typedef struct {
++    uint8_t *buf;
++    uint32_t pos;
++} CopyState;
++
++static int read_chunk(void *arg, void *host, uint32_t len)
++{
++    CopyState *c = arg;
++    memcpy(c->buf + c->pos, host, len);
++    c->pos += len;
++    return 0;
++}
++
++static int write_chunk(void *arg, void *host, uint32_t len)
++{
++    CopyState *c = arg;
++    memcpy(host, c->buf + c->pos, len);
++    c->pos += len;
++    return 0;
++}
++
++static int set_chunk(void *arg, void *host, uint32_t len)
++{
++    memset(host, *(uint8_t *)arg, len);
++    return 0;
++}
++
++/*
++ * memmove through a bounce buffer: the two ranges may overlap, and in
++ * guest virtual space overlap need not mean host overlap (or the other
++ * way round), so copy source out first. Up to 4 MiB at a time keeps the
++ * buffer small; ranges are touched whole before anything is written.
++ */
++static int hc_memmove(CPUPPCState *env, uint32_t dst, uint32_t src,
++                      uint32_t len, uintptr_t ra)
++{
++    const uint32_t step = 4 << 20;
++    uint8_t *buf;
++
++    if (len > HC_MAX_LEN || (uint64_t)dst + len > 0x100000000ull ||
++        (uint64_t)src + len > 0x100000000ull) {
++        return HC_EINVAL;
++    }
++    touch(env, src, len, MMU_DATA_LOAD, ra);
++    touch(env, dst, len, MMU_DATA_STORE, ra);
++    buf = g_malloc(MIN(len, step) ? MIN(len, step) : 1);
++    /* overlapping with dst after src: copy from the end */
++    bool backwards = dst > src && dst < src + len;
++    for (uint32_t done = 0; done < len;) {
++        uint32_t n = MIN(step, len - done);
++        uint32_t off = backwards ? len - done - n : done;
++        CopyState c = { buf, 0 };
++        for_each_chunk(env, src + off, n, MMU_DATA_LOAD, false, ra, read_chunk, &c);
++        c.pos = 0;
++        for_each_chunk(env, dst + off, n, MMU_DATA_STORE, false, ra, write_chunk, &c);
++        done += n;
++    }
++    g_free(buf);
++    return HC_OK;
++}
++
++/* ---- native modules (encore_native.h) ---- */
++
++typedef struct {
++    CPUPPCState *env;
++    uintptr_t ra;
++} NativeCtxPriv;
++
++typedef struct {
++    EncoreNativeChunkFn fn;
++    void *arg;
++} NativeChunk;
++
++static int native_chunk(void *arg, void *host, uint32_t len)
++{
++    NativeChunk *c = arg;
++    return c->fn(c->arg, host, len) ? HC_EINVAL : 0;
++}
++
++static int native_each(void *opaque, uint32_t addr, uint32_t len, int write,
++                       EncoreNativeChunkFn fn, void *arg)
++{
++    NativeCtxPriv *p = opaque;
++    NativeChunk c = { fn, arg };
++    if ((uint64_t)addr + len > 0x100000000ull) {
++        return HC_EINVAL;
++    }
++    return for_each_chunk(p->env, addr, len,
++                          write ? MMU_DATA_STORE : MMU_DATA_LOAD, true, p->ra,
++                          native_chunk, &c);
++}
++
++static int native_copy_in(void *arg, void *host, uint32_t len)
++{
++    return read_chunk(arg, host, len);
++}
++
++static int native_copy_out(void *arg, void *host, uint32_t len)
++{
++    return write_chunk(arg, host, len);
++}
++
++static int native_read(void *opaque, uint32_t addr, void *buf, uint32_t len)
++{
++    CopyState c = { buf, 0 };
++    return native_each(opaque, addr, len, 0, native_copy_in, &c);
++}
++
++static int native_write(void *opaque, uint32_t addr, const void *buf, uint32_t len)
++{
++    CopyState c = { (uint8_t *)buf, 0 };
++    return native_each(opaque, addr, len, 1, native_copy_out, &c);
++}
++
++static int register_native(const char *name, EncoreNativeFn fn)
++{
++    if (native_count == HC_MAX_NATIVE || !name || !fn ||
++        strlen(name) >= sizeof(native[0].name)) {
++        return -1;
++    }
++    for (int i = 0; i < native_count; i++) {
++        if (!strcmp(native[i].name, name)) {
++            warn_report("encore: native service %s registered twice", name);
++            return -1;
++        }
++    }
++    snprintf(native[native_count].name, sizeof(native[0].name), "%s", name);
++    native[native_count].fn = fn;
++    return HC_NATIVE_BASE + native_count++;
++}
++
++/*
++ * Native modules: every *.so in ENCOREOS_NATIVE_DIR (default
++ * /usr/lib/encoreos/native), loaded the first time a hypercall looks a
++ * service up, exporting encore_native_init (encore_native.h).
++ */
++static void load_native_modules(void)
++{
++    const char *dir = g_getenv("ENCOREOS_NATIVE_DIR");
++    DIR *d;
++    struct dirent *e;
++
++    native_loaded = true;
++    if (!dir) {
++        dir = "/usr/lib/encoreos/native";
++    }
++    d = opendir(dir);
++    if (!d) {
++        return;
++    }
++    while ((e = readdir(d))) {
++        size_t n = strlen(e->d_name);
++        if (n < 4 || strcmp(e->d_name + n - 3, ".so")) {
++            continue;
++        }
++        g_autofree char *path = g_build_filename(dir, e->d_name, NULL);
++        void *h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
++        if (!h) {
++            warn_report("encore: %s", dlerror());
++            continue;
++        }
++        EncoreNativeInitFn init = (EncoreNativeInitFn)dlsym(h, "encore_native_init");
++        if (!init || init(ENCORE_NATIVE_ABI, register_native) != 0) {
++            warn_report("encore: %s is not an EncoreOS native module (ABI %d)",
++                        path, ENCORE_NATIVE_ABI);
++            dlclose(h);
++            continue;
++        }
++        info_report("encore: native module %s", path);
++    }
++    closedir(d);
++}
++
++static int hc_lookup(CPUPPCState *env, uint32_t addr, uintptr_t ra)
++{
++    static const char *const builtin[] = {
++        [HC_VERSION] = "encore.version", [HC_CRC32] = "encore.crc32",
++        [HC_MEMMOVE] = "encore.memmove", [HC_MEMSET] = "encore.memset",
++        [HC_LOOKUP] = "encore.lookup",
++    };
++    char name[48];
++    uint32_t i;
++
++    for (i = 0; i < sizeof(name) - 1; i++) {
++        name[i] = cpu_ldub_data_ra(env, addr + i, ra);
++        if (!name[i]) {
++            break;
++        }
++    }
++    name[i] = 0;
++    for (i = 0; i < ARRAY_SIZE(builtin); i++) {
++        if (!strcmp(name, builtin[i])) {
++            return i;
++        }
++    }
++    if (!native_loaded) {
++        load_native_modules();
++    }
++    for (i = 0; i < (uint32_t)native_count; i++) {
++        if (!strcmp(name, native[i].name)) {
++            return HC_NATIVE_BASE + i;
++        }
++    }
++    return HC_ENOSYS;
++}
++
++void helper_encore_hcall(CPUPPCState *env)
++{
++    uintptr_t ra = GETPC();
++    uint32_t svc = env->gpr[3];
++    uint32_t a[7];
++    int32_t st = HC_OK;
++
++    for (int i = 0; i < 7; i++) {
++        a[i] = env->gpr[4 + i];
++    }
++    switch (svc) {
++    case HC_VERSION:
++        env->gpr[4] = HC_VERSION_NUMBER;
++        env->gpr[5] = HC_BUILTIN_END + native_count;
++        break;
++    case HC_CRC32: {
++        uLong crc = a[2];
++        if (a[1] > HC_MAX_LEN || (uint64_t)a[0] + a[1] > 0x100000000ull) {
++            st = HC_EINVAL;
++            break;
++        }
++        for_each_chunk(env, a[0], a[1], MMU_DATA_LOAD, false, ra, crc_chunk, &crc);
++        env->gpr[4] = (uint32_t)crc;
++        break;
++    }
++    case HC_MEMMOVE:
++        st = hc_memmove(env, a[0], a[1], a[2], ra);
++        break;
++    case HC_MEMSET: {
++        uint8_t b = a[1];
++        if (a[2] > HC_MAX_LEN || (uint64_t)a[0] + a[2] > 0x100000000ull) {
++            st = HC_EINVAL;
++            break;
++        }
++        touch(env, a[0], a[2], MMU_DATA_STORE, ra);
++        for_each_chunk(env, a[0], a[2], MMU_DATA_STORE, false, ra, set_chunk, &b);
++        break;
++    }
++    case HC_LOOKUP: {
++        int s = hc_lookup(env, a[0], ra);
++        if (s < 0) {
++            st = s;
++        } else {
++            env->gpr[4] = s;
++        }
++        break;
++    }
++    default:
++        if (svc >= HC_NATIVE_BASE && svc < HC_NATIVE_BASE + (uint32_t)native_count) {
++            NativeCtxPriv priv = { env, ra };
++            EncoreNativeCtx ctx = {
++                .abi = ENCORE_NATIVE_ABI, .opaque = &priv,
++                .read = native_read, .write = native_write, .each = native_each,
++            };
++            uint32_t res[2] = { 0, 0 };
++            st = native[svc - HC_NATIVE_BASE].fn(&ctx, a, res);
++            env->gpr[4] = res[0];
++            env->gpr[5] = res[1];
++        } else {
++            st = HC_ENOSYS;
++        }
++    }
++    env->gpr[3] = (uint32_t)st;
++}
+diff --git a/target/ppc/encore_native.h b/target/ppc/encore_native.h
+new file mode 100644
+index 0000000..5e23abb
+--- /dev/null
++++ b/target/ppc/encore_native.h
+@@ -0,0 +1,57 @@
++/*
++ * EncoreOS native modules: x86-64 code that Mac OS 9 programs call through
++ * the EncoreOS hypercall (target/ppc/encore_hcall.c).
++ *
++ * Copyright (c) 2026 Techniix
++ * SPDX-License-Identifier: MIT
++ *
++ * (MIT so that native modules under any licence can include it; the
++ * module is loaded into macrt, so it must itself be GPL-2.0-compatible to
++ * be distributed with EncoreOS.)
++ *
++ * A module is a shared library in ENCOREOS_NATIVE_DIR (default
++ * /usr/lib/encoreos/native) exporting
++ *
++ *     int encore_native_init(int abi, EncoreNativeRegisterFn reg);
++ *
++ * It returns non-zero if it cannot work with this ABI, and otherwise calls
++ * reg("vendor.name", fn) for each service. Mac code finds a service's
++ * number with the "encore.lookup" hypercall and calls it with up to seven
++ * 32-bit arguments; the function returns a status (0 or negative) and up
++ * to two 32-bit results.
++ *
++ * Guest addresses are Mac OS logical addresses. Use ctx->read, ctx->write
++ * or ctx->each to reach guest memory: they never fault, and return
++ * non-zero if a page is not present (the Mac side holds its buffers in
++ * memory first). ctx->each hands over host pointers into guest RAM for
++ * zero-copy work, one page or less at a time, valid only during the
++ * callback. Multi-byte values in guest memory are big-endian.
++ *
++ * Services run on the vCPU thread with the guest stopped at the
++ * hypercall: keep them short or hand long work to a thread of your own
++ * and let the Mac side poll.
++ */
++#ifndef ENCORE_NATIVE_H
++#define ENCORE_NATIVE_H
++
++#include <stdint.h>
++
++#define ENCORE_NATIVE_ABI 1
++
++typedef int (*EncoreNativeChunkFn)(void *arg, void *host, uint32_t len);
++
++typedef struct EncoreNativeCtx {
++    int abi;
++    void *opaque;
++    int (*read)(void *opaque, uint32_t addr, void *buf, uint32_t len);
++    int (*write)(void *opaque, uint32_t addr, const void *buf, uint32_t len);
++    int (*each)(void *opaque, uint32_t addr, uint32_t len, int write,
++                EncoreNativeChunkFn fn, void *arg);
++} EncoreNativeCtx;
++
++typedef int32_t (*EncoreNativeFn)(EncoreNativeCtx *ctx, const uint32_t args[7],
++                                  uint32_t results[2]);
++typedef int (*EncoreNativeRegisterFn)(const char *name, EncoreNativeFn fn);
++typedef int (*EncoreNativeInitFn)(int abi, EncoreNativeRegisterFn reg);
++
++#endif
+diff --git a/target/ppc/helper.h b/target/ppc/helper.h
+index df8e4d0..ce60c50 100644
+--- a/target/ppc/helper.h
++++ b/target/ppc/helper.h
+@@ -12,6 +12,9 @@ DEF_HELPER_4(HASHCHKP, void, env, tl, tl, tl)
+ DEF_HELPER_2(store_msr, void, env, tl)
+ DEF_HELPER_1(ppc_maybe_interrupt, void, env)
+ DEF_HELPER_1(rfi, void, env)
++#if !defined(CONFIG_USER_ONLY)
++DEF_HELPER_1(encore_hcall, void, env)
++#endif
+ DEF_HELPER_1(40x_rfci, void, env)
+ DEF_HELPER_1(rfci, void, env)
+ DEF_HELPER_1(rfdi, void, env)
+diff --git a/target/ppc/meson.build b/target/ppc/meson.build
+index 8eed1fa..2534cc0 100644
+--- a/target/ppc/meson.build
++++ b/target/ppc/meson.build
+@@ -20,6 +20,7 @@ ppc_ss.add(when: 'CONFIG_TCG', if_true: files(
+   'power8-pmu.c',
+ ))
+ 
++
+ ppc_ss.add(libdecnumber)
+ 
+ gen = [
+@@ -34,6 +35,8 @@ ppc_ss.add(when: 'CONFIG_TCG', if_true: gen)
+ ppc_ss.add(when: 'CONFIG_USER_ONLY', if_true: files('user_only_helper.c'))
+ 
+ ppc_system_ss = ss.source_set()
++# EncoreOS hypercalls (system emulation: guest MMU, native modules)
++ppc_system_ss.add(when: 'CONFIG_TCG', if_true: [files('encore_hcall.c'), zlib])
+ ppc_system_ss.add(files(
+   'arch_dump.c',
+   'machine.c',
+diff --git a/target/ppc/translate.c b/target/ppc/translate.c
+index c2ff09d..6cee01d 100644
+--- a/target/ppc/translate.c
++++ b/target/ppc/translate.c
+@@ -6622,6 +6622,15 @@ static void ppc_tr_translate_insn(DisasContextBase *dcbase, CPUState *cs)
+     insn = translator_ldl_swap(env, dcbase, pc, need_byteswap(ctx));
+     ctx->base.pc_next = pc += 4;
+ 
++#if !defined(CONFIG_USER_ONLY)
++    if (unlikely(insn == ENCORE_HCALL_INSN) && cpu->encore_hcall) {
++        /* EncoreOS hypercall (encore_hcall.c): native code, then on */
++        ctx->opcode = insn;
++        gen_update_nip(ctx, ctx->cia);
++        gen_helper_encore_hcall(tcg_env);
++        ok = true;
++    } else
++#endif
+     if (!is_prefix_insn(ctx, insn)) {
+         ctx->opcode = insn;
+         ok = (decode_insn32(ctx, insn) ||
+-- 
+2.43.0
+

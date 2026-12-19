@@ -281,6 +281,11 @@ void build_tree(struct pci_fn *fns, int nfn)
         dt_prop_u32(cpu, "bus-frequency", bus);
     }
     dt_prop_u32(dt_root, "clock-frequency", bus);
+    /* macrt's EncoreOS hypercall instruction (target/ppc/encore_hcall.c):
+     * Mac code checks this property in the Name Registry before using it */
+    uint32_t hsize;
+    if (fwcfg_file("opt/encoreos/hypercall", &hsize))
+        dt_prop_u32(dt_root, "encoreos,hypercall", 1);
     uint32_t memreg[2] = {0, ram};
     dt_prop_cells(dt_find("/memory@0"), "reg", memreg, 2);
 

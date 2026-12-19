@@ -311,6 +311,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | Radeon video memory up to 128 MB (default 64), not the 1–2 GB asked about | 128 MB is the R100's own addressing limit (27-bit offsets) and Mac OS 9's 32-bit address space holds RAM and every PCI BAR (the aperture is twice the VRAM); OS 9 games targeted 16–64 MB cards |
 | 2026-12-18 | Screen size on the Radeon through the card's EDID plus a small startup extension (ClassicMac Display, MIT) rather than patching ATI's driver | ATI's driver already offers the EDID mode; the Display Manager switch is what Monitors does; no Apple code is touched |
 | 2026-12-18 | EncoreOS's Mac programs are written onto the blank Macintosh HD by mkhfs before Apple's installer runs | Apple's installer installs into an existing System Folder and keeps third-party files (tested); no HFS writer is needed on an existing volume and nothing touches Apple's files |
+| 2026-12-19 | A reserved-instruction hypercall in macrt for Mac-to-native calls, next to the Bridge, with native modules as shared libraries | 32 ns per call and in-place access to Mac buffers make native acceleration of hot Toolbox paths possible; the Bridge stays for isolated, blocking or untrusted services. Kernel/ROM modification was considered and not needed for this (owner discussion 2026-12-18) |
 
 ## Milestones and checklist
 
@@ -560,6 +561,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] **Gate:** Classilla browses; an OpenGL game runs accelerated
 
 ### M8 Native Toolbox overlay
+- [x] Hypercall: Mac OS 9 code calls native x86-64 code in macrt through one reserved instruction (macrt patch 0015, `docs/design/hypercall.md`): 32 ns per call; built-in CRC-32/memmove/memset/lookup; native modules (`host/native`, ABI 1) loaded from /usr/lib/encoreos/native; firmware advertises it in the device tree; Mac library `guest/hypercall`. Proof in Mac OS 9.2.2 with every answer checked against PowerPC code: CRC-32 of 8 MB 61x faster, copies 2.8x, demo.hostinfo writes the PC's uname into a Mac buffer (2026-12-19)
+- [ ] Hypercall test in CI (oracle run of guest/hypercall/test on macrt)
+- [ ] Bridge doorbell over the hypercall for small synchronous Bridge calls; measure against the virtio round trip
+- [ ] First Toolbox overlay through the hypercall: BlockMove/BlockMoveData (an extension patching the trap), checked bit-for-bit by the probes and measured (rule 7)
 - [ ] Hot-path profiling; first overlays (QuickDraw blits, regions, text, Memory Manager)
 - [ ] **Gate:** overlays pass their probes and speed up benchmark apps
 

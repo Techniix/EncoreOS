@@ -1,0 +1,8 @@
+config BR2_PACKAGE_ENCOREOS_NATIVE
+	bool "encoreos-native"
+	depends on BR2_PACKAGE_QEMU
+	help
+	  EncoreOS native modules (host/native): the x86-64 halves of
+	  EncoreOS extensions, which Mac OS 9 code calls through macrt's
+	  hypercall (docs/design/hypercall.md). Installed in
+	  /usr/lib/encoreos/native.
