@@ -41,3 +41,15 @@ def test_launch_args_apply_settings(tmp_path):
     assert "paravirt,usb-input=off,macos-rom=rom,ndrvloader=ldr,display-ndrv=vga.ndrv" in cmd
     assert cmd[cmd.index("-m") + 1] == str(m.memory_mb)
     assert cmd[cmd.index("-cpu") + 1] == "750"
+
+
+def test_display_gpu_gives_the_radeon():
+    m = machine_from({}, host_mb=8192)
+    assert not m.gpu and "ati-vga" not in " ".join(m.qemu_args())
+    m = machine_from({"display-gpu": "1"}, host_mb=8192)
+    args = m.qemu_args()
+    assert args[args.index("-vga") + 1] == "none"
+    dev = args[args.index("-vga") + 3]
+    assert dev.startswith("ati-vga,") and "model=r100" in dev and "vgamem_mb=32" in dev
+    m = machine_from({"display-gpu": "yes"}, host_mb=8192)
+    assert not m.gpu and any("display-gpu" in n for n in m.notes)

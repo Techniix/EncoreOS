@@ -83,6 +83,14 @@ run_macrt() {
     [ "$mem" -gt 1536 ] && mem=1536
     [ "$mem" -lt 128 ] && mem=128
     [ "$cpu" = g3 ] && cpu=750 || cpu=g4
+    # display-gpu=1: the emulated ATI Radeon R100 (macrt patch 0011) so the
+    # ATI extensions from the user's disc draw 3D on the PC's GPU; same
+    # device line as tools/encoreos/settings.py (RADEON). 32 MB: the ATI
+    # driver's back buffer sits near the top of a 32 MB card.
+    gpu=""
+    if [ "$(sed -n 's/^display-gpu=//p' "$data/settings.conf" 2>/dev/null)" = 1 ]; then
+        gpu="-vga none -device ati-vga,id=gpu,model=r100,vgamem_mb=32,romfile=,guest_hwcursor=on"
+    fi
     # keys held at power-on, only for the first start of this boot
     keys=""
     if [ ! -e /run/encoreos/keys-used ]; then
@@ -111,7 +119,7 @@ run_macrt() {
     stop_splash
     SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-kmsdrm} "$qemu" \
         -M "$machine" -cpu "$cpu" -m "$mem" -g "${res}x32" \
-        "$@" \
+        "$@" $gpu \
         -device virtio-tablet-pci -device virtio-keyboard-pci \
         -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
         $bridge \

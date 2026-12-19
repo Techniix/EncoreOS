@@ -307,6 +307,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | Modern TLS done on the Linux side (gateway for old programs, EncoreTLS over the Bridge for new ones), KernelExEx's fixed policy; Protoweb on by default for plain HTTP/FTP only, falling back to the live web | Native-speed crypto and an up-to-date trust store instead of TLS through PowerPC translation; one policy for everything; Protoweb never breaks normal browsing and never sees HTTPS |
 | 2026-12-18 | Blank Mac OS disk at first start: own `mkhfs` (C, from the published HFS format) instead of packaging hfsutils | Only a blank volume is needed; hfsutils' 1998 autoconf build does not cross-compile cleanly and fails under modern C; our output is checked byte for byte against hfsutils' hformat in CI |
 | 2026-12-18 | Install from the disc at first start: the user's disc starts in macrt with C held next to a blank Macintosh HD, as on a real Mac | Exactly the Mac experience; Apple's own installer makes the bootable System (the CD's System refuses to run from anything else). Automating it through the Install EncoreOS app comes next |
+| 2026-12-18 | 3D for Mac OS is opt-in (`display-gpu`, off by default) with 32 MB of Radeon video memory | The Radeon path is verified only under llvmpipe here; the paravirtual display stays the tested default until real hardware confirms it. 32 MB matches ClassicMac and is required: the ATI driver places its back buffer near the top of a 32 MB card |
 
 ## Milestones and checklist
 
@@ -521,9 +522,11 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Virtual modem for Modem / Remote Access
 - [ ] 3D for Mac OS programs: emulated ATI Radeon R100 with host GL through EGL (ClassicMac/RetroBoot QEMU `hw/display/ati*`, GPL-2), driven by the ATI extensions already installed from the user's disc (ATI Radeon 3D Accelerator, OpenGLRendererATI, QuickDraw 3D RAVE: present on the eMac 9.2.2 install); firmware device node `ATY,Rage6p`; replaces the API-shim plan (`docs/research/reuse-audit-2026-12-18.md` A1)
   - [x] macrt patch 0011: ClassicMac/RetroBoot's R100 model with host GL (EGL/GLES on Linux) rebased to QEMU 10.2.4; EncoreOS firmware names the card `ATY,Rage6p`, programs its boot mode through the ATI CRTC, gives it no NDRV and points `screen` at it; Mac OS 9.2.2 boots to the Finder with its own ATI driver driving the card (`-vga none -device ati-vga,model=r100`) (2026-12-18)
-  - [ ] A 3D test program in CI (OpenGL and RAVE draws through the card, checked from the host); game checks (Bugdom, Quake III, Unreal Tournament) by hand
+  - [x] Quake III Arena demo (Mac, from Jason2Brownlee/Quake3OfficialArchive, owner's suggestion; kept outside the repo) installs and runs in Mac OS 9.2.2 on the Radeon: main menu drawn by the card on host GL, ~46 frames/s on llvmpipe with 2 cores at 640x480. Needs `vgamem_mb=32`: with 16 MB the driver's back buffer was off the end of video memory and every frame was black (2026-12-18)
+  - [ ] A 3D test program in CI (OpenGL and RAVE draws through the card, checked from the host); more game checks (Bugdom, Unreal Tournament) and a Quake III timedemo by hand
   - [ ] Screen size: the ATI driver starts at 640x480 on a disk set up with the VGA; set the display mode the session wants (Display Manager over the Bridge, or the card's EDID/xres)
-  - [ ] Session and launch_args: use the Radeon when `display-gpu` is on; present its scanout through macrt's KMS output without a copy
+  - [x] Session and `launch_args` use the Radeon (`-vga none -device ati-vga,model=r100,vgamem_mb=32,romfile=,guest_hwcursor=on`, ClassicMac's settings) when `display-gpu=1`; off by default until tested on real hardware (2026-12-18)
+  - [ ] Present the Radeon's scanout through macrt's KMS output without a copy (today each flip is read back from GL)
 - [ ] DrawSprocket and Glide later; Radeon 9000/9700 (Ptolemy Optics) only if the R100 is not enough
 - [ ] ZeroTier built in: bundle the MPL-2.0 zerotier-one client (no controller); bridge a ZeroTier network to the guest's virtio-net so OS 9 TCP/IP and AppleTalk games see peers
 - [ ] Wi-Fi supplicant: iwd vs wpa_supplicant for WPA3/SAE and 6 GHz; decide and log

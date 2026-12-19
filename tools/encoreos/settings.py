@@ -19,6 +19,12 @@ Machine settings and how they are applied:
 - ``net-mode``: ``nat`` (QEMU user networking: the PC's connection) or
   ``bridged`` (a tap device on the PC's network; needs encored to set up,
   so for now it is reported and NAT is used).
+- ``display-gpu``: ``1`` gives Mac OS the emulated ATI Radeon R100
+  (macrt patch 0011) instead of the paravirtual display, so the ATI
+  extensions installed from the user's disc draw OpenGL and RAVE 3D on the
+  PC's GPU. 32 MB of video memory: the ATI driver keeps its back buffer
+  near the top of a 32 MB card, and with 16 MB every 3D frame was drawn
+  off the end of video memory (black screen, Quake III, 2026-12-18).
 - ``mac-translation`` and ``mac-mp-all-cores`` are recorded for macrt's
   translation options and Multiprocessing Services work (not applied yet).
 """
@@ -37,7 +43,12 @@ DEFAULTS = {
     "mac-translation": "fast",
     "mac-mp-all-cores": "1",
     "net-mode": "nat",
+    "display-gpu": "0",
 }
+
+# the emulated Radeon, as ClassicMac/RetroBoot run it (no option ROM: the
+# EncoreOS firmware sets the card up; hardware cursor for the ATI driver)
+RADEON = "ati-vga,id=gpu,model=r100,vgamem_mb=32,romfile=,guest_hwcursor=on"
 
 CPU_MODELS = {"g4": "g4", "g3": "750"}
 
@@ -85,12 +96,15 @@ class Machine:
     memory_mb: int
     cpu: str
     net: str
+    gpu: bool = False
     notes: list[str] = field(default_factory=list)
 
     def qemu_args(self) -> list[str]:
         args = ["-cpu", self.cpu, "-m", str(self.memory_mb)]
         if self.net == "nat":
             args += ["-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0"]
+        if self.gpu:
+            args += ["-vga", "none", "-device", RADEON]
         return args
 
 
@@ -120,7 +134,10 @@ def machine_from(prefs: dict[str, str], host_mb: int | None = None) -> Machine:
         net = "nat"
     if p["mac-translation"] != "fast":
         notes.append("mac-translation is recorded; macrt's translation options are not applied yet")
-    return Machine(mem, cpu, net, notes)
+    gpu = p["display-gpu"] == "1"
+    if p["display-gpu"] not in ("0", "1"):
+        notes.append(f"display-gpu={p['display-gpu']!r} not understood; using 0")
+    return Machine(mem, cpu, net, gpu, notes)
 
 
 def launch_args(disk: Path, qemu: str, macos_rom: str, ndrvloader: str,
