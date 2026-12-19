@@ -53,6 +53,23 @@ const char *mc_disc_problem(const mc_state *s)
     return "Unknown problem with this disc.";
 }
 
+void mc_disc_line(const mc_state *s, char *out, int size)
+{
+    if (!s->disc_checked)
+        snprintf(out, size, s->source_count ? "Put your Mac OS CD in the drive, or click Choose."
+                                            : "Click Choose to select your Mac OS disc image.");
+    else if (s->disc.volume[0] && s->disc.version[0])
+        snprintf(out, size, "%s  (Mac OS %s)", s->disc.volume, s->disc.version);
+    else if (s->disc.volume[0])
+        snprintf(out, size, "%s", s->disc.volume);
+    else {
+        const char *slash = strrchr(s->disc_path, '/');
+        const char *bs = strrchr(s->disc_path, '\\');
+        if (bs > slash) slash = bs;
+        snprintf(out, size, "%s", slash ? slash + 1 : s->disc_path);
+    }
+}
+
 void mc_size_text(uint64_t bytes, char *out, int size)
 {
     double v = (double)bytes;

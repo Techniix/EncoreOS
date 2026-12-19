@@ -319,9 +319,24 @@ install_from_disc() {
         PYTHONPATH=/usr/lib/encoreos/python python3 -m encoreos.oracle.install "$autoqmp" >&2 &
         driver=$!
     fi
-    reason=$(hold=c run_macrt \
-        -drive "file=$dev,format=raw,offset=$offset,media=cdrom,readonly=on" \
-        -drive "file=$newdisk,format=raw,if=none,id=hd0" -device virtio-blk-pci,drive=hd0)
+    # A whole disc starts with its Apple partition map ("ER"), whose own
+    # CD drivers Mac OS uses to start from an ATAPI CD (held key C). A disc
+    # copied as its HFS partition only (the Mac OS 9 Media Creator reads a
+    # CD through the Mac's CD driver, which shows only that partition) has
+    # neither; Mac OS starts from it through EncoreOS's virtio disk driver,
+    # as the startup device (tested with the eMac 9.2.2 disc: "?" as an
+    # ATAPI CD, its installer's desktop through virtio).
+    if [ "$(dd if="$dev" bs=512 skip=$((offset / 512)) count=1 2>/dev/null | head -c 2)" = ER ]; then
+        reason=$(hold=c run_macrt \
+            -drive "file=$dev,format=raw,offset=$offset,media=cdrom,readonly=on" \
+            -drive "file=$newdisk,format=raw,if=none,id=hd0" -device virtio-blk-pci,drive=hd0)
+    else
+        log "the disc is an HFS partition only: through the virtio disk driver"
+        reason=$(run_macrt \
+            -drive "file=$dev,format=raw,offset=$offset,if=none,id=cd0,readonly=on" \
+            -device virtio-blk-pci,drive=cd0,bootindex=0 \
+            -drive "file=$newdisk,format=raw,if=none,id=hd0" -device virtio-blk-pci,drive=hd0)
+    fi
     [ -n "${driver:-}" ] && kill "$driver" 2>/dev/null
     autoqmp=""
     if macdisc --installed "$newdisk" >/dev/null; then

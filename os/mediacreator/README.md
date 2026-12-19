@@ -9,6 +9,9 @@ runs on Windows, Mac OS X, Linux and (next) Mac OS 9. Design:
 |---|---|
 | Shared core, portable C99 | `core/panes.c` (pane sequence, every text), `core/disc.c` (disc check) |
 | Platinum renderer | `platinum/platinum.c`: Mac OS 9 window frame with pinstriped title bar and close box, push buttons with the default ring, checkboxes, lists with the lavender selection, progress bar, caution alert, small icons; text in the EncoreOS UI font (`guest/firmware/font_sys.c`). Original drawing. |
+| CD drives | `sdl/cdrom.h`: `cdrom_linux.c` (/sys/block/sr*, /dev/srN, udisks), `cdrom_win.c` (CD drive letters, \\.\D: in sectors), `cdrom_mac.cpp` (IOKit, authopen read-only); Mac OS 9: raw reads through the CD's driver |
+| Other images | `core/blockio.c`: sector-only devices made byte-exact, BIN/CUE (2352-byte sectors), compressed .dmg recognised |
+| Choose dialog | `sdl/chooser.c`, `sdl/fs.c`: Navigation Services style, Shortcuts and location pop-ups, Name/Size, scroll bar, Show filter, keyboard; UTF-8 paths (wide API on Windows) |
 | SDL2 front end | `sdl/main.c`: borderless SDL2 window showing the renderer's pixels, title-bar dragging through SDL hit testing, Navigation Services style "Choose a Mac OS Disc Image" dialog, drag a disc image onto the window, Mac keys (Return, Esc, Command/Ctrl-period, Command/Ctrl-Q) |
 | Mac OS 9 front end | `macos9/mediacreator9.c` (Retro68): the same core drawn by the real Toolbox and Appearance Manager, laid out like Install EncoreOS; standard Open and Save dialogs; ISO image output; File Manager I/O; job stepped from the event loop; 1 MB copy buffer in temporary memory |
 
@@ -21,8 +24,10 @@ Windows from Linux: mingw-w64 and SDL2's mingw development files
 `brew install sdl2`, same commands; the result is an .app bundle.
 
     encoreos-media-creator [DISC_IMAGE]
-    encoreos-media-creator --shot OUT.bmp PANE [DISC_IMAGE] [--alert|--choose]
+    encoreos-media-creator --shot OUT.bmp PANE [DISC_IMAGE] [--alert|--replace|--usb N|--choose DIR]
+    encoreos-media-creator --make OUT.iso [DISC_IMAGE]   # no window: CD in a drive, else the image
     disccheck IMAGE...
+    tests/cd_test.sh BUILD_DIR [SHOTS]   # end to end with a stand-in disc and drive
 
 ## The disc check
 

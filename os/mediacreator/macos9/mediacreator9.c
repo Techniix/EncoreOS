@@ -6,7 +6,10 @@
  * like Install EncoreOS (os/installer).
  *
  * Mac OS 9 specifics:
- *   - the disc image is chosen with the standard Open dialog and read
+ *   - the Mac OS install CD in the CD drive is found by itself (a locked
+ *     volume other than the startup disk whose disc passes the disc
+ *     check) and read raw through its driver, as Disk Copy reads a disc;
+ *     or a disc image is chosen with the standard Open dialog and read
  *     through the File Manager;
  *   - the output is an ISO image file chosen with the standard Save
  *     dialog (writing USB sticks from Mac OS 9 comes later);
@@ -21,18 +24,20 @@
 #include <stdio.h>
 
 #include "../../installer/appearance_compat.h"
+#include "../core/blockio.h"
 #include "../core/media.h"
 #include "../core/panes.h"
 
 enum { kProcPushButton = 368, kProcProgressBar = 80 };
 
 static WindowPtr gWin;
-static ControlHandle gBack, gContinue, gProgress, gChoose;
+static ControlHandle gBack, gContinue, gProgress, gChoose, gUseCD;
 static Rect gContent;
 static Boolean gQuit;
 static mc_state st;
 static FSSpec gDiscSpec, gDestSpec, gBaseSpec;
 static Boolean gHaveDest;
+static unsigned long gNextScan;
 
 /* ---- File Manager I/O for the core ---- */
 
@@ -77,6 +82,143 @@ static void CStrFromP(char *out, size_t size, const unsigned char *p)
     size_t n = p[0] < size - 1 ? p[0] : size - 1;
     memcpy(out, p + 1, n);
     out[n] = 0;
+}
+
+/* ---- the Mac OS CD in a CD drive ---- */
+
+/* raw reads of a drive through its driver (ioRefNum: the driver, ioVRefNum:
+ * the drive number), from the start of the disc; whole 512-byte blocks */
+typedef struct { short drive, ref; } cdrv;
+static cdrv gDrive;
+static mc_block gCDBlock;
+static Boolean gCDOpen;
+
+static int drv_read(void *h, uint64_t off, void *buf, uint32_t len)
+{
+    cdrv *d = h;
+    ParamBlockRec pb;
+    if (off + len > 0x7fffffffULL) return -1;
+    memset(&pb, 0, sizeof pb);
+    pb.ioParam.ioRefNum = d->ref;
+    pb.ioParam.ioVRefNum = d->drive;
+    pb.ioParam.ioBuffer = buf;
+    pb.ioParam.ioReqCount = (long)len;
+    pb.ioParam.ioPosMode = fsFromStart;
+    pb.ioParam.ioPosOffset = (long)off;
+    return PBReadSync(&pb) || pb.ioParam.ioActCount != (long)len ? -1 : 0;
+}
+
+static const mc_io kDrvIO = { drv_read, NULL, NULL };
+
+/* the drive's size, from its drive queue element (dQDrvSz, and dQDrvSz2
+ * as the high word when qType is 1), in 512-byte blocks */
+static uint64_t DriveBytes(short drive)
+{
+    QHdrPtr q = GetDrvQHdr();
+    DrvQEl *e;
+    for (e = (DrvQEl *)q->qHead; e; e = (DrvQEl *)e->qLink)
+        if (e->dQDrive == drive) {
+            uint32_t blocks = e->dQDrvSz;
+            if (e->qType == 1) blocks |= (uint32_t)e->dQDrvSz2 << 16;
+            return (uint64_t)blocks * 512;
+        }
+    return 0;
+}
+
+static Boolean OpenDrive(const mc_source *src, uint64_t *size)
+{
+    int drive, ref;
+    if (sscanf(src->path, "drive %d %d", &drive, &ref) != 2) return false;
+    gDrive.drive = (short)drive;
+    gDrive.ref = (short)ref;
+    *size = DriveBytes(gDrive.drive);
+    if (!*size || mc_block_init(&gCDBlock, &kDrvIO, &gDrive, 2048, *size, 64L * 1024)) return false;
+    gCDOpen = true;
+    return true;
+}
+
+static void CloseDrive(void)
+{
+    if (gCDOpen) mc_block_free(&gCDBlock);
+    gCDOpen = false;
+}
+
+static void CheckDrive(mc_source *src)
+{
+    uint64_t size;
+    memset(&src->disc, 0, sizeof src->disc);
+    if (OpenDrive(src, &size)) {
+        mc_disc_check(mc_block_io.read, &gCDBlock, &src->disc);
+        CloseDrive();
+    } else {
+        src->disc.status = MC_DISC_UNREADABLE;
+    }
+    src->checked = 1;
+}
+
+static mc_source gFileSource;
+static Boolean gHaveFile;
+
+/* the mounted CDs (locked volumes other than the startup disk), checked
+ * once each; a usable one is chosen when the disc image isn't */
+static void ScanCDs(void)
+{
+    mc_source old[MC_MAX_SOURCES];
+    int oldN = st.source_count, n = 0, i, k;
+    char selPath[64] = "";
+    short bootV = 0;
+    long bootD = 0;
+    memcpy(old, st.sources, sizeof old);
+    if (st.source_sel >= 0 && st.source_sel < oldN) snprintf(selPath, sizeof selPath, "%s", old[st.source_sel].path);
+    FindFolder(kOnSystemDisk, kSystemFolderType, false, &bootV, &bootD);
+    for (i = 1; n < MC_MAX_SOURCES - 1; i++) {
+        HParamBlockRec pb;
+        Str255 name;
+        memset(&pb, 0, sizeof pb);
+        pb.volumeParam.ioNamePtr = name;
+        pb.volumeParam.ioVolIndex = (short)i;
+        if (PBHGetVInfoSync(&pb)) break;
+        if (pb.volumeParam.ioVRefNum == bootV) continue;
+        if (!(pb.volumeParam.ioVAtrb & 0x8080)) continue;     /* hardware or software locked */
+        mc_source *src = &st.sources[n];
+        memset(src, 0, sizeof *src);
+        src->kind = MC_SRC_DRIVE;
+        src->has_disc = 1;
+        CStrFromP(src->name, sizeof src->name, name);
+        snprintf(src->path, sizeof src->path, "drive %d %d", pb.volumeParam.ioVDrvInfo, pb.volumeParam.ioVDRefNum);
+        src->stamp = (uint16_t)pb.volumeParam.ioVRefNum;
+        for (k = 0; k < oldN; k++)
+            if (old[k].kind == MC_SRC_DRIVE && !strcmp(old[k].path, src->path) && old[k].stamp == src->stamp) {
+                src->checked = old[k].checked;
+                src->disc = old[k].disc;
+            }
+        if (!src->checked) CheckDrive(src);
+        /* only Mac OS discs are offered: a locked data disk is not a source */
+        if (src->disc.status == MC_DISC_OK || src->disc.status == MC_DISC_OLD_VERSION ||
+            src->disc.status == MC_DISC_NO_ROM || src->disc.status == MC_DISC_DAMAGED) n++;
+    }
+    if (gHaveFile) st.sources[n++] = gFileSource;
+    st.source_count = n;
+    st.source_sel = -1;
+    for (i = 0; i < n; i++) if (!strcmp(st.sources[i].path, selPath)) st.source_sel = i;
+    if (st.source_sel < 0 || st.sources[st.source_sel].disc.status != MC_DISC_OK)
+        for (i = 0; i < n; i++)
+            if (st.sources[i].kind == MC_SRC_DRIVE && st.sources[i].disc.status == MC_DISC_OK) { st.source_sel = i; break; }
+    if (st.source_sel < 0 && n) st.source_sel = n - 1;
+    if (st.source_sel >= 0) mc_select_source(&st, st.source_sel);
+    else st.disc_checked = 0;
+}
+
+static const mc_source *Chosen(void)
+{
+    return st.source_sel >= 0 && st.source_sel < st.source_count ? &st.sources[st.source_sel] : NULL;
+}
+
+static int CDIndex(void)
+{
+    int i;
+    for (i = 0; i < st.source_count; i++) if (st.sources[i].kind == MC_SRC_DRIVE) return i;
+    return -1;
 }
 
 /* ---- drawing ---- */
@@ -136,14 +278,15 @@ static void DrawPane(void)
                  "file). Burn it to a DVD, start a virtual machine from it, or write it to a USB "
                  "stick with the Media Creator on Windows, Mac OS X or Linux.", &r);
     } else {
-        if (st.pane == MC_DISC || st.pane == MC_CREATING) r.bottom = r.top + 36;
+        if (st.pane == MC_DISC) r.bottom = r.top + 66;          /* up to four lines */
+        else if (st.pane == MC_CREATING) r.bottom = r.top + 36;
         DrawPara(body, &r);
     }
 
     if (st.pane == MC_DISC) {
         RGBColor white = { 0xFFFF, 0xFFFF, 0xFFFF }, black = { 0, 0, 0 }, red = { 0xAAAA, 0, 0 };
         Rect box;
-        SetRect(&box, gContent.left + 2, gContent.top + 80, gContent.right - 2, gContent.top + 124);
+        SetRect(&box, gContent.left + 2, gContent.top + 104, gContent.right - 2, gContent.top + 148);
         Rect fr = box;
         InsetRect(&fr, -1, -1);
         DrawThemeListBoxFrame(&fr, kThemeStateActive);
@@ -152,9 +295,18 @@ static void DrawPane(void)
         mc_disc_line(&st, line, sizeof line);
         TextFont(0); TextSize(12);
         if (st.disc_checked) TextFace(bold);
-        MoveTo(box.left + 50, box.top + 27);
+        MoveTo(box.left + 50, box.top + 20);
         DrawCString(line);
         TextFace(0);
+        if (Chosen()) {
+            RGBColor grey = { 0x4444, 0x4444, 0x4444 };
+            TextFont(1); TextSize(10);
+            RGBForeColor(&grey);
+            MoveTo(box.left + 50, box.top + 35);
+            DrawCString(Chosen()->kind == MC_SRC_DRIVE ? "The CD in the CD drive" : "Disc image file");
+            RGBForeColor(&black);
+            TextFont(0); TextSize(12);
+        }
         const char *problem = mc_disc_problem(&st);
         if (problem && st.disc_checked) {
             Rect pr;
@@ -185,6 +337,8 @@ static void ShowPane(void)
 {
     if (mc_can_go_back(st.pane)) ShowControl(gBack); else HideControl(gBack);
     if (st.pane == MC_DISC) ShowControl(gChoose); else HideControl(gChoose);
+    if (st.pane == MC_DISC && CDIndex() >= 0 && Chosen() && Chosen()->kind == MC_SRC_FILE) ShowControl(gUseCD);
+    else HideControl(gUseCD);
     if (st.pane == MC_CREATING) ShowControl(gProgress); else HideControl(gProgress);
     SetTitleC(gContinue, mc_continue_label(st.pane));
     HiliteControl(gContinue, mc_can_continue(&st) ? 0 : 255);
@@ -200,17 +354,33 @@ static void ChooseDisc(void)
     StandardGetFile(NULL, -1, NULL, &reply);
     if (!reply.sfGood) return;
     gDiscSpec = reply.sfFile;
-    CStrFromP(st.disc_path, sizeof st.disc_path, gDiscSpec.name);
+    memset(&gFileSource, 0, sizeof gFileSource);
+    gFileSource.kind = MC_SRC_FILE;
+    CStrFromP(gFileSource.name, sizeof gFileSource.name, gDiscSpec.name);
+    snprintf(gFileSource.path, sizeof gFileSource.path, "file %s", gFileSource.name);
     short ref;
     if (FSpOpenDF(&gDiscSpec, fsRdPerm, &ref) == noErr) {
         mfile f = { ref, gDiscSpec.vRefNum };
-        mc_disc_check((mc_read_fn)m_read, &f, &st.disc);
+        mc_disc_check((mc_read_fn)m_read, &f, &gFileSource.disc);
         FSClose(ref);
     } else {
-        memset(&st.disc, 0, sizeof st.disc);
-        st.disc.status = MC_DISC_UNREADABLE;
+        gFileSource.disc.status = MC_DISC_UNREADABLE;
     }
-    st.disc_checked = 1;
+    gFileSource.checked = 1;
+    gHaveFile = true;
+    ScanCDs();
+    {
+        int i;
+        for (i = 0; i < st.source_count; i++)
+            if (st.sources[i].kind == MC_SRC_FILE) mc_select_source(&st, i);
+    }
+    ShowPane();
+}
+
+static void UseCD(void)
+{
+    int i = CDIndex();
+    if (i >= 0) mc_select_source(&st, i);
     ShowPane();
 }
 
@@ -288,6 +458,7 @@ static void Fail(const char *why)
     if (fDisc.ref) FSClose(fDisc.ref);
     if (fDest.ref) FSClose(fDest.ref);
     fBase.ref = fDisc.ref = fDest.ref = 0;
+    CloseDrive();
     st.pane = MC_DONE;
     ShowPane();
 }
@@ -298,8 +469,16 @@ static void StartCreate(void)
     if (!FindBase()) { Fail("The EncoreOS base image (encoreos-base.img) is needed next to the Media Creator."); return; }
     if (FSpOpenDF(&gBaseSpec, fsRdPerm, &fBase.ref)) { Fail("The EncoreOS base image could not be opened."); return; }
     fBase.vref = gBaseSpec.vRefNum;
-    if (FSpOpenDF(&gDiscSpec, fsRdPerm, &fDisc.ref)) { Fail("The Mac OS disc image could not be opened."); return; }
-    fDisc.vref = gDiscSpec.vRefNum;
+    uint64_t discSize = 0;
+    const mc_source *src = Chosen();
+    if (!src) { Fail("No Mac OS disc is chosen."); return; }
+    if (src->kind == MC_SRC_DRIVE) {
+        if (!OpenDrive(src, &discSize)) { Fail("The Mac OS CD could not be read. Is it still in the drive?"); return; }
+    } else {
+        if (FSpOpenDF(&gDiscSpec, fsRdPerm, &fDisc.ref)) { Fail("The Mac OS disc image could not be opened."); return; }
+        fDisc.vref = gDiscSpec.vRefNum;
+        discSize = (uint64_t)FileSize(fDisc.ref);
+    }
     FSpDelete(&gDestSpec);
     if (FSpCreate(&gDestSpec, 'EnMC', 'rodh', smSystemScript) ||
         FSpOpenDF(&gDestSpec, fsRdWrPerm, &fDest.ref)) {
@@ -307,11 +486,12 @@ static void StartCreate(void)
         return;
     }
     fDest.vref = gDestSpec.vRefNum;
-    if (mc_job_start(&job, &kMacIO, &fBase, (uint64_t)FileSize(fBase.ref), &fDisc,
-                     (uint64_t)FileSize(fDisc.ref), &fDest, 1)) {
+    if (mc_job_start(&job, &kMacIO, &fBase, (uint64_t)FileSize(fBase.ref),
+                     gCDOpen ? (void *)&gCDBlock : (void *)&fDisc, discSize, &fDest, 1)) {
         Fail(job.error);
         return;
     }
+    if (gCDOpen) job.disc_io = &mc_block_io;
     SetControlValue(gProgress, 0);
 }
 
@@ -326,8 +506,9 @@ static void StepCreate(void)
              st.disc.volume);
     if (job.phase == MC_JOB_FAILED) { Fail(job.error); return; }
     if (job.phase == MC_JOB_DONE) {
-        FSClose(fBase.ref); FSClose(fDisc.ref); FSClose(fDest.ref);
+        FSClose(fBase.ref); if (fDisc.ref) FSClose(fDisc.ref); FSClose(fDest.ref);
         fBase.ref = fDisc.ref = fDest.ref = 0;
+        CloseDrive();
         st.pane = MC_DONE;
         ShowPane();
         return;
@@ -367,6 +548,7 @@ static void Continue(void)
         return;
     default:
         mc_next(&st);
+        if (st.pane == MC_DISC) ScanCDs();
     }
     ShowPane();
 }
@@ -395,6 +577,8 @@ static void SetupWindow(void)
     gBack = NewControl(gWin, &b, "\pGo Back", false, 0, 0, 1, kProcPushButton, 0);
     SetRect(&b, 24, h - 40, 24 + 90, h - 20);
     gChoose = NewControl(gWin, &b, "\pChoose...", false, 0, 0, 1, kProcPushButton, 0);
+    OffsetRect(&b, 102, 0);
+    gUseCD = NewControl(gWin, &b, "\pUse the CD", false, 0, 0, 1, kProcPushButton, 0);
     SetRect(&b, gContent.left, gContent.top + 96, gContent.right, gContent.top + 112);
     gProgress = NewControl(gWin, &b, "\p", false, 0, 0, 1000, kProcProgressBar, 0);
 }
@@ -430,6 +614,13 @@ int main(void)
         Boolean busy = st.pane == MC_CREATING && job.phase < MC_JOB_DONE;
         if (!WaitNextEvent(everyEvent, &ev, busy ? 0 : 30, NULL)) {
             if (busy) StepCreate();
+            else if (st.pane == MC_DISC && TickCount() >= gNextScan) {
+                /* a CD put in or ejected while the pane is up */
+                int before = st.source_count, sel = st.source_sel;
+                ScanCDs();
+                if (st.source_count != before || st.source_sel != sel) ShowPane();
+                gNextScan = TickCount() + 120;
+            }
             continue;
         }
         switch (ev.what) {
@@ -459,8 +650,9 @@ int main(void)
                 GlobalToLocal(&p);
                 if (FindControl(p, gWin, &c) && TrackControl(c, p, NULL)) {
                     if (c == gContinue) Continue();
-                    else if (c == gBack) { mc_back(&st); ShowPane(); }
+                    else if (c == gBack) { mc_back(&st); if (st.pane == MC_DISC) ScanCDs(); ShowPane(); }
                     else if (c == gChoose) ChooseDisc();
+                    else if (c == gUseCD) UseCD();
                 }
             }
             break;
