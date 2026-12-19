@@ -163,6 +163,7 @@ static void LoadDestinations(void)
     short i, n = 0;
     if (OpenDriver("\p.EncoreBridge", &gBridgeRef) != noErr) return;
     eb_init(&c, (eb_transport){ BridgeSend, BridgeRecv, NULL }, buf, sizeof buf);
+    c.next_id = (uint32_t)TickCount() << 8;      /* apart from other programs' ids (eb.h) */
     gDiskCount = 0;
     if (eb_disks_list(&c, AddDisk, NULL) != EB_OK || !gDiskCount) return;
     for (i = 0; i < gDiskCount && n < kMaxDest; i++) {

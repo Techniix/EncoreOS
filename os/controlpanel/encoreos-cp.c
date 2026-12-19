@@ -400,13 +400,16 @@ static int BridgeRecv(void *ctx, void *buf, uint32_t len)
 static void BridgeSet(const char *key, const char *value)
 {
     static uint8_t buf[4096];
-    eb_conn c;
+    static eb_conn c;            /* one connection: request ids keep rising (eb.h) */
     if (!gBridgeTried) {
         gBridgeTried = true;
         if (OpenDriver("\p.EncoreBridge", &gBridgeRef) != noErr) gBridgeRef = 0;
+        if (gBridgeRef) {
+            eb_init(&c, (eb_transport){ BridgeSend, BridgeRecv, NULL }, buf, sizeof buf);
+            c.next_id = (uint32_t)TickCount() << 8;   /* apart from other programs' ids */
+        }
     }
     if (!gBridgeRef) return;
-    eb_init(&c, (eb_transport){ BridgeSend, BridgeRecv, NULL }, buf, sizeof buf);
     if (eb_prefs_set(&c, &key, &value, 1, NULL, NULL, NULL, NULL) == EB_ERR_TRANSPORT)
         gBridgeRef = 0;   /* encored not answering: stop trying this session */
 }

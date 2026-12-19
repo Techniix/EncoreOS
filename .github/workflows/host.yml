@@ -4,7 +4,7 @@ name: host
 # the check that its dispatch table matches bridge/schema.toml.
 on:
   push:
-    paths: ["host/**", "bridge/**", "guest/bridge/**", "tools/encoreos/bridge_gen.py", "os/session-tools/**", "iso/macdisc/**", "os/mediacreator/core/disc.*", ".github/workflows/host.yml"]
+    paths: ["host/**", "bridge/**", "guest/bridge/**", "os/wifi/**", "tools/encoreos/bridge_gen.py", "os/session-tools/**", "iso/macdisc/**", "os/mediacreator/core/disc.*", ".github/workflows/host.yml"]
   pull_request:
     paths: ["host/**", "bridge/**", "guest/bridge/**"]
 
@@ -58,4 +58,12 @@ jobs:
             ../../host/encored/target/release/encored --unix $RUNNER_TEMP/eb.sock &
           sleep 1
           ./ebtest $RUNNER_TEMP/eb.sock noicons fakewifi
+          gcc -std=gnu99 -O2 -Wall -Ivendor/tinycbor -o stale_test tests/stale_test.c eb.c eb_methods.c \
+            vendor/tinycbor/cborencoder.c vendor/tinycbor/cborencoder_close_container_checked.c \
+            vendor/tinycbor/cborparser.c vendor/tinycbor/cborparser_dup_string.c vendor/tinycbor/cborerrorstrings.c
+          ./stale_test
+      - name: Wi-Fi module's portable code (names, glyphs)
+        run: |
+          gcc -std=c99 -Wall -Wextra -Werror -O2 -o wificore_test os/wifi/tests/wificore_test.c os/wifi/core/wificore.c
+          ./wificore_test
 

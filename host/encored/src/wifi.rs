@@ -31,6 +31,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// Runs one nmcli command and returns its standard output, or its error
 /// text when it fails. Replaced by a recording fake in tests.
@@ -107,24 +108,33 @@ pub struct Wifi {
     /// NetworkManager's keyfile directory (a temporary directory in tests)
     pub nm_dir: PathBuf,
     join: Arc<Mutex<Join>>,
+    /// The radio's last status and when it was read; see [`Wifi::status`].
+    cache: Arc<Mutex<Cache>>,
 }
+
+#[derive(Default)]
+struct Cache {
+    status: Option<(Instant, Status)>,
+    refreshing: bool,
+}
+
+/// How old a cached radio status may be before it is read again.
+const STATUS_TTL: Duration = Duration::from_millis(1000);
 
 impl Wifi {
     pub fn new(runner: Arc<dyn Runner>) -> Wifi {
         let nm_dir = std::env::var_os("ENCORED_NM_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/etc/NetworkManager/system-connections"));
-        Wifi { runner, nm_dir, join: Arc::new(Mutex::new(Join::None)) }
+        Wifi { runner, nm_dir, join: Arc::new(Mutex::new(Join::None)), cache: Arc::new(Mutex::new(Cache::default())) }
     }
 
     fn nm(&self, args: &[&str]) -> Result<String, String> {
         self.runner.run(args)
     }
 
-    /// The first Wi-Fi device and its NetworkManager state, if the PC has one.
     fn device(&self) -> Option<(String, String)> {
-        let out = self.nm(&["-t", "-e", "yes", "-f", "DEVICE,TYPE,STATE", "device"]).ok()?;
-        out.lines().map(split_terse).find(|f| f.len() >= 3 && f[1] == "wifi").map(|f| (f[0].clone(), f[2].clone()))
+        device(&*self.runner)
     }
 
     /// SSIDs with a saved NetworkManager profile, with the profiles' UUIDs.
@@ -141,57 +151,71 @@ impl Wifi {
         v
     }
 
-    /// The networks in range. `fresh` asks the radio for a new scan (a few
-    /// seconds); otherwise NetworkManager's own periodic results are used,
-    /// rescanning only if they are older than 30 s.
+    /// The networks in range. `fresh` waits for a new radio scan (a few
+    /// seconds: the control panel's Refresh). Otherwise the answer is
+    /// NetworkManager's latest results, at once (the Control Strip menu),
+    /// and a new scan is asked for in the background so the next look is
+    /// current; NetworkManager itself turns down scans asked for too often.
     pub fn scan(&self, fresh: bool) -> Result<Vec<Network>, (String, String)> {
         if self.device().is_none() {
             return Err(("no-device".into(), "This computer has no Wi-Fi card that EncoreOS can use.".into()));
         }
         let out = self
             .nm(&["-t", "-e", "yes", "-f", "IN-USE,SSID,SIGNAL,FREQ,SECURITY", "device", "wifi", "list",
-                  "--rescan", if fresh { "yes" } else { "auto" }])
+                  "--rescan", if fresh { "yes" } else { "no" }])
             .map_err(|e| ("failed".to_string(), e))?;
+        if !fresh && !cfg!(test) {
+            let runner = self.runner.clone();
+            std::thread::spawn(move || { let _ = runner.run(&["device", "wifi", "rescan"]); });
+        }
         let known: Vec<String> = self.known().into_iter().map(|(s, _)| s).collect();
         Ok(parse_scan(&out, &known))
     }
 
+    /// The radio's status, answered at once. The Control Strip module asks
+    /// every couple of seconds from whatever program is in front, with the
+    /// Toolbox waiting, so reading NetworkManager (several nmcli runs) must
+    /// not happen on that path: the last reading is returned and, when it is
+    /// over a second old, a new one is taken on a thread for the next call.
+    /// Only the very first call reads synchronously.
     pub fn status(&self) -> Status {
-        let mut s = Status::default();
-        let Some((dev, state)) = self.device() else {
-            s.state = "no-device".into();
-            return s;
-        };
-        let radio = self.nm(&["radio", "wifi"]).unwrap_or_default();
-        let job = self.join.lock().unwrap().clone();
-        s.state = if radio.trim() == "disabled" || state == "unavailable" {
-            "off".into()
-        } else if state == "connected" {
-            "connected".into()
-        } else if state.starts_with("connecting") {
-            "joining".into()
-        } else {
-            "idle".into()
-        };
-        if s.state != "off" {
-            if let Ok(out) = self.nm(&["-t", "-e", "yes", "-f", "IN-USE,SSID,SIGNAL,FREQ,SECURITY", "device", "wifi",
-                                       "list", "--rescan", "no"]) {
-                if let Some(n) = parse_scan(&out, &[]).into_iter().find(|n| n.current) {
-                    s.ssid = n.ssid;
-                    s.signal = n.signal;
-                    s.security = n.security;
-                    s.band = n.band;
-                }
+        let cached = {
+            let mut c = self.cache.lock().unwrap();
+            // (tests read every time: their fake radio changes between calls)
+            let stale = cfg!(test) || c.status.as_ref().is_none_or(|(t, _)| t.elapsed() >= STATUS_TTL);
+            let have = c.status.as_ref().map(|(_, s)| s.clone());
+            if stale && have.is_some() && !c.refreshing && !cfg!(test) {
+                c.refreshing = true;
+                let (runner, cache) = (self.runner.clone(), self.cache.clone());
+                std::thread::spawn(move || {
+                    let s = read_status(&*runner);
+                    let mut c = cache.lock().unwrap();
+                    c.status = Some((Instant::now(), s));
+                    c.refreshing = false;
+                });
             }
-        }
-        if s.state == "connected" {
-            if let Ok(a) = self.nm(&["-g", "IP4.ADDRESS", "device", "show", &dev]) {
-                s.address = a.lines().next().unwrap_or("").split('/').next().unwrap_or("").to_string();
+            if stale && (have.is_none() || cfg!(test)) { None } else { have }
+        };
+        let s = match cached {
+            Some(s) => s,
+            None => {
+                let s = read_status(&*self.runner);
+                self.cache.lock().unwrap().status = Some((Instant::now(), s.clone()));
+                s
             }
-        }
+        };
+        self.with_join(s)
+    }
+
+    /// A change made from the Mac shows in the next status at once.
+    fn invalidate(&self) {
+        self.cache.lock().unwrap().status = None;
+    }
+
+    fn with_join(&self, mut s: Status) -> Status {
         // A join started from the Mac outranks what the device says, until
         // the device is connected to that very network.
-        match job {
+        match self.join.lock().unwrap().clone() {
             Join::Running(ssid) if !(s.state == "connected" && s.ssid == ssid) => {
                 s.state = "joining".into();
                 s.ssid = ssid;
@@ -228,6 +252,7 @@ impl Wifi {
         let runner = self.runner.clone();
         let job = self.join.clone();
         let nm_dir = self.nm_dir.clone();
+        let cache = self.cache.clone();
         let known = self.known();
         let security = if hidden {
             None
@@ -244,6 +269,7 @@ impl Wifi {
                 Ok(()) => Join::None,
                 Err((code, message)) => Join::Failed { ssid, code, message },
             };
+            cache.lock().unwrap().status = None;
         };
         if cfg!(test) { work() } else { std::thread::spawn(work); }
         Ok(())
@@ -262,13 +288,59 @@ impl Wifi {
         if matches!(&*j, Join::Failed { ssid: s, .. } if s == ssid) {
             *j = Join::None;
         }
+        drop(j);
+        self.invalidate();
         Ok(n)
     }
 
     /// Turn the radio on or off (AirPort's "Turn AirPort Off").
     pub fn power(&self, on: bool) -> Result<(), (String, String)> {
-        self.nm(&["radio", "wifi", if on { "on" } else { "off" }]).map(|_| ()).map_err(|e| ("failed".into(), e))
+        let r = self.nm(&["radio", "wifi", if on { "on" } else { "off" }]).map(|_| ()).map_err(|e| ("failed".into(), e));
+        self.invalidate();
+        r
     }
+}
+
+/// Read the radio's status from NetworkManager.
+fn read_status(nm: &dyn Runner) -> Status {
+    let mut s = Status::default();
+    let Some((dev, state)) = device(nm) else {
+        s.state = "no-device".into();
+        return s;
+    };
+    let radio = nm.run(&["radio", "wifi"]).unwrap_or_default();
+    s.state = if radio.trim() == "disabled" || state == "unavailable" {
+        "off".into()
+    } else if state == "connected" {
+        "connected".into()
+    } else if state.starts_with("connecting") {
+        "joining".into()
+    } else {
+        "idle".into()
+    };
+    if s.state != "off" {
+        if let Ok(out) = nm.run(&["-t", "-e", "yes", "-f", "IN-USE,SSID,SIGNAL,FREQ,SECURITY", "device", "wifi",
+                                   "list", "--rescan", "no"]) {
+            if let Some(n) = parse_scan(&out, &[]).into_iter().find(|n| n.current) {
+                s.ssid = n.ssid;
+                s.signal = n.signal;
+                s.security = n.security;
+                s.band = n.band;
+            }
+        }
+    }
+    if s.state == "connected" {
+        if let Ok(a) = nm.run(&["-g", "IP4.ADDRESS", "device", "show", &dev]) {
+            s.address = a.lines().next().unwrap_or("").split('/').next().unwrap_or("").to_string();
+        }
+    }
+    s
+}
+
+/// The first Wi-Fi device and its NetworkManager state, if the PC has one.
+fn device(nm: &dyn Runner) -> Option<(String, String)> {
+    let out = nm.run(&["-t", "-e", "yes", "-f", "DEVICE,TYPE,STATE", "device"]).ok()?;
+    out.lines().map(split_terse).find(|f| f.len() >= 3 && f[1] == "wifi").map(|f| (f[0].clone(), f[2].clone()))
 }
 
 /// The work of one join, off the Bridge thread.

@@ -41,6 +41,9 @@ typedef struct {
 enum { EB_OK = 0, EB_ERR_TRANSPORT = -1, EB_ERR_ENCODE = -2, EB_ERR_REPLY = -3,
        EB_ERR_HOST = -4 /* the host answered with an error; see conn->error */ };
 
+/* Set up a connection. Keep one eb_conn for the life of the program (not
+ * one per call): request ids then keep increasing, which is how a late
+ * reply to an earlier, timed-out call is told apart from the current one. */
 void eb_init(eb_conn *c, eb_transport t, uint8_t *buf, size_t cap);
 
 /* encode the method's args into the open args map */

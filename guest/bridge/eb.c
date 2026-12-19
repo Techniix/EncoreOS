@@ -49,20 +49,37 @@ int eb_call(eb_conn *c, const char *method, eb_args_fn args, const void *user, C
     c->buf[2] = (uint8_t)(n >> 8);  c->buf[3] = (uint8_t)n;
     if (c->t.send(c->t.ctx, c->buf, n + 4)) return EB_ERR_TRANSPORT;
 
-    uint8_t len[4];
-    if (c->t.recv(c->t.ctx, len, 4)) return EB_ERR_TRANSPORT;
-    n = (uint32_t)len[0] << 24 | (uint32_t)len[1] << 16 | (uint32_t)len[2] << 8 | len[3];
-    if (n > c->cap) return EB_ERR_REPLY;
-    if (c->t.recv(c->t.ctx, c->buf, n)) return EB_ERR_TRANSPORT;
-    c->reply_len = n;
-
+    /* Read replies until ours. Earlier ones can still be in the stream: a
+     * call that timed out (encored restarting, or slow) gets its answer
+     * later, and requests the guest sent while the host side was
+     * reconnecting are delivered when it is back. Their ids are older
+     * than ours, so they are read and dropped instead of being taken for
+     * this call's answer, which would leave every later call one behind. */
     CborValue reply, v;
-    if (cbor_parser_init(c->buf, n, 0, parser, &reply) != CborNoError || !cbor_value_is_map(&reply))
-        return EB_ERR_REPLY;
-    uint64_t got_id;
-    if (eb_map_find(&reply, "id", &v) || !cbor_value_is_unsigned_integer(&v) ||
-        cbor_value_get_uint64(&v, &got_id) || got_id != id)
-        return EB_ERR_REPLY;
+    for (int skipped = 0;; skipped++) {
+        uint8_t len[4];
+        uint64_t got_id = 0;
+        if (skipped > 16) return EB_ERR_REPLY;
+        if (c->t.recv(c->t.ctx, len, 4)) return EB_ERR_TRANSPORT;
+        n = (uint32_t)len[0] << 24 | (uint32_t)len[1] << 16 | (uint32_t)len[2] << 8 | len[3];
+        if (n > c->cap) {
+            /* too big for our buffer: drain it so the stream stays in step */
+            while (n) {
+                uint32_t k = n > c->cap ? (uint32_t)c->cap : n;
+                if (c->t.recv(c->t.ctx, c->buf, k)) return EB_ERR_TRANSPORT;
+                n -= k;
+            }
+            continue;
+        }
+        if (c->t.recv(c->t.ctx, c->buf, n)) return EB_ERR_TRANSPORT;
+        c->reply_len = n;
+        if (cbor_parser_init(c->buf, n, 0, parser, &reply) != CborNoError || !cbor_value_is_map(&reply))
+            return EB_ERR_REPLY;
+        if (eb_map_find(&reply, "id", &v) || !cbor_value_is_unsigned_integer(&v) ||
+            cbor_value_get_uint64(&v, &got_id))
+            return EB_ERR_REPLY;
+        if (got_id == id) break;
+    }
     if (eb_map_find(&reply, "error", &v) == CborNoError) {
         CborValue code;
         size_t l = sizeof c->error;
