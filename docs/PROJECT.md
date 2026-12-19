@@ -604,7 +604,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Control Strip module "EncoreOS Wi-Fi" (`os/wifi/strip`): signal in the strip, menu with Turn Wi-Fi Off/On, networks sorted by signal with EncoreOS's own fan+padlock icons, current one marked, Other Network..., password dialog with bullets, wrong-password notification; Mac OS Roman conversion of names. Our own code and glyphs (MacOS9-Airport-Extreme's module uses Apple's PICT bitmaps, so only its documented lessons are reused). Checked in Mac OS 9.2.2 under macrt with encored and the stand-in nmcli (2026-12-19)
   - [ ] Wi-Fi module: recover when encored restarts while Mac OS runs (EncoreBridgeLib now skips stale replies; the module still stayed "Not Available" in one test: look at the driver's transmit path while the host side is disconnected)
   - [ ] Bridge driver: fail writes at once while a previous transmit is still outstanding (no 10 s waits with the Toolbox held); a flush control call to drop stale bytes
-  - [ ] Put "EncoreOS Wi-Fi" in Control Strip Modules at first start (with the other pre-placed Mac programs)
+  - [x] Put "EncoreOS Wi-Fi" in Control Strip Modules at first start, with the other pre-placed Mac programs (buildroot workflow; 2026-12-19)
   - [ ] Wi-Fi control panel: other/hidden network, password dialog, forget, details (band, security, address)
 - [ ] **Gate:** Classilla browses; an OpenGL game runs accelerated
 

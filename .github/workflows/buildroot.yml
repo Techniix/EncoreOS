@@ -65,7 +65,12 @@ jobs:
               -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
             cmake --build /tmp/wp >/dev/null &&
             mkdir -p "out/guest/mac/System Folder/Extensions" &&
-            cp /tmp/wp/EncoreOSWebProxy.bin "out/guest/mac/System Folder/Extensions/EncoreOS Web Proxy.bin"'
+            cp /tmp/wp/EncoreOSWebProxy.bin "out/guest/mac/System Folder/Extensions/EncoreOS Web Proxy.bin" &&
+            cmake -S os/wifi/strip -B /tmp/ws \
+              -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
+            cmake --build /tmp/ws >/dev/null &&
+            mkdir -p "out/guest/mac/System Folder/Control Strip Modules" &&
+            cp /tmp/ws/WifiStrip.bin "out/guest/mac/System Folder/Control Strip Modules/EncoreOS Wi-Fi.bin"'
           # EncoreOS Display needs Apple's Universal Interfaces (Displays.h)
           if [ -n "$INTERFACESFILE" ]; then
             curl -fsSL --retry 3 "$INTERFACESFILE" -o "$RUNNER_TEMP/interfaces.img.bin"
