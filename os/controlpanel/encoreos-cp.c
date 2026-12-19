@@ -13,7 +13,9 @@
  *
  *   Mac OS        memory, processor, multiprocessing, translation
  *                 (take effect when Mac OS restarts; "Restart Now")
- *   Display       double size on large displays
+ *   Display       screen size, refresh rate, double size on large displays
+ *   Graphics      graphics card (standard or ATI Radeon 3D), video memory,
+ *                 hardware cursor (docs/design/graphics.md)
  *   Network       shared connection or the PC's network; AppleTalk
  *   PC Disks      the PC's disks and home folder in the Finder
  *   Linux Apps    classic icons, the penguin badge
@@ -53,14 +55,15 @@ struct Setting {
     ControlHandle ctl;
 };
 
-enum { kSecMacOS, kSecDisplay, kSecNetwork, kSecDisks, kSecLinux, kSecStartup, kSectionCount };
+enum { kSecMacOS, kSecDisplay, kSecGraphics, kSecNetwork, kSecDisks, kSecLinux, kSecStartup, kSectionCount };
 
 static const char *const kSections[kSectionCount] = {
-    "Mac OS", "Display", "Network", "PC Disks", "Linux Apps", "Startup",
+    "Mac OS", "Display", "Graphics", "Network", "PC Disks", "Linux Apps", "Startup",
 };
 static const char *const kNotes[kSectionCount] = {
     "Changes here take effect when Mac OS restarts.",
-    "Screen resolution is set in the Monitors control panel.",
+    "Mac OS starts at this size; Monitors can change it until it restarts.",
+    "Changes here take effect when Mac OS restarts.",
     "Changes here take effect when Mac OS restarts.",
     "PC disks appear on the desktop like any other disk.",
     "When classic icons are off, Linux applications show their own icons.",
@@ -76,9 +79,20 @@ static struct Setting gSettings[] = {
       "Fastest;Most compatible", "fast;compatible", 1, true, NULL },
     { kSecMacOS, kKindCheck, "mac-mp-all-cores", "Run Multiprocessing tasks on all processors",
       NULL, NULL, 1, true, NULL },
+    { kSecDisplay, kKindPopup, "display-size", "Screen size:",
+      "Same as the monitor;1024 x 768;1152 x 870;1280 x 720;1280 x 1024;1360 x 768;"
+      "1600 x 900;1600 x 1200;1920 x 1080;1920 x 1200;2560 x 1440",
+      "auto;1024x768;1152x870;1280x720;1280x1024;1360x768;1600x900;1600x1200;1920x1080;1920x1200;2560x1440",
+      1, true, NULL },
+    { kSecDisplay, kKindPopup, "display-refresh", "Refresh rate:",
+      "60 Hz;75 Hz;85 Hz;100 Hz;120 Hz;144 Hz", "60;75;85;100;120;144", 1, true, NULL },
     { kSecDisplay, kKindCheck, "display-double", "Double the size of everything on large displays",
       NULL, NULL, 1, false, NULL },
-    { kSecDisplay, kKindCheck, "display-gpu", "Use the PC's graphics card for 3D (OpenGL)",
+    { kSecGraphics, kKindPopup, "display-gpu", "Graphics card:",
+      "Standard (2D);ATI Radeon (3D on the PC's GPU)", "0;1", 1, true, NULL },
+    { kSecGraphics, kKindPopup, "display-vram-mb", "Video memory:",
+      "16 MB (2D only);32 MB;64 MB;128 MB", "16;32;64;128", 3, true, NULL },
+    { kSecGraphics, kKindCheck, "display-hw-cursor", "Use the graphics card's hardware cursor",
       NULL, NULL, 1, true, NULL },
     { kSecNetwork, kKindPopup, "net-mode", "Connect:",
       "Through the PC's connection;Directly to the PC's network", "nat;bridged", 1, true, NULL },

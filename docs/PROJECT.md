@@ -534,7 +534,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] macrt patch 0012: paravirt PCI window 1.75 GiB; firmware places memory BARs largest first and reports the window, so the Radeon gets up to 128 MB (the R100's limit); Mac OS 9.2.2 and Quake III run with 128 MB (2026-12-18)
   - [x] EncoreOS Display extension (guest/display, from ClassicMac Display, MIT): sets Mac OS to the session's size from `-prom-env encoreos-display=WxH`; the card's EDID offers that exact size (1360x768 checked) (2026-12-18)
   - [ ] Put EncoreOS's guest software (EncoreOS Display, the control panel, the Bridge extension) into the Mac's System Folder after Apple's installer finishes
-  - [ ] Control panel: Display section gets Graphics card, Video memory, Screen size, Refresh rate, Hardware cursor, and an Advanced switch
+  - [x] Control panel: Display (Screen size, Refresh rate, Double size) and a new Graphics section (Graphics card, Video memory, Hardware cursor); checked on 9.2.2 on the Radeon (2026-12-18)
+  - [ ] Control panel: "Show advanced options" switch once the advanced options below exist
   - [ ] Scaling filter (sharp/smooth/sharp-smooth), integer scaling, aspect ratio in macrt's display output
   - [ ] Screen shaders through librashader: built-in CRT, Scan lines, LCD presets (EncoreOS's own) and any RetroArch preset file (Advanced)
   - [ ] 3D resolution 1x–4x, MSAA 2x–8x, anisotropic filtering in ati_gl (Advanced; needs zero-copy presentation)
