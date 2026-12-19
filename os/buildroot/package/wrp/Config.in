@@ -1,0 +1,11 @@
+config BR2_PACKAGE_WRP
+	bool "wrp"
+	depends on BR2_PACKAGE_HOST_GO_TARGET_ARCH_SUPPORTS
+	select BR2_PACKAGE_HOST_GO
+	select BR2_PACKAGE_CHROMIUM_HEADLESS_SHELL
+	help
+	  WRP, the Web Rendering Proxy (tenox7/wrp, Apache-2.0): renders
+	  modern web pages in headless Chromium for Mac OS 9's browsers
+	  (EncoreOS "Full web": Archaic, Internet Explorer, Netscape).
+
+	  https://github.com/tenox7/wrp

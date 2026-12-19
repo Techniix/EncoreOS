@@ -1,0 +1,18 @@
+[Unit]
+Description=EncoreOS Full web: WRP with headless Chromium
+StopWhenUnneeded=yes
+
+[Service]
+# WRP (package/wrp) renders pages in Chromium's headless shell. Chromium
+# runs as an unprivileged dynamic user, with its own sandbox (user
+# namespaces), never as root. Its profile (cookies: sites stay signed in)
+# is kept in /var/lib/encoreos-web. No update checks: the image is updated
+# as a whole.
+ExecStart=/usr/bin/wrp -l 127.0.0.1:8087 -b /usr/bin/chromium-headless-shell \
+    -profile /var/lib/encoreos-web/profile -vercheck "" -archaic "" -g 1024x0x216
+# ready when WRP listens, so the first connection is not refused
+ExecStartPost=/usr/bin/python3 -c "import socket,time\nfor i in range(300):\n try: socket.create_connection(('127.0.0.1',8087),1).close(); break\n except OSError: time.sleep(0.1)"
+DynamicUser=yes
+StateDirectory=encoreos-web
+Environment=HOME=/var/lib/encoreos-web
+Restart=on-failure

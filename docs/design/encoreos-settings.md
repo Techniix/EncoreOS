@@ -40,6 +40,7 @@ to change how EncoreOS behaves.
 | Display | Use the PC's graphics card for 3D (OpenGL) | `display-gpu` | on | the GL/RAVE bridge (M7) | next start |
 | Network | Connect: through the PC's connection / directly to the PC's network | `net-mode` | nat | macrt network backend (NAT, or bridged for AppleTalk and AFP) | next start |
 | Network | AppleTalk with Macs on the network | `net-appletalk` | off | L2 bridge for AppleTalk (M7) | next start |
+| Network | Web pages: Automatic / Simple / Full | `net-web` | auto | Simple: webgate (Protoweb, HTTPS gateway); Full: WRP drawing every page in headless Chromium (`encoreos-web.socket`, port 8086); Automatic: Full with 3.5 GB of RAM or more | next start |
 | PC Disks | Show the PC's disks in the Finder | `disks-pc` | on | encored mounts and bridges them | at once |
 | PC Disks | Show my Linux home folder as a disk | `disks-home` | on | filesystem bridge (`platform-roadmap.md` §7) | at once |
 | Linux Apps | Use classic icons for Linux applications | `classic-linux-icons` | on | icon conversion (`linux-integration-extras.md` §1) | at once |

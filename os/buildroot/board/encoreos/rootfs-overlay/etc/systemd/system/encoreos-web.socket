@@ -1,0 +1,11 @@
+[Unit]
+Description=EncoreOS Full web for Mac OS (WRP, started when a Mac browser connects)
+
+[Socket]
+# Mac OS reaches it as 10.0.2.2:8086 through macrt's user networking.
+# Nothing runs until a Mac browser connects: headless Chromium takes
+# hundreds of MB, and a 2 GB PC needs them for Mac OS when the web is idle.
+ListenStream=127.0.0.1:8086
+
+[Install]
+WantedBy=sockets.target

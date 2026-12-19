@@ -219,7 +219,17 @@ run_macrt() {
     card=std; [ "$(setting display-gpu)" = 1 ] && card=radeon
     # web gateway (webgate on the PC, 10.0.2.2 from Mac OS): EncoreOS Web
     # Proxy (guest/webproxy) sets Internet Config's proxies from this
-    proxy=10.0.2.2:3128; [ "$(setting net-gateway)" = 0 ] && proxy=off
+    # Web pages (control panel, Network): Simple goes through webgate
+    # (Protoweb for the old web, the HTTPS gateway for the rest); Full
+    # through WRP, which draws every page in headless Chromium on the PC
+    # (encoreos-web.socket, started on demand). Automatic is Full when the
+    # PC has the memory for Chromium beside Mac OS (3.5 GB and more).
+    web=$(setting net-web)
+    if [ "$web" != simple ] && [ "$web" != full ]; then
+        if [ "$(awk '/MemTotal/ {print $2}' /proc/meminfo)" -ge 3670016 ]; then web=full; else web=simple; fi
+    fi
+    if [ "$web" = full ]; then proxy=10.0.2.2:8086; else proxy=10.0.2.2:3128; fi
+    [ "$(setting net-gateway)" = 0 ] && proxy=off
     # scaling to the monitor (macrt patch 0013)
     ENCOREOS_SCALE_FILTER=$(setting display-filter)
     case "$ENCOREOS_SCALE_FILTER" in sharp|smooth|sharp-smooth) ;; *) ENCOREOS_SCALE_FILTER=sharp-smooth ;; esac

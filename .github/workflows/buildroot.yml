@@ -75,6 +75,17 @@ jobs:
               -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
             cmake --build /tmp/wfp >/dev/null &&
             cp /tmp/wfp/WifiPanel.bin "out/guest/mac/System Folder/Control Panels/Wi-Fi.bin"'
+          # EncoreOS Web: Archaic (WRP's own browser) built for PowerPC, with
+          # its options file pointing at the PC's WRP (encoreos-web.socket)
+          docker run --rm -v "$PWD":/src -w /src ghcr.io/autc04/retro68:latest sh -c '
+            (command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git >/dev/null)) &&
+            sh guest/web/archaic/build.sh /tmp/arch &&
+            mkdir -p "out/guest/mac/EncoreOS Web" &&
+            cp /tmp/arch/Archaic.bin "out/guest/mac/EncoreOS Web/EncoreOS Web.bin"'
+          sudo env PYTHONPATH=tools python3 -c '
+          from encoreos.mac import macbinary
+          blob = macbinary.encode("Archaic Options", b"TEXT", b"ttxt", b"10.0.2.2:8086\r", b"")
+          open("out/guest/mac/EncoreOS Web/Archaic Options.bin", "wb").write(blob)'
           # EncoreOS Display needs Apple's Universal Interfaces (Displays.h)
           if [ -n "$INTERFACESFILE" ]; then
             curl -fsSL --retry 3 "$INTERFACESFILE" -o "$RUNNER_TEMP/interfaces.img.bin"

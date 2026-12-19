@@ -115,6 +115,8 @@ static struct Setting gSettings[] = {
       NULL, NULL, 0, true, NULL },
     { kSecNetwork, kKindCheck, "net-gateway", "Use EncoreOS's web gateway (modern HTTPS)",
       NULL, NULL, 1, true, NULL },
+    { kSecNetwork, kKindPopup, "net-web", "Web pages:",
+      "Automatic;Simple (fastest);Full (modern sites)", "auto;simple;full", 1, true, NULL },
     { kSecDisks, kKindCheck, "disks-pc", "Show the PC's disks in the Finder",
       NULL, NULL, 1, false, NULL },
     { kSecDisks, kKindCheck, "disks-home", "Show my Linux home folder as a disk",

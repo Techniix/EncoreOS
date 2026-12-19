@@ -117,6 +117,10 @@ BR2_PACKAGE_ENCOREOS_TOOLS=y
 # web: webgate (Protoweb / HTTPS gateway router) and WebOne (HTTPS gateway)
 BR2_PACKAGE_WEBGATE=y
 BR2_PACKAGE_ENCOREOS_WEBONE=y
+# Full web: WRP renders modern pages in headless Chromium for Mac OS 9's
+# browsers (started on demand by encoreos-web.socket)
+BR2_PACKAGE_WRP=y
+BR2_PACKAGE_CHROMIUM_HEADLESS_SHELL=y
 # a .NET single-file bundle breaks when stripped ("Failure processing
 # application bundle", first CI image 2026-12-19)
 BR2_STRIP_EXCLUDE_DIRS="usr/lib/encoreos/webone"
