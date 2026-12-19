@@ -18,4 +18,13 @@ void flush_display(void);         /* tell copy-scanout drivers it changed */
 /* wait for one of the given key codes (linux/input.h), return it */
 int wait_key(const int *codes, int n);
 
+/* Like wait_key, with a mouse pointer: an arrow is drawn on the screen
+ * and moved by mice (relative) and tablets/touchscreens (absolute). When
+ * a button goes down or up, hit(x, y, down, arg) is called; if it returns
+ * non-zero, wait_input returns DRMFB_CLICK. hit may draw (for a pressed
+ * button) and must call flush_display itself. */
+#define DRMFB_CLICK (-2)
+int wait_input(const int *codes, int n,
+               int (*hit)(int x, int y, int down, void *arg), void *arg);
+
 #endif

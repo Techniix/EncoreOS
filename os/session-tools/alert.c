@@ -11,8 +11,10 @@
  *
  *   alert [-b BUTTON] MESSAGE [EXPLANATION]
  *
- * Waits for Return or Enter (the default button), then exits 0; exit 1
- * when there is no display. All drawing is original.
+ * Waits for Return or Enter (the default button) or a click on the
+ * button (with a mouse, a tablet or a touchscreen; the button darkens
+ * while held and only counts when released on it, as on a Mac), then
+ * exits 0; exit 1 when there is no display. All drawing is original.
  */
 #include <linux/input.h>
 #include <stdio.h>
@@ -113,6 +115,43 @@ static void caution(uint32_t x, uint32_t y)
     rect(x + 15, y + 23, 3, 3, BLACK);
 }
 
+/* the button, drawn normal or pressed (dark, white text) */
+struct button { uint32_t x, y, w, h; const char *label; int down; };
+
+static void draw_button(const struct button *b)
+{
+    const struct sys_font *R = &font_regular;
+    rect(b->x, b->y, b->w, b->h, b->down ? 0x444444u : PLAT);
+    frame(b->x, b->y, b->w, b->h, BLACK);
+    if (!b->down) bevel(b->x + 1, b->y + 1, b->w - 2, b->h - 2);
+    uint32_t tx = b->x + (b->w - width_of(b->label, strlen(b->label), R)) / 2;
+    uint32_t ty = b->y + (b->h - R->height) / 2;
+    if (b->down) {                               /* white text on dark */
+        for (size_t i = 0, x = tx; b->label[i]; i++) {
+            const struct sys_glyph *g = &R->g[glyph((unsigned char)b->label[i])];
+            for (int r = 0; r < R->height; r++)
+                for (int c = 0; c < g->width; c++)
+                    if (g->rows[r] >> (2 * c) & 3) fb[(ty + r) * pitch_px + x + c] = LIGHT;
+            x += g->width;
+        }
+    } else {
+        text(tx, ty, b->label, strlen(b->label), R);
+    }
+}
+
+/* Mac behaviour: the button darkens when pressed inside it, and the click
+ * counts only when released inside it */
+static int button_hit(int x, int y, int down, void *arg)
+{
+    struct button *b = arg;
+    int inside = (uint32_t)x >= b->x && (uint32_t)x < b->x + b->w &&
+                 (uint32_t)y >= b->y && (uint32_t)y < b->y + b->h;
+    int was = b->down;
+    b->down = down && inside;
+    if (b->down != was) draw_button(b);
+    return !down && inside && was;
+}
+
 int main(int argc, char **argv)
 {
     const char *button = "OK";
@@ -153,6 +192,7 @@ int main(int argc, char **argv)
     flush_display();
 
     static const int keys[] = { KEY_ENTER, KEY_KPENTER };
-    wait_key(keys, 2);
+    struct button b = { bx, by, bw, bh, button, 0 };
+    wait_input(keys, 2, button_hit, &b);
     return 0;
 }

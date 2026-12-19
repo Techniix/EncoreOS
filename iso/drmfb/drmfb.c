@@ -130,3 +130,123 @@ int wait_key(const int *codes, int n_codes)
     for (int i = 0; i < n; i++) close(p[i].fd);
     return got;
 }
+
+/* ---- pointer ----
+ *
+ * An original arrow (1 black outline, 2 white fill), drawn with the pixels
+ * under it saved, so the screen can be redrawn by the caller between
+ * moves. */
+static const char *const arrow[] = {
+    "1          ",
+    "11         ",
+    "121        ",
+    "1221       ",
+    "12221      ",
+    "122221     ",
+    "1222221    ",
+    "12222221   ",
+    "122222221  ",
+    "1222222221 ",
+    "12222211111",
+    "1221221    ",
+    "121 1221   ",
+    "11  1221   ",
+    "1    1221  ",
+    "     1221  ",
+    "      11   ",
+};
+enum { AW = 11, AH = 17 };
+static uint32_t under[AH][AW];
+static int cur_x = -1, cur_y = -1;
+
+static void cursor_hide(void)
+{
+    if (cur_x < 0) return;
+    for (int r = 0; r < AH; r++)
+        for (int c = 0; c < AW; c++)
+            if ((uint32_t)(cur_y + r) < H && (uint32_t)(cur_x + c) < W && arrow[r][c] != ' ')
+                fb[(cur_y + r) * pitch_px + cur_x + c] = under[r][c];
+    cur_x = -1;
+}
+
+static void cursor_show(int x, int y)
+{
+    for (int r = 0; r < AH; r++)
+        for (int c = 0; c < AW; c++) {
+            if ((uint32_t)(y + r) >= H || (uint32_t)(x + c) >= W || arrow[r][c] == ' ') continue;
+            uint32_t *px = &fb[(y + r) * pitch_px + x + c];
+            under[r][c] = *px;
+            *px = arrow[r][c] == '1' ? 0x000000u : 0xFFFFFFu;
+        }
+    cur_x = x;
+    cur_y = y;
+}
+
+int wait_input(const int *codes, int n_codes,
+               int (*hit)(int x, int y, int down, void *arg), void *arg)
+{
+    if (shot) return n_codes ? codes[0] : -1;
+    struct pollfd p[16];
+    struct input_absinfo ax[16], ay[16];
+    int n = 0;
+    DIR *d = opendir("/dev/input");
+    struct dirent *e;
+    while (d && (e = readdir(d)) && n < 16) {
+        if (strncmp(e->d_name, "event", 5)) continue;
+        char path[300];
+        snprintf(path, sizeof path, "/dev/input/%s", e->d_name);
+        int fd = open(path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) continue;
+        p[n].fd = fd;
+        p[n].events = POLLIN;
+        if (ioctl(fd, EVIOCGABS(ABS_X), &ax[n]) || ax[n].maximum <= ax[n].minimum) ax[n].maximum = 0;
+        if (ioctl(fd, EVIOCGABS(ABS_Y), &ay[n]) || ay[n].maximum <= ay[n].minimum) ay[n].maximum = 0;
+        n++;
+    }
+    if (d) closedir(d);
+    int x = W / 2, y = H / 2, got = -1;
+    cursor_show(x, y);
+    flush_display();
+    while (got == -1) {
+        if (poll(p, n, -1) <= 0) continue;
+        int moved = 0;
+        for (int i = 0; i < n && got == -1; i++) {
+            if (!(p[i].revents & POLLIN)) continue;
+            struct input_event ev;
+            if (read(p[i].fd, &ev, sizeof ev) != sizeof ev) continue;
+            if (ev.type == EV_REL && ev.code == REL_X) { x += ev.value; moved = 1; }
+            else if (ev.type == EV_REL && ev.code == REL_Y) { y += ev.value; moved = 1; }
+            else if (ev.type == EV_ABS && ev.code == ABS_X && ax[i].maximum) {
+                x = (int)((long long)(ev.value - ax[i].minimum) * (W - 1) /
+                          (ax[i].maximum - ax[i].minimum));
+                moved = 1;
+            } else if (ev.type == EV_ABS && ev.code == ABS_Y && ay[i].maximum) {
+                y = (int)((long long)(ev.value - ay[i].minimum) * (H - 1) /
+                          (ay[i].maximum - ay[i].minimum));
+                moved = 1;
+            } else if (ev.type == EV_KEY && (ev.code == BTN_LEFT || ev.code == BTN_TOUCH) &&
+                       ev.value != 2 && hit) {
+                cursor_hide();
+                int r = hit(x, y, ev.value, arg);
+                cursor_show(x, y);
+                flush_display();
+                if (r) got = DRMFB_CLICK;
+            } else if (ev.type == EV_KEY && ev.value == 1) {
+                for (int k = 0; k < n_codes; k++)
+                    if (ev.code == codes[k]) got = ev.code;
+            }
+        }
+        if (moved && got == -1) {
+            if (x < 0) x = 0;
+            if (y < 0) y = 0;
+            if (x >= (int)W) x = W - 1;
+            if (y >= (int)H) y = H - 1;
+            cursor_hide();
+            cursor_show(x, y);
+            flush_display();
+        }
+    }
+    cursor_hide();
+    for (int i = 0; i < n; i++) close(p[i].fd);
+    return got;
+}
