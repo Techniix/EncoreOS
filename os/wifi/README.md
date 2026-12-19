@@ -29,6 +29,6 @@ mouse-down); none of its code or art is used.
 Strip and shows the signal; the menu lists the networks sorted by signal
 with their icons; choosing a new WPA3 network asks for its password,
 which arrives on the PC unchanged in a 0600 NetworkManager keyfile; a
-wrong password ends in the notification. Not yet checked: real radios;
-recovery when encored restarts while Mac OS runs (the stream fix is in
-EncoreBridgeLib, the module's recovery still needs a look).
+wrong password ends in the notification; a connected network shows full
+bars; with encored restarted under it, the module picked up the new state
+and redrew its cell by itself. Not yet checked: real radios.

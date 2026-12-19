@@ -125,13 +125,15 @@ int eb_icons_for_app(eb_conn *c, const char *app, void *icns, size_t icns_cap, s
     (void)v;
     if (eb_map_find(&ok, "icns", &v) == CborNoError) {
         size_t l = icns_cap;
-        if (!cbor_value_is_byte_string(&v) || cbor_value_copy_byte_string(&v, icns, &l, NULL))
+        if (!cbor_value_is_byte_string(&v) ||
+            (icns && cbor_value_copy_byte_string(&v, icns, &l, NULL)))
             return EB_ERR_REPLY;
         if (icns_len) *icns_len = l;
     }
     if (eb_map_find(&ok, "source", &v) == CborNoError) {
         size_t l = source_size;
-        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, source, &l, NULL))
+        if (!cbor_value_is_text_string(&v) ||
+            (source && cbor_value_copy_text_string(&v, source, &l, NULL)))
             return EB_ERR_REPLY;
     }
     return EB_OK;
@@ -183,7 +185,8 @@ int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, 
     }
     if (eb_map_find(&ok, "model", &v) == CborNoError) {
         size_t l = model_size;
-        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, model, &l, NULL))
+        if (!cbor_value_is_text_string(&v) ||
+            (model && cbor_value_copy_text_string(&v, model, &l, NULL)))
             return EB_ERR_REPLY;
     }
     if (eb_map_find(&ok, "removable", &v) == CborNoError) {
@@ -218,12 +221,14 @@ int eb_wifi_status(eb_conn *c, char *state, size_t state_size, char *ssid, size_
     (void)v;
     if (eb_map_find(&ok, "state", &v) == CborNoError) {
         size_t l = state_size;
-        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, state, &l, NULL))
+        if (!cbor_value_is_text_string(&v) ||
+            (state && cbor_value_copy_text_string(&v, state, &l, NULL)))
             return EB_ERR_REPLY;
     }
     if (eb_map_find(&ok, "ssid", &v) == CborNoError) {
         size_t l = ssid_size;
-        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, ssid, &l, NULL))
+        if (!cbor_value_is_text_string(&v) ||
+            (ssid && cbor_value_copy_text_string(&v, ssid, &l, NULL)))
             return EB_ERR_REPLY;
     }
     if (eb_map_find(&ok, "signal", &v) == CborNoError) {
@@ -233,22 +238,26 @@ int eb_wifi_status(eb_conn *c, char *state, size_t state_size, char *ssid, size_
     }
     if (eb_map_find(&ok, "security", &v) == CborNoError) {
         size_t l = security_size;
-        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, security, &l, NULL))
+        if (!cbor_value_is_text_string(&v) ||
+            (security && cbor_value_copy_text_string(&v, security, &l, NULL)))
             return EB_ERR_REPLY;
     }
     if (eb_map_find(&ok, "band", &v) == CborNoError) {
         size_t l = band_size;
-        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, band, &l, NULL))
+        if (!cbor_value_is_text_string(&v) ||
+            (band && cbor_value_copy_text_string(&v, band, &l, NULL)))
             return EB_ERR_REPLY;
     }
     if (eb_map_find(&ok, "address", &v) == CborNoError) {
         size_t l = address_size;
-        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, address, &l, NULL))
+        if (!cbor_value_is_text_string(&v) ||
+            (address && cbor_value_copy_text_string(&v, address, &l, NULL)))
             return EB_ERR_REPLY;
     }
     if (eb_map_find(&ok, "message", &v) == CborNoError) {
         size_t l = message_size;
-        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, message, &l, NULL))
+        if (!cbor_value_is_text_string(&v) ||
+            (message && cbor_value_copy_text_string(&v, message, &l, NULL)))
             return EB_ERR_REPLY;
     }
     return EB_OK;
@@ -313,7 +322,8 @@ int eb_wifi_join(eb_conn *c, const char *ssid, const char *password, uint32_t hi
     (void)v;
     if (eb_map_find(&ok, "state", &v) == CborNoError) {
         size_t l = state_size;
-        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, state, &l, NULL))
+        if (!cbor_value_is_text_string(&v) ||
+            (state && cbor_value_copy_text_string(&v, state, &l, NULL)))
             return EB_ERR_REPLY;
     }
     return EB_OK;

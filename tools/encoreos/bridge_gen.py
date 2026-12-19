@@ -85,8 +85,12 @@ def encode_arg(name: str, t: str) -> list[str]:
 def decode_result(name: str, t: str) -> list[str]:
     out = [f'    if (eb_map_find(&ok, "{name}", &v) == CborNoError) {{']
     if t == "text":
+        # a NULL buffer means the caller does not want this field: check
+        # its type only (TinyCBOR's copy into a NULL, 0-size buffer fails
+        # for any non-empty string)
         out += ["        size_t l = " + name + "_size;",
-                "        if (!cbor_value_is_text_string(&v) || cbor_value_copy_text_string(&v, " + name + ", &l, NULL))",
+                "        if (!cbor_value_is_text_string(&v) ||",
+                "            (" + name + " && cbor_value_copy_text_string(&v, " + name + ", &l, NULL)))",
                 "            return EB_ERR_REPLY;"]
     elif t == "uint":
         out += ["        uint64_t x;",
@@ -94,7 +98,8 @@ def decode_result(name: str, t: str) -> list[str]:
                 f"        if ({name}) *{name} = (uint32_t)x;"]
     elif t == "bytes":
         out += [f"        size_t l = {name}_cap;",
-                f"        if (!cbor_value_is_byte_string(&v) || cbor_value_copy_byte_string(&v, {name}, &l, NULL))",
+                "        if (!cbor_value_is_byte_string(&v) ||",
+                f"            ({name} && cbor_value_copy_byte_string(&v, {name}, &l, NULL)))",
                 "            return EB_ERR_REPLY;",
                 f"        if ({name}_len) *{name}_len = l;"]
     elif t.startswith("map<text,") or t == "array<text>":
