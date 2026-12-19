@@ -98,6 +98,28 @@ mac_screen() {
     echo "${w}x${h}"
 }
 
+# A blank 2 GB "Macintosh HD" with EncoreOS's own Mac programs already in
+# place (/usr/share/encoreos/mac, laid out as on the disk, MacBinary
+# files): Apple's installer installs into the existing System Folder and
+# keeps them, so EncoreOS Display, the EncoreOS control panel and the rest
+# are there from the first start (os/session-tools/mkhfs.c -a).
+make_mac_disk() {
+    set -- "$1"
+    mac=$share/mac
+    if [ -d "$mac" ]; then
+        list=$(cd "$mac" && find . -type f -name '*.bin' | sort)
+        old_ifs=$IFS; IFS='
+'
+        for f in $list; do
+            f=${f#./}
+            set -- "$@" -a "$(printf '%s' "${f%.bin}" | tr / :)=$mac/$f"
+        done
+        IFS=$old_ifs
+    fi
+    disk=$1; shift
+    mkhfs -l "Macintosh HD" "$@" "$disk" 2047
+}
+
 # start macrt with the given drives; print how Mac OS left it
 run_macrt() {
     # machine settings saved by the EncoreOS control panel (rule 10), the
@@ -202,7 +224,7 @@ install_from_disc() {
             return
         fi
     fi
-    if [ ! -f "$newdisk" ] && ! mkhfs -l "Macintosh HD" "$newdisk" 2047; then
+    if [ ! -f "$newdisk" ] && ! make_mac_disk "$newdisk"; then
         log "could not create the Mac OS disk"
         stop_splash
         alert -b "Restart" "There is not enough room to install Mac OS." \

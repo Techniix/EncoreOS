@@ -20,6 +20,14 @@ define ENCOREOS_GUEST_INSTALL_TARGET_CMDS
 			$(INSTALL) -D -m 0644 $(@D)/$$f $(TARGET_DIR)/usr/share/encoreos/$$f || exit 1; \
 		fi; \
 	done
+	# EncoreOS's Mac programs as MacBinary files, laid out as on the Mac
+	# disk (mac/System Folder/Extensions/EncoreOS Display.bin ...): the
+	# session puts them on Macintosh HD before Apple's installer runs
+	rm -rf $(TARGET_DIR)/usr/share/encoreos/mac
+	if [ -d $(@D)/mac ]; then \
+		mkdir -p $(TARGET_DIR)/usr/share/encoreos && \
+		cp -R $(@D)/mac $(TARGET_DIR)/usr/share/encoreos/mac; \
+	fi
 endef
 
 $(eval $(generic-package))

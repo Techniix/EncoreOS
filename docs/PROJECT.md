@@ -310,6 +310,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | 3D for Mac OS is opt-in (`display-gpu`, off by default) with 32 MB of Radeon video memory | The Radeon path is verified only under llvmpipe here; the paravirtual display stays the tested default until real hardware confirms it. 32 MB matches ClassicMac and is required: the ATI driver places its back buffer near the top of a 32 MB card |
 | 2026-12-18 | Radeon video memory up to 128 MB (default 64), not the 1–2 GB asked about | 128 MB is the R100's own addressing limit (27-bit offsets) and Mac OS 9's 32-bit address space holds RAM and every PCI BAR (the aperture is twice the VRAM); OS 9 games targeted 16–64 MB cards |
 | 2026-12-18 | Screen size on the Radeon through the card's EDID plus a small startup extension (ClassicMac Display, MIT) rather than patching ATI's driver | ATI's driver already offers the EDID mode; the Display Manager switch is what Monitors does; no Apple code is touched |
+| 2026-12-18 | EncoreOS's Mac programs are written onto the blank Macintosh HD by mkhfs before Apple's installer runs | Apple's installer installs into an existing System Folder and keeps third-party files (tested); no HFS writer is needed on an existing volume and nothing touches Apple's files |
 
 ## Milestones and checklist
 
@@ -534,7 +535,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Settings `display-gpu`, `display-vram-mb` (16/32/64/128), `display-size` (auto or WxH), `display-refresh` (50–240 Hz, also the card's vblank rate), `display-hw-cursor`; applied by the session and `encoreos launch`, accepted by encored (2026-12-18)
   - [x] macrt patch 0012: paravirt PCI window 1.75 GiB; firmware places memory BARs largest first and reports the window, so the Radeon gets up to 128 MB (the R100's limit); Mac OS 9.2.2 and Quake III run with 128 MB (2026-12-18)
   - [x] EncoreOS Display extension (guest/display, from ClassicMac Display, MIT): sets Mac OS to the session's size from `-prom-env encoreos-display=WxH`; the card's EDID offers that exact size (1360x768 checked) (2026-12-18)
-  - [ ] Put EncoreOS's guest software (EncoreOS Display, the control panel, the Bridge extension) into the Mac's System Folder after Apple's installer finishes
+  - [x] EncoreOS's Mac programs reach the System Folder: `mkhfs -a` places them (MacBinary, in folders) on the blank Macintosh HD at first start and Apple's installer keeps them; checked with the 9.2.2 eMac disc (install, Setup Assistant, EncoreOS in Control Panels). The image carries them in /usr/share/encoreos/mac, built in buildroot.yml (control panel always; EncoreOS Display when the interfaces secret is set) (2026-12-18)
+  - [ ] Disks installed before this (or by the user's own installer) get EncoreOS's programs: copy them in over the Bridge, or a "Install EncoreOS Additions" step in the control panel's first run
+  - [ ] ndrvloader and qemu_vga.ndrv into the image payload too (they also need the Universal Interfaces build)
   - [x] Control panel: Display (Screen size, Refresh rate, Double size) and a new Graphics section (Graphics card, Video memory, Hardware cursor); checked on 9.2.2 on the Radeon (2026-12-18)
   - [ ] Control panel: "Show advanced options" switch once the advanced options below exist
   - [x] Scaling filter (Sharp and smooth by default, Sharp, Smooth) and whole-multiple scaling in macrt's SDL output (patch 0013), set in Display; aspect ratio always kept (2026-12-18)

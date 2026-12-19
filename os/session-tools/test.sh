@@ -3,6 +3,9 @@
 # - mkhfs makes the same volume as hfsutils' hformat at several sizes
 #   (byte for byte apart from the creation dates), and the volume reads
 #   back with hfsutils;
+# - mkhfs -a puts MacBinary files in folders; hfsutils lists them with
+#   their type and creator and copies both forks back out unchanged (one
+#   catalog leaf and many leaves under an index node);
 # - qmpwatch builds; macdisc builds and finds no Mac OS on a blank volume.
 #   os/session-tools/test.sh
 set -eu
@@ -65,4 +68,37 @@ if "$t/macdisc" --installed "$t/b.img" >/dev/null; then
 else
     echo "ok   macdisc: no Mac OS on a blank volume"
 fi
+# mkhfs -a: files in folders, read back by hfsutils
+python3 - "$t" <<'PY'
+import struct, sys, os
+t = sys.argv[1]
+def macbinary(path, name, typ, creator, data, rsrc):
+    h = bytearray(128)
+    h[1] = len(name); h[2:2 + len(name)] = name
+    h[65:69] = typ; h[69:73] = creator
+    struct.pack_into('>II', h, 83, len(data), len(rsrc))
+    pad = lambda b: b + bytes(-len(b) % 128)
+    open(path, 'wb').write(bytes(h) + pad(data) + pad(rsrc))
+macbinary(f"{t}/one.bin", b"One", b"APPL", b"EnTs", b"data fork " * 300, b"resource fork " * 50)
+macbinary(f"{t}/two.bin", b"Two", b"appe", b"EnDs", b"", b"only resources " * 4000)
+PY
+rm -f "$t/c.img"
+set -- -a "System Folder:Extensions:Two=$t/two.bin" -a "Read Me=$t/one.bin"
+for i in $(seq 1 30); do set -- "$@" -a "Many:File $i=$t/one.bin"; done
+if "$t/mkhfs" "$@" "$t/c.img" 200 && hmount "$t/c.img" >/dev/null 2>&1 \
+   && hls -l ":System Folder:Extensions" | grep -q "appe/EnDs" \
+   && [ "$(hls ":Many" | wc -w)" -eq 60 ] \
+   && hcopy -m ":Many:File 27" "$t/back.bin" && hcopy -m ":System Folder:Extensions:Two" "$t/back2.bin" \
+   && python3 - "$t" <<'PY'
+import struct, sys
+t = sys.argv[1]
+def forks(p):
+    d = open(p, 'rb').read(); dl, rl = struct.unpack('>II', d[83:91]); dp = (dl + 127) & ~127
+    return d[65:73], d[128:128 + dl], d[128 + dp:128 + dp + rl]
+sys.exit(0 if forks(f"{t}/one.bin") == forks(f"{t}/back.bin") and forks(f"{t}/two.bin") == forks(f"{t}/back2.bin") else 1)
+PY
+then echo "ok   mkhfs -a: 32 files in folders read back with both forks"
+else echo "FAIL mkhfs -a"; fail=1
+fi
+humount "$t/c.img" >/dev/null 2>&1 || true
 exit $fail

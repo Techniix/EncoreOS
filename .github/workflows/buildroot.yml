@@ -42,6 +42,33 @@ jobs:
         run: |
           guest/firmware/build.sh out/guest
           ls -l out/guest
+      - name: Build EncoreOS's Mac programs (placed on Macintosh HD at first start)
+        env:
+          INTERFACESFILE: ${{ secrets.INTERFACESFILE }}
+        run: |
+          # control panel: Retro68's multiversal interfaces
+          docker run --rm -v "$PWD":/src -w /src ghcr.io/autc04/retro68:latest sh -c '
+            cmake -S os/controlpanel -B /tmp/cp \
+              -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
+            cmake --build /tmp/cp >/dev/null &&
+            mkdir -p "out/guest/mac/System Folder/Control Panels" &&
+            cp /tmp/cp/EncoreOSPanel.bin "out/guest/mac/System Folder/Control Panels/EncoreOS.bin"'
+          # EncoreOS Display needs Apple's Universal Interfaces (Displays.h)
+          if [ -n "$INTERFACESFILE" ]; then
+            curl -fsSL --retry 3 "$INTERFACESFILE" -o "$RUNNER_TEMP/interfaces.img.bin"
+            docker run --rm -v "$PWD":/src -w /src -v "$RUNNER_TEMP/interfaces.img.bin":/mpw.bin:ro \
+              -e INTERFACES=universal -e INTERFACESFILE=/mpw.bin ghcr.io/autc04/retro68:latest sh -c '
+              /Retro68-build/bin/docker-entrypoint.sh true >/dev/null 2>&1 &&
+              cmake -S guest/display -B /tmp/disp \
+                -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
+              cmake --build /tmp/disp >/dev/null &&
+              mkdir -p "out/guest/mac/System Folder/Extensions" &&
+              cp /tmp/disp/EncoreOSDisplay.bin "out/guest/mac/System Folder/Extensions/EncoreOS Display.bin"'
+          else
+            echo "INTERFACESFILE secret not set: EncoreOS Display is left out"
+          fi
+          sudo chown -R "$(id -u)" out/guest
+          find out/guest/mac -type f | sort
       - name: Fetch Buildroot ${{ env.BUILDROOT_TAG }}
         run: git clone --quiet --depth 1 --branch "$BUILDROOT_TAG" https://gitlab.com/buildroot.org/buildroot.git "$RUNNER_TEMP/buildroot"
       - name: Prepare macrt (pinned QEMU + macrt/patches)
