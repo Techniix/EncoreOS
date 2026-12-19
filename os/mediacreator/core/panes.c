@@ -162,10 +162,18 @@ void mc_body(const mc_state *s, char *out, int size)
                  "to a DVD or to start a virtual machine from.");
         break;
     case MC_READY:
-        snprintf(out, size,
-                 "Click Create to make EncoreOS install media on \"%s\" from \"%s\" (Mac OS %s).%s",
-                 d ? d->name : "?", s->disc.volume, s->disc.version,
-                 d && d->is_device ? "\n\nEverything on this disk will be erased." : "");
+        if (d && !d->is_device) {
+            const char *a = strrchr(d->path, '/'), *b = strrchr(d->path, '\\');
+            const char *file = a > b ? a : b;
+            snprintf(out, size,
+                     "Click Create to save EncoreOS install media as the ISO image \"%s\", from \"%s\" (Mac OS %s).",
+                     file ? file + 1 : d->path, s->disc.volume, s->disc.version);
+        } else {
+            snprintf(out, size,
+                     "Click Create to make EncoreOS install media on \"%s\" from \"%s\" (Mac OS %s).\n\n"
+                     "Everything on this disk will be erased.",
+                     d ? d->name : "?", s->disc.volume, s->disc.version);
+        }
         break;
     case MC_CREATING:
         snprintf(out, size, "Please wait while the install media is created and checked.");
