@@ -21,6 +21,12 @@ int mc_usb_list(mc_dest *out, int max);
  * I/O through *io must use sector-aligned buffers, offsets and sizes. */
 int mc_usb_open(const mc_dest *d, const mc_io **io, void **h, char *err, int errlen);
 void mc_usb_close(void *h);
+/* does the file at path live on the stick (so erasing it would destroy
+ * the file)? 0 when not, or when it can't be told */
+int mc_usb_holds(const mc_dest *d, const char *path);
+#ifdef __linux__
+int mc_udisks_open(const char *dev, const char *mode, int flags);
+#endif
 
 #ifdef __cplusplus
 }

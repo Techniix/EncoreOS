@@ -41,7 +41,8 @@ int mc_media_layout(const mc_io *io, void *base, uint64_t base_size, mc_layout *
 typedef enum { MC_JOB_WRITING, MC_JOB_FLUSHING, MC_JOB_VERIFYING, MC_JOB_DONE, MC_JOB_FAILED } mc_job_phase;
 
 typedef struct {
-    const mc_io *io;        /* base and disc */
+    const mc_io *io;        /* the base */
+    const mc_io *disc_io;   /* the disc (a CD drive or a BIN image needs its own); = io by default */
     const mc_io *dest_io;   /* the destination (a device may need its own); = io by default */
     void *base, *disc, *dest;
     uint64_t disc_size;

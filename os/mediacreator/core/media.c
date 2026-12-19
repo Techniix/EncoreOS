@@ -26,7 +26,7 @@ int mc_job_start(mc_job *job, const mc_io *io, void *base, uint64_t base_size, v
                  uint64_t disc_size, void *dest, int verify)
 {
     memset(job, 0, sizeof *job);
-    job->io = io; job->dest_io = io; job->base = base; job->disc = disc; job->dest = dest;
+    job->io = io; job->disc_io = io; job->dest_io = io; job->base = base; job->disc = disc; job->dest = dest;
     job->disc_size = disc_size; job->verify = verify;
     if (mc_media_layout(io, base, base_size, &job->layout)) {
         snprintf(job->error, sizeof job->error, "The EncoreOS base image is damaged or not an EncoreOS base.");
@@ -56,7 +56,7 @@ static int image_read(mc_job *j, uint64_t pos, uint8_t *buf, uint32_t n)
             if (j->io->read(j->base, pos, buf, take)) return -1;
         } else if (pos < d1) {
             if (pos + take > d1) take = (uint32_t)(d1 - pos);
-            if (j->io->read(j->disc, pos - d0, buf, take)) return -1;
+            if (j->disc_io->read(j->disc, pos - d0, buf, take)) return -1;
         } else {
             if (j->io->read(j->base, pos, buf, take)) return -1;
         }

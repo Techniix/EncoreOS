@@ -8,34 +8,45 @@
  * window when its title bar is dragged (SDL hit testing).
  *
  *   encoreos-media-creator [DISC_IMAGE]
- *   encoreos-media-creator --shot OUT.bmp PANE [DISC_IMAGE] [--alert|--choose]
+ *   encoreos-media-creator --shot OUT.bmp PANE [DISC_IMAGE] [--alert|--replace|--usb|--choose DIR]
  *                                    draw one pane to a file, no window
- *                                    (PANE 0..5; for docs and CI)
+ *                                    (PANE 0..5; for docs, tests and CI)
+ *   encoreos-media-creator --make OUT.iso [DISC_IMAGE]
+ *                                    no window: choose the source as the
+ *                                    window would (a Mac OS CD in a drive,
+ *                                    else DISC_IMAGE), make and verify an
+ *                                    ISO image (tests and CI)
  *
  *   --base FILE (or ENCOREOS_BASE, or encoreos-base.img next to the
  *   program): the EncoreOS base image (iso/build-proto.sh with
- *   DISC_PARTITION_MB); downloading it comes later.
+ *   DISC_PARTITION_MB).
+ *
+ * Sources: the Mac OS 9 install CD in any of the PC's CD drives (cdrom.h;
+ * drives are looked at again every second and a half, so a disc put in
+ * shows up by itself), or a disc image chosen with Choose (chooser.c) or
+ * dropped on the window: raw images (.iso, .img, .toast, .cdr), BIN/CUE
+ * (raw 2352-byte sectors, core/blockio.c); a compressed .dmg is named as
+ * such.
  *
  * Outputs: a USB stick (written, then verified by reading it back) or an
- * ISO image file (same bytes, also verified).
+ * ISO image file (same bytes, also verified). Sticks too small, and the
+ * stick holding the disc image or the Media Creator itself, can't be
+ * chosen; an existing ISO file is only replaced after asking, and a
+ * stopped or failed one is removed.
  */
 #include <SDL.h>
-#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
+#include "../core/blockio.h"
 #include "../core/panes.h"
 #include "../core/stdio_io.h"
+#include "cdrom.h"
+#include "chooser.h"
+#include "fs.h"
 #include "usb.h"
 #include "../platinum/platinum.h"
-
-#ifdef _WIN32
-#define PATH_SEP '\\'
-#else
-#define PATH_SEP '/'
-#endif
 
 enum { WIN_W = 560, WIN_H = 400 };
 static uint32_t pixels[WIN_W * WIN_H];
@@ -45,193 +56,297 @@ static mc_state st;
 
 /* ---- buttons and hit testing ---- */
 
-typedef enum { B_NONE, B_CONTINUE, B_BACK, B_CHOOSE, B_CLOSE, B_ALERT_OK, B_ALERT_CANCEL,
-               B_OPEN, B_CANCEL_CHOOSE } button_id;
+typedef enum { B_NONE, B_CONTINUE, B_BACK, B_CHOOSE, B_CLOSE, B_ALERT_OK, B_ALERT_CANCEL } button_id;
 static button_id pressed = B_NONE;
 
 static pt_rect content;
-static pt_rect rect_continue, rect_back, rect_choose, rect_list;
-static pt_rect rect_alert_ok, rect_alert_cancel, rect_open, rect_cancel_choose, rect_files;
+static pt_rect rect_continue, rect_back, rect_choose, rect_list, rect_src;
+static pt_rect rect_alert_ok, rect_alert_cancel;
+enum { SRC_ROW = 22, DEST_ROW = 22 };
 
 static int inside(pt_rect r, int x, int y)
 {
     return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
 }
 
-/* ---- disc ---- */
+/* ---- the disc: open a source for reading ---- */
 
-static int file_read(void *ctx, uint64_t off, void *buf, uint32_t len)
+typedef struct {
+    FILE *f;            /* a disc image file */
+    void *cd;           /* a CD drive (cdrom.h) */
+    mc_raw2352 raw;     /* a BIN image, read as 2048-byte sectors */
+    const mc_io *io;
+    void *h;
+    uint64_t size;
+    int compressed;     /* a .dmg, not read */
+} disc_handle;
+
+static void close_disc(disc_handle *d)
 {
-    FILE *f = ctx;
-#ifdef _WIN32
-    if (_fseeki64(f, (long long)off, SEEK_SET)) return -1;
-#else
-    if (fseeko(f, (off_t)off, SEEK_SET)) return -1;
-#endif
-    return fread(buf, 1, len, f) == len ? 0 : -1;
+    if (d->f) fclose(d->f);
+    if (d->cd) mc_cd_close(d->cd);
+    memset(d, 0, sizeof *d);
 }
 
-static void choose_disc(const char *path)
+/* a .cue sheet names its .bin: FILE "name.bin" BINARY */
+static void cue_to_bin(char *path, size_t size)
 {
-    snprintf(st.disc_path, sizeof st.disc_path, "%s", path);
-    FILE *f = fopen(path, "rb");
-    if (f) {
-        mc_disc_check(file_read, f, &st.disc);
-        fclose(f);
-    } else {
-        memset(&st.disc, 0, sizeof st.disc);
-        st.disc.status = MC_DISC_UNREADABLE;
+    const char *dot = strrchr(path, '.');
+    if (!dot || SDL_strcasecmp(dot, ".cue")) return;
+    FILE *f = mc_fopen(path, "r");
+    char line[600];
+    while (f && fgets(line, sizeof line, f)) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        if (SDL_strncasecmp(p, "FILE ", 5)) continue;
+        p += 5;
+        char name[512];
+        if (*p == '"') {
+            char *end = strchr(p + 1, '"');
+            if (!end) break;
+            snprintf(name, sizeof name, "%.*s", (int)(end - p - 1), p + 1);
+        } else {
+            snprintf(name, sizeof name, "%s", p);
+            name[strcspn(name, " \t\r\n")] = 0;
+        }
+        char dir[1024], full[1600];
+        snprintf(dir, sizeof dir, "%s", path);
+        if (mc_fs_parent(dir)) break;
+        mc_fs_join(full, sizeof full, dir, name);
+        if (mc_fs_exists(full)) snprintf(path, size, "%s", full);
+        break;
     }
-    st.disc_checked = 1;
+    if (f) fclose(f);
+}
+
+static int open_disc(const mc_source *src, disc_handle *d, char *err, int errlen)
+{
+    memset(d, 0, sizeof *d);
+    if (src->kind == MC_SRC_DRIVE) {
+        if (mc_cd_open(src->path, &d->io, &d->cd, &d->size, err, errlen)) return -1;
+        d->h = d->cd;
+        return 0;
+    }
+    d->f = mc_fopen(src->path, "rb");
+    if (!d->f) { snprintf(err, errlen, "The Mac OS disc image could not be opened."); return -1; }
+    d->size = mc_stdio_size(d->f);
+    d->io = &mc_stdio_io;
+    d->h = d->f;
+    if (mc_is_udif(d->io, d->h, d->size)) d->compressed = 1;
+    else if (!mc_raw2352_detect(d->io, d->h, d->size, &d->raw)) {
+        d->io = &mc_raw2352_io;
+        d->h = &d->raw;
+        d->size = mc_raw2352_size(&d->raw);
+    }
+    return 0;
+}
+
+static void check_source(int i)
+{
+    mc_source *src = &st.sources[i];
+    disc_handle d;
+    char err[200];
+    memset(&src->disc, 0, sizeof src->disc);
+    if (open_disc(src, &d, err, sizeof err)) src->disc.status = MC_DISC_UNREADABLE;
+    else if (d.compressed) src->disc.status = MC_DISC_COMPRESSED;
+    else mc_disc_check(d.io->read, d.h, &src->disc);
+    close_disc(&d);
+    src->checked = 1;
+    if (i == st.source_sel) mc_select_source(&st, i);
+}
+
+/* the disc image file, if one was chosen (kept across drive refreshes) */
+static mc_source file_source;
+static int have_file_source;
+
+/* look at the CD drives again; keep what is already known about a drive
+ * whose disc hasn't changed, and choose a new Mac OS CD by itself when
+ * nothing usable is chosen */
+static void refresh_sources(void)
+{
+    mc_source old[MC_MAX_SOURCES];
+    int old_n = st.source_count;
+    char sel_path[1024] = "";
+    memcpy(old, st.sources, sizeof old);
+    if (st.source_sel >= 0 && st.source_sel < old_n) snprintf(sel_path, sizeof sel_path, "%s", old[st.source_sel].path);
+
+    mc_cd cds[MC_MAX_SOURCES - 1];
+    int n = mc_cd_list(cds, MC_MAX_SOURCES - 1);
+    st.source_count = 0;
+    for (int i = 0; i < n; i++) {
+        mc_source *s = &st.sources[st.source_count++];
+        memset(s, 0, sizeof *s);
+        snprintf(s->name, sizeof s->name, "%s", cds[i].name);
+        snprintf(s->path, sizeof s->path, "%s", cds[i].path);
+        s->kind = MC_SRC_DRIVE;
+        s->has_disc = cds[i].has_disc;
+        s->stamp = cds[i].stamp;
+        for (int k = 0; k < old_n; k++)
+            if (old[k].kind == MC_SRC_DRIVE && !strcmp(old[k].path, s->path) &&
+                old[k].has_disc == s->has_disc && old[k].stamp == s->stamp) {
+                s->checked = old[k].checked;
+                s->disc = old[k].disc;
+            }
+    }
+    if (have_file_source && st.source_count < MC_MAX_SOURCES) st.sources[st.source_count++] = file_source;
+
+    st.source_sel = -1;
+    for (int i = 0; i < st.source_count; i++)
+        if (!strcmp(st.sources[i].path, sel_path)) st.source_sel = i;
+    int usable = st.source_sel >= 0 && st.sources[st.source_sel].checked &&
+                 st.sources[st.source_sel].disc.status == MC_DISC_OK;
+    if (!usable) {
+        /* a checked Mac OS CD first, then any drive holding a disc */
+        for (int i = 0; i < st.source_count && st.source_sel < 0; i++)
+            if (st.sources[i].kind == MC_SRC_DRIVE && st.sources[i].checked && st.sources[i].disc.status == MC_DISC_OK)
+                st.source_sel = i;
+        if (st.source_sel < 0 || (st.sources[st.source_sel].kind == MC_SRC_DRIVE && !st.sources[st.source_sel].has_disc))
+            for (int i = 0; i < st.source_count; i++)
+                if (st.sources[i].kind == MC_SRC_DRIVE && st.sources[i].has_disc &&
+                    (!st.sources[i].checked || st.sources[i].disc.status == MC_DISC_OK)) { st.source_sel = i; break; }
+        if (st.source_sel < 0 && st.source_count) st.source_sel = have_file_source ? st.source_count - 1 : 0;
+    }
+    if (st.source_sel >= 0) mc_select_source(&st, st.source_sel);
+    else { st.disc_checked = 0; st.disc_path[0] = 0; }
+}
+
+/* check one drive whose disc hasn't been read yet; 1 if one was read */
+static int check_pending(void)
+{
+    for (int i = 0; i < st.source_count; i++)
+        if (st.sources[i].kind == MC_SRC_DRIVE && st.sources[i].has_disc && !st.sources[i].checked) {
+            check_source(i);
+            refresh_sources();   /* may choose it now that it's read */
+            return 1;
+        }
+    return 0;
+}
+
+static void choose_file(const char *picked)
+{
+    char path[1024];
+    snprintf(path, sizeof path, "%s", picked);
+    cue_to_bin(path, sizeof path);
+    memset(&file_source, 0, sizeof file_source);
+    file_source.kind = MC_SRC_FILE;
+    snprintf(file_source.path, sizeof file_source.path, "%s", path);
+    const char *a = strrchr(path, '/'), *b = strrchr(path, '\\');
+    const char *last = a > b ? a : b;
+    snprintf(file_source.name, sizeof file_source.name, "%s", last ? last + 1 : path);
+    have_file_source = 1;
+    refresh_sources();
+    for (int i = 0; i < st.source_count; i++)
+        if (st.sources[i].kind == MC_SRC_FILE) {
+            st.source_sel = i;
+            check_source(i);
+            file_source = st.sources[i];
+            mc_select_source(&st, i);
+        }
 }
 
 /* ---- destinations ---- */
 
+static char base_path[1024], self_dir[1024];
+
 static void list_destinations(void)
 {
-    const char *home = getenv("HOME");
-#ifdef _WIN32
-    if (!home) home = getenv("USERPROFILE");
-#endif
+    char keep[512] = "";
+    if (st.dest_count && st.dest_sel < st.dest_count) snprintf(keep, sizeof keep, "%s", st.dests[st.dest_sel].path);
     st.dest_count = mc_usb_list(st.dests, MC_MAX_DESTS - 1);
+    const mc_source *src = st.source_sel >= 0 && st.source_sel < st.source_count ? &st.sources[st.source_sel] : NULL;
+    for (int i = 0; i < st.dest_count; i++) {
+        mc_dest *d = &st.dests[i];
+        d->holds_source = (src && src->kind == MC_SRC_FILE && mc_usb_holds(d, src->path)) ||
+                          mc_usb_holds(d, base_path) || (self_dir[0] && mc_usb_holds(d, self_dir));
+    }
     mc_dest *d = &st.dests[st.dest_count++];
-    snprintf(d->name, sizeof d->name, "ISO image file \"EncoreOS Install.iso\" in your home folder");
-    snprintf(d->path, sizeof d->path, "%s%cEncoreOS Install.iso", home ? home : ".", PATH_SEP);
+    memset(d, 0, sizeof *d);
+    snprintf(d->name, sizeof d->name, "ISO image file \"EncoreOS Install.iso\"");
+    mc_fs_join(d->path, sizeof d->path, mc_fs_home(), "EncoreOS Install.iso");
     d->is_device = 0;
-    if (st.dest_sel >= st.dest_count) st.dest_sel = 0;
+    uint64_t free_bytes = mc_fs_free_space(d->path);
+    if (free_bytes != UINT64_MAX) {
+        /* an existing file of ours will be replaced: its space counts */
+        FILE *old = mc_fopen(d->path, "rb");
+        if (old) { free_bytes += mc_stdio_size(old); fclose(old); }
+        d->size = free_bytes ? free_bytes : 1;
+    }
+    st.dest_sel = 0;
+    for (int i = 0; i < st.dest_count; i++)
+        if (!strcmp(st.dests[i].path, keep)) st.dest_sel = i;
 }
-
-static char base_path[1024];
 
 static void find_base(const char *arg)
 {
     const char *env = getenv("ENCOREOS_BASE");
+    char *dir = SDL_GetBasePath();
+    snprintf(self_dir, sizeof self_dir, "%s", dir ? dir : "");
+    SDL_free(dir);
     if (arg) snprintf(base_path, sizeof base_path, "%s", arg);
     else if (env) snprintf(base_path, sizeof base_path, "%s", env);
-    else {
-        char *dir = SDL_GetBasePath();
-        snprintf(base_path, sizeof base_path, "%sencoreos-base.img", dir ? dir : "");
-        SDL_free(dir);
-    }
-}
-
-/* ---- the "Choose a File" dialog (Navigation Services style) ---- */
-
-enum { MAX_FILES = 256 };
-static int choosing;
-static char dir[512];
-static struct { char name[128]; int is_dir; } files[MAX_FILES];
-static int file_count, file_sel, file_top;
-
-static int by_name(const void *a, const void *b)
-{
-    return SDL_strcasecmp((const char *)a, (const char *)b);
-}
-
-static void read_dir(void)
-{
-    file_count = 0; file_sel = 0; file_top = 0;
-    snprintf(files[file_count].name, sizeof files[0].name, "..");
-    files[file_count++].is_dir = 1;
-    DIR *d = opendir(dir);
-    if (!d) return;
-    struct dirent *e;
-    while ((e = readdir(d)) && file_count < MAX_FILES) {
-        if (e->d_name[0] == '.') continue;
-        char full[1024];
-        struct stat sb;
-        snprintf(full, sizeof full, "%s%c%s", dir, PATH_SEP, e->d_name);
-        if (stat(full, &sb)) continue;
-        snprintf(files[file_count].name, sizeof files[0].name, "%.127s", e->d_name);
-        files[file_count++].is_dir = S_ISDIR(sb.st_mode);
-    }
-    closedir(d);
-    qsort(files + 1, file_count - 1, sizeof files[0], by_name);
-}
-
-static void open_chooser(void)
-{
-    if (!dir[0]) {
-        const char *home = getenv("HOME");
-#ifdef _WIN32
-        if (!home) home = getenv("USERPROFILE");
-#endif
-        snprintf(dir, sizeof dir, "%s", home ? home : ".");
-    }
-    read_dir();
-    choosing = 1;
-}
-
-static void chooser_open_selected(void)
-{
-    if (file_sel < 0 || file_sel >= file_count) return;
-    if (file_sel == 0) {                       /* parent folder */
-        char *p = strrchr(dir, PATH_SEP);
-        if (p && p != dir) *p = 0; else snprintf(dir, sizeof dir, "%c", PATH_SEP);
-        read_dir();
-        return;
-    }
-    char full[sizeof dir];
-    snprintf(full, sizeof full, "%.380s%s%s", dir, dir[strlen(dir) - 1] == PATH_SEP ? "" : "/",
-             files[file_sel].name);
-    if (files[file_sel].is_dir) {
-        memcpy(dir, full, sizeof dir);
-        read_dir();
-    } else {
-        choose_disc(full);
-        choosing = 0;
-    }
+    else snprintf(base_path, sizeof base_path, "%sencoreos-base.img", self_dir);
+    FILE *f = mc_fopen(base_path, "rb");
+    if (f) { st.need_bytes = mc_stdio_size(f); fclose(f); }
 }
 
 /* ---- creating: assemble, write and verify (core/media.c) ---- */
 
-static FILE *f_base, *f_disc, *f_dest;
+static FILE *f_base, *f_dest;
+static disc_handle disc;
 static void *usb;                 /* the open stick, when writing one */
 static mc_job job;
+static Uint32 started_ms;
 
 static void close_all(void)
 {
     if (f_base) fclose(f_base);
-    if (f_disc) fclose(f_disc);
     if (f_dest) fclose(f_dest);
+    close_disc(&disc);
     if (usb) mc_usb_close(usb);
-    f_base = f_disc = f_dest = NULL;
+    f_base = f_dest = NULL;
     usb = NULL;
 }
 
 static void fail(const char *why)
 {
+    int partial_file = f_dest != NULL;
     st.failed = 1;
     snprintf(st.error, sizeof st.error, "%s", why);
     close_all();
+    /* never leave a half-written ISO image behind */
+    if (partial_file) mc_fs_remove(st.dests[st.dest_sel].path);
     st.pane = MC_DONE;
 }
 
 static void start_create(void)
 {
     const mc_dest *d = &st.dests[st.dest_sel];
-    f_base = fopen(base_path, "rb");
+    char err[200];
+    st.failed = 0;
+    f_base = mc_fopen(base_path, "rb");
     if (!f_base) { fail("The EncoreOS base image (encoreos-base.img) was not found next to the Media Creator."); return; }
-    f_disc = fopen(st.disc_path, "rb");
-    if (!f_disc) { fail("The Mac OS disc image could not be opened."); return; }
+    if (st.source_sel < 0 || open_disc(&st.sources[st.source_sel], &disc, err, sizeof err)) {
+        fail(st.source_sel < 0 ? "No Mac OS disc is chosen." : err);
+        return;
+    }
     const mc_io *dest_io = &mc_stdio_io;
     void *dest = NULL;
     if (d->is_device) {
-        char err[200];
         if (mc_usb_open(d, &dest_io, &usb, err, sizeof err)) { fail(err); return; }
         dest = usb;
     } else {
-        f_dest = fopen(d->path, "w+b");
+        f_dest = mc_fopen(d->path, "w+b");
         if (!f_dest) { fail("The ISO image file could not be created."); return; }
         dest = f_dest;
     }
-    if (mc_job_start(&job, &mc_stdio_io, f_base, mc_stdio_size(f_base), f_disc,
-                     mc_stdio_size(f_disc), dest, 1)) {
+    if (mc_job_start(&job, &mc_stdio_io, f_base, mc_stdio_size(f_base), disc.h, disc.size, dest, 1)) {
         fail(job.error);
         return;
     }
+    job.disc_io = disc.io;
     job.dest_io = dest_io;
     st.progress = 0;
+    started_ms = SDL_GetTicks();
 }
 
 static void step_create(void)
@@ -242,9 +357,16 @@ static void step_create(void)
     Uint32 until = SDL_GetTicks() + 40;   /* keep the window responsive */
     while (job.phase < MC_JOB_DONE && SDL_GetTicks() < until) mc_job_step(&job, buf, sizeof buf);
     st.progress = mc_job_permille(&job);
+    char left[64] = "";
+    Uint32 spent = SDL_GetTicks() - started_ms;
+    if (st.progress >= 30 && spent > 3000) {
+        unsigned secs = (unsigned)((uint64_t)spent * (1000 - st.progress) / st.progress / 1000);
+        if (secs < 60) snprintf(left, sizeof left, " Less than a minute left.");
+        else snprintf(left, sizeof left, " About %u minute%s left.", (secs + 30) / 60, (secs + 30) / 60 == 1 ? "" : "s");
+    }
     snprintf(st.status, sizeof st.status,
-             job.phase == MC_JOB_VERIFYING ? "Verifying..." : "Writing EncoreOS and \"%s\"...",
-             st.disc.volume);
+             job.phase == MC_JOB_VERIFYING ? "Checking what was written...%s" : "Writing EncoreOS and \"%.60s\"...%s",
+             job.phase == MC_JOB_VERIFYING ? left : st.disc.volume, left);
     if (job.phase == MC_JOB_FAILED) { fail(job.error); return; }
     if (job.phase == MC_JOB_DONE) {
         close_all();
@@ -259,98 +381,100 @@ static void stop_create(void)
 
 /* ---- drawing ---- */
 
-static int alert;   /* erase confirmation shown */
+enum { ALERT_NONE, ALERT_ERASE, ALERT_REPLACE };
+static int alert;
 
 static void draw_alert(void)
 {
-    char msg[256];
+    char msg[300];
     pt_rect a = { 50, 120, WIN_W - 100, 140 };
     pt_fill(&canvas, (pt_rect){ a.x + 3, a.y + 3, a.w, a.h }, 0x555555);
     pt_fill(&canvas, a, PT_BODY);
     pt_frame(&canvas, a, PT_BLACK);
     pt_bevel(&canvas, (pt_rect){ a.x + 1, a.y + 1, a.w - 2, a.h - 2 }, 1);
     pt_caution(&canvas, a.x + 16, a.y + 16);
-    mc_erase_warning(&st, msg, sizeof msg);
+    const char *question, *ok;
+    if (alert == ALERT_REPLACE) {
+        snprintf(msg, sizeof msg, "\"EncoreOS Install.iso\" already exists in your home folder.");
+        question = "Do you want to replace it with new install media?";
+        ok = "Replace";
+    } else {
+        mc_erase_warning(&st, msg, sizeof msg);
+        question = "Are you sure you want to erase it and create EncoreOS install media?";
+        ok = "Erase";
+    }
     int h = pt_paragraph(&canvas, a.x + 64, a.y + 16, a.w - 84, msg, pt_bold, PT_BLACK);
-    pt_paragraph(&canvas, a.x + 64, a.y + 22 + h, a.w - 84,
-                 "Are you sure you want to erase it and create EncoreOS install media?",
-                 pt_regular, PT_BLACK);
+    pt_paragraph(&canvas, a.x + 64, a.y + 22 + h, a.w - 84, question, pt_regular, PT_BLACK);
     rect_alert_ok = (pt_rect){ a.x + a.w - 96, a.y + a.h - 34, 76, PT_BUTTON_H };
     rect_alert_cancel = (pt_rect){ a.x + a.w - 188, a.y + a.h - 34, 76, PT_BUTTON_H };
     pt_button(&canvas, rect_alert_cancel, "Cancel", 0, pressed == B_ALERT_CANCEL, 1);
-    pt_button(&canvas, rect_alert_ok, "Erase", 1, pressed == B_ALERT_OK, 1);
-}
-
-static void draw_chooser(void)
-{
-    pt_rect a = { 30, 40, WIN_W - 60, WIN_H - 70 };
-    pt_fill(&canvas, (pt_rect){ a.x + 3, a.y + 3, a.w, a.h }, 0x555555);
-    pt_rect in = pt_window(&canvas, a, "Choose a Mac OS Disc Image", 1);
-    /* the folder, as Navigation Services' location pop-up shows it */
-    const char *name = strrchr(dir, PATH_SEP);
-    name = name && name[1] ? name + 1 : dir;
-    pt_rect pop = { in.x + 14, in.y + 10, 220, 20 };
-    pt_button(&canvas, pop, "", 0, 0, 1);
-    pt_icon(&canvas, pop.x + 6, pop.y + 2, PT_ICON_FOLDER);
-    pt_text(&canvas, pop.x + 28, pop.y + 1, name, pt_regular, PT_BLACK);
-    pt_text(&canvas, pop.x + pop.w - 16, pop.y + 1, "v", pt_bold, PT_BLACK);
-    rect_files = (pt_rect){ in.x + 14, in.y + 40, in.w - 28, in.h - 90 };
-    pt_rect li = pt_list_frame(&canvas, rect_files);
-    int row_h = 20, rows = li.h / row_h;
-    if (file_sel < file_top) file_top = file_sel;
-    if (file_sel >= file_top + rows) file_top = file_sel - rows + 1;
-    for (int i = 0; i < rows && file_top + i < file_count; i++) {
-        int k = file_top + i;
-        const char *label = k == 0 ? "(Enclosing folder)" : files[k].name;
-        pt_list_row(&canvas, li, i, row_h, label, files[k].is_dir ? PT_ICON_FOLDER : PT_ICON_FILE,
-                    k == file_sel);
-    }
-    rect_open = (pt_rect){ in.x + in.w - 96, in.y + in.h - 34, 76, PT_BUTTON_H };
-    rect_cancel_choose = (pt_rect){ in.x + in.w - 188, in.y + in.h - 34, 76, PT_BUTTON_H };
-    pt_button(&canvas, rect_cancel_choose, "Cancel", 0, pressed == B_CANCEL_CHOOSE, 1);
-    pt_button(&canvas, rect_open, "Open", 1, pressed == B_OPEN, file_count > 0);
+    pt_button(&canvas, rect_alert_ok, ok, 1, pressed == B_ALERT_OK, 1);
 }
 
 static void draw(void)
 {
-    char body[1024], line[256];
+    char body[1024], line[256], detail[96];
     pt_fill(&canvas, frame, PT_DESK);
-    content = pt_window(&canvas, frame, "EncoreOS Media Creator", !alert && !choosing);
+    content = pt_window(&canvas, frame, "EncoreOS Media Creator", !alert && !chooser_is_open());
     int x = content.x + 20, w = content.w - 40, y = content.y + 14;
     pt_text(&canvas, x, y, mc_title_for(&st), pt_bold, PT_BLACK);
     y += pt_bold->height + 4;
     pt_separator(&canvas, x, y, w);
     y += 12;
     mc_body(&st, body, sizeof body);
-    y += pt_paragraph(&canvas, x, y, w, body, pt_regular, PT_BLACK) + 14;
+    y += pt_paragraph(&canvas, x, y, w, body, pt_regular, PT_BLACK) + 12;
 
     rect_choose = (pt_rect){ 0, 0, 0, 0 };
     rect_list = (pt_rect){ 0, 0, 0, 0 };
+    rect_src = (pt_rect){ 0, 0, 0, 0 };
     if (st.pane == MC_DISC) {
-        pt_rect box = { x, y, w, 44 };
-        pt_rect in = pt_list_frame(&canvas, box);
-        mc_disc_line(&st, line, sizeof line);
-        pt_icon(&canvas, in.x + 10, in.y + 13, PT_ICON_DISC);
-        pt_text(&canvas, in.x + 34, in.y + 12, line, st.disc_checked ? pt_bold : pt_regular,
-                st.disc_checked ? PT_BLACK : PT_TEXT_GREY);
+        int rows = st.source_count ? st.source_count : 1;
+        if (rows > 4) rows = 4;
+        rect_src = (pt_rect){ x, y, w, rows * SRC_ROW + 2 };
+        pt_rect in = pt_list_frame(&canvas, rect_src);
+        if (!st.source_count)
+            pt_list_row_ex(&canvas, in, in.y, SRC_ROW, "No CD drive found. Click Choose to use a disc image.",
+                           NULL, PT_ICON_DISC, 0, 1);
+        for (int i = 0; i < st.source_count && i < 4; i++) {
+            const mc_source *s = &st.sources[i];
+            mc_source_line(s, line, sizeof line);
+            mc_source_detail(s, detail, sizeof detail);
+            int empty = s->kind == MC_SRC_DRIVE && !s->has_disc;
+            pt_list_row_ex(&canvas, in, in.y + i * SRC_ROW, SRC_ROW, line,
+                           s->kind == MC_SRC_FILE ? "Disc image" : empty ? "CD drive" : detail,
+                           empty ? PT_ICON_DRIVE : PT_ICON_DISC, i == st.source_sel, empty);
+        }
         const char *problem = mc_disc_problem(&st);
-        if (problem && st.disc_checked)
-            pt_paragraph(&canvas, x, y + 56, w, problem, pt_regular, 0xaa0000);
+        /* instructions in grey, problems in red */
+        if (problem)
+            pt_paragraph(&canvas, x, y + rect_src.h + 10, w, problem, pt_regular,
+                         !strncmp(problem, "Reading", 7) || !strncmp(problem, "Put your", 8) ? PT_TEXT_GREY
+                                                                                            : 0xaa0000);
         rect_choose = (pt_rect){ content.x + 20, content.y + content.h - 38, 86, PT_BUTTON_H };
         pt_button(&canvas, rect_choose, "Choose...", 0, pressed == B_CHOOSE, 1);
     } else if (st.pane == MC_DEST) {
-        rect_list = (pt_rect){ x, y, w, 120 };
+        int rows = st.dest_count > 5 ? 5 : st.dest_count;
+        rect_list = (pt_rect){ x, y, w, (rows < 3 ? 3 : rows) * DEST_ROW + 2 };
         pt_rect in = pt_list_frame(&canvas, rect_list);
-        for (int i = 0; i < st.dest_count; i++)
-            pt_list_row(&canvas, in, i, 22, st.dests[i].name,
-                        st.dests[i].is_device ? PT_ICON_DRIVE : PT_ICON_DISC, i == st.dest_sel);
+        for (int i = 0; i < st.dest_count && i < 5; i++) {
+            const mc_dest *d = &st.dests[i];
+            char size[32] = "";
+            if (d->size) mc_size_text(d->size, size, sizeof size);
+            int bad = d->holds_source || (st.need_bytes && d->size && d->size < st.need_bytes);
+            if (d->is_device) snprintf(detail, sizeof detail, "%s", bad ? (d->holds_source ? "in use" : "too small") : "");
+            else snprintf(detail, sizeof detail, "%s%s", size, size[0] ? " free" : "");
+            pt_list_row_ex(&canvas, in, in.y + i * DEST_ROW, DEST_ROW, d->name, detail,
+                           d->is_device ? PT_ICON_DRIVE : PT_ICON_DISC, i == st.dest_sel, bad);
+        }
         if (st.dest_count == 1)
-            pt_text(&canvas, in.x + 8, in.y + 26, "No USB stick found. Plug one in to see it here.",
+            pt_text(&canvas, in.x + 8, in.y + DEST_ROW + 4, "No USB stick found. Plug one in to see it here.",
                     pt_regular, PT_DIM);
+        const char *problem = mc_dest_problem(&st);
+        if (problem) pt_paragraph(&canvas, x, y + rect_list.h + 10, w, problem, pt_regular, 0xaa0000);
     } else if (st.pane == MC_CREATING || (st.pane == MC_DONE && !st.failed)) {
         pt_progress(&canvas, (pt_rect){ x, y, w, 14 }, st.pane == MC_DONE ? 1000 : st.progress);
         if (st.pane == MC_CREATING)
-            pt_text(&canvas, x, y + 20, st.status, pt_regular, PT_BLACK);
+            pt_text_fit(&canvas, x, y + 20, w, st.status, pt_regular, PT_BLACK);
     }
 
     int by = content.y + content.h - 38, bx = content.x + content.w - 20;
@@ -363,7 +487,7 @@ static void draw(void)
         pt_button(&canvas, rect_back, "Go Back", 0, pressed == B_BACK, 1);
     }
     if (alert) draw_alert();
-    if (choosing) draw_chooser();
+    if (chooser_is_open()) chooser_draw(&canvas);
 }
 
 /* ---- actions ---- */
@@ -374,12 +498,17 @@ static void do_continue(void)
 {
     if (!mc_can_continue(&st)) return;
     switch (st.pane) {
-    case MC_READY:
-        if (st.dests[st.dest_sel].is_device && !alert) { alert = 1; return; }
-        alert = 0;
+    case MC_READY: {
+        const mc_dest *d = &st.dests[st.dest_sel];
+        if (!alert) {
+            if (d->is_device) { alert = ALERT_ERASE; return; }
+            if (mc_fs_exists(d->path)) { alert = ALERT_REPLACE; return; }
+        }
+        alert = ALERT_NONE;
         st.pane = MC_CREATING;
         start_create();
         break;
+    }
     case MC_CREATING: stop_create(); break;
     case MC_DONE: quit = 1; break;
     default:
@@ -390,11 +519,6 @@ static void do_continue(void)
 
 static button_id hit(int mx, int my)
 {
-    if (choosing) {
-        if (inside(rect_open, mx, my)) return B_OPEN;
-        if (inside(rect_cancel_choose, mx, my)) return B_CANCEL_CHOOSE;
-        return B_NONE;
-    }
     if (alert) {
         if (inside(rect_alert_ok, mx, my)) return B_ALERT_OK;
         if (inside(rect_alert_cancel, mx, my)) return B_ALERT_CANCEL;
@@ -411,13 +535,11 @@ static void click(button_id b)
 {
     switch (b) {
     case B_CONTINUE: do_continue(); break;
-    case B_BACK: mc_back(&st); break;
-    case B_CHOOSE: open_chooser(); break;
+    case B_BACK: mc_back(&st); if (st.pane == MC_DISC) refresh_sources(); break;
+    case B_CHOOSE: chooser_open(NULL); break;
     case B_CLOSE: if (st.pane != MC_CREATING) quit = 1; break;
     case B_ALERT_OK: do_continue(); break;
-    case B_ALERT_CANCEL: alert = 0; break;
-    case B_OPEN: chooser_open_selected(); break;
-    case B_CANCEL_CHOOSE: choosing = 0; break;
+    case B_ALERT_CANCEL: alert = ALERT_NONE; break;
     default: break;
     }
 }
@@ -425,7 +547,7 @@ static void click(button_id b)
 static SDL_HitTestResult hit_test(SDL_Window *win, const SDL_Point *p, void *data)
 {
     (void)win; (void)data;
-    if (alert || choosing) return SDL_HITTEST_NORMAL;
+    if (alert || chooser_is_open()) return SDL_HITTEST_NORMAL;
     if (p->y < PT_TITLE_H && !inside(pt_close_box(frame), p->x, p->y))
         return SDL_HITTEST_DRAGGABLE;
     return SDL_HITTEST_NORMAL;
@@ -433,45 +555,64 @@ static SDL_HitTestResult hit_test(SDL_Window *win, const SDL_Point *p, void *dat
 
 static void key(SDL_Keycode k, Uint16 mod)
 {
-    int cmd = mod & (KMOD_GUI | KMOD_CTRL);
+    int cmd = !!(mod & (KMOD_GUI | KMOD_CTRL));
+    if (chooser_is_open()) { chooser_key(k, cmd); return; }
     if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-        if (choosing) chooser_open_selected(); else do_continue();
+        do_continue();
     } else if (k == SDLK_ESCAPE || (cmd && k == SDLK_PERIOD)) {
-        if (choosing) choosing = 0;
-        else if (alert) alert = 0;
+        if (alert) alert = ALERT_NONE;
         else if (st.pane == MC_CREATING) stop_create();
     } else if (cmd && k == SDLK_q) {
         if (st.pane != MC_CREATING) quit = 1;
-    } else if (choosing && (k == SDLK_UP || k == SDLK_DOWN)) {
-        file_sel += k == SDLK_UP ? -1 : 1;
-        if (file_sel < 0) file_sel = 0;
-        if (file_sel >= file_count) file_sel = file_count - 1;
-    } else if (st.pane == MC_DEST && (k == SDLK_UP || k == SDLK_DOWN)) {
+    } else if (cmd && k == SDLK_o && st.pane == MC_DISC) {
+        chooser_open(NULL);
+    } else if (!alert && st.pane == MC_DISC && st.source_count && (k == SDLK_UP || k == SDLK_DOWN)) {
+        int i = st.source_sel + (k == SDLK_UP ? -1 : 1);
+        if (i >= 0 && i < st.source_count) mc_select_source(&st, i);
+    } else if (!alert && st.pane == MC_DEST && (k == SDLK_UP || k == SDLK_DOWN)) {
         st.dest_sel += k == SDLK_UP ? -1 : 1;
         if (st.dest_sel < 0) st.dest_sel = 0;
         if (st.dest_sel >= st.dest_count) st.dest_sel = st.dest_count - 1;
     }
 }
 
-static int shot(const char *out, int pane, const char *disc, const char *extra)
+static int shot(const char *out, int pane, const char *disc, const char *extra, const char *arg)
 {
     st.pane = (mc_pane)pane;
-    if (disc && *disc) choose_disc(disc);
+    refresh_sources();
+    while (check_pending()) {}
+    if (disc && *disc && strcmp(disc, "-")) choose_file(disc);
+    list_destinations();
     if (extra && !strcmp(extra, "--alert")) {
         st.dests[0].is_device = 1;
         snprintf(st.dests[0].name, sizeof st.dests[0].name, "SanDisk Ultra (32 GB)");
-        alert = 1;
+        alert = ALERT_ERASE;
     }
-    if (extra && !strcmp(extra, "--usb")) {   /* a sample stick, for the docs */
-        memmove(&st.dests[1], &st.dests[0], sizeof st.dests[0]);
-        snprintf(st.dests[0].name, sizeof st.dests[0].name, "SanDisk Ultra (32 GB)");
-        st.dests[0].is_device = 1;
-        st.dest_count = 2;
+    if (extra && !strcmp(extra, "--replace")) alert = ALERT_REPLACE;
+    if (extra && !strcmp(extra, "--usb")) {   /* sample sticks, for the docs */
+        memmove(&st.dests[2], &st.dests[0], sizeof st.dests[0]);
+        st.dests[0] = (mc_dest){ "SanDisk Ultra (32 GB)", "/dev/sdx", 1, 32000000000ULL, 0 };
+        st.dests[1] = (mc_dest){ "Generic Flash Disk (1.0 GB)", "/dev/sdy", 1, 1000000000ULL, 0 };
+        st.dest_count = 3;
+        if (arg) st.dest_sel = atoi(arg);
     }
-    if (extra && !strcmp(extra, "--choose")) open_chooser();
+    if (extra && !strcmp(extra, "--choose")) {
+        chooser_open(arg);
+        draw();                         /* lay the dialog out, then scroll as asked */
+        const char *keys = getenv("MC_SHOT_KEYS");   /* e.g. "dddd" moves down four rows */
+        for (; keys && *keys; keys++) {
+            if (*keys == 'd') chooser_key(SDLK_DOWN, 0);
+            else if (*keys == 'e') chooser_key(SDLK_END, 0);
+            else if (*keys == 'l') chooser_mouse(CH_DOWN, 250, 70, 0);   /* the location pop-up */
+            else if (*keys == 's') chooser_mouse(CH_DOWN, 60, 70, 0);    /* the Shortcuts pop-up */
+            else if (*keys == 'w') chooser_wheel(-2);
+            else if (*keys == 'A') { chooser_show_all(1); draw(); }
+            else if (*keys == 'u') chooser_mouse(CH_UP, 250, 70, 0);
+        }
+    }
     if (pane == MC_CREATING) {
         st.progress = 420;
-        snprintf(st.status, sizeof st.status, "Writing EncoreOS and \"%s\"...", st.disc.volume);
+        snprintf(st.status, sizeof st.status, "Writing EncoreOS and \"%s\"... About 3 minutes left.", st.disc.volume);
     }
     draw();
     SDL_Surface *s = SDL_CreateRGBSurfaceFrom(pixels, WIN_W, WIN_H, 32, WIN_W * 4,
@@ -481,15 +622,40 @@ static int shot(const char *out, int pane, const char *disc, const char *extra)
     return 0;
 }
 
+static int make(const char *out, const char *image)
+{
+    refresh_sources();
+    while (check_pending()) {}
+    if (image) choose_file(image);
+    const char *problem = mc_disc_problem(&st);
+    if (problem || !st.disc_checked) {
+        fprintf(stderr, "%s\n", problem ? problem : "No Mac OS disc.");
+        return 1;
+    }
+    printf("source: %s (%s), Mac OS %s\n", st.disc.volume, st.sources[st.source_sel].path, st.disc.version);
+    st.dest_count = 1;
+    st.dest_sel = 0;
+    memset(&st.dests[0], 0, sizeof st.dests[0]);
+    snprintf(st.dests[0].path, sizeof st.dests[0].path, "%s", out);
+    st.pane = MC_CREATING;
+    start_create();
+    while (st.pane == MC_CREATING) step_create();
+    if (st.failed) { fprintf(stderr, "%s\n", st.error); return 1; }
+    printf("made and verified %s\n", out);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *base_arg = NULL;
     if (argc >= 3 && !strcmp(argv[1], "--base")) { base_arg = argv[2]; argv += 2; argc -= 2; }
     find_base(base_arg);
-    list_destinations();
     if (argc >= 4 && !strcmp(argv[1], "--shot"))
-        return shot(argv[2], atoi(argv[3]), argc > 4 ? argv[4] : NULL, argc > 5 ? argv[5] : NULL);
-    if (argc > 1) choose_disc(argv[1]);
+        return shot(argv[2], atoi(argv[3]), argc > 4 ? argv[4] : NULL, argc > 5 ? argv[5] : NULL,
+                    argc > 6 ? argv[6] : NULL);
+    if (argc >= 3 && !strcmp(argv[1], "--make")) return make(argv[2], argc > 3 ? argv[3] : NULL);
+    refresh_sources();
+    if (argc > 1) { choose_file(argv[1]); st.pane = MC_DISC; }
 
     if (SDL_Init(SDL_INIT_VIDEO)) { fprintf(stderr, "%s\n", SDL_GetError()); return 1; }
     SDL_Window *win = SDL_CreateWindow("EncoreOS Media Creator", SDL_WINDOWPOS_CENTERED,
@@ -500,7 +666,8 @@ int main(int argc, char **argv)
     SDL_Texture *tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING,
                                          WIN_W, WIN_H);
     SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
-    Uint32 last_click = 0;
+    SDL_StartTextInput();
+    Uint32 next_poll = 0;
     while (!quit) {
         SDL_Event e;
         int wait = st.pane == MC_CREATING ? 0 : 50;
@@ -508,23 +675,29 @@ int main(int argc, char **argv)
             wait = 0;
             if (e.type == SDL_QUIT) { if (st.pane != MC_CREATING) quit = 1; }
             else if (e.type == SDL_DROPFILE) {
-                if (st.pane == MC_DISC || st.pane == MC_WELCOME) {
-                    choose_disc(e.drop.file);
+                if ((st.pane == MC_DISC || st.pane == MC_WELCOME) && !chooser_is_open()) {
+                    choose_file(e.drop.file);
                     st.pane = MC_DISC;
                 }
                 SDL_free(e.drop.file);
+            } else if (chooser_is_open() && (e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP) &&
+                       e.button.button == SDL_BUTTON_LEFT) {
+                chooser_mouse(e.type == SDL_MOUSEBUTTONDOWN ? CH_DOWN : CH_UP, e.button.x, e.button.y,
+                              e.button.timestamp);
+            } else if (chooser_is_open() && e.type == SDL_MOUSEMOTION) {
+                chooser_mouse(CH_MOVE, e.motion.x, e.motion.y, e.motion.timestamp);
+            } else if (chooser_is_open() && e.type == SDL_MOUSEWHEEL) {
+                chooser_wheel(e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y);
+            } else if (chooser_is_open() && e.type == SDL_TEXTINPUT) {
+                chooser_text(e.text.text);
             } else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT) {
                 pressed = hit(e.button.x, e.button.y);
-                if (choosing && inside(rect_files, e.button.x, e.button.y)) {
-                    int row = (e.button.y - rect_files.y - 1) / 20 + file_top;
-                    if (row < file_count) {
-                        if (row == file_sel && e.button.timestamp - last_click < 400)
-                            chooser_open_selected();
-                        else file_sel = row;
-                    }
-                    last_click = e.button.timestamp;
+                if (alert) continue;
+                if (st.pane == MC_DISC && inside(rect_src, e.button.x, e.button.y)) {
+                    int row = (e.button.y - rect_src.y - 1) / SRC_ROW;
+                    if (row < st.source_count) mc_select_source(&st, row);
                 } else if (st.pane == MC_DEST && inside(rect_list, e.button.x, e.button.y)) {
-                    int row = (e.button.y - rect_list.y - 1) / 22;
+                    int row = (e.button.y - rect_list.y - 1) / DEST_ROW;
                     if (row < st.dest_count) st.dest_sel = row;
                 }
             } else if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT) {
@@ -535,11 +708,24 @@ int main(int argc, char **argv)
                 key(e.key.keysym.sym, e.key.keysym.mod);
             }
         }
+        Uint32 now = SDL_GetTicks();
+        char picked[1024];
+        if (chooser_take(picked, sizeof picked)) choose_file(picked);
+        if (chooser_is_open()) chooser_tick(now);
+        /* drives and sticks come and go: look again now and then */
+        if (now >= next_poll && !alert && !chooser_is_open()) {
+            if (st.pane == MC_DISC || st.pane == MC_WELCOME) refresh_sources();
+            else if (st.pane == MC_DEST) list_destinations();
+            next_poll = now + (st.pane == MC_DEST ? 2000 : 1500);
+        }
         if (st.pane == MC_CREATING) step_create();
         draw();
         SDL_UpdateTexture(tex, NULL, pixels, WIN_W * 4);
         SDL_RenderCopy(ren, tex, NULL, NULL);
         SDL_RenderPresent(ren);
+        /* read a newly put-in disc after showing "reading...": it can take
+           a few seconds while the drive spins up */
+        if (st.pane == MC_DISC && !chooser_is_open() && !alert && check_pending()) next_poll = SDL_GetTicks() + 1500;
     }
     SDL_Quit();
     return 0;

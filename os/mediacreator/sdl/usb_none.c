@@ -12,3 +12,4 @@ int mc_usb_open(const mc_dest *d, const mc_io **io, void **h, char *err, int err
     return -1;
 }
 void mc_usb_close(void *h) { (void)h; }
+int mc_usb_holds(const mc_dest *d, const char *path) { (void)d; (void)path; return 0; }

@@ -4,7 +4,8 @@ name: mediacreator
 # Platinum front end built and run on Linux, Windows and macOS. Each
 # runner draws every pane to a file (--shot) so the Mac OS 9 look can be
 # checked by eye on all three systems. No Mac OS disc is used in CI
-# (docs/clean-room.md): the disc pane is drawn with no disc chosen.
+# (docs/clean-room.md): the disc pane is drawn with no disc chosen, and the
+# CD drive test (tests/cd_test.sh) uses a stand-in disc of our own.
 
 on:
   push:
@@ -27,6 +28,11 @@ jobs:
           mkdir -p shots
           for p in 0 1 2 3 4 5; do build/mc/encoreos-media-creator --shot shots/linux-pane$p.bmp $p; done
           build/mc/encoreos-media-creator --shot shots/linux-dest-usb.bmp 2 "" --usb
+          # BIN images, sector-only devices, .dmg (core/blockio.c), synthetic data
+          build/mc/blockio_test
+          # end to end: a stand-in Mac OS disc in a stand-in CD drive, BIN/CUE,
+          # refusals, and the Choose dialog drawn with long names and 300 files
+          sh os/mediacreator/tests/cd_test.sh build/mc shots/linux-cd
           # write + verify through the core: a fake base (MBR entry 4 at 1 MiB) and disc
           python3 -c "import struct;b=bytearray(4<<20);b[446+48+4]=0x83;struct.pack_into(\"<II\",b,446+48+8,2048,4096);b[510:512]=b\"\\x55\\xaa\";open(\"base.img\",\"wb\").write(b)"
           head -c 1000000 /dev/urandom > disc.img

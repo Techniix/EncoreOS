@@ -27,6 +27,7 @@ typedef enum {
     MC_DISC_NO_ROM,          /* System Folder without "Mac OS ROM" (Old World) */
     MC_DISC_OLD_VERSION,     /* Mac OS earlier than 9.0.4 */
     MC_DISC_DAMAGED,         /* the Mac OS ROM file is not a boot script (e.g. all zeros) */
+    MC_DISC_COMPRESSED,      /* a compressed .dmg: set by the front end (mc_is_udif), never by the check */
 } mc_disc_status;
 
 typedef struct {

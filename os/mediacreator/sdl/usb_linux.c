@@ -21,8 +21,11 @@
 #ifdef HAVE_SDBUS
 #include <systemd/sd-bus.h>
 #endif
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <unistd.h>
 
 static int read_line(const char *path, char *out, int size)
@@ -85,6 +88,8 @@ int mc_usb_list(mc_dest *out, int max)
                  model[0] ? model : b, gb < 10 ? 1 : 0, gb);
         snprintf(o->path, sizeof o->path, "/dev/%.60s", b);
         o->is_device = 1;
+        o->size = bytes;
+        o->holds_source = 0;
     }
     closedir(d);
     return n;
@@ -114,19 +119,21 @@ static int f_flush(void *h)
 
 static const mc_io fd_io = { f_read, f_write, f_flush };
 
-#ifdef HAVE_SDBUS
-static int udisks_open(const char *dev)
+/* ask udisks2 for an open descriptor of /dev/NAME (polkit asks the user
+ * when needed); mode "r" or "rw". -1 when udisks is missing or refuses. */
+int mc_udisks_open(const char *dev, const char *mode, int flags)
 {
+#ifdef HAVE_SDBUS
     sd_bus *bus = NULL;
     sd_bus_message *reply = NULL;
     sd_bus_error e = SD_BUS_ERROR_NULL;
     char path[128];
     int fd = -1;
+    if (strncmp(dev, "/dev/", 5)) return -1;
     snprintf(path, sizeof path, "/org/freedesktop/UDisks2/block_devices/%.60s", dev + 5);
     if (sd_bus_open_system(&bus) < 0) return -1;
     if (sd_bus_call_method(bus, "org.freedesktop.UDisks2", path, "org.freedesktop.UDisks2.Block",
-                           "OpenDevice", &e, &reply, "sa{sv}", "rw", 1, "flags", "i",
-                           O_EXCL | O_CLOEXEC) >= 0) {
+                           "OpenDevice", &e, &reply, "sa{sv}", mode, 1, "flags", "i", flags) >= 0) {
         int got;
         if (sd_bus_message_read(reply, "h", &got) >= 0) fd = fcntl(got, F_DUPFD_CLOEXEC, 3);
     }
@@ -134,8 +141,30 @@ static int udisks_open(const char *dev)
     sd_bus_message_unref(reply);
     sd_bus_unref(bus);
     return fd;
-}
+#else
+    (void)dev; (void)mode; (void)flags;
+    return -1;
 #endif
+}
+
+/* does the file at path live on the disk dest (one of its partitions)? */
+int mc_usb_holds(const mc_dest *dest, const char *path)
+{
+    struct stat sb;
+    char link[600], sysdev[96];
+    if (!dest->is_device || !path || !*path || stat(path, &sb)) return 0;
+    snprintf(sysdev, sizeof sysdev, "/sys/dev/block/%u:%u", major(sb.st_dev), minor(sb.st_dev));
+    ssize_t l = readlink(sysdev, link, sizeof link - 1);
+    if (l <= 0) return 0;
+    link[l] = 0;
+    /* .../block/sdb/sdb1 or .../block/sdb */
+    const char *disk = dest->path + 5;
+    char a[80], b[80];
+    snprintf(a, sizeof a, "/%.60s/", disk);
+    snprintf(b, sizeof b, "/%.60s", disk);
+    size_t n = strlen(link), m = strlen(b);
+    return strstr(link, a) != NULL || (n >= m && !strcmp(link + n - m, b));
+}
 
 int mc_usb_open(const mc_dest *d, const mc_io **io, void **h, char *err, int errlen)
 {
@@ -154,10 +183,7 @@ int mc_usb_open(const mc_dest *d, const mc_io **io, void **h, char *err, int err
         }
         fclose(m);
     }
-    int fd = -1;
-#ifdef HAVE_SDBUS
-    fd = udisks_open(d->path);
-#endif
+    int fd = mc_udisks_open(d->path, "rw", O_EXCL | O_CLOEXEC);
     if (fd < 0) fd = open(d->path, O_RDWR | O_EXCL | O_CLOEXEC);
     if (fd < 0) {
         snprintf(err, errlen, "The USB stick could not be opened for writing. The Media Creator needs permission to write to it.");

@@ -60,6 +60,8 @@ extern "C" int mc_usb_list(mc_dest *out, int max)
         snprintf(o->path, sizeof o->path, "%s", d.device.c_str());
 #endif
         o->is_device = 1;
+        o->size = d.size;
+        o->holds_source = 0;
     }
     return n;
 }
@@ -158,6 +160,35 @@ extern "C" int mc_usb_open(const mc_dest *d, const mc_io **io, void **h, char *e
     return 0;
 }
 
+/* the file's volume (GetVolumePathNameW), and the disks it spans */
+extern "C" int mc_usb_holds(const mc_dest *d, const char *path)
+{
+    unsigned n = 0;
+    if (!d->is_device || !path || !*path || sscanf(d->path, "\\\\.\\PhysicalDrive%u", &n) != 1) return 0;
+    int wn = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
+    if (wn <= 0) return 0;
+    std::vector<wchar_t> wp((size_t)wn);
+    MultiByteToWideChar(CP_UTF8, 0, path, -1, wp.data(), wn);
+    wchar_t vol[MAX_PATH];
+    if (!GetVolumePathNameW(wp.data(), vol, MAX_PATH)) return 0;
+    /* "E:\\" -> "\\\\.\\E:" */
+    size_t len = wcslen(vol);
+    if (len && vol[len - 1] == L'\\') vol[len - 1] = 0;
+    std::wstring dev = std::wstring(L"\\\\.\\") + vol;
+    HANDLE v = CreateFileW(dev.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+    if (v == INVALID_HANDLE_VALUE) return 0;
+    BYTE buf[sizeof(VOLUME_DISK_EXTENTS) + 8 * sizeof(DISK_EXTENT)];
+    DWORD ret = 0;
+    int on = 0;
+    if (DeviceIoControl(v, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, NULL, 0, buf, sizeof buf, &ret, NULL)) {
+        VOLUME_DISK_EXTENTS *e = (VOLUME_DISK_EXTENTS *)buf;
+        for (DWORD k = 0; k < e->NumberOfDiskExtents; k++)
+            if (e->Extents[k].DiskNumber == n) on = 1;
+    }
+    CloseHandle(v);
+    return on;
+}
+
 extern "C" void mc_usb_close(void *h)
 {
     win_dev *w = (win_dev *)h;
@@ -202,13 +233,13 @@ static const mc_io mac_io = { m_read, m_write, m_flush };
 
 /* run authopen and receive the descriptor it passes back over its stdout
  * socket (after Raspberry Pi Imager's openViaHelper, Apache-2.0) */
-static int authopen(const char *path)
+extern "C" int mc_mac_authopen(const char *path, int flags, const char *prompt)
 {
     AuthorizationItem item = { NULL, 0, NULL, 0 };
-    std::string right = std::string("sys.openfile.readwrite.") + path;
+    std::string right = std::string((flags & O_ACCMODE) == O_RDONLY ? "sys.openfile.readonly."
+                                                                     : "sys.openfile.readwrite.") + path;
     item.name = right.c_str();
     AuthorizationRights rights = { 1, &item };
-    const char *prompt = "EncoreOS Media Creator needs to write to the USB stick.";
     AuthorizationItem envItem = { "prompt", strlen(prompt), (void *)prompt, 0 };
     AuthorizationEnvironment env = { 1, &envItem };
     AuthorizationRef ref;
@@ -222,7 +253,7 @@ static int authopen(const char *path)
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, sock)) { AuthorizationFree(ref, 0); return -1; }
     if (pipe(in)) { close(sock[0]); close(sock[1]); AuthorizationFree(ref, 0); return -1; }
     char mode[8];
-    snprintf(mode, sizeof mode, "%d", O_RDWR);
+    snprintf(mode, sizeof mode, "%d", flags);
     pid_t pid = fork();
     if (pid == 0) {
         close(sock[0]); close(in[1]);
@@ -266,7 +297,7 @@ extern "C" int mc_usb_open(const mc_dest *d, const mc_io **io, void **h, char *e
         snprintf(err, errlen, "A disk on the USB stick is in use. Close any windows or programs using it and try again.");
         return -1;
     }
-    int fd = authopen(raw.c_str());
+    int fd = mc_mac_authopen(raw.c_str(), O_RDWR, "EncoreOS Media Creator needs to write to the USB stick.");
     if (fd < 0) {
         snprintf(err, errlen, "The USB stick could not be opened. Enter an administrator name and password when asked.");
         return -1;
@@ -276,6 +307,20 @@ extern "C" int mc_usb_open(const mc_dest *d, const mc_io **io, void **h, char *e
     *io = &mac_io;
     *h = m;
     return 0;
+}
+
+/* the file's file system comes from /dev/diskNsM: on the stick /dev/rdiskN? */
+#include <sys/mount.h>
+extern "C" int mc_usb_holds(const mc_dest *d, const char *path)
+{
+    struct statfs fs;
+    if (!d->is_device || !path || !*path || statfs(path, &fs)) return 0;
+    std::string disk = d->path;
+    size_t r = disk.find("/rdisk");
+    if (r != std::string::npos) disk.erase(r + 1, 1);       /* /dev/diskN */
+    const char *from = fs.f_mntfromname;
+    size_t n = disk.size();
+    return !strncmp(from, disk.c_str(), n) && (from[n] == 0 || from[n] == 's');
 }
 
 extern "C" void mc_usb_close(void *h)
