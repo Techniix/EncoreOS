@@ -6,6 +6,9 @@
 # - mkhfs -a puts MacBinary files in folders; hfsutils lists them with
 #   their type and creator and copies both forks back out unchanged (one
 #   catalog leaf and many leaves under an index node);
+# - Apple's own checker (fsck_hfs from hfsprogs, when installed) finds
+#   every volume mkhfs makes clean: Disk First Aid would otherwise report
+#   damage Mac OS cannot repair;
 # - qmpwatch builds; macdisc builds and finds no Mac OS on a blank volume.
 #   os/session-tools/test.sh
 set -eu
@@ -101,4 +104,28 @@ then echo "ok   mkhfs -a: 32 files in folders read back with both forks"
 else echo "FAIL mkhfs -a"; fail=1
 fi
 humount "$t/c.img" >/dev/null 2>&1 || true
+if command -v fsck.hfs >/dev/null; then
+    rm -f "$t/d.img"
+    for spec in "300" "2047 -a System Folder:Extensions:Two=$t/two.bin -a Read Me=$t/one.bin"; do
+        set -- $spec
+        mb=$1; shift
+        rm -f "$t/d.img"
+        if [ $# -gt 0 ]; then
+            "$t/mkhfs" -a "System Folder:Extensions:Two=$t/two.bin" -a "Read Me=$t/one.bin" "$t/d.img" "$mb"
+        else
+            "$t/mkhfs" "$t/d.img" "$mb"
+        fi
+        if fsck.hfs -n "$t/d.img" 2>&1 | grep -q "appears to be OK"; then
+            echo "ok   fsck_hfs: mkhfs $mb MB${1:+ with files} is clean"
+        else
+            echo "FAIL fsck_hfs: mkhfs $mb MB${1:+ with files}"; fsck.hfs -n -d "$t/d.img" 2>&1 | sed -n 5,14p; fail=1
+        fi
+    done
+    # the 32-file volume (catalog leaves under an index node)
+    if fsck.hfs -n "$t/c.img" 2>&1 | grep -q "appears to be OK"; then
+        echo "ok   fsck_hfs: 32 files under an index node are clean"
+    else
+        echo "FAIL fsck_hfs: 32 files"; fail=1
+    fi
+fi
 exit $fail

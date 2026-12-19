@@ -348,10 +348,11 @@ static int write_catalog(uint64_t base, uint32_t total_nodes, const char *vname,
             b[0] = 2;
             memcpy(b + 4, it->finfo, 16);
             put32(b + 20, it->id);
-            put16(b + 24, it->dstart);
+            /* filStBlk/filRStBlk (24, 34) stay 0: obsolete, and Apple's
+             * checkers (Disk First Aid, fsck_hfs) report anything else as
+             * damaged reserved fields; the extent records say where */
             put32(b + 26, it->dlen);
             put32(b + 30, (uint32_t)it->dblocks * cat_block_size);
-            put16(b + 34, it->rstart);
             put32(b + 36, it->rlen);
             put32(b + 40, (uint32_t)it->rblocks * cat_block_size);
             put32(b + 44, mac_now);
@@ -577,7 +578,9 @@ int main(int argc, char **argv)
     put16(mdb + 34, nblocks - next_block);      /* free blocks */
     put32(mdb + 30, next_id);                   /* next catalog node ID */
     put16(mdb + 12, 0);                         /* files in the root */
-    put16(mdb + 82, children(2));               /* folders in the root */
+    uint16_t root_dirs = 0;                     /* folders in the root */
+    for (int i = 0; i < nitems; i++) root_dirs += items[i].parent == 2 && items[i].folder;
+    put16(mdb + 82, root_dirs);
     put32(mdb + 84, file_cnt);
     put32(mdb + 88, dir_cnt);
     for (int i = 0; i < nitems; i++)

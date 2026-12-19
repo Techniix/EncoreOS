@@ -27,8 +27,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install hfsutils
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq hfsutils >/dev/null
+      - name: Install hfsutils and Apple's fsck_hfs (hfsprogs)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq hfsutils hfsprogs >/dev/null
       - name: Test
         run: os/session-tools/test.sh
   encored:
