@@ -121,6 +121,88 @@ if command -v fsck.hfs >/dev/null; then
             echo "FAIL fsck_hfs: mkhfs $mb MB${1:+ with files}"; fsck.hfs -n -d "$t/d.img" 2>&1 | sed -n 5,14p; fail=1
         fi
     done
+    # HFS Plus (-p): blank, large and sparse, and with files in folders,
+    # several catalog leaves under an index node
+    rm -f "$t/p.img"
+    if "$t/mkhfs" -p "$t/p.img" 65536 && fsck.hfsplus -n "$t/p.img" 2>&1 | grep -q "appears to be OK"; then
+        echo "ok   fsck_hfs: mkhfs -p 64 GB is clean"
+    else echo "FAIL fsck_hfs: mkhfs -p 64 GB"; fail=1; fi
+    # the HFS wrapper Mac OS 9 needs to start up from HFS Plus: an HFS
+    # volume whose drEmbedExtent holds the whole HFS Plus volume, 4 KB
+    # aligned, locked and full so HFS-only systems leave it alone
+    if python3 - "$t/p.img" <<'PY'
+import struct, sys
+f = open(sys.argv[1], 'rb'); size = f.seek(0, 2); f.seek(1024); m = f.read(512)
+sig, atrb = struct.unpack('>H8xH', m[:12])
+nblk, bsize = struct.unpack('>HI', m[18:24]); alst = struct.unpack('>H', m[28:30])[0]
+esig, est, ecnt = struct.unpack('>HHH', m[0x7C:0x82])
+off = alst * 512 + est * bsize
+f.seek(off + 1024); h = f.read(512)
+total = struct.unpack('>I', h[44:48])[0] * struct.unpack('>I', h[40:44])[0]
+f.seek(size - 1024); alt = f.read(512)
+ok = (sig == 0x4244 and esig == 0x482B and (atrb & 0x8100) == 0x8100 and off % 4096 == 0
+      and h[:2] == b'H+' and total == ecnt * bsize and est + ecnt == nblk and alt == m)
+sys.exit(0 if ok else 1)
+PY
+    then echo "ok   mkhfs -p: HFS wrapper holds the whole 4 KB-aligned HFS Plus volume"
+    else echo "FAIL mkhfs -p wrapper"; fail=1; fi
+    if command -v hmount >/dev/null && hmount "$t/p.img" >/dev/null 2>&1; then
+        if hvol | grep -q '(locked)' && [ -z "$(hls)" ] \
+           && hls -la | grep -q '^fi zsys/MACS .* System$' \
+           && hls -la | grep -q '^fi FNDR/MACS .* Finder$'; then
+            echo "ok   hfsutils sees a locked wrapper holding only its invisible System and Finder"
+        else echo "FAIL hfsutils wrapper view"; fail=1; fi
+        humount >/dev/null 2>&1
+    fi
+    rm -f "$t/p.img"
+    # -w: the wrapper System file's resource fork as given (the session
+    # passes one built from the user's disc; here a fork of our own, 20 KB
+    # so it takes more than one wrapper block on a small volume)
+    python3 - "$t/w.rsrc" <<'PY'
+import struct, sys
+body = b'EncoreOS test ' * 1460
+data = struct.pack('>I', len(body)) + body
+tl = struct.pack('>h4shH', 0, b'TEST', 0, 10) + struct.pack('>hhI4x', 128, -1, 0)
+m = struct.pack('>IIII', 256, 256 + len(data), len(data), 28 + len(tl)) + bytes(8) + struct.pack('>HH', 28, 28 + len(tl)) + tl
+open(sys.argv[1], 'wb').write(struct.pack('>IIII', 256, 256 + len(data), len(data), len(m)) + bytes(240) + data + m)
+PY
+    if "$t/mkhfs" -p -w "$t/w.rsrc" "$t/p.img" 16 && fsck.hfsplus -n "$t/p.img" 2>&1 | grep -q "appears to be OK" \
+       && hmount "$t/p.img" >/dev/null 2>&1 && hcopy -m :System "$t/sys.bin" && humount >/dev/null 2>&1 \
+       && python3 -c "
+import struct, sys
+mb = open(sys.argv[1], 'rb').read(); rl = struct.unpack('>I', mb[87:91])[0]
+sys.exit(0 if mb[128:128 + rl] == open(sys.argv[2], 'rb').read() else 1)" "$t/sys.bin" "$t/w.rsrc"; then
+        echo "ok   mkhfs -p -w: the wrapper System file holds the given resource fork"
+    else echo "FAIL mkhfs -w"; fail=1; humount >/dev/null 2>&1; fi
+    rm -f "$t/p.img"
+    # -r: the space is reserved on the PC's disk, not sparse
+    if "$t/mkhfs" -p -r "$t/p.img" 64 2>/dev/null; then
+        if [ $(( $(stat -c %b "$t/p.img") * $(stat -c %B "$t/p.img") )) -ge $((64 << 20)) ] \
+           && fsck.hfsplus -n "$t/p.img" 2>&1 | grep -q "appears to be OK"; then
+            echo "ok   mkhfs -p -r: 64 MB reserved and clean"
+        else echo "FAIL mkhfs -r reserve"; fail=1; fi
+    else echo "skip mkhfs -r: this file system cannot reserve space"; fi
+    rm -f "$t/p.img"
+    set -- -p -a "System Folder:Extensions:Two=$t/two.bin"
+    for i in $(seq 1 60); do set -- "$@" -a "Many:File $i=$t/one.bin"; done
+    if "$t/mkhfs" "$@" "$t/p.img" 300 && fsck.hfsplus -n "$t/p.img" 2>&1 | grep -q "appears to be OK"; then
+        echo "ok   fsck_hfs: mkhfs -p with 61 files is clean"
+    else echo "FAIL fsck_hfs: mkhfs -p with files"; fail=1; fi
+    if python3 - "$repo/tools" "$t/p.img" "$t/one.bin" <<'PY'
+import struct, sys
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from encoreos.disk.image import open_image
+d = open(sys.argv[3], 'rb').read(); dl, rl = struct.unpack('>II', d[83:91]); dp = (dl + 127) & ~127
+with open_image(Path(sys.argv[2])) as img:
+    v = img.boot_volume
+    f = v.child(v.child(2, 'Many').cnid, 'File 42')
+    ok = v.read_data(f) == d[128:128 + dl] and v.read_rsrc(f) == d[128 + dp:128 + dp + rl] \
+        and f.finder_info[:8] == d[65:73]
+sys.exit(0 if ok else 1)
+PY
+    then echo "ok   mkhfs -p: forks and type/creator read back (EncoreOS HFS Plus reader)"
+    else echo "FAIL mkhfs -p read back"; fail=1; fi
     # the 32-file volume (catalog leaves under an index node)
     if fsck.hfs -n "$t/c.img" 2>&1 | grep -q "appears to be OK"; then
         echo "ok   fsck_hfs: 32 files under an index node are clean"
