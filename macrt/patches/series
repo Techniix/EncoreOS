@@ -7,3 +7,4 @@
 0007-accel-tcg-target-ppc-per-page-icbi-mode-for-pages-sh.patch
 0008-hw-usb-hcd-ohci-batch-idle-frames-when-nothing-is-at.patch
 0009-hw-ppc-add-the-EncoreOS-paravirt-machine-step-0-trim.patch
+0010-target-ppc-yield-the-host-CPU-while-Mac-OS-9-s-idle-.patch

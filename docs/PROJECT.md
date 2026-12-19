@@ -608,6 +608,9 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] **Gate:** an OS 9 InputSprocket game played with a DualSense, at native resolution, at a capped frame rate
 
 ### Performance track (alongside M3–M11)
+- [x] Mac OS 9 idle detection (macrt patch 0010, from ClassicMac/Ptolemy, reuse audit A5): idle Finder 97% → 12% of a host core; guest state untouched (2026-12-18)
+- [ ] Build macrt with -ffp-contract=off (no FMA fusion can change FP results if a build targets x86-64-v3 or newer; today's builds use v1/v2, which have no FMA)
+- [ ] RetroBoot CPU patches one by one under rule 7: MMU contexts, branch cache/RAS, notdirty, hot data pages; compare FP fast paths with ours (reuse audit B1)
 - [x] PPC floating point: measure TCG FPU throughput on OS 9 workloads; add hardfloat fast paths (2026-12-17: `docs/design/ppc-fpu.md`; 2.5–5.3×, bit-identical)
 - [x] FP census tools: `encoreos fpcensus` (static), `fpcount` TCG plugin (executed) (2026-12-17)
 - [x] Differential FPU test `fpdiff` (results + FPSCR, lazy chains, FR definition check) (2026-12-17)
