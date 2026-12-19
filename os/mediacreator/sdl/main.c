@@ -448,8 +448,7 @@ static void draw(void)
         /* instructions in grey, problems in red */
         if (problem)
             pt_paragraph(&canvas, x, y + rect_src.h + 10, w, problem, pt_regular,
-                         !strncmp(problem, "Reading", 7) || !strncmp(problem, "Put your", 8) ? PT_TEXT_GREY
-                                                                                            : 0xaa0000);
+                         st.disc_checked && st.disc.status != MC_DISC_OK ? 0xaa0000 : PT_TEXT_GREY);
         rect_choose = (pt_rect){ content.x + 20, content.y + content.h - 38, 86, PT_BUTTON_H };
         pt_button(&canvas, rect_choose, "Choose...", 0, pressed == B_CHOOSE, 1);
     } else if (st.pane == MC_DEST) {

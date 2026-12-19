@@ -30,8 +30,7 @@ const char *mc_disc_problem(const mc_state *s)
         return "Put your Mac OS 9 install CD in this drive.";
     if (src && !src->checked) return "Reading the disc...";
     if (!s->disc_checked)
-        return s->source_count ? "Put your Mac OS 9 install CD in a CD drive, or click Choose to use a disc image."
-                               : "Choose a Mac OS disc to continue.";
+        return "Put your Mac OS 9 install CD in a CD drive, or click Choose to use a disc image.";
     switch (s->disc.status) {
     case MC_DISC_OK: return NULL;
     case MC_DISC_UNREADABLE:
@@ -145,15 +144,12 @@ void mc_body(const mc_state *s, char *out, int size)
                  "Click Continue to go on.");
         break;
     case MC_DISC:
-        if (s->source_count)
-            snprintf(out, size,
-                     "Put your Mac OS 9 install CD in a CD drive, or click Choose to use a disc "
-                     "image (.iso, .img, .toast, .cdr, BIN/CUE). EncoreOS copies the disc to the "
-                     "install media unchanged; Mac OS is installed from it when the PC first starts.");
-        else
-            snprintf(out, size,
-                     "Choose the Mac OS install disc to use. EncoreOS copies it to the install "
-                     "media unchanged; Mac OS is installed from it when the PC first starts.");
+        /* a USB CD drive plugged in later shows up too, so the CD is
+           always offered */
+        snprintf(out, size,
+                 "Put your Mac OS 9 install CD in a CD drive, or click Choose to use a disc "
+                 "image (.iso, .img, .toast, .cdr, BIN/CUE). EncoreOS copies the disc to the "
+                 "install media unchanged; Mac OS is installed from it when the PC first starts.");
         break;
     case MC_DEST:
         snprintf(out, size,
