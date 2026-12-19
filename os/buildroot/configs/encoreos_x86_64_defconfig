@@ -112,6 +112,9 @@ BR2_PACKAGE_ENCOREOS_TOOLS=y
 # web: webgate (Protoweb / HTTPS gateway router) and WebOne (HTTPS gateway)
 BR2_PACKAGE_WEBGATE=y
 BR2_PACKAGE_ENCOREOS_WEBONE=y
+# a .NET single-file bundle breaks when stripped ("Failure processing
+# application bundle", first CI image 2026-12-19)
+BR2_STRIP_EXCLUDE_DIRS="usr/lib/encoreos/webone"
 BR2_PACKAGE_OPENSSL=y
 BR2_PACKAGE_CA_CERTIFICATES=y
 BR2_PACKAGE_ENCOREOS_NATIVE=y

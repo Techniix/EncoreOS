@@ -80,6 +80,29 @@ jobs:
           fi
           sudo chown -R "$(id -u)" out/guest
           find out/guest/mac -type f | sort
+      - name: Prebuilt guest drivers (Universal Interfaces build)
+        env:
+          INTERFACESFILE: ${{ secrets.INTERFACESFILE }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # ndrvloader, qemu_vga.ndrv and EncoreOS Display need Apple's
+          # Universal Interfaces to compile. Without the INTERFACESFILE
+          # secret they come from the "guest-drivers" pre-release, built in
+          # the development workspace (owner's choice, 2026-12-18; README.txt
+          # inside lists the sources). Checksums are verified.
+          if [ -n "$INTERFACESFILE" ]; then
+            echo "INTERFACESFILE set: building from source is a TODO here; using the release too"
+          fi
+          if gh release download guest-drivers -R "$GITHUB_REPOSITORY" -p encoreos-guest-drivers.tar.gz -D "$RUNNER_TEMP" 2>/dev/null; then
+            mkdir -p "$RUNNER_TEMP/gd" && tar xzf "$RUNNER_TEMP/encoreos-guest-drivers.tar.gz" -C "$RUNNER_TEMP/gd"
+            (cd "$RUNNER_TEMP/gd" && sha256sum -c SHA256SUMS)
+            cp "$RUNNER_TEMP/gd/ndrvloader" "$RUNNER_TEMP/gd/qemu_vga.ndrv" out/guest/
+            mkdir -p "out/guest/mac/System Folder/Extensions"
+            cp "$RUNNER_TEMP/gd/mac/System Folder/Extensions/"*.bin "out/guest/mac/System Folder/Extensions/"
+            cat "$RUNNER_TEMP/gd/README.txt"
+          else
+            echo "::warning::no guest-drivers release: the image will not start Mac OS from its disk (no ndrvloader)"
+          fi
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
@@ -148,6 +171,10 @@ jobs:
           test -x "$t/usr/lib/encoreos/webone/webone"
           grep -q '^IP=127.0.0.1' "$t/usr/lib/encoreos/webone/webone.conf"
           ls "$t"/usr/lib/libssl.so.3 "$t"/usr/lib/libstdc++.so.6 >/dev/null
+          # WebOne must be the published bundle, byte for byte (stripping breaks it)
+          cmp out/webone/webone "$t/usr/lib/encoreos/webone/webone"
+          test -L "$t/etc/systemd/system/serial-getty@.service"
+          if [ -f out/guest/ndrvloader ]; then test -f "$t/usr/share/encoreos/ndrvloader"; fi
           # the runner's readelf reads x86-64 ELF (the Bootlin toolchain's
           # prefix is not x86_64-buildroot-linux-gnu)
           readelf -d "$t/usr/bin/qemu-system-ppc" | grep -q libSDL2
