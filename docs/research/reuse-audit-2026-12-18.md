@@ -6,6 +6,8 @@ can take, port or learn from, against what it already has. Nothing in
 EncoreOS was changed by this audit; recommendations go into the
 PROJECT.md checklist only when picked up.
 
+**Principle (owner, 2026-12-18):** nothing here replaces EncoreOS's own work wholesale. Each item is compared with what EncoreOS already has and taken only where it makes EncoreOS better, measured where it can be (rule 7 for speed). Where ours is as good or better (our firmware, the Bridge, webgate, our classicvirtio patches, macrt's FP and TLB patches), ours stays and at most borrows an idea.
+
 Constraints kept: QEMU TCG stays the CPU (macrt, M3 roadmap unchanged, no
 second CPU runtime); rule 7 (speed changes need bit-exact parity and a
 measured gain); clean room (no Apple binaries, ROMs or resources in the
