@@ -51,9 +51,10 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-18 (19:05).*
+*Updated 2026-12-19 (01:00).*
 
-- **In progress:** the base system for PCs (`os/buildroot`, M6). Written and tested piece by piece: Buildroot 2026.11 tree (defconfig, macrt/encored/encoreos-tools packages), initramfs hand-off to the SquashFS root (CD, USB, internal disk; BIOS and UEFI, in CI), data partition on internal installs, the session (Shut Down/Restart, first start from the user's disc, native display resolution, Platinum alerts), the startup chime with the control panel's settings. The first full image built in CI (225 MB SquashFS root). Next: boot the built image in QEMU to the Finder, then live-stick data, the installer over the Bridge.
+- **In progress:** the base system for PCs (`os/buildroot`, M6). The full image builds in CI (about 30 minutes from cache) and boots under QEMU: no login anywhere, the Platinum first-start alert, and with a disc on the media the session finds it, makes Macintosh HD (with EncoreOS's Mac programs pre-placed) and starts macrt on the installer CD. The first start now drives Apple's installer for the person (they only agree to Apple's licence) and restarts into the new Mac OS. Next: confirm the whole first start on the next CI image (macrt patch 0016 for KMS full screen, the owner's guest-drivers release, Python/Tesseract), then live-stick data and the Install EncoreOS app over the Bridge.
+- **Also new (2026-12-18/19):** emulated ATI Radeon with host GL (Quake III demo runs, 38.6 fps timedemo on llvmpipe); Graphics section in the control panel (card, video memory up to 128 MB, screen size incl. ultrawide, refresh, scaling filter, advanced texture filtering/anisotropy); hypercall from Mac OS 9 code to native x86-64 code (32 ns per call, native modules; `docs/design/hypercall.md`); web gateway in the image (webgate + WebOne) with Mac OS's proxy set automatically; final review plan (`docs/final-review.md`).
 
 - **Works:**
   - **EncoreOS firmware** (`guest/firmware`, 2026-12-18): Mac OS 9.2.2
