@@ -100,7 +100,7 @@ possible, because the host owns the final image.
 | Screen shader | None, CRT, Scan lines, LCD grid, or a RetroArch `.slangp`/`.glslp` preset file | final pass over the Mac screen (librashader, MPL-2.0) | preset file only |
 | 3D resolution | 1×, 2×, 3×, 4× (the Radeon renders 3D at a multiple of the Mac's size, like Dolphin's internal resolution) | ati_gl framebuffers; needs zero-copy presentation | yes |
 | Anti-aliasing | Off, 2×, 4×, 8× MSAA | ati_gl framebuffers (multisampled, resolved at flip) | yes |
-| Texture filtering | As the game asks, Bilinear, Trilinear, Anisotropic 2–16× | ati_gl samplers | yes |
+| Texture filtering (done, patch 0014) | As the game asks, Bilinear, Trilinear; Anisotropic off/2–16× (only on textures the game filters) | ati_gl samplers | yes |
 | Vertical sync | On, Off | macrt display output | yes |
 | Frame rate limit | None, or 30/60/75/120/144 | macrt display output | yes |
 | Renderer | GPU, Software (llvmpipe) | EGL device choice | yes |
@@ -130,6 +130,7 @@ How the pieces fit:
 4. Zero-copy presentation of the Radeon on KMS.
 5. librashader screen shaders, with built-in CRT, Scan lines and LCD
    presets written for EncoreOS.
-6. 3D resolution, MSAA and anisotropic filtering in ati_gl.
+6. 3D resolution and MSAA in ati_gl (texture filtering and anisotropy are
+   done).
 7. Frame pacing: vsync, frame limit, and a frame-time overlay for
    benchmarking (Quake III timedemo).

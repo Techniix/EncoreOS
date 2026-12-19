@@ -94,3 +94,13 @@ def test_scaling_filter():
     assert m.env() == {"ENCOREOS_SCALE_FILTER": "sharp", "ENCOREOS_INTEGER_SCALE": "1"}
     m = machine_from({"display-filter": "blurry"}, host_mb=8192)
     assert m.filter == "sharp-smooth" and m.notes
+
+
+def test_texture_quality():
+    m = machine_from({"display-gpu": "1", "display-tex-filter": "2", "display-anisotropy": "16"}, host_mb=8192)
+    dev = m.qemu_args()[m.qemu_args().index("-vga") + 3]
+    assert "x-tex-filter=2" in dev and "x-anisotropy=16" in dev
+    dev = machine_from({"display-gpu": "1"}, host_mb=8192).qemu_args()
+    assert "x-tex-filter" not in " ".join(dev) and "x-anisotropy" not in " ".join(dev)
+    m = machine_from({"display-tex-filter": "9", "display-anisotropy": "3"}, host_mb=8192)
+    assert m.tex_filter == 0 and m.anisotropy == 0 and len(m.notes) == 2

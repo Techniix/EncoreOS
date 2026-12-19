@@ -539,14 +539,15 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Disks installed before this (or by the user's own installer) get EncoreOS's programs: copy them in over the Bridge, or a "Install EncoreOS Additions" step in the control panel's first run
   - [ ] ndrvloader and qemu_vga.ndrv into the image payload too (they also need the Universal Interfaces build)
   - [x] Control panel: Display (Screen size, Refresh rate, Double size) and a new Graphics section (Graphics card, Video memory, Hardware cursor); checked on 9.2.2 on the Radeon (2026-12-18)
-  - [ ] Control panel: "Show advanced options" switch once the advanced options below exist
+  - [x] Control panel: "Show advanced options" in Graphics reveals Textures (as the game asks, bilinear, trilinear) and Anisotropic (off to 16x), applied through macrt patch 0014 (2026-12-18)
+  - [x] Benchmark: Quake III demo `timedemo 1; demo demo001` at 640x480, llvmpipe on 2 cores: 38.6 fps; 33.4 fps with trilinear + 16x anisotropic (2026-12-18)
   - [x] Scaling filter (Sharp and smooth by default, Sharp, Smooth) and whole-multiple scaling in macrt's SDL output (patch 0013), set in Display; aspect ratio always kept (2026-12-18)
   - [x] Ultrawide monitors (owner request 2026-12-18): native size by default (2560x1080, 3440x1440, 3840x1600, 5120x1440 on the standard display with enough video memory; 3440x1440 checked on 9.2.2), "Double the size" now keys on 1440+ lines so 2560x1080 stays native; ultrawide sizes in the Screen size menu; video memory setting applies to the standard display too (-device VGA,vgamem_mb); firmware finds the VGA in any slot (2026-12-18)
   - [ ] Radeon above 2048 wide: ATI's Mac OS 9 driver drops the EDID (2560x1080 and 3440x1440 fall back to its fixed list), so the session gives it 1712x720 / 2048x864 / 2048x576 and SDL scales; find out whether a different EDID (lower pixel clock, reduced blanking) gets it accepted
   - [ ] Stretch-to-fill aspect option (needs absolute mouse mapping without SDL's logical size)
   - [ ] Hardware cursor shows a magenta square at 640x480 after a mode change on the Radeon (seen once at 3440x1440 fallback); investigate
   - [ ] Screen shaders through librashader: built-in CRT, Scan lines, LCD presets (EncoreOS's own) and any RetroArch preset file (Advanced)
-  - [ ] 3D resolution 1x–4x, MSAA 2x–8x, anisotropic filtering in ati_gl (Advanced; needs zero-copy presentation)
+  - [ ] 3D resolution 1x–4x and MSAA 2x–8x in ati_gl (Advanced; needs zero-copy presentation)
   - [ ] Vertical sync, frame-rate limit, frame-time overlay; renderer choice GPU/software (Advanced)
 - [ ] DrawSprocket and Glide later; Radeon 9000/9700 (Ptolemy Optics) only if the R100 is not enough
 - [ ] ZeroTier built in: bundle the MPL-2.0 zerotier-one client (no controller); bridge a ZeroTier network to the guest's virtio-net so OS 9 TCP/IP and AppleTalk games see peers

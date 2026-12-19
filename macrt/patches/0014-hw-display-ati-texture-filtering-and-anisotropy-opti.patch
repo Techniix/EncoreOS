@@ -1,0 +1,187 @@
+From 4303218fb0b13ce2b412fd527c77274e996a7634 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 22:23:04 -0500
+Subject: [PATCH] hw/display/ati: texture filtering and anisotropy options
+
+Two EncoreOS options for the Radeon's GL renderer, set from the
+EncoreOS control panel's advanced graphics settings
+(docs/design/graphics.md):
+
+  x-tex-filter=0|1|2   0 (default): the filter the game programmed;
+                       1: bilinear (LINEAR, LINEAR_MIPMAP_NEAREST);
+                       2: trilinear (LINEAR_MIPMAP_LINEAR)
+  x-anisotropy=0..16   anisotropic filtering (GL_EXT/ARB_texture_filter_
+                       anisotropic) on textures the game filters
+                       linearly; nearest-filtered textures are left
+                       alone so pixel-art and font textures stay sharp
+
+The renderer reads them once from the device after it starts
+(ati_glr_set_quality) and applies them in glr_tex_bind with the
+existing per-texture sampler-state cache (the anisotropy level is
+cached too, and reset when a texture is re-uploaded). Without the
+extension the anisotropy setting is ignored.
+
+Measured on the Quake III Arena demo, "timedemo 1; demo demo001", 640x480
+in Mac OS 9.2.2, llvmpipe on 2 cores: 38.6 fps by default, 33.4 fps with
+trilinear and 16x anisotropy (software filtering costs CPU here; a GPU
+does it in hardware).
+---
+ hw/display/ati.c     |  3 +++
+ hw/display/ati_3d.c  |  1 +
+ hw/display/ati_3d.h  |  1 +
+ hw/display/ati_glr.c | 43 ++++++++++++++++++++++++++++++++++++++++---
+ hw/display/ati_int.h |  2 ++
+ 5 files changed, 47 insertions(+), 3 deletions(-)
+
+diff --git a/hw/display/ati.c b/hw/display/ati.c
+index b00b4c3..059562d 100644
+--- a/hw/display/ati.c
++++ b/hw/display/ati.c
+@@ -1570,6 +1570,9 @@ static const Property ati_vga_properties[] = {
+     DEFINE_PROP_UINT32("x-debug", ATIVGAState, debug, 0),
+     DEFINE_PROP_UINT32("x-vblank-hz", ATIVGAState, vblank_hz, 60),
+     DEFINE_PROP_BOOL("x-tex-alpha", ATIVGAState, tex_alpha, true),
++    /* EncoreOS: texture quality (docs/design/graphics.md) */
++    DEFINE_PROP_UINT8("x-tex-filter", ATIVGAState, tex_filter, 0),
++    DEFINE_PROP_UINT8("x-anisotropy", ATIVGAState, anisotropy, 0),
+     DEFINE_EDID_PROPERTIES(ATIVGAState, i2cddc.edid_info),
+ };
+ 
+diff --git a/hw/display/ati_3d.c b/hw/display/ati_3d.c
+index 23cab94..3f09659 100644
+--- a/hw/display/ati_3d.c
++++ b/hw/display/ati_3d.c
+@@ -2290,6 +2290,7 @@ void ati_3d_init(ATIVGAState *s)
+         memory_region_add_subregion_overlap(&s->vga.vram, 0, &t->trap_mr[i], 1);
+     }
+     if (t->r) {
++        ati_glr_set_quality(t->r, s->tex_filter, s->anisotropy);
+         snprintf(t->gl_info, sizeof(t->gl_info), "%s", info);
+         info_report("ati: 3D engine on host GL: %s", info);
+     } else {
+diff --git a/hw/display/ati_3d.h b/hw/display/ati_3d.h
+index 27fe2d6..5ae0a83 100644
+--- a/hw/display/ati_3d.h
++++ b/hw/display/ati_3d.h
+@@ -109,6 +109,7 @@ typedef struct ATIDrawState {
+ /* render thread API (ati_glr.c) */
+ typedef struct ATIRenderer ATIRenderer;
+ ATIRenderer *ati_glr_new(char *info, size_t infolen);
++void ati_glr_set_quality(ATIRenderer *r, uint8_t tex_filter, uint8_t aniso);
+ void ati_glr_draw(ATIRenderer *r, const ATIDrawState *st, uint16_t prim,
+                   const ATIVertex *v, unsigned nv);
+ /* make the texture in slot current with these bytes (copied) */
+diff --git a/hw/display/ati_glr.c b/hw/display/ati_glr.c
+index c1a953a..7b76ac2 100644
+--- a/hw/display/ati_glr.c
++++ b/hw/display/ati_glr.c
+@@ -44,6 +44,7 @@ typedef struct GLRTexture {
+     uint8_t levels;
+     /* sampler state last applied */
+     uint16_t min, mag, ws, wt;
++    uint8_t aniso;
+ } GLRTexture;
+ 
+ enum { CMD_DRAW, CMD_TEX, CMD_UPLOAD, CMD_READ, CMD_CLEARZ, CMD_FINISH, CMD_READ_ASYNC,
+@@ -97,8 +98,19 @@ struct ATIRenderer {
+     uint64_t tick;
+     GLRTarget *bound;
+     uint32_t bound_depth;
++
++    /* EncoreOS: texture quality chosen by the user (ati_glr_set_quality,
++     * before the first draw): filter 0 as the game asks, 1 bilinear,
++     * 2 trilinear; anisotropy 0/1 off or 2..16 */
++    uint8_t tex_filter, aniso;
++    bool has_aniso;
+ };
+ 
++#define GL_TEXTURE_MAX_ANISOTROPY_EXT 0x84FE
++#ifndef GL_EXTENSIONS
++#define GL_EXTENSIONS 0x1F03
++#endif
++
+ /* ---------------------------------------------------------------------
+  * Pixel formats.  Guest bytes are first permuted by the swap code
+  * (group: 0 none, 1 swap bytes in 16-bit units, 2 swap 16-bit halves,
+@@ -925,6 +937,7 @@ static void glr_tex(ATIRenderer *r, GLRCmd *c)
+     gl->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL,
+                       u->levels ? u->levels - 1 : 0);
+     t->min = t->mag = t->ws = t->wt = 0;
++    t->aniso = 0;
+ }
+ 
+ static void glr_tex_bind(ATIRenderer *r, int unit, const ATITexUnit *u)
+@@ -939,6 +952,12 @@ static void glr_tex_bind(ATIRenderer *r, int unit, const ATITexUnit *u)
+         return;
+     }
+     gl->BindTexture(GL_TEXTURE_2D, t->tex);
++    uint16_t mag = u->mag_filter;
++    if (r->tex_filter) {
++        /* EncoreOS: bilinear or trilinear whatever the game set */
++        mag = GL_LINEAR;
++        min = r->tex_filter == 2 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR_MIPMAP_NEAREST;
++    }
+     if (u->levels <= 1 && min != GL_NEAREST && min != GL_LINEAR) {
+         min = (min == GL_NEAREST_MIPMAP_NEAREST || min == GL_NEAREST_MIPMAP_LINEAR)
+               ? GL_NEAREST : GL_LINEAR;
+@@ -947,9 +966,16 @@ static void glr_tex_bind(ATIRenderer *r, int unit, const ATITexUnit *u)
+         gl->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min);
+         t->min = min;
+     }
+-    if (t->mag != u->mag_filter) {
+-        gl->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, u->mag_filter);
+-        t->mag = u->mag_filter;
++    if (t->mag != mag) {
++        gl->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag);
++        t->mag = mag;
++    }
++    /* EncoreOS: anisotropic filtering on textures the game filters */
++    uint8_t an = (r->has_aniso && r->aniso > 1 && min != GL_NEAREST &&
++                  min != GL_NEAREST_MIPMAP_NEAREST) ? r->aniso : 1;
++    if (r->has_aniso && t->aniso != an) {
++        gl->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, an);
++        t->aniso = an;
+     }
+     if (t->ws != u->wrap_s) {
+         gl->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, u->wrap_s);
+@@ -1086,6 +1112,11 @@ static void *glr_thread(void *opaque)
+     ATIRenderer *r = opaque;
+ 
+     r->ok = ati_gl_open(&r->gl, r->info, sizeof(r->info)) && glr_program(r);
++    if (r->ok) {
++        const char *ext = (const char *)r->gl.GetString(GL_EXTENSIONS);
++        r->has_aniso = ext && (strstr(ext, "GL_EXT_texture_filter_anisotropic") ||
++                               strstr(ext, "GL_ARB_texture_filter_anisotropic"));
++    }
+     qemu_event_set(&r->ready);
+     if (!r->ok) {
+         return NULL;
+@@ -1235,6 +1266,12 @@ ATIRenderer *ati_glr_new(char *info, size_t infolen)
+     return r;
+ }
+ 
++void ati_glr_set_quality(ATIRenderer *r, uint8_t tex_filter, uint8_t aniso)
++{
++    r->tex_filter = tex_filter > 2 ? 0 : tex_filter;
++    r->aniso = aniso > 16 ? 16 : aniso;
++}
++
+ const char *ati_glr_info(ATIRenderer *r)
+ {
+     return r->info;
+diff --git a/hw/display/ati_int.h b/hw/display/ati_int.h
+index 5db68de..6de553b 100644
+--- a/hw/display/ati_int.h
++++ b/hw/display/ati_int.h
+@@ -166,6 +166,8 @@ struct ATIVGAState {
+     uint8_t use_pixman;
+     bool cursor_guest_mode;
+     bool tex_alpha;             /* RetroBoot: x-tex-alpha */
++    uint8_t tex_filter;         /* EncoreOS: x-tex-filter, 0 game/1 bi/2 tri */
++    uint8_t anisotropy;         /* EncoreOS: x-anisotropy, 0 off or 2..16 */
+     bool flip_pending;          /* RetroBoot: display start waits for a readback */
+     uint16_t cursor_size;
+     uint8_t cursor_mode;
+-- 
+2.43.0
+

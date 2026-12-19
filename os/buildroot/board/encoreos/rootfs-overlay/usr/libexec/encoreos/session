@@ -162,7 +162,9 @@ run_macrt() {
         cursor=on; [ "$(setting display-hw-cursor)" = 0 ] && cursor=off
         # the card's EDID offers this exact mode, and EncoreOS Display
         # (guest/display) switches Mac OS to it at startup
-        gpu="-vga none -device ati-vga,id=gpu,model=r100,vgamem_mb=$vram,romfile=,guest_hwcursor=$cursor,x-vblank-hz=$rate,$edid -prom-env encoreos-display=$res"
+        texf=$(setting display-tex-filter); case "$texf" in 1|2) ;; *) texf=0 ;; esac
+        aniso=$(setting display-anisotropy); case "$aniso" in 2|4|8|16) ;; *) aniso=0 ;; esac
+        gpu="-vga none -device ati-vga,id=gpu,model=r100,vgamem_mb=$vram,romfile=,guest_hwcursor=$cursor,x-vblank-hz=$rate,x-tex-filter=$texf,x-anisotropy=$aniso,$edid -prom-env encoreos-display=$res"
     else
         # EncoreOS's qemu_vga.ndrv starts at -g and offers the EDID mode
         gpu="-vga none -device VGA,vgamem_mb=$vram,$edid"

@@ -53,6 +53,7 @@ struct Setting {
     short value;             /* checkbox 0/1, popup item (1-based) */
     Boolean restart;         /* takes effect at the next Mac OS start */
     ControlHandle ctl;
+    Boolean advanced;        /* shown only with "Show advanced options" */
 };
 
 enum { kSecMacOS, kSecDisplay, kSecGraphics, kSecNetwork, kSecDisks, kSecLinux, kSecStartup, kSectionCount };
@@ -102,6 +103,12 @@ static struct Setting gSettings[] = {
       "16 MB;32 MB;64 MB;128 MB", "16;32;64;128", 3, true, NULL },
     { kSecGraphics, kKindCheck, "display-hw-cursor", "Use the graphics card's hardware cursor",
       NULL, NULL, 1, true, NULL },
+    { kSecGraphics, kKindCheck, "display-advanced", "Show advanced options",
+      NULL, NULL, 0, false, NULL },
+    { kSecGraphics, kKindPopup, "display-tex-filter", "Textures:",
+      "As the game asks;Bilinear;Trilinear", "0;1;2", 1, true, NULL, true },
+    { kSecGraphics, kKindPopup, "display-anisotropy", "Anisotropic:",
+      "Off;2x;4x;8x;16x", "0;2;4;8;16", 1, true, NULL, true },
     { kSecNetwork, kKindPopup, "net-mode", "Connect:",
       "Through the PC's connection;Directly to the PC's network", "nat;bridged", 1, true, NULL },
     { kSecNetwork, kKindCheck, "net-appletalk", "AppleTalk with Macs on the network",
@@ -262,6 +269,17 @@ static void DrawList(void)
     RGBForeColor(&black);
 }
 
+/* a setting shows in its section; advanced ones only with "Show advanced
+ * options" on (docs/design/graphics.md) */
+static Boolean Visible(const struct Setting *s, short sec)
+{
+    if (s->section != sec) return false;
+    if (!s->advanced) return true;
+    for (int i = 0; i < kSettingCount; i++)
+        if (!strcmp(gSettings[i].key, "display-advanced")) return gSettings[i].value != 0;
+    return false;
+}
+
 static void Draw(void)
 {
     SetPort(gWin);
@@ -273,7 +291,7 @@ static void Draw(void)
     short row = 0;
     for (int i = 0; i < kSettingCount; i++) {
         const struct Setting *s = &gSettings[i];
-        if (s->section != gSection) continue;
+        if (!Visible(s, gSection)) continue;
         if (s->kind == kKindPopup) {
             MoveTo(kPaneL + 14, kPaneT + 28 + row * 26 + 15);
             DrawText((Ptr)s->label, 0, (short)strlen(s->label));
@@ -295,7 +313,7 @@ static void ShowSection(short sec)
     short row = 0;
     for (int i = 0; i < kSettingCount; i++) {
         struct Setting *s = &gSettings[i];
-        if (s->section != sec) { HideControl(s->ctl); continue; }
+        if (!Visible(s, sec)) { HideControl(s->ctl); continue; }
         MoveControl(s->ctl, kPaneL + 14 + (s->kind == kKindPopup ? kLabelW : 0), kPaneT + 28 + row * 26);
         ShowControl(s->ctl);
         row++;
@@ -433,6 +451,7 @@ static void Click(Point where)
             s->value = GetControlValue(c);
         }
         Changed(s);
+        if (!strcmp(s->key, "display-advanced")) ShowSection(gSection);
     }
 }
 

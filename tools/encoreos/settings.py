@@ -45,6 +45,10 @@ Machine settings and how they are applied:
   0013). ``display-integer-scale`` ``1`` scales by whole multiples only,
   with borders. Passed to macrt as ENCOREOS_SCALE_FILTER and
   ENCOREOS_INTEGER_SCALE (``Machine.env``).
+- ``display-tex-filter`` (``0`` as the game asks, ``1`` bilinear, ``2``
+  trilinear) and ``display-anisotropy`` (``0``, 2, 4, 8, 16): texture
+  quality on the Radeon (macrt patch 0014; advanced options in the
+  control panel).
 - ``mac-translation`` and ``mac-mp-all-cores`` are recorded for macrt's
   translation options and Multiprocessing Services work (not applied yet).
 """
@@ -70,6 +74,8 @@ DEFAULTS = {
     "display-hw-cursor": "1",
     "display-filter": "sharp-smooth",
     "display-integer-scale": "0",
+    "display-tex-filter": "0",
+    "display-anisotropy": "0",
 }
 
 FILTERS = ("sharp", "smooth", "sharp-smooth")
@@ -84,13 +90,18 @@ RADEON_MAX_WIDTH = 2048
 
 
 def radeon_device(vram_mb: int = 64, size: tuple[int, int] | None = None,
-                  refresh: int = 60, hw_cursor: bool = True) -> str:
+                  refresh: int = 60, hw_cursor: bool = True,
+                  tex_filter: int = 0, anisotropy: int = 0) -> str:
     """The emulated Radeon's -device line (no option ROM: the EncoreOS
     firmware sets the card up). ``size`` becomes the EDID's preferred
     mode."""
     dev = (f"ati-vga,id=gpu,model=r100,vgamem_mb={vram_mb},romfile=,"
            f"guest_hwcursor={'on' if hw_cursor else 'off'},refresh_rate={refresh * 1000},"
            f"x-vblank-hz={refresh}")
+    if tex_filter:
+        dev += f",x-tex-filter={tex_filter}"
+    if anisotropy:
+        dev += f",x-anisotropy={anisotropy}"
     if size:
         dev += f",xres={size[0]},yres={size[1]}"
     return dev
@@ -159,6 +170,8 @@ class Machine:
     hw_cursor: bool = True
     filter: str = "sharp-smooth"
     integer_scale: bool = False
+    tex_filter: int = 0
+    anisotropy: int = 0
     notes: list[str] = field(default_factory=list)
 
     def env(self) -> dict[str, str]:
@@ -172,7 +185,8 @@ class Machine:
             args += ["-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0"]
         if self.gpu:
             args += ["-vga", "none", "-device",
-                     radeon_device(self.vram_mb, self.size, self.refresh, self.hw_cursor)]
+                     radeon_device(self.vram_mb, self.size, self.refresh, self.hw_cursor,
+                                   self.tex_filter, self.anisotropy)]
             if self.size:
                 args += ["-prom-env", f"encoreos-display={self.size[0]}x{self.size[1]}"]
         else:
@@ -249,7 +263,15 @@ def machine_from(prefs: dict[str, str], host_mb: int | None = None) -> Machine:
         notes.append(f"display-filter={filt!r} not understood; using sharp-smooth")
         filt = "sharp-smooth"
     integer = p["display-integer-scale"] == "1"
-    return Machine(mem, cpu, net, gpu, vram, size, refresh, cursor, filt, integer, notes)
+    texf = {"0": 0, "1": 1, "2": 2}.get(p["display-tex-filter"])
+    if texf is None:
+        notes.append(f"display-tex-filter={p['display-tex-filter']!r} not understood; using the game's")
+        texf = 0
+    aniso = {"0": 0, "2": 2, "4": 4, "8": 8, "16": 16}.get(p["display-anisotropy"])
+    if aniso is None:
+        notes.append(f"display-anisotropy={p['display-anisotropy']!r} not understood; using off")
+        aniso = 0
+    return Machine(mem, cpu, net, gpu, vram, size, refresh, cursor, filt, integer, texf, aniso, notes)
 
 
 def launch_args(disk: Path, qemu: str, macos_rom: str, ndrvloader: str,

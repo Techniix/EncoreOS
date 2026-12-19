@@ -11,3 +11,4 @@
 0011-hw-display-ati-Radeon-R100-with-3D-on-host-GL-from-C.patch
 0012-hw-ppc-paravirt-1.75-GiB-PCI-memory-window.patch
 0013-ui-sdl2-EncoreOS-scaling-filters-sharp-smooth-sharp-.patch
+0014-hw-display-ati-texture-filtering-and-anisotropy-opti.patch
