@@ -1,0 +1,12 @@
+config BR2_PACKAGE_ENCOREOS_PYTOOLS
+	bool "encoreos-pytools"
+	depends on BR2_PACKAGE_PYTHON3
+	select BR2_PACKAGE_PYTHON_PILLOW
+	select BR2_PACKAGE_TESSERACT_OCR
+	select BR2_PACKAGE_TESSERACT_OCR_LANG_ENG
+	help
+	  The parts of EncoreOS's Python tools the session uses at the
+	  first start (tools/encoreos/oracle/install.py and what it
+	  imports): Apple's installer is driven for the person, reading
+	  the screen with Tesseract, while they agree to Apple's licence
+	  themselves. Installed in /usr/lib/encoreos/python.

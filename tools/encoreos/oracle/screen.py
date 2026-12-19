@@ -87,6 +87,9 @@ class Screen:
             raise RuntimeError("tesseract (OCR) is needed to drive the installer")
         self.qmp = qmp
         self.tmp = Path(tempfile.mkdtemp(prefix="encoreos-screen-"))
+        # the guest's screen size, from the last screenshot (the EncoreOS
+        # session runs Mac OS at the monitor's size, not only 1024x768)
+        self.w, self.h = SCREEN_W, SCREEN_H
 
     def close(self) -> None:
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -103,6 +106,7 @@ class Screen:
             time.sleep(0.1)
         time.sleep(0.3)
         im = Image.open(ppm).convert("L")
+        self.w, self.h = im.width, im.height
         im = im.resize((im.width * OCR_SCALE, im.height * OCR_SCALE), Image.LANCZOS)
         big = self.tmp / "screen3.png"
         im.save(big)
@@ -135,8 +139,8 @@ class Screen:
             raise RuntimeError(f"input-send-event: {r['error']}")
 
     def move(self, x: float, y: float) -> None:
-        self._ev([{"type": "abs", "data": {"axis": "x", "value": int(x * 32767 / SCREEN_W)}},
-                  {"type": "abs", "data": {"axis": "y", "value": int(y * 32767 / SCREEN_H)}}])
+        self._ev([{"type": "abs", "data": {"axis": "x", "value": int(x * 32767 / self.w)}},
+                  {"type": "abs", "data": {"axis": "y", "value": int(y * 32767 / self.h)}}])
 
     def click(self, x: float, y: float, count: int = 1) -> None:
         self.move(x, y)

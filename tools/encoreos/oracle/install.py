@@ -15,6 +15,9 @@ button labels. Every step waits for its screen, with a time limit.
 The licence: the installer asks the user to agree to Apple's licence for
 the software on their disc. ``agree_license`` must be passed explicitly
 (``--agree-license``); without it the run stops at the licence screen.
+With ``agree_license="user"`` (the EncoreOS first start, where the person
+is watching) Apple's own Agree/Disagree dialog stays on screen and the
+run waits, without a time limit, until they click Agree themselves.
 
 Tested with the Mac OS 9.2.2 eMac Install CD (English). Other discs and
 languages may need different phrases; the steps are listed in ``STEPS``
@@ -94,7 +97,7 @@ def _log(msg: str) -> None:
     print(f"install: {msg}", flush=True)
 
 
-def run_installer(scr: Screen, agree_license: bool) -> None:
+def run_installer(scr: Screen, agree_license: bool | str) -> None:
     _, pos = scr.wait_for("Mac OS Install", timeout=300)
     _log("desktop up, opening Mac OS Install")
     scr.click(pos[0] + 20, pos[1], count=2)
@@ -114,10 +117,15 @@ def run_installer(scr: Screen, agree_license: bool) -> None:
     scr.key("ret")                                     # Continue -> Agree dialog
     _, pos = scr.wait_for("Click Agree to continue", timeout=60)
     _log(f"anchor 'Click Agree to continue' at {pos}")
-    _log("agreeing to the licence (--agree-license)")
-    scr.click(pos[0] + AGREE_FROM_PROMPT[0], pos[1] + AGREE_FROM_PROMPT[1])
-
-    _, pos = scr.wait_for("Click Start to install", timeout=60)
+    if agree_license == "user":
+        # the person reads Apple's licence and clicks Agree (or Disagree,
+        # and Continue again later) themselves
+        _log("waiting for the user to agree to Apple's licence")
+        _, pos = scr.wait_for("Click Start to install", timeout=10 ** 9, every=2)
+    else:
+        _log("agreeing to the licence (--agree-license)")
+        scr.click(pos[0] + AGREE_FROM_PROMPT[0], pos[1] + AGREE_FROM_PROMPT[1])
+        _, pos = scr.wait_for("Click Start to install", timeout=60)
     _log(f"anchor 'Click Start to install' at {pos}")
     scr.click(pos[0] + OPTIONS_FROM_START_TEXT[0], pos[1] + OPTIONS_FROM_START_TEXT[1])
     _, pos = scr.wait_for("Update Apple Hard Disk Drivers", timeout=30)
@@ -191,3 +199,43 @@ def install(disc: Path, out: Path, loader: Path, size_mb: int = 2048,
         if qmp is not None:
             qmp.close()
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def first_start(qmp_path: Path) -> int:
+    """The EncoreOS session's first start (os/buildroot session): macrt is
+    showing the user's disc with a blank Macintosh HD; drive Apple's
+    installer, let the person agree to Apple's licence themselves, and
+    shut down when it is done (the session then adopts the disk).
+
+        python3 -m encoreos.oracle.install QMP_SOCKET
+    """
+    qmp = scr = None
+    try:
+        for _ in range(600):                 # macrt may still be starting
+            if qmp_path.exists():
+                try:
+                    qmp = QMP(qmp_path)
+                    break
+                except OSError:
+                    pass
+            time.sleep(0.5)
+        if qmp is None:
+            _log(f"no QMP socket at {qmp_path}")
+            return 1
+        scr = Screen(qmp)
+        run_installer(scr, "user")
+        return 0
+    except (RuntimeError, TimeoutError) as e:
+        # the person can still finish by hand: the installer is on screen
+        _log(f"stopped driving the installer: {e}")
+        return 1
+    finally:
+        if scr is not None:
+            scr.close()
+        if qmp is not None:
+            qmp.close()
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(first_start(Path(sys.argv[1])))

@@ -18,6 +18,8 @@ on:
       - "guest/webproxy/**"
       - "os/controlpanel/**"
       - "os/session-tools/**"
+      - "tools/encoreos/oracle/**"
+      - "tools/encoreos/disk/**"
       - ".github/workflows/buildroot.yml"
   workflow_dispatch:
 
@@ -174,6 +176,10 @@ jobs:
           # WebOne must be the published bundle, byte for byte (stripping breaks it)
           cmp out/webone/webone "$t/usr/lib/encoreos/webone/webone"
           test -L "$t/etc/systemd/system/serial-getty@.service"
+          # first start: the installer driver and what it needs
+          test -x "$t/usr/bin/python3" && test -x "$t/usr/bin/tesseract"
+          test -f "$t/usr/lib/encoreos/python/encoreos/oracle/install.py"
+          ls "$t"/usr/share/tessdata/eng.traineddata >/dev/null
           if [ -f out/guest/ndrvloader ]; then test -f "$t/usr/share/encoreos/ndrvloader"; fi
           # the runner's readelf reads x86-64 ELF (the Bootlin toolchain's
           # prefix is not x86_64-buildroot-linux-gnu)

@@ -198,6 +198,7 @@ run_macrt() {
         -prom-env "encoreos-proxy=$proxy" \
         -rtc base=localtime -name encoreos,debug-threads=on -no-reboot \
         -qmp "unix:$qmp,server,wait=off" \
+        ${autoqmp:+-qmp unix:$autoqmp,server,wait=off} \
         ${keys:+-fw_cfg name=opt/encoreos/startup-keys,string=$keys} \
         -display "$display" -full-screen ${ENCOREOS_EXTRA:-} >&2 &
     qpid=$!
@@ -238,12 +239,29 @@ install_from_disc() {
         echo guest-reset-pc
         return
     fi
+    # Apple's installer, driven for the person (tools/encoreos/oracle/
+    # install.py: reads the screen with Tesseract, clicks through over a
+    # second QMP socket). Apple's licence stays on screen until they click
+    # Agree themselves; if anything differs from what the driver expects,
+    # it stops and the installer is simply left on screen to finish by hand.
+    autoqmp=""
+    if command -v python3 >/dev/null && command -v tesseract >/dev/null; then
+        autoqmp=/run/encoreos/install-qmp.sock
+        rm -f "$autoqmp"
+        PYTHONPATH=/usr/lib/encoreos/python python3 -m encoreos.oracle.install "$autoqmp" >&2 &
+        driver=$!
+    fi
     reason=$(hold=c run_macrt \
         -drive "file=$dev,format=raw,offset=$offset,media=cdrom,readonly=on" \
         -drive "file=$newdisk,format=raw,if=none,id=hd0" -device virtio-blk-pci,drive=hd0)
+    [ -n "${driver:-}" ] && kill "$driver" 2>/dev/null
+    autoqmp=""
     if macdisc --installed "$newdisk" >/dev/null; then
         mv "$newdisk" "$disk"
         log "Mac OS installed"
+        # straight on into the new Mac OS (Setup Assistant), as a Mac
+        # restarts after installing; not a power-off
+        [ "$reason" = guest-shutdown ] && reason=guest-reset
     fi
     echo "$reason"
 }
