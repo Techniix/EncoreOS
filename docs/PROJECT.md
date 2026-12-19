@@ -607,6 +607,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Release benchmark: CPU (all cores), memory, Vulkan in a window and full screen, disk — within 5% of plain Linux with the Mac running
 - [ ] **Gate:** Firefox from Flathub runs in a Platinum window with copy and paste to SimpleText
 
+
+### Final: independent review and polish
+- [ ] When the roadmap is complete: the three-reviewer audit, consolidation, low-risk polish and Claude's verification pass in `docs/final-review.md` (owner request 2026-12-18); prerequisites (image, evidence, screenshots) prepared the day before
+
 ### M10 System apps and new control panels
 - [x] Encore Bridge schema (`bridge/schema.toml`) and `encored` skeleton (`host/encored`, Rust): length-prefixed CBOR over vsock or a Unix socket; `bridge.version`, `prefs.get/set` (known keys only, now vs at-restart), `icons.for_app` (classic icons with the switches); a test keeps dispatch and schema in step; CI `host.yml` (2026-12-18)
 - [x] Bridge guest side: EncoreBridgeLib core (`guest/bridge`, TinyCBOR 7.1) and typed calls generated from the schema (`encoreos bridge-gen`); tested on Linux against a live encored (all methods, host errors), built for PowerPC with Retro68; CI checks the generated files and runs the test (2026-12-18)
