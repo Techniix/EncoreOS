@@ -1,74 +1,193 @@
 # Firmament: a god game for EncoreOS
 
-*Owner request, 2026-12-20: a god simulator in the spirit of WorldBox,
+*Owner requests, 2026-12-20: a god simulator in the spirit of WorldBox,
 as the showcase of native x86-64 applications; open source, Mac OS 9 in
-look and behaviour, multiplayer a must-have later, so built for it from
-the start.*
+look and behaviour; multiplayer a must-have, so built for it from the
+start; as many of the genre's features as possible, and ideas from its
+popular mods, while staying distinctly our own; evolving plagues,
+disasters and powers through a "God Power" system without taking away
+the god's control; benevolent acts that earn faith; peoples that lean
+towards certain gods; a cooperative mode and a mode with a winner.*
 
 Firmament is original: its code, rules, names and pixel art are
 EncoreOS's own (MIT). Nothing is taken from WorldBox (closed source) or
-from its mods, which are built on WorldBox's own code. Its art is drawn
-by code (`apps/firmament/art.c`), like EncoreOS's icons, so every asset
-is reproducible.
+from its mods, which are built on WorldBox's own code; where a feature
+answers the same wish, the design and the code are ours. All the art is
+drawn by code (`render.c`), so every asset is reproducible.
 
-## The game
+Version 0.2 is in `apps/firmament`: `sim.h`/`sim.c` (the rules),
+`world.c` (worlds, names, texts, saving), `render.c` (drawing),
+`present.c` (the map through a native surface), `net.c` (network
+games), `main.c` (the Mac OS 9 side).
 
-A world of a few hundred by a few hundred tiles: ocean, beaches,
-grassland, forest, hills, mountains and snow, made from a seed. The
-player is its god and has no units of their own, only powers:
+## The world
 
-| Group | Powers |
+Four sizes (256x160 to 1024x640 tiles) from a seed: deep and shallow
+sea, beaches, grassland, forest, swamp, hills, mountains, snow, ice,
+lava, rock, ash and farmland, in six biomes (temperate, desert, tundra,
+jungle, savanna, corrupted) set by latitude and wetness. Hills hold ore
+and gold. Land changes on its own: fire spreads (faster in dry lands),
+ash and rock regrow, rain puts out fires and greens the ground, acid
+rain withers it, ice melts outside the tundra, lava cools, corruption
+creeps.
+
+## Life
+
+| Kind | What it does |
 |---|---|
-| Land | Raise land, lower land, plant forest, water, lava |
-| Weather and wrath | Rain (puts out fire, greens the land), fire, lightning, meteor |
-| Life | Four peoples (Folk, Sylvans, Stoutkin, Grimlings), sheep, wolves |
-| Tools | Inspect (what is here), brush size |
+| Four peoples: Folk, Sylvans, Stoutkin, Grimlings | Wander, found villages, farm, build huts, houses, halls, towers and shrines, gather food, wood, stone and gold, lay roads to their capital, send settlers by land and by boat |
+| Persons | First and last names from their people's syllables; traits (strong, fast, wise, brave, greedy, peaceful, tough, lucky, giant) inherited from two parents with the odd new one; levels from kills; legends at level 7 |
+| Kingdoms | Banners (two colours, eight patterns), a capital, a ruler who is succeeded by the eldest of the capital; diplomacy (war where borders touch, more likely between peoples and under a greedy ruler, peace from war weariness, alliances of one people); rebellion when far towns lose loyalty; conquest of near-empty towns held by enemy soldiers |
+| Animals | Sheep and deer graze and breed; wolves and bears hunt them, and people when hungry |
+| Monsters | Skeletons, zombies (their victims rise), demons (set fires; bred by corruption), Rimewalkers (freeze sea and land) |
+| Great ones | Dragons (fly, breathe fire), Star Visitors (fly, beam), the Titan (one, led by its god: click to move, Option-click to stomp) |
+| Things | Boats with settlers; tornadoes that lift and throw what they meet and grow over open sea; meteors and the Sunfall, which fall where they were aimed and leave craters, fire and fallout; volcanoes that erupt now and then |
 
-People wander, settle, found villages, farm and build houses; a village
-that grows sends settlers to found another, villages of one people form
-a kingdom with a colour, and kingdoms of different peoples fight where
-they meet. Fire spreads through grass and forest and burns houses; lava
-burns and cools into rock; land regrows. The world runs on its own; the
-player shapes it.
+## Powers
+
+Forty-five, in six tabs of the palette, with four brush sizes:
+
+| Tab | Powers |
+|---|---|
+| Land | Raise and lower land, water, sand, forest, lava, volcano, earthquake, six biome seeds (corruption among them) |
+| Sky | Rain, acid rain, fire, lightning, tornado, meteor, the Sunfall |
+| Fate | Plague, blessing, curse, madness, healing light, harvest bounty |
+| Peoples | The four peoples, sheep, deer, wolves, bears |
+| Monsters | Skeletons, zombies, demons, Rimewalkers, a dragon, Star Visitors, the Titan |
+| Hands | Inspect, the divine magnet (pick creatures up, put them down elsewhere), erase |
+
+## Faith: Grace and Dread
+
+Every god (each player in a network game) earns two kinds of faith from
+the peoples who see its hand:
+
+- **Grace** from kindness: rain, forest, blessing, healing, a harvest
+  bounty near a town (once in a while per town, so it cannot be farmed),
+  and above all **answered prayers**. Towns in trouble pray: for rain and
+  harvest (famine, fire), healing (plague), deliverance (monsters in
+  town) or victory (a long war). A prayer shows as a column of light;
+  answering it with a fitting power in time (smiting the monsters with
+  lightning answers deliverance) gives much Grace and wins the town.
+- **Dread** from wrath seen by a town: fire, meteors, quakes, plagues,
+  curses, monsters loosed.
+- **Patrons.** Every town worships at most one god, with a faith of 0 to
+  100. Another god's kindness wears that faith down and converts the
+  town when it runs out; a god's wrath on its own faithful shakes them.
+  Devout towns raise a **shrine** that gives their god Grace; faith fades
+  without one.
+- **Leanings.** Each people takes to some families of powers more than
+  others (`fw_affinity`): Folk love Life and rain, Sylvans the Storm,
+  Stoutkin the Earth, Grimlings Fire and the Host, and Grimlings watch
+  wrath on others in awe. Faith gained, prayers answered and shrine Grace
+  are scaled by the leaning: from half to double. A god's **aspect** is
+  the family it uses most, so its shrines give more among the peoples
+  who love that family. This is what makes gods different without
+  limiting any of them: the same world rewards a rain god among the Folk
+  and a fire god among the Grimlings.
+
+## Evolution: powers that grow
+
+Using a family of powers builds **mastery**. With enough (40, 160, 480
+uses) a god spends Grace or Dread (40, 150, 400) to evolve the family,
+choosing one of two branches at each of three tiers. Wrathful branches
+cost Dread, kind ones Grace. The Evolution window shows them all.
+
+| Family | Tier 1 | Tier 2 | Tier 3 |
+|---|---|---|---|
+| Earth | Fault Lines / Gentle Hands | Living Peak / Deep Veins | Rift / Island Birth |
+| Storm | Chain Bolts / Monsoon | Twin Funnels / Calm Eye | Tempest / Healing Rain |
+| Fire | Wildfire / Purging Flame | Firestorm / Ember Seeds | Hellmouth / Forge Fire |
+| Sky | Meteor Shower / Iron Star | Falling Sky / Star Gift | Second Sun / Clean Sun |
+| Plague | Airborne / Waterborne | Virulent / Lingering | Risen Dead / Fever |
+| Life | Birthright / Miracle Cure | Prophets / Creeping Curse | Golden Age / Discord |
+| Host | Champions / Wild Hearts | Legions / Apex | Chosen People / Leviathan |
+
+What each does is in `world.c` (`fw_evolution_text`) and in the window.
+**Control is never taken away:** every base power is always there and
+costs nothing; evolution only adds. In a sandbox world with **Almighty**
+on, every evolution is free and a branch can be changed at any time.
+
+## Plagues and disasters that evolve by themselves
+
+- **Strains.** Every plague is a strain with a genome: how infectious,
+  how deadly, how long, and genes (airborne, waterborne, carried by
+  beasts, raises the dead, brings madness, resists cures). A god's Plague
+  evolutions set the genome a strain starts with. Strains mutate as they
+  spread; a child keeps its parent's kind of sickness and changes its
+  look (the Black Cough becomes the Pale Cough). Immunity holds against a
+  strain and its children unless the child shifted; immunity pressure
+  makes shifts; a strain that is cured often tends to learn to resist
+  cures. Crowded towns breed plagues of their own now and then. The wise
+  recover sooner. The Chronicle tells of outbreaks, mutations that
+  matter, strains that become endemic and strains that die out.
+- **Disasters.** Tornadoes feed on open sea and grow; a volcano made by a
+  god with Living Peak grows taller and hotter with each eruption.
+
+## Ways to play
+
+| Mode | |
+|---|---|
+| Sandbox | Every god for itself, no winner; Almighty may be on |
+| Co-op | The players are one pantheon: they share Grace, Dread, mastery and evolutions |
+| Ascension | Rival gods. The great powers rest between uses (a clock sweeps over a resting button; painted powers stay open for a moment once used). The first god whose faith holds 60% of the world's towns (at least six) for 2,000 ticks ascends and wins; the world goes on, the gods' powers stilled. Only the kings decide their wars |
+
+The balance rests on a few rules: faith from kindness is limited per
+town and time, answered prayers are worth most, wrath earns Dread but
+loses the god its own faithful, leanings reward playing to a people,
+and in Ascension the great powers rest.
 
 ## Mac OS 9 first
 
-Menus (File with New World, Open, Save, Save As, Quit; World with
-Pause, speeds, zoom and the kingdom map; Powers; Brush), a Platinum
-toolbar of powers in the window, Standard File for worlds, the About
-box, Command keys, the default Apple menu items. A world is a document
-(type `FwLd`, creator `EnFm`) that opens with a double-click.
+Menus: File (New World with size, seed, mode and Almighty; Open, Save,
+Save As; Host, Join and Leave Network Game; Quit), World (pause,
+speeds, zoom, map overlays for kingdoms, faith and plagues, the
+minimap), Gods (Evolution, Chronicle, Kingdoms; Declare War and Make
+Peace between two kingdoms chosen in the Kingdoms window), Brush. A
+Platinum palette with tabs and buttons that press in; the Chronicle and
+Kingdoms windows drawn in Geneva with QuickDraw; the Evolution window
+of cards; Standard File for worlds (type `FwLd`, creator `EnFm`), which
+open with a double-click. Keys: arrows scroll, = and - zoom, 1 to 4
+pick the brush, Tab the next tab, K, F and L the overlays, M the
+minimap, Space pauses, Command-drag moves the map.
 
 ## Built for multiplayer
 
-Multiplayer will be lockstep, as in RTS games, because a world is far
-too large to send each tick but cheap to simulate:
+Multiplayer is lockstep, as in RTS games: a world is far too large to
+send each tick but cheap to simulate.
 
-- **Deterministic simulation.** Integer arithmetic only (no floating
-  point in the rules), random numbers from a hash of (seed, tick, place
-  or creature), a fixed order of updates. Two machines with the same
-  world and the same commands have the same world after every tick, on
-  any number of cores.
-- **Commands.** Every change a player makes is a command (power, place,
-  brush, player, tick) applied at a tick boundary, never a direct edit.
-  Single player is the same path with one player.
-- **Ticks.** The world advances in fixed ticks (10 a second at normal
-  speed); drawing is separate and may be slower or faster.
-- **Snapshots and hashes.** A saved world is the whole state, so a
-  joining player gets the current snapshot; a hash of the state every
-  few ticks detects a desync.
-
-Built (2026-12-20, `net.c`): lockstep over TCP on the LAN, port 47250,
-the host being the clock and the relay (see `net.h`). Later, in order: (one machine hosts; the
-host's tick schedule is the clock; commands are sent for tick N+k),
-player colours on commands, chat, then over the internet. Gods may
-compete (powers limited by mana) or cooperate.
+- **Deterministic rules.** Integer arithmetic only, random numbers from
+  a hash of (seed, tick, place or creature), a fixed order of updates:
+  the same world and commands give the same world after every tick, on
+  any number of cores (`tests/simtest.c`).
+- **Commands.** Every change a player makes (a power, an evolution, war
+  and peace, the Titan, the magnet) is a command for a tick, never a
+  direct edit; single player is the same path.
+- **Snapshots and hashes.** A world travels as `fw_save`'s compact
+  snapshot (tiles in runs), which is also the file format; a hash every
+  64 ticks detects a desync (`tests/simtest.c` also checks that a loaded
+  snapshot keeps step).
+- **Network games** (`net.c`): TCP on the LAN, port 47250. The host is
+  the clock and the relay; each joining player is told its number,
+  which is its god. Up to eight gods.
 
 ## Speed: what x86-64 brings
 
-The tile rules run on every core in horizontal bands; creatures decide
-in parallel from the previous tick's world and their decisions are
-applied in creature order, which keeps the result identical whatever
-the number of cores. Drawing is in the program's own memory, then
-`EncoreDrawPixels` (a GPU surface is a later step). The status line
-shows creatures, villages, ticks a second and cores used.
+The land runs on every core in bands; creatures decide in parallel from
+the previous tick's world and act in creature order, so the result is
+identical whatever the number of cores. The map is drawn on every core
+too, at the screen's real resolution, into shared-memory buffers of a
+**native surface**: EncoreOS's window server composes it into the Mac
+window, so the world moves at full frame rate while Mac OS draws the
+frame, palette and menus (without a surface it falls back to
+`EncoreDrawPixels`). Particles (embers, smoke, rain, bolts, shock rings,
+faith rising from towns, prayer light), screen shake and flashes live
+only in the renderer, fed by the effects each tick reports, so they
+never touch the rules. `tests/rendertest.c` draws a world to image files
+to look at the art without EncoreOS.
+
+## Next
+
+Sounds; a floating palette window; player names and colours on
+commands, chat, LAN game discovery, the host pausing everyone, joining
+again after leaving; the magnet and Titan shown more clearly; more
+balance passes from playing; per-person detail in Inspect windows.

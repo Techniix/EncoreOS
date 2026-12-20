@@ -1,15 +1,24 @@
 /*
- * Firmament: the world and its rules (sim.h, docs/design/firmament.md).
+ * Firmament: the rules (sim.h, docs/design/firmament.md).
  *
  * A tick:
- *   1. the commands for this tick, in the order they were given;
- *   2. the land (fire, growth, lava, rain), every tile computed from the
- *      previous tick's land, in bands on every core;
- *   3. the creatures decide, in parallel, from the previous tick's world;
- *   4. their decisions are carried out in creature order (one core);
- *   5. every tenth tick the villages: food, births, houses, farms,
- *      settlers, territory (one core).
- * Integer arithmetic only, so the result is the same on every machine.
+ *   1. the commands for this tick, in the order they were given (each god's
+ *      powers, shaped by the evolutions that god has chosen);
+ *   2. the land: fire, growth, acid, corruption, lava, ice, every tile
+ *      computed from the previous tick's land, in bands on every core;
+ *   3. volcanoes erupt when their time comes;
+ *   4. the creatures decide, in parallel, from the previous tick's world;
+ *   5. their decisions are carried out in creature order (one core), with
+ *      the things that move (boats, tornadoes, falling stars) and the
+ *      plagues that spread and mutate;
+ *   6. every 10 ticks the villages (food, wood, stone, gold, building,
+ *      births with inherited traits, settlers, boats, roads, territory,
+ *      prayers, shrines, conquest);
+ *   7. every 50 ticks the kingdoms (kings, capitals, diplomacy, rebellion)
+ *      and faith (shrines and prophets give Grace);
+ *   8. every 100 ticks the plague strains are counted.
+ * Integer arithmetic only and every random number from fw_rand, so the
+ * result is the same on every machine and network games stay in step.
  *
  * Copyright (c) 2026 Techniix
  * SPDX-License-Identifier: MIT
@@ -21,160 +30,362 @@
 #include <stdlib.h>
 #include <string.h>
 
-const char *const fw_power_names[P_COUNT] = {
-    "Inspect", "Raise Land", "Lower Land", "Forest", "Water", "Lava", "Rain", "Fire",
-    "Lightning", "Meteor", "Folk", "Sylvans", "Stoutkin", "Grimlings", "Sheep", "Wolves",
-};
-const char *const fw_kind_names[K_COUNT] = {
-    "nothing", "Folk", "Sylvan", "Stoutkin", "Grimling", "sheep", "wolf",
-};
+/* world.c */
+int fw_terrain_for(int h);
+void fw_place_name(uint32_t r, int race, char *out, int cap);
+void fw_strain_name(uint32_t r, const char *parent, char *out, int cap);
 
-enum { TASK_WANDER, TASK_FOUND, TASK_ATTACK };
-enum { ACT_NONE, ACT_MOVE, ACT_ATTACK, ACT_FOUND };
+enum { TASK_WANDER, TASK_FOUND, TASK_HOME };
+enum { ACT_NONE, ACT_MOVE, ACT_ATTACK, ACT_FOUND, ACT_BREATH, ACT_BEAM };
 
-static const char *const kSyllables[] = {
-    "al", "bar", "cor", "dun", "el", "fen", "gar", "hol", "is", "jor", "kel", "lin",
-    "mor", "nor", "or", "pel", "quin", "ros", "sel", "tor", "ul", "vel", "wyn", "yr",
+/* what each kind is like: health, blow, pace (moves in 16 ticks), sight */
+static const struct { uint16_t hp; uint8_t dmg, pace, sight; } kKind[K_COUNT] = {
+    [K_FOLK] = { 100, 11, 10, 6 },   [K_SYLVAN] = { 90, 10, 11, 7 },
+    [K_STOUT] = { 130, 14, 8, 5 },   [K_GRIM] = { 120, 15, 10, 6 },
+    [K_SHEEP] = { 40, 0, 5, 3 },     [K_DEER] = { 50, 0, 8, 4 },
+    [K_WOLF] = { 70, 12, 10, 7 },    [K_BEAR] = { 140, 20, 7, 5 },
+    [K_SKELETON] = { 80, 12, 8, 8 }, [K_ZOMBIE] = { 90, 10, 6, 8 },
+    [K_DEMON] = { 160, 18, 9, 9 },   [K_RIME] = { 180, 16, 6, 7 },
+    [K_DRAGON] = { 900, 45, 13, 14 },[K_VISITOR] = { 400, 30, 12, 12 },
+    [K_TITAN] = { 2000, 70, 12, 8 }, [K_BOAT] = { 120, 0, 12, 0 },
+    [K_TORNADO] = { 1, 0, 16, 0 },   [K_METEOR] = { 1, 0, 0, 0 }, [K_SUNFALL] = { 1, 0, 0, 0 },
 };
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static int iabs(int v) { return v < 0 ? -v : v; }
 static int sgn(int v) { return (v > 0) - (v < 0); }
-
-static void make_name(uint32_t r, char *out, int cap, int len)
-{
-    char buf[32] = "";
-    for (int i = 0; i < len; i++) {
-        strncat(buf, kSyllables[r % 24], sizeof buf - strlen(buf) - 1);
-        r = (uint32_t)fw_mix(r + 77);
-    }
-    buf[0] = (char)(buf[0] - 32);
-    snprintf(out, (size_t)cap, "%s", buf);
-}
-
-/* ------------------------------------------------------------------ land */
-
-static uint8_t terrain_for(int h)
-{
-    if (h < 72) return T_DEEP;
-    if (h < 90) return T_SHALLOW;
-    if (h < 97) return T_SAND;
-    if (h < 165) return T_GRASS;
-    if (h < 188) return T_HILLS;
-    if (h < 214) return T_MOUNTAIN;
-    return T_SNOW;
-}
-
 static int is_water(int t) { return t == T_DEEP || t == T_SHALLOW; }
-static int flammable(const FwTile *t)
+static int is_green(int t) { return t == T_GRASS || t == T_FOREST || t == T_FARM || t == T_SWAMP; }
+
+static void fx(FwWorld *w, int type, int x, int y, int size, int x2, int y2)
 {
-    return t->house || t->terrain == T_GRASS || t->terrain == T_FOREST || t->terrain == T_FARM;
+    if (w->nfx < FW_MAX_FX)
+        w->fx[w->nfx++] = (FwFx){ (uint8_t)type, (uint8_t)clampi(size, 0, 255), (int16_t)x, (int16_t)y,
+                                  (int16_t)x2, (int16_t)y2 };
 }
 
-/* set a tile's height, and its terrain unless it is lava, or land that
-   keeps its kind (forest, farm, rock, ash) while it stays lowland */
+static void chronicle(FwWorld *w, int type, int a8, int a, int b, int x, int y, uint32_t id)
+{
+    FwEvent *e = &w->chron[w->nchron % FW_CHRONICLE];
+    e->tick = w->tick;
+    e->type = (uint8_t)type;
+    e->a8 = (uint8_t)a8;
+    e->a = (uint16_t)a;
+    e->b = (uint16_t)b;
+    e->x = (int16_t)x;
+    e->y = (int16_t)y;
+    e->pad = 0;
+    e->id = id;
+    w->nchron++;
+}
+
+/* ------------------------------------------------- faith and evolution */
+
+const int fw_mastery_needed[4] = { 0, 40, 160, 480 };
+const int fw_evolution_cost[4] = { 0, 40, 150, 400 };
+
+int fw_family_of(int p)
+{
+    switch (p) {
+    case P_RAISE: case P_LOWER: case P_WATER: case P_SAND: case P_FOREST: case P_VOLCANO: case P_EARTHQUAKE:
+    case P_SEED_TEMPERATE: case P_SEED_DESERT: case P_SEED_TUNDRA: case P_SEED_JUNGLE: case P_SEED_SAVANNA:
+    case P_SEED_CORRUPT:
+        return FAM_EARTH;
+    case P_RAIN: case P_ACID_RAIN: case P_LIGHTNING: case P_TORNADO:
+        return FAM_STORM;
+    case P_FIRE: case P_LAVA:
+        return FAM_FIRE;
+    case P_METEOR: case P_SUNFALL:
+        return FAM_SKY;
+    case P_PLAGUE:
+        return FAM_PLAGUE;
+    case P_BLESS: case P_CURSE: case P_MADNESS: case P_HEAL: case P_BOUNTY:
+        return FAM_LIFE;
+    default:
+        return p >= P_FOLK && p <= P_TITAN ? FAM_HOST : FAM_NONE;
+    }
+}
+
+/* Folk love life and rain; Sylvans the storm and the wild; Stoutkin the
+   earth and the forge; Grimlings fire and the host, and they admire wrath */
+const int8_t fw_affinity[5][FAM_COUNT] = {
+    /*            EARTH STORM FIRE SKY PLAGUE LIFE HOST */
+    /* none   */ { 0, 0, 0, 0, 0, 0, 0 },
+    /* Folk   */ { 1, 1, -1, 0, -1, 2, 1 },
+    /* Sylvan */ { 1, 2, -1, -1, -1, 1, 1 },
+    /* Stout  */ { 2, -1, 1, 1, -1, 0, 0 },
+    /* Grim   */ { 0, 0, 2, 1, 1, -1, 2 },
+};
+
+/* in halves: -1 -> 1/2, 0 -> 1, 1 -> 3/2, 2 -> 2 */
+static int leaning(int race, int fam)
+{
+    if (race < 1 || race > 4 || fam < 0 || fam >= FAM_COUNT)
+        return 2;
+    return fw_affinity[race][fam] + 2 < 1 ? 1 : fw_affinity[race][fam] + 2;
+}
+
+/* a god's aspect: the family it has used most */
+static int aspect(const FwWorld *w, int god)
+{
+    int best = FAM_LIFE;
+    for (int f = 0; f < FAM_COUNT; f++)
+        if (w->god[god].mastery[f] > w->god[god].mastery[best])
+            best = f;
+    return best;
+}
+
+const uint16_t fw_cooldown[P_COUNT] = {
+    [P_VOLCANO] = 600, [P_EARTHQUAKE] = 300, [P_LAVA] = 60, [P_SEED_CORRUPT] = 300,
+    [P_ACID_RAIN] = 150, [P_LIGHTNING] = 20, [P_TORNADO] = 300, [P_METEOR] = 200, [P_SUNFALL] = 3000,
+    [P_PLAGUE] = 600, [P_CURSE] = 150, [P_MADNESS] = 300, [P_FIRE] = 40, [P_ERASE] = 200,
+    [P_HEAL] = 60, [P_BOUNTY] = 300, [P_BLESS] = 60,
+    [P_SKELETON] = 150, [P_ZOMBIE] = 300, [P_DEMON] = 300, [P_RIME] = 300, [P_WOLF] = 100, [P_BEAR] = 100,
+    [P_DRAGON] = 2000, [P_VISITOR] = 2000, [P_TITAN] = 4000, [P_MAGNET] = 100,
+    [P_FOLK] = 200, [P_SYLVAN] = 200, [P_STOUT] = 200, [P_GRIM] = 200,
+};
+
+int fw_god_of_player(const FwWorld *w, int player)
+{
+    return w->mode == FW_COOP ? 0 : player % FW_MAX_GODS;
+}
+
+int fw_power_ready(const FwWorld *w, int god, int power)
+{
+    const FwGod *g;
+    if (w->mode != FW_ASCENSION || power < 0 || power >= P_COUNT || god < 0 || god >= FW_MAX_GODS)
+        return 0;
+    g = &w->god[god];
+    if (w->tick < g->window[power] || w->tick >= g->ready[power])
+        return 0;
+    return (int)(g->ready[power] - w->tick);
+}
+
+/* powers used once, not painted: no open window after use */
+static int one_shot(int p)
+{
+    return p == P_VOLCANO || p == P_EARTHQUAKE || p == P_TORNADO || p == P_METEOR || p == P_SUNFALL ||
+           p == P_LIGHTNING || p == P_DRAGON || p == P_VISITOR || p == P_TITAN;
+}
+
+static void use_power(FwWorld *w, int god, int power)
+{
+    FwGod *g = &w->god[god];
+    int open = one_shot(power) ? 0 : FW_BRUSH_WINDOW;
+    if (w->mode != FW_ASCENSION || !fw_cooldown[power] || w->tick < g->window[power])
+        return;
+    g->window[power] = w->tick + (uint32_t)open;
+    g->ready[power] = w->tick + (uint32_t)open + fw_cooldown[power];
+}
+
+int fw_evolved(const FwWorld *w, int god, int fam, int tier, int branch)
+{
+    const FwGod *g;
+    if (god < 0 || god >= FW_MAX_GODS || fam < 0 || fam >= FAM_COUNT || tier < 1 || tier > 3)
+        return 0;
+    g = &w->god[god];
+    return g->tier[fam] >= tier && ((g->branch[fam] >> (tier - 1)) & 1) == branch;
+}
+#define EVO(god, fam, tier, branch) fw_evolved(w, (god), (fam), (tier), (branch))
+
+int fw_can_evolve(const FwWorld *w, int god, int fam, int tier, int branch)
+{
+    const FwGod *g;
+    int cost;
+    if (god < 0 || god >= FW_MAX_GODS || fam < 0 || fam >= FAM_COUNT || tier < 1 || tier > 3 || branch < 0 ||
+        branch > 1)
+        return EVO_ORDER;
+    g = &w->god[god];
+    if (w->almighty && w->mode == FW_SANDBOX)
+        return tier <= g->tier[fam] + 1 ? EVO_OK : EVO_ORDER;
+    if (tier <= g->tier[fam])
+        return EVO_TAKEN;
+    if (tier != g->tier[fam] + 1)
+        return EVO_ORDER;
+    if (g->mastery[fam] < (uint32_t)fw_mastery_needed[tier])
+        return EVO_MASTERY;
+    cost = fw_evolution_cost[tier];
+    if ((fw_evolution_cost_kind[fam][tier - 1][branch] == 'g' ? g->grace : g->dread) < cost)
+        return EVO_FAITH;
+    return EVO_OK;
+}
+
+static void evolve(FwWorld *w, int god, int fam, int tier, int branch, int x, int y)
+{
+    FwGod *g = &w->god[god];
+    if (fw_can_evolve(w, god, fam, tier, branch) != EVO_OK)
+        return;
+    if (!(w->almighty && w->mode == FW_SANDBOX)) {
+        if (fw_evolution_cost_kind[fam][tier - 1][branch] == 'g')
+            g->grace -= fw_evolution_cost[tier];
+        else
+            g->dread -= fw_evolution_cost[tier];
+    }
+    if (tier > g->tier[fam])
+        g->tier[fam] = (uint8_t)tier;
+    if (branch)
+        g->branch[fam] |= (uint8_t)(1u << (tier - 1));
+    else
+        g->branch[fam] &= (uint8_t)~(1u << (tier - 1));
+    chronicle(w, EV_EVOLVE, god, fam, (tier - 1) * 2 + branch, x, y, 0);
+    fx(w, FX_EVOLVE, x, y, 6, fam, god);
+}
+
+/* 0 neutral (shaping the land, making peoples), 1 kind, 2 wrath */
+static int power_mood(int p)
+{
+    switch (p) {
+    case P_RAIN: case P_FOREST: case P_BLESS: case P_HEAL: case P_BOUNTY:
+        return 1;
+    case P_FIRE: case P_LAVA: case P_VOLCANO: case P_EARTHQUAKE: case P_ACID_RAIN: case P_LIGHTNING:
+    case P_TORNADO: case P_METEOR: case P_SUNFALL: case P_PLAGUE: case P_CURSE: case P_MADNESS:
+    case P_SEED_CORRUPT: case P_ERASE: case P_WOLF: case P_BEAR: case P_SKELETON: case P_ZOMBIE:
+    case P_DEMON: case P_RIME: case P_DRAGON: case P_VISITOR: case P_TITAN:
+        return 2;
+    }
+    return 0;
+}
+
+static int answers(int prayer, int p)
+{
+    switch (prayer) {
+    case PR_RAIN: return p == P_RAIN || p == P_WATER || p == P_FOREST || p == P_BLESS || p == P_BOUNTY;
+    case PR_HEAL: return p == P_HEAL || p == P_BLESS;
+    case PR_SMITE: return p == P_LIGHTNING || p == P_FIRE || p == P_METEOR || p == P_ERASE || p == P_MAGNET;
+    case PR_VICTORY: return p == P_BLESS || p == P_HEAL || p == P_BOUNTY;
+    }
+    return 0;
+}
+
+/* faith in a village moves towards god (amount > 0); a village loyal to
+   another god is contested first, and converts when its faith runs out */
+static void sway(FwWorld *w, int v, int god, int amount)
+{
+    FwVillage *V = &w->vil[v];
+    if (!V->patron || V->patron == god + 1) {
+        V->patron = (uint8_t)(god + 1);
+        V->faith = (uint8_t)clampi(V->faith + amount, 0, 100);
+    } else if (V->faith > amount) {
+        V->faith = (uint8_t)(V->faith - amount);
+    } else {
+        V->patron = (uint8_t)(god + 1);
+        V->faith = (uint8_t)clampi(amount - V->faith, 5, 100);
+        chronicle(w, EV_CONVERT, god, v + 1, 0, V->cx, V->cy, 0);
+    }
+}
+
+/* villages near (x, y) see a god's hand. What they make of it depends on
+   their people's leanings (fw_affinity): Folk warm to rain and healing,
+   Grimlings are won over by fire */
+static void witness(FwWorld *w, int god, int power, int x, int y, int r)
+{
+    FwGod *g = &w->god[god];
+    int mood = power_mood(power), fam = fw_family_of(power);
+    for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+        FwVillage *V = &w->vil[v];
+        int reach, lean;
+        if (!V->alive)
+            continue;
+        reach = 6 + V->houses / 3 + r;
+        if (iabs(V->cx - x) > reach || iabs(V->cy - y) > reach)
+            continue;
+        lean = fam == FAM_NONE ? 2 : leaning(V->race, fam);
+        if (V->prayer && answers(V->prayer, power)) {
+            /* a prayer answered: the strongest faith there is */
+            g->grace += (25 + V->pop) * lean / 2;
+            g->answered++;
+            sway(w, v, god, 40 * lean / 2);
+            V->prayer = PR_NONE;
+            V->prayer_left = 0;
+            V->graced_at = w->tick;
+            chronicle(w, EV_ANSWER, god, v + 1, 0, V->cx, V->cy, 0);
+            fx(w, FX_FAITH, V->cx, V->cy, 4, god, 0);
+            continue;
+        }
+        if (mood == 2) {
+            int struck = iabs(V->cx - x) <= r + 3 && iabs(V->cy - y) <= r + 3;
+            if (w->tick - V->feared_at >= 20) {
+                g->dread += 1 + V->pop / 8;
+                V->feared_at = w->tick;
+                fx(w, FX_DREAD, V->cx, V->cy, 2, god, 0);
+                /* a people that loves this kind of power watches in awe, if it was spared */
+                if (lean >= 4 && !struck) {
+                    g->grace += 1;
+                    sway(w, v, god, 3);
+                }
+            }
+            /* their own god's wrath shakes them; another's sends them to their own */
+            if (V->patron == god + 1)
+                V->faith = (uint8_t)clampi(V->faith - (lean >= 4 ? 0 : 2), 0, 100);
+            else if (V->patron)
+                V->faith = (uint8_t)clampi(V->faith + 1, 0, 100);
+        } else if (mood == 1 && w->tick - V->graced_at >= 100) {
+            g->grace += (1 + V->pop / 16) * lean / 2;
+            V->graced_at = w->tick;
+            sway(w, v, god, 5 * lean / 2);
+            fx(w, FX_FAITH, V->cx, V->cy, 1, god, 0);
+        }
+    }
+}
+
+/* ---------------------------------------------------------------- land */
+
+/* set a tile's height, and its terrain unless it keeps its own kind */
 static void set_height(FwTile *t, int h)
 {
     int base;
     t->height = (uint8_t)clampi(h, 0, 255);
-    base = terrain_for(t->height);
+    base = fw_terrain_for(t->height);
     if (t->terrain == T_LAVA)
         return;
     if (is_water(base)) {
-        t->terrain = (uint8_t)base;
-        t->house = 0;
+        t->terrain = (uint8_t)(t->terrain == T_ICE ? T_ICE : base);
+        t->building = BL_NONE;
         t->fire = 0;
+        t->flags &= (uint8_t)~TF_ROAD;
         return;
     }
-    if ((t->terrain == T_FOREST || t->terrain == T_FARM || t->terrain == T_ASH ||
-         t->terrain == T_ROCK) && base == T_GRASS)
+    if ((t->terrain == T_FOREST || t->terrain == T_FARM || t->terrain == T_ASH || t->terrain == T_ROCK ||
+         t->terrain == T_SWAMP || (t->terrain == T_SAND && t->biome == B_DESERT)) && base == T_GRASS)
         return;
     t->terrain = (uint8_t)base;
-    if (base != T_GRASS && base != T_SAND)
-        t->house = 0;
+    if (base != T_GRASS && base != T_SAND && base != T_HILLS)
+        t->building = BL_NONE;
 }
 
 int fw_walkable(const FwWorld *w, int x, int y, int kind)
 {
     const FwTile *t;
-    if (x < 0 || y < 0 || x >= FW_W || y >= FW_H)
+    if (!fw_in(w, x, y))
         return 0;
-    t = &w->tiles[y * FW_W + x];
-    if (is_water(t->terrain) || t->terrain == T_LAVA || t->terrain == T_SNOW)
-        return 0;
-    if (t->terrain == T_MOUNTAIN && kind != K_STOUT)
-        return 0;
+    if (FW_FLIES(kind) || kind == K_TITAN)
+        return 1;
+    t = fw_ctile(w, x, y);
+    if (kind == K_BOAT)
+        return is_water(t->terrain);
+    if (is_water(t->terrain))
+        return kind == K_RIME;              /* it walks where it freezes */
+    if (t->terrain == T_LAVA)
+        return kind == K_DEMON;
+    if (t->terrain == T_MOUNTAIN || t->terrain == T_SNOW)
+        return kind == K_STOUT || kind == K_RIME || kind == K_SKELETON || kind == K_DEMON;
     return 1;
 }
 
-/* value noise: a lattice of hashed heights, bilinear, 8.8 fixed point */
-static int noise(uint64_t seed, int x, int y, int cell)
+static int flammable(const FwTile *t)
 {
-    int gx = x / cell, gy = y / cell, fx = (x % cell) * 256 / cell, fy = (y % cell) * 256 / cell;
-    int v00 = (int)(fw_mix(seed ^ ((uint64_t)gx << 32 ^ (uint64_t)(uint32_t)gy)) & 255);
-    int v10 = (int)(fw_mix(seed ^ ((uint64_t)(gx + 1) << 32 ^ (uint64_t)(uint32_t)gy)) & 255);
-    int v01 = (int)(fw_mix(seed ^ ((uint64_t)gx << 32 ^ (uint64_t)(uint32_t)(gy + 1))) & 255);
-    int v11 = (int)(fw_mix(seed ^ ((uint64_t)(gx + 1) << 32 ^ (uint64_t)(uint32_t)(gy + 1))) & 255);
-    /* smoothstep */
-    fx = fx * fx * (768 - 2 * fx) / 65536;
-    fy = fy * fy * (768 - 2 * fy) / 65536;
-    int a = v00 * (256 - fx) + v10 * fx, b = v01 * (256 - fx) + v11 * fx;
-    return (a * (256 - fy) + b * fy) / 65536;
+    return (t->building && t->building != BL_RUIN) || t->terrain == T_GRASS || t->terrain == T_FOREST ||
+           t->terrain == T_FARM;
 }
 
-static void kingdom_colour(FwKingdom *k, int race, uint32_t r)
-{
-    static const uint8_t base[5][3] = {
-        { 0, 0, 0 }, { 220, 60, 50 }, { 60, 170, 80 }, { 200, 150, 40 }, { 130, 70, 190 },
-    };
-    k->r = (uint8_t)clampi(base[race][0] + (int)(r & 63) - 32, 0, 255);
-    k->g = (uint8_t)clampi(base[race][1] + (int)((r >> 6) & 63) - 32, 0, 255);
-    k->b = (uint8_t)clampi(base[race][2] + (int)((r >> 12) & 63) - 32, 0, 255);
-}
+/* ------------------------------------------------------------- creatures */
 
-void fw_generate(FwWorld *w, uint64_t seed)
+static int max_hp(const FwCreature *c)
 {
-    memset(w, 0, sizeof *w);
-    w->magic = 0x46774c64;        /* 'FwLd' */
-    w->version = 1;
-    w->seed = seed;
-    w->next_id = 1;
-    for (int y = 0; y < FW_H; y++)
-        for (int x = 0; x < FW_W; x++) {
-            FwTile *t = &w->tiles[y * FW_W + x];
-            int h = (noise(seed, x, y, 64) * 8 + noise(seed + 1, x, y, 32) * 4 +
-                     noise(seed + 2, x, y, 16) * 2 + noise(seed + 3, x, y, 8)) / 15;
-            /* islands: the land falls away towards the edges */
-            int dx = (x - FW_W / 2) * 256 / (FW_W / 2), dy = (y - FW_H / 2) * 256 / (FW_H / 2);
-            int d2 = (dx * dx + dy * dy) / 256;          /* 0 at the centre, 256 at the edge */
-            h = h + 14 - d2 * 118 / 256;
-            t->terrain = terrain_for(clampi(h, 0, 255));
-            t->height = (uint8_t)clampi(h, 0, 255);
-            if (t->terrain == T_GRASS && noise(seed + 9, x, y, 24) > 150)
-                t->terrain = T_FOREST;
-        }
-    /* a few sheep to start with */
-    for (int i = 0; i < 40; i++) {
-        uint32_t r = (uint32_t)fw_mix(seed + 1000 + (uint64_t)i);
-        int x = (int)(r % FW_W), y = (int)((r >> 16) % FW_H);
-        if (fw_walkable(w, x, y, K_SHEEP) && w->ncr < FW_MAX_CREATURES) {
-            FwCreature *c = &w->cr[w->ncr++];
-            memset(c, 0, sizeof *c);
-            c->id = w->next_id++;
-            c->kind = K_SHEEP;
-            c->hp = 40;
-            c->x = c->tx = (int16_t)x;
-            c->y = c->ty = (int16_t)y;
-        }
-    }
-}
-
-/* ------------------------------------------------------------- commands */
-
-void fw_command(FwWorld *w, const FwCommand *c)
-{
-    if (w->ncmd < FW_MAX_COMMANDS)
-        w->cmd[w->ncmd++] = *c;
+    int hp = kKind[c->kind].hp + c->level * 8;
+    if (c->traits & TR_TOUGH) hp += 30;
+    if (c->traits & TR_GIANT) hp += 60;
+    return hp > 65535 ? 65535 : hp;
 }
 
 static FwCreature *spawn(FwWorld *w, int kind, int x, int y)
@@ -183,7 +394,6 @@ static FwCreature *spawn(FwWorld *w, int kind, int x, int y)
     int found = 0;
     if (w->ncr >= FW_MAX_CREATURES)
         return NULL;
-    /* the nearest place it can stand, a few tiles at most */
     for (int r = 0; r <= 4 && !found; r++)
         for (int dy = -r; dy <= r && !found; dy++)
             for (int dx = -r; dx <= r && !found; dx++)
@@ -198,120 +408,695 @@ static FwCreature *spawn(FwWorld *w, int kind, int x, int y)
     memset(c, 0, sizeof *c);
     c->id = w->next_id++;
     c->kind = (uint8_t)kind;
-    c->hp = FW_IS_PERSON(kind) ? 100 : kind == K_WOLF ? 70 : 40;
-    c->food = 50;
+    c->food = 60;
     c->x = c->tx = (int16_t)x;
     c->y = c->ty = (int16_t)y;
+    if (FW_IS_PERSON(kind)) {
+        /* a new person: a trait or two, by chance */
+        uint32_t r = fw_rand(w, c->id, 7, 70);
+        if (r % 4 == 0) c->traits |= (uint16_t)(1u << ((r >> 4) % 9));
+        if (r % 16 == 0) c->traits |= (uint16_t)(1u << ((r >> 8) % 9));
+    }
+    c->hp = (uint16_t)max_hp(c);
+    w->stats_born++;
     return c;
+}
+
+static FwCreature *live(FwWorld *w, uint32_t id)
+{
+    FwCreature *c = id ? (FwCreature *)fw_find(w, id) : NULL;
+    return c && c->kind ? c : NULL;
 }
 
 static void kill(FwWorld *w, FwCreature *c)
 {
+    int risen = 0, x = c->x, y = c->y;
+    if (!c->kind)
+        return;
     if (c->village && w->vil[c->village - 1].pop)
         w->vil[c->village - 1].pop--;
+    if (c->strain) {
+        FwStrain *S = &w->strain[c->strain - 1];
+        S->deaths++;
+        if (S->active) S->active--;
+        risen = (S->genes & G_RISEN) && FW_IS_PERSON(c->kind);
+        c->strain = 0;
+    }
+    if (!FW_IS_THING(c->kind)) {
+        fx(w, FX_BLOOD, x, y, FW_IS_MONSTER(c->kind) ? 3 : 1, 0, 0);
+        w->stats_dead++;
+    }
     c->kind = K_NONE;
+    if (risen && x >= 0)
+        spawn(w, K_ZOMBIE, x, y);
+}
+
+static void hurt(FwWorld *w, FwCreature *c, int dmg)
+{
+    if (!c->kind || FW_IS_THING(c->kind) || dmg <= 0)
+        return;
+    if (c->traits & TR_BLESSED)
+        dmg = dmg * 2 / 3 + 1;
+    c->hurt = 6;
+    if (c->hp <= dmg)
+        kill(w, c);
+    else
+        c->hp = (uint16_t)(c->hp - dmg);
 }
 
 static void hurt_area(FwWorld *w, int x, int y, int r, int dmg)
 {
     for (int i = 0; i < w->ncr; i++) {
         FwCreature *c = &w->cr[i];
-        if (c->kind && iabs(c->x - x) <= r && iabs(c->y - y) <= r) {
-            if (c->hp <= dmg)
-                kill(w, c);
-            else
-                c->hp = (uint8_t)(c->hp - dmg);
+        if (c->kind && c->x >= 0 && iabs(c->x - x) <= r && iabs(c->y - y) <= r)
+            hurt(w, c, dmg);
+    }
+}
+
+static int kingdom_of(const FwWorld *w, const FwCreature *c)
+{
+    if (c->village)
+        return w->vil[c->village - 1].kingdom;
+    return c->kingdom;
+}
+
+static int enemies(const FwWorld *w, const FwCreature *a, const FwCreature *b)
+{
+    int ka = a->kind, kb = b->kind;
+    if (!ka || !kb || FW_IS_THING(kb) || FW_IS_THING(ka) || b->x < 0)
+        return 0;
+    if (a->traits & TR_MAD)
+        return a != b;
+    if (FW_IS_MONSTER(ka))
+        return !FW_IS_MONSTER(kb) || ka == K_TITAN;
+    if (FW_IS_MONSTER(kb))
+        return FW_IS_PERSON(ka) || ka == K_BEAR;
+    if (ka == K_WOLF || ka == K_BEAR)
+        return kb == K_SHEEP || kb == K_DEER || (FW_IS_PERSON(kb) && a->food < 30);
+    if (FW_IS_PERSON(ka) && (kb == K_WOLF || kb == K_BEAR))
+        return 1;
+    if (FW_IS_PERSON(ka) && FW_IS_PERSON(kb)) {
+        int x = kingdom_of(w, a), y = kingdom_of(w, b);
+        if (x && y)
+            return x != y && w->rel[x - 1][y - 1] == 1;
+        return ka != kb;                  /* strangers of other peoples */
+    }
+    return 0;
+}
+
+/* --------------------------------------------------------------- plagues */
+
+static int immune_to(const FwWorld *w, const FwCreature *c, int s)
+{
+    const FwStrain *S = &w->strain[s - 1];
+    if (!c->immune)
+        return 0;
+    return c->immune == s || (S->parent == c->immune && !S->shift);
+}
+
+static void infect(FwWorld *w, FwCreature *c, int s)
+{
+    FwStrain *S = &w->strain[s - 1];
+    if (!c->kind || c->strain || c->x < 0 || immune_to(w, c, s))
+        return;
+    if (!FW_IS_PERSON(c->kind) && !(FW_IS_ANIMAL(c->kind) && (S->genes & G_ANIMAL)))
+        return;
+    c->strain = (uint8_t)s;
+    c->sick = (uint16_t)(S->length * 8 < 40 ? 40 : S->length * 8);
+    c->traits |= TR_PLAGUE;
+    S->cases++;
+    S->active++;
+}
+
+/* a new strain, from nothing (parent 0) or as a child of another */
+static int new_strain(FwWorld *w, int parent, int god, uint32_t r)
+{
+    int s = 0;
+    FwStrain *S;
+    for (int i = 0; i < FW_MAX_STRAINS && !s; i++)
+        if (!w->strain[i].alive && !w->strain[i].active)
+            s = i + 1;
+    if (!s)
+        return 0;
+    /* a slot used before: no one keeps an immunity to a strain that is gone */
+    if (w->strain[s - 1].cases) {
+        for (int i = 0; i < w->ncr; i++)
+            if (w->cr[i].immune == s)
+                w->cr[i].immune = 0;
+        for (int i = 0; i < FW_MAX_STRAINS; i++)
+            if (w->strain[i].parent == s)
+                w->strain[i].parent = 0;
+    }
+    S = &w->strain[s - 1];
+    if (parent) {
+        const FwStrain *P = &w->strain[parent - 1];
+        *S = *P;
+        S->gen = (uint8_t)(P->gen < 255 ? P->gen + 1 : 255);
+        S->parent = (uint8_t)parent;
+        S->shift = r % 3 == 0;
+        S->infect = (uint8_t)clampi(P->infect + (int)((r >> 4) % 33) - 16, 4, 255);
+        S->lethal = (uint8_t)clampi(P->lethal + (int)((r >> 10) % 33) - 16, 4, 255);
+        S->length = (uint8_t)clampi(P->length + (int)((r >> 16) % 13) - 6, 10, 255);
+        /* what it meets shapes it: cured often, it learns to resist cures */
+        if (P->cured * 3 > P->cases && (r >> 22) % 2 == 0)
+            S->genes |= G_HARDY;
+        else if ((r >> 24) % 4 == 0)
+            S->genes |= (uint8_t)(1u << ((r >> 26) % FW_GENES));
+        fw_strain_name((uint32_t)fw_mix(r ^ 0x5157), P->name, S->name, sizeof S->name);
+    } else {
+        memset(S, 0, sizeof *S);
+        S->infect = 24;
+        S->lethal = 40;
+        S->length = 50;
+        if (god >= 0) {
+            S->god = (uint8_t)(god + 1);
+            if (EVO(god, FAM_PLAGUE, 1, 0)) S->genes |= G_AIRBORNE;
+            if (EVO(god, FAM_PLAGUE, 1, 1)) S->genes |= G_WATER;
+            if (EVO(god, FAM_PLAGUE, 2, 0)) S->lethal = (uint8_t)(S->lethal + 80);
+            if (EVO(god, FAM_PLAGUE, 2, 1)) S->length = (uint8_t)(S->length + 40), S->infect = (uint8_t)(S->infect + 16);
+            if (EVO(god, FAM_PLAGUE, 3, 0)) S->genes |= G_RISEN;
+            if (EVO(god, FAM_PLAGUE, 3, 1)) S->genes |= G_FEVER;
+        }
+        fw_strain_name((uint32_t)fw_mix(r ^ 0x5157), NULL, S->name, sizeof S->name);
+    }
+    S->alive = 1;
+    S->born = w->tick;
+    S->cases = S->deaths = S->cured = S->active = 0;
+    S->pad[0] = 0;
+    return s;
+}
+
+static int cure(FwWorld *w, FwCreature *c, int miracle)
+{
+    FwStrain *S;
+    if (!c->strain)
+        return 0;
+    S = &w->strain[c->strain - 1];
+    if ((S->genes & G_HARDY) && fw_rand(w, c->id, 6, 41) & 1)
+        return 0;
+    S->cured++;
+    if (S->active) S->active--;
+    if (miracle)
+        c->immune = c->strain;
+    if (S->genes & G_FEVER)
+        c->traits &= (uint16_t)~TR_MAD;
+    c->strain = 0;
+    c->sick = 0;
+    c->traits &= (uint16_t)~TR_PLAGUE;
+    return 1;
+}
+
+/* ------------------------------------------------------------- commands */
+
+void fw_command(FwWorld *w, const FwCommand *c)
+{
+    if (w->ncmd < FW_MAX_COMMANDS)
+        w->cmd[w->ncmd++] = *c;
+}
+
+static const int kRadius[4] = { 0, 1, 3, 6 };
+
+typedef void (*TileFn)(FwWorld *w, FwTile *t, int d2, int r, int power, int god);
+
+static void brush(FwWorld *w, int cx, int cy, int r, int power, int god, TileFn fn)
+{
+    for (int dy = -r; dy <= r; dy++)
+        for (int dx = -r; dx <= r; dx++) {
+            int x = cx + dx, y = cy + dy, d2 = dx * dx + dy * dy;
+            if (fw_in(w, x, y) && d2 <= r * r + (r ? 1 : 0))
+                fn(w, fw_tile(w, x, y), d2, r, power, god);
+        }
+}
+
+static void tile_power(FwWorld *w, FwTile *t, int d2, int r, int power, int god)
+{
+    uint32_t q = (uint32_t)fw_mix((uint64_t)(uintptr_t)(t - w->tiles) ^ w->tick);
+    switch (power) {
+    case P_RAISE:
+        if (is_water(t->terrain) && EVO(god, FAM_EARTH, 3, 1)) {
+            /* Island Birth: land rises green from the sea */
+            set_height(t, t->height + 16);
+            if (!is_water(t->terrain) && q % 3 == 0) t->terrain = T_FOREST;
+            break;
+        }
+        set_height(t, t->height + 6 - (r ? d2 * 4 / (r * r + 1) : 0));
+        if (EVO(god, FAM_EARTH, 2, 1) && (t->terrain == T_HILLS || t->terrain == T_MOUNTAIN)) {
+            if (q % 5 == 0) t->flags |= TF_ORE;        /* Deep Veins */
+            if (q % 23 == 0) t->flags |= TF_GOLD;
+        }
+        break;
+    case P_LOWER: set_height(t, t->height - 6 + (r ? d2 * 4 / (r * r + 1) : 0)); break;
+    case P_WATER:
+        if (t->terrain == T_LAVA) t->terrain = T_ROCK;
+        if (t->terrain == T_ICE) t->terrain = T_SHALLOW;
+        set_height(t, t->height > 84 ? 84 : t->height);
+        t->fire = 0;
+        break;
+    case P_SAND:
+        if (is_water(t->terrain)) set_height(t, 92);
+        t->terrain = T_SAND;
+        t->building = BL_NONE;
+        break;
+    case P_FOREST:
+        if (t->terrain == T_GRASS || t->terrain == T_ASH || t->terrain == T_SAND || t->terrain == T_FARM ||
+            t->terrain == T_SWAMP)
+            t->terrain = T_FOREST, t->building = BL_NONE;
+        break;
+    case P_LAVA:
+        if (!is_water(t->terrain)) {
+            t->terrain = T_LAVA, t->building = BL_NONE, t->fire = 0;
+            if (EVO(god, FAM_FIRE, 3, 1) && q % 3 == 0) t->flags |= TF_ORE;   /* Forge Fire */
+        }
+        break;
+    case P_SEED_TEMPERATE: case P_SEED_DESERT: case P_SEED_TUNDRA: case P_SEED_JUNGLE:
+    case P_SEED_SAVANNA: case P_SEED_CORRUPT:
+        t->biome = (uint8_t)(power - P_SEED_TEMPERATE);
+        if (t->biome == B_DESERT && t->terrain == T_GRASS) t->terrain = T_SAND;
+        if (t->biome != B_DESERT && t->terrain == T_SAND && t->height >= 97) t->terrain = T_GRASS;
+        if (t->biome == B_JUNGLE && t->terrain == T_GRASS && d2 % 3 == 0) t->terrain = T_FOREST;
+        if (t->biome == B_TUNDRA && t->terrain == T_SHALLOW) t->terrain = T_ICE;
+        if (t->biome != B_TUNDRA && t->terrain == T_ICE) t->terrain = T_SHALLOW;
+        if (t->biome == B_CORRUPT && d2 == 0 && !t->building && !is_water(t->terrain)) t->building = BL_TUMOR;
+        break;
+    case P_RAIN:
+        t->wet = 200;
+        t->fire = 0;
+        t->acid = 0;
+        if (t->terrain == T_LAVA) t->terrain = T_ROCK;
+        if (EVO(god, FAM_STORM, 1, 1) && t->terrain == T_ASH) t->terrain = T_GRASS;   /* Monsoon */
+        break;
+    case P_ACID_RAIN:
+        if (!is_water(t->terrain)) t->acid = 120;
+        t->fire = 0;
+        break;
+    case P_FIRE:
+        if (EVO(god, FAM_FIRE, 2, 1) && t->terrain == T_ASH && !t->fire) {
+            t->terrain = T_FOREST;                       /* Ember Seeds: from the ashes */
+            break;
+        }
+        if (EVO(god, FAM_FIRE, 1, 1) && t->biome == B_CORRUPT) {
+            t->biome = B_TEMPERATE;                      /* Purging Flame */
+            if (t->building == BL_TUMOR) t->building = BL_RUIN;
+        }
+        if (flammable(t)) t->fire = EVO(god, FAM_FIRE, 1, 0) ? 45 : 30;   /* Wildfire */
+        break;
+    case P_ERASE:
+        if (t->building) t->building = BL_NONE;
+        t->flags &= (uint8_t)~TF_ROAD;
+        break;
+    }
+}
+
+static void crater(FwWorld *w, int cx, int cy, int r, int depth, int fire_ring, int ore)
+{
+    for (int dy = -r - fire_ring; dy <= r + fire_ring; dy++)
+        for (int dx = -r - fire_ring; dx <= r + fire_ring; dx++) {
+            int x = cx + dx, y = cy + dy, d2 = dx * dx + dy * dy;
+            FwTile *t;
+            if (!fw_in(w, x, y))
+                continue;
+            t = fw_tile(w, x, y);
+            if (d2 <= r * r) {
+                set_height(t, t->height - depth + d2 * depth / (r * r + 1));
+                if (!is_water(t->terrain))
+                    t->terrain = d2 <= r * r / 6 ? T_LAVA : T_ROCK;
+                t->building = t->building ? BL_RUIN : BL_NONE;
+                t->flags |= TF_CRATER;
+                t->flags &= (uint8_t)~TF_ROAD;
+                if (ore && (d2 + x) % 3 == 0) t->flags |= TF_ORE;
+                if (ore > 1 && (d2 + y) % 7 == 0) t->flags |= TF_GOLD;
+            } else if (d2 <= (r + fire_ring) * (r + fire_ring) && flammable(t)) {
+                t->fire = 25;
+            }
+        }
+}
+
+static void people_power(FwWorld *w, const FwCommand *c, int r, int god)
+{
+    int strain = 0;
+    if (c->power == P_PLAGUE) {
+        /* one strain per outbreak: dragging the brush spreads the same one */
+        FwGod *g = &w->god[god];
+        if (g->last_strain && w->strain[g->last_strain - 1].alive && w->tick - g->strain_tick < 60)
+            strain = g->last_strain;
+        else if ((strain = new_strain(w, 0, god, fw_rand(w, (uint32_t)c->x, (uint32_t)c->y, 0x51)))) {
+            g->last_strain = (uint8_t)strain;
+            chronicle(w, EV_STRAIN, god + 1, strain, 0, c->x, c->y, 0);
+        }
+        g->strain_tick = w->tick;
+    }
+    for (int i = 0; i < w->ncr; i++) {
+        FwCreature *k = &w->cr[i];
+        if (!k->kind || k->x < 0 || FW_IS_THING(k->kind) || iabs(k->x - c->x) > r || iabs(k->y - c->y) > r)
+            continue;
+        switch (c->power) {
+        case P_BLESS:
+            k->traits = (uint16_t)((k->traits | TR_BLESSED) & ~TR_CURSED);
+            k->hp = (uint16_t)max_hp(k);
+            break;
+        case P_CURSE: k->traits = (uint16_t)((k->traits | TR_CURSED) & ~TR_BLESSED); break;
+        case P_MADNESS: k->traits |= TR_MAD; break;
+        case P_HEAL:
+            k->hp = (uint16_t)max_hp(k);
+            cure(w, k, EVO(god, FAM_LIFE, 1, 1));      /* Miracle Cure: and never again */
+            k->traits &= (uint16_t)~(TR_MAD | TR_CURSED);
+            break;
+        case P_PLAGUE:
+            if (strain)
+                infect(w, k, strain);
+            break;
+        case P_ERASE:
+            kill(w, k);
+            break;
+        case P_MAGNET:
+            if (w->ncarried < FW_MAX_CARRIED && k->kind != K_TITAN) {
+                w->carried[w->ncarried++] = k->id;
+                k->x = k->tx = -1;           /* held above the world */
+                k->y = k->ty = -1;
+            }
+            break;
+        }
+    }
+    /* whole villages */
+    if (c->power == P_BLESS && EVO(god, FAM_LIFE, 3, 0)) {
+        for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+            FwVillage *V = &w->vil[v];
+            if (V->alive && iabs(V->cx - c->x) <= r + 2 && iabs(V->cy - c->y) <= r + 2) {
+                V->food += 200;                     /* Golden Age */
+                V->loyalty = 100;
+                V->faith = (uint8_t)clampi(V->faith + 10, 0, 100);
+            }
+        }
+    }
+    if (c->power == P_BOUNTY) {
+        /* Harvest Bounty: full granaries, and the fields spread */
+        for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+            FwVillage *V = &w->vil[v];
+            if (V->alive && iabs(V->cx - c->x) <= r + 6 && iabs(V->cy - c->y) <= r + 6)
+                V->food += 120;
+        }
+        for (int dy = -r - 2; dy <= r + 2; dy++)
+            for (int dx = -r - 2; dx <= r + 2; dx++)
+                if (fw_in(w, c->x + dx, c->y + dy)) {
+                    FwTile *t = fw_tile(w, c->x + dx, c->y + dy);
+                    if (t->village && t->terrain == T_GRASS && !t->building && !(t->flags & TF_ROAD) &&
+                        (dx + dy) % 2 == 0)
+                        t->terrain = T_FARM;
+                }
+    }
+    if (c->power == P_MADNESS && EVO(god, FAM_LIFE, 3, 1)) {
+        for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+            FwVillage *V = &w->vil[v];
+            if (V->alive && iabs(V->cx - c->x) <= r + 2 && iabs(V->cy - c->y) <= r + 2)
+                V->loyalty = 0;                     /* Discord */
+        }
+    }
+    fx(w, c->power == P_HEAL || c->power == P_BLESS ? FX_HEAL : FX_MAGIC, c->x, c->y, r + 1, c->power, 0);
+}
+
+static void strike(FwWorld *w, int x, int y, int god, int chain)
+{
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+            if (fw_in(w, x + dx, y + dy) && flammable(fw_tile(w, x + dx, y + dy)))
+                fw_tile(w, x + dx, y + dy)->fire = 20;
+    hurt_area(w, x, y, 1, 90);
+    fx(w, FX_BOLT, x, y, 2, 0, 0);
+    fx(w, FX_FLASH, x, y, 1, 0, 0);
+    if (chain && EVO(god, FAM_STORM, 1, 0)) {
+        /* Chain Bolts: it leaps to the nearest three */
+        int hops = 0;
+        for (int i = 0; i < w->ncr && hops < 3; i++) {
+            FwCreature *o = &w->cr[i];
+            int d = iabs(o->x - x) + iabs(o->y - y);
+            if (o->kind && !FW_IS_THING(o->kind) && o->x >= 0 && d >= 2 && d <= 6) {
+                hurt(w, o, 60);
+                fx(w, FX_BOLT, o->x, o->y, 1, x, y);
+                hops++;
+            }
         }
     }
 }
 
 static void apply_command(FwWorld *w, const FwCommand *c)
 {
-    static const int radius[4] = { 0, 1, 3, 6 };
-    int r = radius[c->brush & 3], k;
-    for (int dy = -r * 2; dy <= r * 2; dy++)
-        for (int dx = -r * 2; dx <= r * 2; dx++) {
-            int x = c->x + dx, y = c->y + dy, d2 = dx * dx + dy * dy;
-            FwTile *t;
-            int wide = c->power == P_RAIN;    /* rain covers twice the brush */
-            if (x < 0 || y < 0 || x >= FW_W || y >= FW_H)
-                continue;
-            if (d2 > (wide ? 4 * r * r + 2 : r * r + (r ? 1 : 0)))
-                continue;
-            t = &w->tiles[y * FW_W + x];
-            switch (c->power) {
-            case P_RAISE: set_height(t, t->height + 6 - (r ? d2 * 4 / (r * r + 1) : 0)); break;
-            case P_LOWER: set_height(t, t->height - 6 + (r ? d2 * 4 / (r * r + 1) : 0)); break;
-            case P_FOREST:
-                if (t->terrain == T_GRASS || t->terrain == T_ASH || t->terrain == T_SAND ||
-                    t->terrain == T_FARM)
-                    t->terrain = T_FOREST, t->house = 0;
-                break;
-            case P_WATER:
-                if (t->terrain == T_LAVA)
-                    t->terrain = T_ROCK;
-                set_height(t, t->height > 84 ? 84 : t->height);
-                t->fire = 0;
-                break;
-            case P_LAVA:
-                if (!is_water(t->terrain))
-                    t->terrain = T_LAVA, t->house = 0, t->fire = 0;
-                break;
-            case P_RAIN:
-                t->wet = 200;
-                t->fire = 0;
-                if (t->terrain == T_LAVA)
-                    t->terrain = T_ROCK;
-                break;
-            case P_FIRE:
-                if (flammable(t))
-                    t->fire = 30;
-                break;
-            }
+    int god = fw_god_of_player(w, c->player), fam, r;
+    FwGod *g = &w->god[god];
+    g->alive = 1;
+    if (w->winner)
+        return;                            /* the game is over: a god has ascended */
+    if (c->op == C_EVOLVE) {
+        evolve(w, god, c->power, c->x, c->y, c->x2, c->y2);
+        return;
+    }
+    if (c->op == C_TITAN_MOVE || c->op == C_TITAN_STOMP) {
+        FwCreature *t = live(w, w->titan);
+        if (!t)
+            return;
+        if (c->op == C_TITAN_MOVE) {
+            t->tx = (int16_t)clampi(c->x, 0, w->w - 1);
+            t->ty = (int16_t)clampi(c->y, 0, w->h - 1);
+            t->task = TASK_HOME;           /* the player leads it */
+        } else {
+            hurt_area(w, t->x, t->y, 3, 80);
+            for (int dy = -3; dy <= 3; dy++)
+                for (int dx = -3; dx <= 3; dx++)
+                    if (fw_in(w, t->x + dx, t->y + dy) && fw_tile(w, t->x + dx, t->y + dy)->building)
+                        fw_tile(w, t->x + dx, t->y + dy)->building = BL_RUIN;
+            fx(w, FX_QUAKE, t->x, t->y, 4, 0, 0);
+            witness(w, god, P_TITAN, t->x, t->y, 3);
         }
+        return;
+    }
+    if (c->op == C_MAGNET_DROP) {
+        for (int i = 0; i < w->ncarried; i++) {
+            FwCreature *k = live(w, w->carried[i]);
+            if (!k)
+                continue;
+            k->x = k->tx = (int16_t)clampi(c->x + (int)(i % 5) - 2, 0, w->w - 1);
+            k->y = k->ty = (int16_t)clampi(c->y + (int)(i / 5 % 5) - 2, 0, w->h - 1);
+            hurt(w, k, 5);               /* a fall */
+        }
+        w->ncarried = 0;
+        fx(w, FX_DUST, c->x, c->y, 3, 0, 0);
+        return;
+    }
+    if (c->op == C_WAR || c->op == C_PEACE) {
+        int a = c->x, b = c->y;
+        if (a >= 1 && b >= 1 && a <= FW_MAX_KINGDOMS && b <= FW_MAX_KINGDOMS && a != b &&
+            w->kin[a - 1].alive && w->kin[b - 1].alive) {
+            w->rel[a - 1][b - 1] = w->rel[b - 1][a - 1] = c->op == C_WAR ? 1 : 0;
+            chronicle(w, c->op == C_WAR ? EV_WAR : EV_PEACE, 0, a, b, 0, 0, 0);
+            if (c->op == C_WAR) w->stats_wars++;
+        }
+        return;
+    }
+    if (c->power >= P_COUNT || c->power == P_INSPECT || !fw_in(w, c->x, c->y))
+        return;
+    if (fw_power_ready(w, god, c->power))
+        return;                            /* Ascension: this power is resting */
+    use_power(w, god, c->power);
+    r = kRadius[c->brush & 3];
+    fam = fw_family_of(c->power);
+    if (fam != FAM_NONE && g->mastery[fam] < 1000000)
+        g->mastery[fam]++;
     switch (c->power) {
-    case P_LIGHTNING:
-        for (int dy = -1; dy <= 1; dy++)
-            for (int dx = -1; dx <= 1; dx++) {
-                int x = c->x + dx, y = c->y + dy;
-                if (x >= 0 && y >= 0 && x < FW_W && y < FW_H && flammable(&w->tiles[y * FW_W + x]))
-                    w->tiles[y * FW_W + x].fire = 20;
-            }
-        hurt_area(w, c->x, c->y, 1, 80);
+    case P_RAISE: case P_LOWER: case P_WATER: case P_SAND: case P_FOREST:
+        brush(w, c->x, c->y, r + EVO(god, FAM_EARTH, 1, 1), c->power, god, tile_power);   /* Gentle Hands */
         break;
-    case P_METEOR: {
-        int mr = 3 + r;
-        for (int dy = -mr - 2; dy <= mr + 2; dy++)
-            for (int dx = -mr - 2; dx <= mr + 2; dx++) {
-                int x = c->x + dx, y = c->y + dy, d2 = dx * dx + dy * dy;
-                FwTile *t;
-                if (x < 0 || y < 0 || x >= FW_W || y >= FW_H)
-                    continue;
-                t = &w->tiles[y * FW_W + x];
-                if (d2 <= mr * mr) {
-                    set_height(t, t->height - 40 + d2 * 30 / (mr * mr));
-                    if (!is_water(t->terrain))
-                        t->terrain = d2 <= 2 ? T_LAVA : T_ROCK;
-                    t->house = 0;
-                } else if (d2 <= (mr + 2) * (mr + 2) && flammable(t)) {
-                    t->fire = 25;
+    case P_FIRE:
+        brush(w, c->x, c->y, r + EVO(god, FAM_FIRE, 1, 0), c->power, god, tile_power);
+        if (EVO(god, FAM_FIRE, 1, 1))
+            for (int i = 0; i < w->ncr; i++) {             /* Purging Flame burns out the plague */
+                FwCreature *k = &w->cr[i];
+                if (k->strain && iabs(k->x - c->x) <= r + 1 && iabs(k->y - c->y) <= r + 1)
+                    cure(w, k, 0);
+            }
+        if (EVO(god, FAM_FIRE, 2, 0))
+            for (int i = 0; i < 4; i++) {                  /* Firestorm: embers on the wind */
+                uint32_t q = fw_rand(w, (uint32_t)c->x, (uint32_t)i, 0x61);
+                int x = c->x + (int)(q % 17) - 8, y = c->y + (int)((q >> 8) % 17) - 8;
+                if (fw_in(w, x, y) && flammable(fw_ctile(w, x, y))) {
+                    fw_tile(w, x, y)->fire = 20;
+                    fx(w, FX_SPARK, c->x, c->y, 1, x, y);
                 }
             }
-        hurt_area(w, c->x, c->y, mr, 255);
+        break;
+    case P_LAVA:
+        brush(w, c->x, c->y, r, c->power, god, tile_power);
+        if (EVO(god, FAM_FIRE, 3, 0) && fw_rand(w, (uint32_t)c->x, (uint32_t)c->y, 0x62) % 6 == 0)
+            spawn(w, K_DEMON, c->x, c->y);                 /* Hellmouth */
+        break;
+    case P_SEED_TEMPERATE: case P_SEED_DESERT: case P_SEED_TUNDRA: case P_SEED_JUNGLE: case P_SEED_SAVANNA:
+    case P_SEED_CORRUPT:
+        brush(w, c->x, c->y, r, c->power, god, tile_power);
+        break;
+    case P_RAIN: case P_ACID_RAIN: {
+        int rr = (r * 2 + 1) * (c->power == P_RAIN && EVO(god, FAM_STORM, 1, 1) ? 2 : 1);
+        brush(w, c->x, c->y, rr, c->power, god, tile_power);
+        fx(w, c->power == P_RAIN ? FX_RAIN : FX_ACID, c->x, c->y, rr + 1, 0, 0);
+        if (c->power == P_RAIN && EVO(god, FAM_STORM, 3, 1))
+            for (int i = 0; i < w->ncr; i++) {             /* Healing Rain */
+                FwCreature *k = &w->cr[i];
+                if (k->kind && !FW_IS_THING(k->kind) && k->x >= 0 && iabs(k->x - c->x) <= rr &&
+                    iabs(k->y - c->y) <= rr) {
+                    if (k->hp < max_hp(k)) k->hp++;
+                    if (k->strain && fw_rand(w, k->id, 8, 0x63) % 16 == 0) cure(w, k, 0);
+                }
+            }
+        if (c->power == P_ACID_RAIN && w->tick % 20 == 0)
+            chronicle(w, EV_DISASTER, 5, 0, 0, c->x, c->y, 0);
         break;
     }
-    case P_FOLK: case P_SYLVAN: case P_STOUT: case P_GRIM: case P_SHEEP: case P_WOLF:
-        k = c->power == P_FOLK ? K_FOLK : c->power == P_SYLVAN ? K_SYLVAN :
-            c->power == P_STOUT ? K_STOUT : c->power == P_GRIM ? K_GRIM :
-            c->power == P_SHEEP ? K_SHEEP : K_WOLF;
-        for (int i = 0; i < 1 + (c->brush & 3) * 2; i++) {
-            uint32_t q = fw_rand(w, (uint32_t)c->x, (uint32_t)c->y, 0x5000u + (uint32_t)i);
-            int x = c->x + (int)(q % (uint32_t)(2 * r + 1)) - r;
-            int y = c->y + (int)((q >> 8) % (uint32_t)(2 * r + 1)) - r;
-            spawn(w, k, x, y);
+    case P_ERASE:
+        brush(w, c->x, c->y, r, c->power, god, tile_power);
+        people_power(w, c, r, god);
+        break;
+    case P_VOLCANO:
+        for (int dy = -8; dy <= 8; dy++)
+            for (int dx = -8; dx <= 8; dx++) {
+                int x = c->x + dx, y = c->y + dy, d = iabs(dx) + iabs(dy);
+                if (fw_in(w, x, y) && d <= 10) {
+                    FwTile *t = fw_tile(w, x, y);
+                    if (t->terrain == T_LAVA) t->terrain = T_ROCK;
+                    set_height(t, (t->height > 100 ? t->height : 100) + 110 - d * 11);
+                    if (d <= 1) t->terrain = T_LAVA;
+                    else if (d <= 5) t->terrain = T_ROCK;
+                }
+            }
+        for (int i = 0; i < FW_MAX_VOLCANOES; i++)
+            if (!w->volc[i].alive) {
+                /* Living Peak: hotter, and it grows with each eruption */
+                int living = EVO(god, FAM_EARTH, 2, 0);
+                w->volc[i] = (FwVolcano){ (int16_t)c->x, (int16_t)c->y, (uint8_t)(1 + living), (uint8_t)(living ? 60 : 30),
+                                          (uint16_t)(living ? 120 : 200) };
+                break;
+            }
+        chronicle(w, EV_DISASTER, 3, 0, 0, c->x, c->y, 0);
+        fx(w, FX_BOOM, c->x, c->y, 5, 0, 0);
+        break;
+    case P_EARTHQUAKE: {
+        int rq = EVO(god, FAM_EARTH, 3, 0) ? 18 : 12;
+        for (int dy = -rq; dy <= rq; dy++)
+            for (int dx = -rq; dx <= rq; dx++) {
+                int x = c->x + dx, y = c->y + dy;
+                uint32_t q;
+                FwTile *t;
+                if (!fw_in(w, x, y) || dx * dx + dy * dy > rq * rq)
+                    continue;
+                t = fw_tile(w, x, y);
+                q = fw_rand(w, (uint32_t)x, (uint32_t)y, 90);
+                if (!is_water(t->terrain))
+                    set_height(t, t->height + (int)(q % 13) - 6);
+                if (t->building && q % 3 == 0)
+                    t->building = BL_RUIN;
+            }
+        if (EVO(god, FAM_EARTH, 1, 0) || EVO(god, FAM_EARTH, 3, 0)) {
+            /* Fault Lines: a crack of fire across the land; Rift: it opens to the sea */
+            uint32_t q = fw_rand(w, (uint32_t)c->x, (uint32_t)c->y, 91);
+            int ddx = (int)(q % 3) - 1, ddy = (int)((q >> 4) % 3) - 1;
+            if (!ddx && !ddy) ddx = 1;
+            for (int s = -rq; s <= rq; s++) {
+                int x = c->x + ddx * s + (int)((q >> (s & 15)) & 1), y = c->y + ddy * s;
+                if (!fw_in(w, x, y))
+                    continue;
+                if (EVO(god, FAM_EARTH, 3, 0))
+                    set_height(fw_tile(w, x, y), 70);
+                else if (!is_water(fw_ctile(w, x, y)->terrain))
+                    fw_tile(w, x, y)->terrain = T_LAVA, fw_tile(w, x, y)->building = BL_NONE;
+            }
+        }
+        hurt_area(w, c->x, c->y, rq, 15);
+        chronicle(w, EV_DISASTER, 2, 0, 0, c->x, c->y, 0);
+        fx(w, FX_QUAKE, c->x, c->y, rq, 0, 0);
+        break;
+    }
+    case P_LIGHTNING:
+        strike(w, c->x, c->y, god, 1);
+        break;
+    case P_TORNADO: {
+        int twins = EVO(god, FAM_STORM, 2, 0) ? 2 : 1;      /* Twin Funnels */
+        for (int k = 0; k < twins; k++) {
+            FwCreature *t = spawn(w, K_TORNADO, c->x + k * 3, c->y + k * 2);
+            if (t) {
+                t->carry = (uint8_t)(120 + r * 20);
+                t->kingdom = (uint16_t)(god + 1);
+            }
+        }
+        if (w->tick % 5 == 0) chronicle(w, EV_DISASTER, 4, 0, 0, c->x, c->y, 0);
+        break;
+    }
+    case P_METEOR: case P_SUNFALL: {
+        int n = c->power == P_METEOR && EVO(god, FAM_SKY, 1, 0) ? 3 : 1;   /* Meteor Shower */
+        for (int k = 0; k < n; k++) {
+            uint32_t q = fw_rand(w, (uint32_t)c->x, (uint32_t)k, 0x64);
+            int x = clampi(c->x + (k ? (int)(q % 15) - 7 : 0), 0, w->w - 1);
+            int y = clampi(c->y + (k ? (int)((q >> 8) % 15) - 7 : 0), 0, w->h - 1);
+            FwCreature *m = spawn(w, c->power == P_METEOR ? K_METEOR : K_SUNFALL, x, y);
+            if (m) {
+                m->x = (int16_t)x;            /* exactly where the god aimed */
+                m->y = (int16_t)y;
+                m->carry = (uint8_t)((c->power == P_METEOR ? 10 : 24) + k * 4);   /* ticks until it lands */
+                m->level = (uint8_t)r;
+                m->kingdom = (uint16_t)(god + 1);
+            }
         }
         break;
     }
+    case P_PLAGUE: case P_BLESS: case P_CURSE: case P_MADNESS: case P_HEAL: case P_MAGNET: case P_BOUNTY:
+        people_power(w, c, r < 1 ? 1 : r, god);
+        break;
+    default: {
+        static const int kinds[] = {
+            [P_FOLK] = K_FOLK, [P_SYLVAN] = K_SYLVAN, [P_STOUT] = K_STOUT, [P_GRIM] = K_GRIM,
+            [P_SHEEP] = K_SHEEP, [P_DEER] = K_DEER, [P_WOLF] = K_WOLF, [P_BEAR] = K_BEAR,
+            [P_SKELETON] = K_SKELETON, [P_ZOMBIE] = K_ZOMBIE, [P_DEMON] = K_DEMON, [P_RIME] = K_RIME,
+            [P_DRAGON] = K_DRAGON, [P_VISITOR] = K_VISITOR, [P_TITAN] = K_TITAN,
+        };
+        int k = c->power < (int)(sizeof kinds / sizeof kinds[0]) ? kinds[c->power] : 0;
+        int n = k >= K_DRAGON ? 1 : (1 + (c->brush & 3) * 2) * (EVO(god, FAM_HOST, 2, 0) ? 2 : 1);   /* Legions */
+        if (!k)
+            break;
+        if (k == K_TITAN && live(w, w->titan))
+            break;                         /* one Titan */
+        for (int i = 0; i < n; i++) {
+            uint32_t q = fw_rand(w, (uint32_t)c->x, (uint32_t)c->y, 0x5000u + (uint32_t)i);
+            int x = c->x + (r ? (int)(q % (uint32_t)(2 * r + 1)) - r : 0);
+            int y = c->y + (r ? (int)((q >> 8) % (uint32_t)(2 * r + 1)) - r : 0);
+            FwCreature *s = spawn(w, k, x, y);
+            if (!s)
+                continue;
+            if (FW_IS_PERSON(k) && EVO(god, FAM_HOST, 1, 0)) {          /* Champions */
+                s->level = 3;
+                s->traits |= TR_BRAVE | TR_STRONG;
+            }
+            if (FW_IS_PERSON(k) && EVO(god, FAM_HOST, 3, 0)) {          /* Chosen People */
+                s->traits |= TR_BLESSED | TR_LUCKY;
+                s->carry_kind = (uint8_t)(god + 1);
+            }
+            if (FW_IS_ANIMAL(k) && EVO(god, FAM_HOST, 1, 1))            /* Wild Hearts */
+                s->food = 200;
+            if (FW_IS_MONSTER(k) && k < K_DRAGON && EVO(god, FAM_HOST, 2, 1)) {   /* Apex */
+                s->level = 5;
+                s->traits |= TR_TOUGH | TR_STRONG;
+            }
+            if (k >= K_DRAGON && EVO(god, FAM_HOST, 3, 1)) {            /* Leviathan */
+                s->level = 10;
+                s->traits |= TR_TOUGH | TR_GIANT | TR_STRONG;
+            }
+            s->hp = (uint16_t)max_hp(s);
+            if (k == K_TITAN) {
+                w->titan = s->id;
+                s->task = TASK_HOME;
+            }
+            if (k >= K_DRAGON)
+                chronicle(w, EV_MONSTER, 0, 0, 0, s->x, s->y, s->id);
+        }
+        fx(w, FX_MAGIC, c->x, c->y, r + 1, c->power, 0);
+        break;
+    }
+    }
+    witness(w, god, c->power, c->x, c->y, r);
 }
 
 /* ------------------------------------------------------- parallel parts */
@@ -335,141 +1120,152 @@ static void *job_main(void *arg)
 static void parallel(FwWorld *w, int n, int threads, void (*fn)(FwWorld *, int, int, void *), void *ctx)
 {
     pthread_t th[64];
+    int started[64];
     Job jobs[64];
     int k = threads < 1 ? 1 : threads > 64 ? 64 : threads;
     if (n < 64)
         k = 1;
     for (int i = 0; i < k; i++) {
         jobs[i] = (Job){ w, fn, ctx, (int)((long)n * i / k), (int)((long)n * (i + 1) / k) };
-        if (i == k - 1 || pthread_create(&th[i], NULL, job_main, &jobs[i]) != 0) {
+        started[i] = i < k - 1 && pthread_create(&th[i], NULL, job_main, &jobs[i]) == 0;
+        if (!started[i])
             job_main(&jobs[i]);
-            th[i] = 0;
-        }
     }
     for (int i = 0; i < k - 1; i++)
-        if (th[i])
+        if (started[i])
             pthread_join(th[i], NULL);
 }
 
 /* --- the land --- */
 
-static FwTile gNext[FW_W * FW_H];
+static FwTile gNext[FW_MAX_W * FW_MAX_H];
 
 static void land_rows(FwWorld *w, int y0, int y1, void *ctx)
 {
     (void)ctx;
     for (int y = y0; y < y1; y++)
-        for (int x = 0; x < FW_W; x++) {
-            const FwTile *o = &w->tiles[y * FW_W + x];
+        for (int x = 0; x < w->w; x++) {
+            const FwTile *o = fw_ctile(w, x, y);
             FwTile n = *o;
             uint32_t r = fw_rand(w, (uint32_t)x, (uint32_t)y, 1);
-            if (n.wet)
-                n.wet--;
+            if (n.wet) n.wet--;
+            if (n.acid) {
+                n.acid--;
+                if (r % 40 == 0 && (n.terrain == T_FOREST || n.terrain == T_FARM)) n.terrain = T_GRASS;
+                else if (r % 60 == 0 && n.terrain == T_GRASS) n.terrain = T_ASH;
+            }
             if (o->fire) {
                 n.fire = o->wet ? 0 : (uint8_t)(o->fire - 1);
                 if (!n.fire) {
-                    n.house = 0;
-                    if (n.terrain == T_GRASS || n.terrain == T_FOREST || n.terrain == T_FARM)
-                        n.terrain = T_ASH;
+                    if (n.building && n.building != BL_RUIN) n.building = BL_RUIN;
+                    if (n.terrain == T_GRASS || n.terrain == T_FOREST || n.terrain == T_FARM) n.terrain = T_ASH;
                 }
             } else if (flammable(o) && !o->wet) {
                 int heat = 0;
                 for (int dy = -1; dy <= 1; dy++)
                     for (int dx = -1; dx <= 1; dx++) {
                         int xx = x + dx, yy = y + dy;
-                        if ((dx || dy) && xx >= 0 && yy >= 0 && xx < FW_W && yy < FW_H) {
-                            const FwTile *t = &w->tiles[yy * FW_W + xx];
+                        if ((dx || dy) && fw_in(w, xx, yy)) {
+                            const FwTile *t = fw_ctile(w, xx, yy);
                             heat += t->fire ? 2 : t->terrain == T_LAVA ? 3 : 0;
                         }
                     }
                 if (heat) {
-                    int chance = o->terrain == T_FOREST ? 9 : o->house ? 7 : 4;
+                    /* dry lands burn faster, jungle and tundra slower */
+                    int chance = o->terrain == T_FOREST ? 9 : o->building ? 7 : 4;
+                    if (o->biome == B_SAVANNA || o->biome == B_DESERT) chance += 3;
+                    if (o->biome == B_JUNGLE || o->biome == B_TUNDRA) chance -= 2;
                     if ((int)(r % 100) < heat * chance)
                         n.fire = (uint8_t)(o->terrain == T_FOREST ? 28 : 16);
                 }
             }
-            if (!n.fire) {
-                switch (n.terrain) {
-                case T_ASH:
-                    if (r % (o->wet ? 150 : 700) == 0)
-                        n.terrain = T_GRASS;
-                    break;
-                case T_LAVA:
-                    if (r % 900 == 0)
-                        n.terrain = T_ROCK;
-                    break;
-                case T_ROCK:
-                    if (r % 6000 == 0 && n.height >= 97 && n.height < 165)
-                        n.terrain = T_GRASS;
-                    break;
-                case T_GRASS:
-                    if (!n.house && r % 2000 < (o->wet ? 6u : 1u)) {
-                        int f = 0;
-                        for (int dy = -1; dy <= 1; dy++)
-                            for (int dx = -1; dx <= 1; dx++) {
-                                int xx = x + dx, yy = y + dy;
-                                if (xx >= 0 && yy >= 0 && xx < FW_W && yy < FW_H &&
-                                    w->tiles[yy * FW_W + xx].terrain == T_FOREST)
-                                    f++;
-                            }
-                        if (f && !o->village)
-                            n.terrain = T_FOREST;
-                    }
-                    break;
+            if (n.fire)
+                goto done;
+            switch (n.terrain) {
+            case T_ASH:
+                if (r % (o->wet ? 150u : 700u) == 0) n.terrain = n.biome == B_DESERT ? T_SAND : T_GRASS;
+                break;
+            case T_LAVA:
+                if (r % 900 == 0) n.terrain = T_ROCK;
+                break;
+            case T_ROCK:
+                if (r % 6000 == 0 && n.height >= 97 && n.height < 165) n.terrain = T_GRASS;
+                break;
+            case T_ICE:
+                if (n.biome != B_TUNDRA && r % 400 == 0) n.terrain = T_SHALLOW;
+                break;
+            case T_GRASS:
+                if (!n.building && !n.acid && r % 2000 < (o->wet ? 6u : n.biome == B_JUNGLE ? 4u : 1u) &&
+                    n.biome != B_DESERT && n.biome != B_SAVANNA) {
+                    int f = 0;
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dx = -1; dx <= 1; dx++)
+                            if (fw_in(w, x + dx, y + dy) && fw_ctile(w, x + dx, y + dy)->terrain == T_FOREST)
+                                f++;
+                    if (f && !o->village)
+                        n.terrain = T_FOREST;
                 }
+                break;
             }
-            gNext[y * FW_W + x] = n;
+            /* corruption creeps */
+            if (n.biome != B_CORRUPT && !is_water(n.terrain) && r % 900 == 0) {
+                int xx = x + (int)((r >> 12) % 3) - 1, yy = y + (int)((r >> 16) % 3) - 1;
+                if (fw_in(w, xx, yy) && fw_ctile(w, xx, yy)->biome == B_CORRUPT)
+                    n.biome = B_CORRUPT;
+            }
+        done:
+            gNext[y * w->w + x] = n;
         }
 }
 
 /* --- creatures: where they are, then what they do --- */
 
 #define CELL 8
-#define GW (FW_W / CELL)
-#define GH (FW_H / CELL)
+#define GW (FW_MAX_W / CELL)
+#define GH (FW_MAX_H / CELL)
 static int gHead[GW * GH];
 static int gNextC[FW_MAX_CREATURES];
 
 typedef struct {
-    uint8_t act;
+    uint8_t act, task;
     int8_t dx, dy;
     int target;
     int16_t tx, ty;
-    uint8_t task;
 } Intent;
 
 static Intent gIntent[FW_MAX_CREATURES];
 
-static int enemies(int a, int b)
-{
-    if (!a || !b)
-        return 0;
-    if (FW_IS_PERSON(a) && FW_IS_PERSON(b))
-        return a != b;
-    if (a == K_WOLF)
-        return b != K_WOLF;
-    if (b == K_WOLF)
-        return FW_IS_PERSON(a);
-    return 0;
-}
-
 static int nearest_enemy(const FwWorld *w, const FwCreature *c, int range)
 {
     int best = -1, bd = 1 << 30;
-    int cx0 = clampi((c->x - range) / CELL, 0, GW - 1), cx1 = clampi((c->x + range) / CELL, 0, GW - 1);
-    int cy0 = clampi((c->y - range) / CELL, 0, GH - 1), cy1 = clampi((c->y + range) / CELL, 0, GH - 1);
+    int gw = (w->w + CELL - 1) / CELL, gh = (w->h + CELL - 1) / CELL;
+    int cx0 = clampi((c->x - range) / CELL, 0, gw - 1), cx1 = clampi((c->x + range) / CELL, 0, gw - 1);
+    int cy0 = clampi((c->y - range) / CELL, 0, gh - 1), cy1 = clampi((c->y + range) / CELL, 0, gh - 1);
     for (int gy = cy0; gy <= cy1; gy++)
         for (int gx = cx0; gx <= cx1; gx++)
             for (int i = gHead[gy * GW + gx]; i >= 0; i = gNextC[i]) {
                 const FwCreature *o = &w->cr[i];
                 int d = iabs(o->x - c->x) + iabs(o->y - c->y);
-                if (o != c && enemies(c->kind, o->kind) && d <= range &&
+                if (o != c && d <= range && enemies(w, c, o) &&
                     (d < bd || (d == bd && o->id < w->cr[best].id))) {
                     best = i;
                     bd = d;
                 }
             }
     return best;
+}
+
+static int good_home(const FwWorld *w, const FwCreature *c)
+{
+    const FwTile *t = fw_ctile(w, c->x, c->y);
+    if (t->village || t->building || t->terrain == T_ROCK || t->terrain == T_ASH || t->biome == B_CORRUPT)
+        return 0;
+    switch (c->kind) {
+    case K_STOUT: return t->terrain == T_HILLS || t->terrain == T_GRASS;
+    case K_SYLVAN: return t->terrain == T_FOREST || t->terrain == T_GRASS;
+    case K_GRIM: return t->terrain == T_GRASS || t->terrain == T_SAND || t->terrain == T_SWAMP;
+    default: return t->terrain == T_GRASS || t->terrain == T_FOREST;
+    }
 }
 
 static void think(FwWorld *w, int i0, int i1, void *ctx)
@@ -479,26 +1275,51 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
         const FwCreature *c = &w->cr[i];
         Intent *in = &gIntent[i];
         uint32_t r = fw_rand(w, c->id, 0, 2);
-        int e, tx = c->tx, ty = c->ty;
+        int e, tx = c->tx, ty = c->ty, pace;
         memset(in, 0, sizeof *in);
         in->target = -1;
         in->task = c->task;
         in->tx = c->tx;
         in->ty = c->ty;
-        if (!c->kind)
+        if (!c->kind || c->x < 0 || FW_IS_THING(c->kind))
             continue;
-        if (c->kind != K_SHEEP && (r & 1) == 0 &&
-            (e = nearest_enemy(w, c, c->kind == K_WOLF ? 6 : 5)) >= 0) {
+        if (c->kind == K_SHEEP || c->kind == K_DEER)
+            goto wander;
+        /* the Titan goes where it is led */
+        if (c->kind == K_TITAN && c->task == TASK_HOME && (c->tx != c->x || c->ty != c->y)) {
+            in->act = ACT_MOVE;
+            in->dx = (int8_t)sgn(c->tx - c->x);
+            in->dy = (int8_t)sgn(c->ty - c->y);
+            continue;
+        }
+        if ((e = nearest_enemy(w, c, kKind[c->kind].sight)) >= 0 &&
+            !((c->traits & TR_PEACEFUL) && c->hurt == 0)) {
             const FwCreature *o = &w->cr[e];
+            int d = iabs(o->x - c->x) + iabs(o->y - c->y);
+            if (c->kind == K_DRAGON && d <= 5 && (r & 3) == 0) {
+                in->act = ACT_BREATH;
+                in->target = e;
+                continue;
+            }
+            if (c->kind == K_VISITOR && d <= 6 && (r & 3) == 0) {
+                in->act = ACT_BEAM;
+                in->target = e;
+                continue;
+            }
             if (iabs(o->x - c->x) <= 1 && iabs(o->y - c->y) <= 1) {
                 in->act = ACT_ATTACK;
                 in->target = e;
                 continue;
             }
-            in->act = ACT_MOVE;
-            in->dx = (int8_t)sgn(o->x - c->x);
-            in->dy = (int8_t)sgn(o->y - c->y);
-            continue;
+            /* the hurt run; the rest close in */
+            if (FW_IS_PERSON(c->kind) && c->hp < max_hp(c) / 4 && !(c->traits & TR_BRAVE)) {
+                tx = c->x - sgn(o->x - c->x) * 4;
+                ty = c->y - sgn(o->y - c->y) * 4;
+            } else {
+                tx = o->x;
+                ty = o->y;
+            }
+            goto walk;
         }
         if (FW_IS_PERSON(c->kind)) {
             if (c->task == TASK_FOUND) {
@@ -507,11 +1328,7 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
                     continue;
                 }
             } else if (!c->village) {
-                /* homeless: settle here if the land is good, else roam */
-                int here = w->tiles[c->y * FW_W + c->x].terrain;
-                if ((r >> 8) % 8 == 0 && (here == T_GRASS || here == T_FOREST || here == T_SAND ||
-                    (here == T_HILLS && c->kind == K_STOUT)) &&
-                    !w->tiles[c->y * FW_W + c->x].village) {
+                if ((r >> 8) % 8 == 0 && good_home(w, c)) {
                     in->act = ACT_FOUND;
                     continue;
                 }
@@ -521,23 +1338,36 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
                 }
             } else {
                 const FwVillage *v = &w->vil[c->village - 1];
-                int far = iabs(c->x - v->cx) + iabs(c->y - v->cy) > 8;
-                if (far)
+                if (iabs(c->x - v->cx) + iabs(c->y - v->cy) > 9)
                     tx = v->cx, ty = v->cy;
                 else if ((r >> 4) % 6 == 0)
-                    tx = v->cx + (int)((r >> 12) % 13) - 6, ty = v->cy + (int)((r >> 20) % 13) - 6;
+                    tx = v->cx + (int)((r >> 12) % 15) - 7, ty = v->cy + (int)((r >> 20) % 15) - 7;
             }
-        } else {
-            /* animals graze and roam */
-            if ((r >> 4) % 10 == 0 || (tx == c->x && ty == c->y)) {
-                tx = c->x + (int)((r >> 12) % 11) - 5;
-                ty = c->y + (int)((r >> 20) % 11) - 5;
-            }
+            goto walk;
         }
-        in->tx = (int16_t)clampi(tx, 0, FW_W - 1);
-        in->ty = (int16_t)clampi(ty, 0, FW_H - 1);
-        /* people walk most ticks, animals less */
-        if ((r >> 28) < (FW_IS_PERSON(c->kind) ? 10u : c->kind == K_WOLF ? 9u : 5u)) {
+        if (c->kind == K_DRAGON || c->kind == K_VISITOR) {
+            /* great flyers cross the world towards villages */
+            if ((r >> 4) % 64 == 0 || (tx == c->x && ty == c->y)) {
+                int v = (int)((r >> 10) % FW_MAX_VILLAGES);
+                if (w->vil[v].alive)
+                    tx = w->vil[v].cx, ty = w->vil[v].cy;
+                else
+                    tx = (int)((r >> 8) % (uint32_t)w->w), ty = (int)((r >> 20) % (uint32_t)w->h);
+            }
+            goto walk;
+        }
+    wander:
+        if ((r >> 4) % 10 == 0 || (tx == c->x && ty == c->y)) {
+            tx = c->x + (int)((r >> 12) % 11) - 5;
+            ty = c->y + (int)((r >> 20) % 11) - 5;
+        }
+    walk:
+        in->tx = (int16_t)clampi(tx, 0, w->w - 1);
+        in->ty = (int16_t)clampi(ty, 0, w->h - 1);
+        pace = kKind[c->kind].pace + ((c->traits & TR_FAST) ? 3 : 0);
+        if (fw_ctile(w, c->x, c->y)->flags & TF_ROAD)
+            pace += 3;
+        if ((int)(r >> 28) < pace) {
             in->act = ACT_MOVE;
             in->dx = (int8_t)sgn(in->tx - c->x);
             in->dy = (int8_t)sgn(in->ty - c->y);
@@ -545,19 +1375,32 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
     }
 }
 
-/* --- villages --- */
+/* --- villages and kingdoms --- */
 
-static int new_kingdom(FwWorld *w, int race)
+static int new_kingdom(FwWorld *w, int race, uint32_t king)
 {
     for (int k = 0; k < FW_MAX_KINGDOMS; k++)
         if (!w->kin[k].alive) {
             FwKingdom *K = &w->kin[k];
             uint32_t r = fw_rand(w, (uint32_t)k, (uint32_t)race, 3);
+            static const uint8_t base[5][3] = {
+                { 0, 0, 0 }, { 200, 50, 45 }, { 50, 160, 80 }, { 200, 150, 40 }, { 130, 70, 190 },
+            };
             memset(K, 0, sizeof *K);
             K->alive = 1;
             K->race = (uint8_t)race;
-            kingdom_colour(K, race, r);
-            make_name(r >> 3, K->name, sizeof K->name, 2 + (int)(r % 2));
+            K->r = (uint8_t)clampi(base[race][0] + (int)(r & 63) - 32, 0, 255);
+            K->g = (uint8_t)clampi(base[race][1] + (int)((r >> 6) & 63) - 32, 0, 255);
+            K->b = (uint8_t)clampi(base[race][2] + (int)((r >> 12) & 63) - 32, 0, 255);
+            K->r2 = (uint8_t)(r >> 18); K->g2 = (uint8_t)(r >> 21); K->b2 = (uint8_t)(r >> 24);
+            K->flag = (uint8_t)((r >> 27) % 8);
+            K->king = king;
+            K->founded = w->tick;
+            fw_place_name(r >> 3, race, K->name, sizeof K->name);
+            for (int j = 0; j < FW_MAX_KINGDOMS; j++)
+                w->rel[k][j] = w->rel[j][k] = 0;
+            w->war_ticks[k] = 0;
+            chronicle(w, EV_KINGDOM, race, k + 1, 0, 0, 0, king);
             return k + 1;
         }
     return 0;
@@ -565,16 +1408,18 @@ static int new_kingdom(FwWorld *w, int race)
 
 static int found_village(FwWorld *w, FwCreature *c)
 {
-    int kingdom = c->village ? w->vil[c->village - 1].kingdom : 0;
-    const FwTile *t = &w->tiles[c->y * FW_W + c->x];
-    if (t->village || t->terrain == T_ROCK || t->terrain == T_ASH)
+    int kingdom = kingdom_of(w, c);
+    const FwTile *t = fw_ctile(w, c->x, c->y);
+    if (t->village || t->terrain == T_ROCK || t->terrain == T_ASH || is_water(t->terrain))
         return 0;
     for (int v = 0; v < FW_MAX_VILLAGES; v++) {
         const FwVillage *o = &w->vil[v];
         if (o->alive && iabs(o->cx - c->x) + iabs(o->cy - c->y) < 14)
             return 0;
     }
-    if (!kingdom && !(kingdom = new_kingdom(w, c->kind)))
+    if (kingdom && !w->kin[kingdom - 1].alive)
+        kingdom = 0;
+    if (!kingdom && !(kingdom = new_kingdom(w, c->kind, c->id)))
         return 0;
     for (int v = 0; v < FW_MAX_VILLAGES; v++)
         if (!w->vil[v].alive) {
@@ -587,120 +1432,356 @@ static int found_village(FwWorld *w, FwCreature *c)
             V->cx = c->x;
             V->cy = c->y;
             V->food = 40;
+            V->wood = 10;
+            V->loyalty = 100;
             V->founded = w->tick;
-            make_name(r, V->name, sizeof V->name, 2);
+            if (c->carry_kind) {                 /* a chosen people keeps its god */
+                V->patron = c->carry_kind;
+                V->faith = 100;
+            }
+            fw_place_name(r, c->kind, V->name, sizeof V->name);
             w->kin[kingdom - 1].villages++;
+            if (!w->kin[kingdom - 1].capital) {
+                w->kin[kingdom - 1].capital = (uint16_t)(v + 1);
+                V->capital = 1;
+            }
             if (c->village && w->vil[c->village - 1].pop)
                 w->vil[c->village - 1].pop--;
             c->village = (uint16_t)(v + 1);
+            c->kingdom = 0;
             V->pop = 1;
-            /* the founders' first house */
-            w->tiles[c->y * FW_W + c->x].house = 1;
-            /* homeless people of the same race nearby join */
+            fw_tile(w, c->x, c->y)->building = BL_HUT;
             for (int i = 0; i < w->ncr; i++) {
                 FwCreature *o = &w->cr[i];
-                if (o->kind == c->kind && !o->village && iabs(o->x - c->x) + iabs(o->y - c->y) < 10) {
+                if (o->kind == c->kind && !o->village && o->x >= 0 &&
+                    iabs(o->x - c->x) + iabs(o->y - c->y) < 10) {
                     o->village = (uint16_t)(v + 1);
+                    o->kingdom = 0;
+                    o->task = TASK_WANDER;
                     V->pop++;
                 }
             }
+            chronicle(w, EV_VILLAGE, c->kind, v + 1, 0, c->x, c->y, 0);
             return v + 1;
         }
     return 0;
 }
 
-static void villages(FwWorld *w)
+/* what was seen this tick, per village: residents (possible parents and
+   settlers), the sick, the blessed, monsters inside, enemy soldiers, and a
+   plague in the wells */
+#define SEEN 8
+static int gSeen[FW_MAX_VILLAGES][SEEN];
+static uint8_t gNSeen[FW_MAX_VILLAGES];
+static uint16_t gSick[FW_MAX_VILLAGES], gBlessed[FW_MAX_VILLAGES], gThreat[FW_MAX_VILLAGES];
+static uint16_t gOccupier[FW_MAX_VILLAGES], gSoldiers[FW_MAX_VILLAGES];
+static uint8_t gWell[FW_MAX_VILLAGES];
+enum { TE_HOUSES, TE_FARMS, TE_FERTILE, TE_FOREST, TE_STONE, TE_ORE, TE_GOLD, TE_BURNING, TE_SHRINES, TE_COUNT };
+static uint16_t gTerr[FW_MAX_VILLAGES][TE_COUNT];
+static uint8_t gContact[FW_MAX_KINGDOMS][FW_MAX_KINGDOMS];
+
+static void road_step(FwWorld *w, int x0, int y0, int x1, int y1)
 {
-    static uint16_t houses[FW_MAX_VILLAGES], farms[FW_MAX_VILLAGES], fertile[FW_MAX_VILLAGES];
-    memset(houses, 0, sizeof houses);
-    memset(farms, 0, sizeof farms);
-    memset(fertile, 0, sizeof fertile);
-    for (int i = 0; i < FW_W * FW_H; i++) {
-        FwTile *t = &w->tiles[i];
-        if (t->village) {
-            if (t->house) houses[t->village - 1]++;
-            if (t->terrain == T_FARM) farms[t->village - 1]++;
-            if (t->terrain == T_GRASS || t->terrain == T_FOREST || t->terrain == T_HILLS)
-                fertile[t->village - 1]++;
+    /* the first tile without a road on the line from (x0,y0) to (x1,y1) */
+    int dx = iabs(x1 - x0), dy = -iabs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
+    for (int n = 0; n < 200; n++) {
+        FwTile *t;
+        int e2;
+        if (!fw_in(w, x0, y0))
+            return;
+        t = fw_tile(w, x0, y0);
+        if (is_water(t->terrain) || t->terrain == T_LAVA || t->terrain == T_MOUNTAIN)
+            return;                       /* roads stop at water and peaks */
+        if (!(t->flags & TF_ROAD)) {
+            t->flags |= TF_ROAD;
+            if (t->terrain == T_FOREST) t->terrain = T_GRASS;
+            return;
+        }
+        if (x0 == x1 && y0 == y1)
+            return;
+        e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+static void contact(FwWorld *w, int v, int u)
+{
+    int a = w->vil[v - 1].kingdom, b = w->vil[u - 1].kingdom;
+    if (a && b && a != b)
+        gContact[a - 1][b - 1] = gContact[b - 1][a - 1] = 1;
+}
+
+static void abandon(FwWorld *w, int v)
+{
+    FwVillage *V = &w->vil[v];
+    for (int i = 0; i < w->w * w->h; i++)
+        if (w->tiles[i].village == v + 1) {
+            if (w->tiles[i].building && w->tiles[i].building != BL_TUMOR) w->tiles[i].building = BL_RUIN;
+            w->tiles[i].village = 0;
+        }
+    V->alive = 0;
+    chronicle(w, EV_RUIN, 0, v + 1, 0, V->cx, V->cy, 0);
+    if (V->kingdom) {
+        FwKingdom *K = &w->kin[V->kingdom - 1];
+        if (K->villages) K->villages--;
+        if (K->capital == v + 1) K->capital = 0;
+        if (!K->villages && K->alive) {
+            K->alive = 0;
+            chronicle(w, EV_FALL, 0, V->kingdom, 0, V->cx, V->cy, 0);
         }
     }
+}
+
+static void prayers(FwWorld *w, int v, uint32_t r)
+{
+    FwVillage *V = &w->vil[v];
+    int want = PR_NONE;
+    if (V->prayer) {
+        if (V->prayer_left > 10) {
+            V->prayer_left = (uint16_t)(V->prayer_left - 10);
+            if (V->prayer_left % 60 == 0)
+                fx(w, FX_PRAYER, V->cx, V->cy, V->prayer, 0, 0);
+        } else {
+            /* unanswered: faith fades */
+            V->prayer = PR_NONE;
+            V->prayer_left = 0;
+            V->faith = (uint8_t)clampi(V->faith - 10, 0, 100);
+            if (!V->faith) V->patron = 0;
+        }
+        return;
+    }
+    if (V->pop < 3 || (r >> 24) % 16)
+        return;
+    if (gSick[v] >= 2)
+        want = PR_HEAL;
+    else if (gThreat[v])
+        want = PR_SMITE;
+    else if (gTerr[v][TE_BURNING] >= 2 || V->food < 15)
+        want = PR_RAIN;
+    else if (V->kingdom && w->war_ticks[V->kingdom - 1] > 3000 && (r >> 8) % 8 == 0)
+        want = PR_VICTORY;
+    if (want) {
+        V->prayer = (uint8_t)want;
+        V->prayer_left = 400;
+        chronicle(w, EV_PRAYER, want, v + 1, 0, V->cx, V->cy, 0);
+        fx(w, FX_PRAYER, V->cx, V->cy, want, 0, 0);
+    }
+}
+
+static void villages(FwWorld *w)
+{
+    memset(gTerr, 0, sizeof gTerr);
+    memset(gContact, 0, sizeof gContact);
+    for (int y = 0; y < w->h; y++)
+        for (int x = 0; x < w->w; x++) {
+            const FwTile *t = fw_ctile(w, x, y);
+            int v = t->village;
+            uint16_t *g;
+            if (!v)
+                continue;
+            g = gTerr[v - 1];
+            if (t->building == BL_HUT) g[TE_HOUSES] += 1;
+            else if (t->building == BL_HOUSE) g[TE_HOUSES] += 2;
+            else if (t->building == BL_HALL) g[TE_HOUSES] += 4;
+            else if (t->building == BL_SHRINE) g[TE_SHRINES]++;
+            if (t->terrain == T_FARM) g[TE_FARMS]++;
+            if (t->terrain == T_GRASS || t->terrain == T_SWAMP) g[TE_FERTILE]++;
+            if (t->terrain == T_FOREST) g[TE_FOREST]++;
+            if (t->terrain == T_HILLS || t->terrain == T_MOUNTAIN || t->terrain == T_ROCK) g[TE_STONE]++;
+            if (t->flags & TF_ORE) g[TE_ORE]++;
+            if (t->flags & TF_GOLD) g[TE_GOLD]++;
+            if (t->fire) g[TE_BURNING]++;
+            /* kingdoms that meet */
+            if (x + 1 < w->w && fw_ctile(w, x + 1, y)->village && fw_ctile(w, x + 1, y)->village != v)
+                contact(w, v, fw_ctile(w, x + 1, y)->village);
+            if (y + 1 < w->h && fw_ctile(w, x, y + 1)->village && fw_ctile(w, x, y + 1)->village != v)
+                contact(w, v, fw_ctile(w, x, y + 1)->village);
+        }
     for (int v = 0; v < FW_MAX_VILLAGES; v++) {
         FwVillage *V = &w->vil[v];
+        uint16_t *g = gTerr[v];
         uint32_t r;
+        int cap;
         if (!V->alive)
             continue;
         r = fw_rand(w, (uint32_t)v, 0, 5);
-        V->houses = houses[v];
+        V->houses = g[TE_HOUSES];
         if (V->pop == 0) {
-            /* abandoned */
-            V->alive = 0;
-            if (V->kingdom && w->kin[V->kingdom - 1].villages &&
-                --w->kin[V->kingdom - 1].villages == 0)
-                w->kin[V->kingdom - 1].alive = 0;
+            abandon(w, v);
             continue;
         }
-        /* food: gathered from the land around, grown on farms, eaten */
-        V->food += 3 + fertile[v] / 10 + farms[v] * 3 - V->pop / 2;
-        if (V->food > 400) V->food = 400;
-        if (V->food < 0) {
-            V->food = 0;
-            /* hunger: the oldest leaves this world */
+        /* conquest: a nearly empty town held by enemy soldiers changes hands */
+        if (gOccupier[v] && V->pop <= 3 && gSoldiers[v] >= 3 && gSoldiers[v] > V->pop * 2 && V->kingdom &&
+            gOccupier[v] != V->kingdom &&
+            w->kin[gOccupier[v] - 1].alive) {
+            int old = V->kingdom;
+            if (w->kin[old - 1].villages) w->kin[old - 1].villages--;
+            if (w->kin[old - 1].capital == v + 1) w->kin[old - 1].capital = 0;
+            V->kingdom = gOccupier[v];
+            V->capital = 0;
+            V->loyalty = 30;
+            w->kin[V->kingdom - 1].villages++;
+            chronicle(w, EV_CONQUER, 0, old, V->kingdom, V->cx, V->cy, (uint32_t)(v + 1));
+            if (!w->kin[old - 1].villages && w->kin[old - 1].alive) {
+                w->kin[old - 1].alive = 0;
+                chronicle(w, EV_FALL, 0, old, 0, V->cx, V->cy, 0);
+            }
         }
-        /* build: a house or a farm on open land in the territory */
-        for (int k = 0; k < 4; k++) {
+        /* gathering */
+        V->food += 2 + g[TE_FERTILE] / 12 + g[TE_FARMS] * 3 - V->pop / 2;
+        V->wood += g[TE_FOREST] / 10 + 1;
+        V->stone += g[TE_STONE] / 12;
+        V->gold += g[TE_GOLD] + g[TE_ORE] / 4;
+        if (V->food > 600) V->food = 600;
+        if (V->food < 0) V->food = 0;
+        if (V->wood > 400) V->wood = 400;
+        /* building: huts first, then houses, a hall for a town, towers in war */
+        cap = V->houses * 3 + 2;
+        for (int k = 0; k < 6; k++) {
             uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k);
-            int x = V->cx + (int)(q % 13) - 6, y = V->cy + (int)((q >> 8) % 13) - 6;
-            if (x >= 0 && y >= 0 && x < FW_W && y < FW_H) {
-                FwTile *t = &w->tiles[y * FW_W + x];
-                if ((t->terrain == T_GRASS || t->terrain == T_SAND) && !t->house && !t->fire &&
-                    t->village == v + 1) {
-                    if (V->houses * 3 < V->pop + 6) {
-                        t->house = 1;
-                        V->houses++;
-                        break;
-                    } else if (farms[v] * 2 < V->pop + 2 && t->terrain == T_GRASS) {
-                        t->terrain = T_FARM;
-                        farms[v]++;
-                        break;
-                    }
+            int rad = 4 + V->houses / 3;
+            int x = V->cx + (int)(q % (uint32_t)(2 * rad + 1)) - rad;
+            int y = V->cy + (int)((q >> 8) % (uint32_t)(2 * rad + 1)) - rad;
+            FwTile *t;
+            if (!fw_in(w, x, y))
+                continue;
+            t = fw_tile(w, x, y);
+            if (t->village != v + 1 || t->fire)
+                continue;
+            if (t->building == BL_HUT && V->wood >= 15 && V->pop > 6) {
+                t->building = BL_HOUSE;
+                V->wood -= 15;
+                break;
+            }
+            if (t->building == BL_RUIN && V->wood >= 5) {
+                t->building = BL_HUT;
+                V->wood -= 5;
+                break;
+            }
+            if ((t->terrain == T_GRASS || t->terrain == T_SAND || t->terrain == T_HILLS) && !t->building) {
+                /* the devout raise a shrine to their god */
+                if (V->patron && V->faith >= 70 && !g[TE_SHRINES] && V->stone >= 20 &&
+                    iabs(x - V->cx) + iabs(y - V->cy) <= 4) {
+                    t->building = BL_SHRINE;
+                    V->stone -= 20;
+                    g[TE_SHRINES]++;
+                    chronicle(w, EV_SHRINE, V->patron - 1, v + 1, 0, x, y, 0);
+                    break;
+                }
+                if (V->pop + 4 > cap && V->wood >= 4) {
+                    t->building = BL_HUT;
+                    V->wood -= 4;
+                    break;
+                }
+                if (g[TE_FARMS] * 2 < V->pop + 2 && t->terrain == T_GRASS && !(t->flags & TF_ROAD)) {
+                    t->terrain = T_FARM;
+                    g[TE_FARMS]++;
+                    break;
                 }
             }
         }
-        /* a child is born */
-        if (V->food > 30 && V->pop < V->houses * 3 + 2 && V->pop < 60 && (r >> 16) % 3 == 0) {
-            FwCreature *c = spawn(w, V->race, V->cx, V->cy);
-            if (!c) {
-                for (int k = 0; k < 8 && !c; k++)
-                    c = spawn(w, V->race, V->cx + (int)(k % 3) - 1, V->cy + (int)(k / 3) - 1);
+        if (V->pop >= 25 && V->stone >= 40) {
+            FwTile *t = fw_tile(w, V->cx, V->cy);
+            if (t->building != BL_HALL) {
+                t->building = BL_HALL;
+                V->stone -= 40;
             }
+        }
+        if (V->kingdom && w->war_ticks[V->kingdom - 1] && V->stone >= 30 && (r >> 12) % 4 == 0) {
+            int x = V->cx + (int)((r >> 4) % 9) - 4, y = V->cy + (int)((r >> 20) % 9) - 4;
+            if (fw_in(w, x, y) && fw_ctile(w, x, y)->village == v + 1 && !fw_ctile(w, x, y)->building &&
+                !is_water(fw_ctile(w, x, y)->terrain)) {
+                fw_tile(w, x, y)->building = BL_TOWER;
+                V->stone -= 30;
+            }
+        }
+        /* a child: traits from two parents, with the odd new one */
+        if (V->food > 30 && V->pop < cap && V->pop < 80 && (r >> 16) % 3 == 0) {
+            FwCreature *c = spawn(w, V->race, V->cx, V->cy);
             if (c) {
+                uint16_t pa = 0, pb = 0, keep = TR_INHERITED;
+                if (gNSeen[v] >= 2) {
+                    pa = w->cr[gSeen[v][0]].traits;
+                    pb = w->cr[gSeen[v][1]].traits;
+                }
+                if (V->patron && EVO(V->patron - 1, FAM_LIFE, 1, 0))
+                    keep |= TR_BLESSED;                   /* Birthright */
+                c->traits = (uint16_t)((c->traits & TR_INHERITED) | ((pa | pb) & ((r >> 3) | (r >> 13)) & keep));
+                c->hp = (uint16_t)max_hp(c);
                 c->village = (uint16_t)(v + 1);
                 V->pop++;
                 V->food -= 25;
             }
         }
-        /* settlers leave a crowded village */
-        if (V->pop >= 14 && (r >> 20) % 12 == 0) {
-            int tx = V->cx + (int)((r >> 4) % 41) - 20, ty = V->cy + (int)((r >> 12) % 41) - 20;
-            tx = clampi(tx, 0, FW_W - 1);
-            ty = clampi(ty, 0, FW_H - 1);
-            if (fw_walkable(w, tx, ty, V->race) && !w->tiles[ty * FW_W + tx].village) {
-                int sent = 0;
-                for (int i = 0; i < w->ncr && sent < 3; i++) {
-                    FwCreature *c = &w->cr[i];
-                    if (c->village == v + 1 && c->task == TASK_WANDER) {
+        /* settlers leave a crowded village; by sea from the coast */
+        if (V->pop >= 16 && (r >> 20) % 12 == 0 && gNSeen[v] >= 3) {
+            int tx = clampi(V->cx + (int)((r >> 4) % 61) - 30, 0, w->w - 1);
+            int ty = clampi(V->cy + (int)((r >> 12) % 61) - 30, 0, w->h - 1);
+            if (fw_walkable(w, tx, ty, V->race) && !fw_ctile(w, tx, ty)->village) {
+                for (int s = 0; s < 3 && s < gNSeen[v]; s++) {
+                    FwCreature *c = &w->cr[gSeen[v][s]];
+                    if (c->kind && c->task == TASK_WANDER) {
                         c->task = TASK_FOUND;
                         c->tx = (int16_t)tx;
                         c->ty = (int16_t)ty;
-                        sent++;
+                        c->kingdom = V->kingdom;
                     }
+                }
+            } else if (V->pop >= 20 && V->wood >= 30 && !V->boats_out) {
+                /* the shore: a boat with up to four settlers */
+                for (int k = 0; k < 24; k++) {
+                    uint32_t q = (uint32_t)fw_mix(r + 100 + (uint32_t)k);
+                    int x = V->cx + (int)(q % 17) - 8, y = V->cy + (int)((q >> 8) % 17) - 8;
+                    FwCreature *b;
+                    int took = 0;
+                    if (!fw_in(w, x, y) || fw_ctile(w, x, y)->terrain != T_SHALLOW)
+                        continue;
+                    if (!(b = spawn(w, K_BOAT, x, y)))
+                        break;
+                    for (int s = 0; s < gNSeen[v] && took < 4; s++) {
+                        FwCreature *c = &w->cr[gSeen[v][s]];
+                        if (c->kind && c->village == v + 1 && !c->strain) {
+                            kill(w, c);       /* aboard: they leave the village */
+                            w->stats_dead--;
+                            took++;
+                        }
+                    }
+                    b->carry = (uint8_t)took;
+                    b->carry_kind = V->race;
+                    b->kingdom = V->kingdom;
+                    b->tx = (int16_t)((q >> 16) % (uint32_t)w->w);
+                    b->ty = (int16_t)((q >> 4) % (uint32_t)w->h);
+                    V->wood -= 30;
+                    V->boats_out = 1;
+                    chronicle(w, EV_BOAT, 0, v + 1, 0, x, y, 0);
+                    break;
                 }
             }
         }
+        if (V->boats_out && (r >> 8) % 50 == 0)
+            V->boats_out = 0;
+        /* a road towards the capital */
+        if (V->kingdom && !V->capital && w->kin[V->kingdom - 1].capital) {
+            const FwVillage *C = &w->vil[w->kin[V->kingdom - 1].capital - 1];
+            if (C->alive && iabs(C->cx - V->cx) + iabs(C->cy - V->cy) < 90)
+                road_step(w, V->cx, V->cy, C->cx, C->cy);
+        }
+        /* faith: it fades without a shrine; the troubled pray */
+        if (V->faith && !g[TE_SHRINES] && (r >> 28) % 15 == 0 && !--V->faith)
+            V->patron = 0;
+        prayers(w, v, r);
+        /* a crowded town breeds a plague of its own now and then */
+        if (V->pop >= 40 && gNSeen[v] && (uint32_t)fw_mix(r ^ 0x77) % 20000 == 0) {
+            int s = new_strain(w, 0, -1, r);
+            if (s) {
+                infect(w, &w->cr[gSeen[v][0]], s);
+                chronicle(w, EV_STRAIN, 0, s, (uint16_t)(v + 1), V->cx, V->cy, 0);
+            }
+        }
     }
-    /* territory: around each village, by village order; land already
-       claimed by another village stays its own */
-    for (int i = 0; i < FW_W * FW_H; i++) {
+    /* territory: around each village; land already claimed stays its own */
+    for (int i = 0; i < w->w * w->h; i++) {
         int v = w->tiles[i].village;
         if (v && !w->vil[v - 1].alive)
             w->tiles[i].village = 0;
@@ -710,27 +1791,467 @@ static void villages(FwWorld *w)
         int rad;
         if (!V->alive)
             continue;
-        rad = 4 + V->houses / 2;
-        if (rad > 10) rad = 10;
+        rad = 4 + V->houses / 3;
+        if (rad > 13) rad = 13;
         for (int dy = -rad; dy <= rad; dy++)
             for (int dx = -rad; dx <= rad; dx++) {
                 int x = V->cx + dx, y = V->cy + dy;
                 FwTile *t;
-                if (x < 0 || y < 0 || x >= FW_W || y >= FW_H || dx * dx + dy * dy > rad * rad)
+                if (!fw_in(w, x, y) || dx * dx + dy * dy > rad * rad)
                     continue;
-                t = &w->tiles[y * FW_W + x];
+                t = fw_tile(w, x, y);
                 if (!t->village && !is_water(t->terrain))
                     t->village = (uint16_t)(v + 1);
             }
     }
 }
 
+static void kingdoms(FwWorld *w)
+{
+    for (int k = 0; k < FW_MAX_KINGDOMS; k++) {
+        FwKingdom *K = &w->kin[k];
+        uint32_t r;
+        const FwCreature *king;
+        if (!K->alive)
+            continue;
+        r = fw_rand(w, (uint32_t)k, 0, 11);
+        K->pop = 0;
+        /* a capital, if it lost its own */
+        if (!K->capital || !w->vil[K->capital - 1].alive || w->vil[K->capital - 1].kingdom != k + 1) {
+            int best = 0;
+            for (int v = 0; v < FW_MAX_VILLAGES; v++)
+                if (w->vil[v].alive && w->vil[v].kingdom == k + 1 &&
+                    (!best || w->vil[v].pop > w->vil[best - 1].pop))
+                    best = v + 1;
+            K->capital = (uint16_t)best;
+            for (int v = 0; v < FW_MAX_VILLAGES; v++)
+                if (w->vil[v].kingdom == k + 1)
+                    w->vil[v].capital = (uint8_t)(v + 1 == best);
+            if (!best) {
+                K->alive = 0;
+                chronicle(w, EV_FALL, 0, k + 1, 0, 0, 0, 0);
+                continue;
+            }
+        }
+        /* a ruler: the eldest of the capital when the old one is gone */
+        king = K->king ? fw_find(w, K->king) : NULL;
+        if (king && !king->kind)
+            king = NULL;
+        if (!king) {
+            uint32_t pick = 0, age = 0;
+            for (int i = 0; i < w->ncr; i++) {
+                const FwCreature *c = &w->cr[i];
+                if (FW_IS_PERSON(c->kind) && c->village == K->capital && (!pick || c->age > age))
+                    pick = c->id, age = c->age;
+            }
+            if (pick) {
+                K->king = pick;
+                chronicle(w, EV_KING, 0, k + 1, 0, 0, 0, pick);
+            }
+            king = pick ? fw_find(w, pick) : NULL;
+        }
+        for (int v = 0; v < FW_MAX_VILLAGES; v++)
+            if (w->vil[v].alive && w->vil[v].kingdom == k + 1)
+                K->pop += w->vil[v].pop;
+        /* diplomacy with the kingdoms it meets */
+        for (int j = 0; j < FW_MAX_KINGDOMS; j++) {
+            FwKingdom *J = &w->kin[j];
+            uint32_t q;
+            if (j == k || !J->alive || !gContact[k][j])
+                continue;
+            q = (uint32_t)fw_mix(r + (uint32_t)j * 77);
+            if (w->rel[k][j] == 0) {
+                int chance = (K->race != J->race ? 12 : 4) + (king && (king->traits & TR_GREEDY) ? 10 : 0) -
+                             (king && (king->traits & TR_PEACEFUL) ? 8 : 0);
+                if ((int)(q % 400) < chance) {
+                    w->rel[k][j] = w->rel[j][k] = 1;
+                    w->stats_wars++;
+                    chronicle(w, EV_WAR, 0, k + 1, j + 1, 0, 0, 0);
+                } else if (K->race == J->race && q % 300 == 7) {
+                    w->rel[k][j] = w->rel[j][k] = 2;
+                    chronicle(w, EV_ALLIANCE, 0, k + 1, j + 1, 0, 0, 0);
+                }
+            } else if (w->rel[k][j] == 1 && w->war_ticks[k] > 1500 && q % 40 == 0) {
+                w->rel[k][j] = w->rel[j][k] = 0;
+                chronicle(w, EV_PEACE, 0, k + 1, j + 1, 0, 0, 0);
+            }
+        }
+        {
+            int at_war = 0;
+            for (int j = 0; j < FW_MAX_KINGDOMS; j++)
+                at_war |= w->kin[j].alive && w->rel[k][j] == 1;
+            w->war_ticks[k] = at_war ? (uint16_t)(w->war_ticks[k] + 50 > 60000 ? 60000 : w->war_ticks[k] + 50) : 0;
+        }
+        /* loyalty: far from the capital, long wars and hunger wear it down */
+        if (K->capital) {
+            const FwVillage *C = &w->vil[K->capital - 1];
+            for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+                FwVillage *V = &w->vil[v];
+                int d, loss;
+                if (!V->alive || V->kingdom != k + 1 || V->capital)
+                    continue;
+                d = iabs(V->cx - C->cx) + iabs(V->cy - C->cy);
+                loss = d / 40 + (w->war_ticks[k] > 3000) + (V->food < 10) - (K->villages < 4);
+                V->loyalty = (uint8_t)clampi(V->loyalty - loss + (d < 30), 0, 100);
+                if (V->loyalty < 15 && V->pop >= 8 && (uint32_t)fw_mix(r + (uint32_t)v) % 20 == 0) {
+                    int nk = new_kingdom(w, V->race, 0);
+                    if (nk) {
+                        K->villages--;
+                        V->kingdom = (uint16_t)nk;
+                        V->capital = 1;
+                        V->loyalty = 100;
+                        w->kin[nk - 1].villages = 1;
+                        w->kin[nk - 1].capital = (uint16_t)(v + 1);
+                        w->rel[k][nk - 1] = w->rel[nk - 1][k] = 1;     /* the old king fights it */
+                        chronicle(w, EV_REBEL, 0, k + 1, nk, V->cx, V->cy, 0);
+                    }
+                }
+            }
+        }
+    }
+    /* faith: shrines and prophets give Grace to the god their village worships */
+    for (int g = 0; g < FW_MAX_GODS; g++)
+        w->god[g].followers = 0;
+    for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+        FwVillage *V = &w->vil[v];
+        FwGod *G;
+        if (!V->alive || !V->patron)
+            continue;
+        G = &w->god[V->patron - 1];
+        G->followers++;
+        if (gTerr[v][TE_SHRINES])
+            G->grace += (1 + V->pop / 10) * leaning(V->race, aspect(w, V->patron - 1)) / 2;
+        if (EVO(V->patron - 1, FAM_LIFE, 2, 0) && gBlessed[v]) {         /* Prophets */
+            G->grace += gBlessed[v] / 2;
+            V->faith = (uint8_t)clampi(V->faith + 1, 0, 100);
+        }
+    }
+    /* Ascension: a god who holds most of the world long enough wins */
+    if (w->mode == FW_ASCENSION && !w->winner) {
+        int nv = 0;
+        for (int v = 0; v < FW_MAX_VILLAGES; v++)
+            nv += w->vil[v].alive;
+        for (int g = 0; g < FW_MAX_GODS; g++) {
+            FwGod *G = &w->god[g];
+            if (G->alive && nv && G->followers >= FW_ASCEND_MIN && G->followers * 100 >= (uint32_t)nv * FW_ASCEND_SHARE) {
+                G->ascend += 50;
+                if (G->ascend >= FW_ASCEND_TICKS) {
+                    w->winner = (uint8_t)(g + 1);
+                    chronicle(w, EV_ASCEND, g, (int)G->followers, nv, 0, 0, 0);
+                    fx(w, FX_EVOLVE, w->w / 2, w->h / 2, 255, FAM_COUNT, g);
+                }
+            } else {
+                G->ascend = 0;
+            }
+        }
+    }
+}
+
+/* towers shoot at enemies in reach */
+static void towers(FwWorld *w)
+{
+    for (int y = 0; y < w->h; y++)
+        for (int x = 0; x < w->w; x++) {
+            FwTile *t = fw_tile(w, x, y);
+            FwCreature probe;
+            int e;
+            if (t->building != BL_TOWER || !t->village)
+                continue;
+            memset(&probe, 0, sizeof probe);
+            probe.kind = w->vil[t->village - 1].race;
+            probe.village = t->village;
+            probe.x = (int16_t)x;
+            probe.y = (int16_t)y;
+            e = nearest_enemy(w, &probe, 7);
+            if (e >= 0 && w->cr[e].kind) {
+                hurt(w, &w->cr[e], 14);
+                fx(w, FX_SPARK, x, y, 1, w->cr[e].x, w->cr[e].y);
+            }
+        }
+}
+
+/* volcanoes: an eruption now and then; a living one grows */
+static void volcanoes(FwWorld *w)
+{
+    for (int i = 0; i < FW_MAX_VOLCANOES; i++) {
+        FwVolcano *v = &w->volc[i];
+        uint32_t r;
+        int reach;
+        if (!v->alive)
+            continue;
+        if (v->next) {
+            v->next--;
+            continue;
+        }
+        r = fw_rand(w, (uint32_t)i, 0, 13);
+        reach = 4 + v->heat / 20;
+        for (int k = 0; k < 6 + v->heat / 10; k++) {
+            uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k);
+            int x = v->x + (int)(q % (uint32_t)(2 * reach + 1)) - reach;
+            int y = v->y + (int)((q >> 8) % (uint32_t)(2 * reach + 1)) - reach;
+            if (fw_in(w, x, y) && !is_water(fw_ctile(w, x, y)->terrain))
+                fw_tile(w, x, y)->terrain = T_LAVA;
+        }
+        fx(w, FX_BOOM, v->x, v->y, 3 + v->heat / 30, 0, 0);
+        fx(w, FX_SMOKE, v->x, v->y, 4 + v->heat / 20, 0, 0);
+        v->next = (uint16_t)(150 + r % 400);
+        if (v->alive == 2) {
+            /* a living mountain: each eruption raises it and makes it hotter */
+            if (v->heat < 120) v->heat++;
+            for (int dy = -2; dy <= 2; dy++)
+                for (int dx = -2; dx <= 2; dx++)
+                    if (fw_in(w, v->x + dx, v->y + dy))
+                        set_height(fw_tile(w, v->x + dx, v->y + dy), fw_ctile(w, v->x + dx, v->y + dy)->height + 2);
+            v->next = (uint16_t)(v->next * 2 / 3);
+        } else if (v->heat && !--v->heat) {
+            v->alive = 0;
+        }
+    }
+}
+
+static int faithful_ground(const FwWorld *w, int x, int y, int god)
+{
+    int v = fw_ctile(w, x, y)->village;
+    return v && w->vil[v - 1].patron == god + 1;
+}
+
+/* the things that move on their own: boats, tornadoes, falling stars */
+static void things(FwWorld *w, FwCreature *c)
+{
+    uint32_t r = fw_rand(w, c->id, 9, 19);
+    int god = c->kingdom ? (c->kingdom - 1) % FW_MAX_GODS : -1;
+    switch (c->kind) {
+    case K_BOAT: {
+        int nx = c->x + sgn(c->tx - c->x), ny = c->y + sgn(c->ty - c->y);
+        int landed = 0;
+        if ((r & 3) == 0) {
+            nx = c->x + (int)((r >> 4) % 3) - 1;
+            ny = c->y + (int)((r >> 8) % 3) - 1;
+        }
+        if (fw_walkable(w, nx, ny, K_BOAT)) {
+            c->dir = nx < c->x ? 0 : nx > c->x ? 1 : c->dir;
+            c->x = (int16_t)nx;
+            c->y = (int16_t)ny;
+            c->step++;
+        } else {
+            c->tx = (int16_t)((r >> 12) % (uint32_t)w->w);
+            c->ty = (int16_t)((r >> 20) % (uint32_t)w->h);
+        }
+        /* unload on a free shore away from home */
+        if (++c->age > 30)
+            for (int d = 0; d < 9 && !landed; d++) {
+                int x = c->x + (d % 3) - 1, y = c->y + (d / 3) - 1;
+                if (fw_in(w, x, y) && !is_water(fw_ctile(w, x, y)->terrain) && !fw_ctile(w, x, y)->village &&
+                    fw_walkable(w, x, y, c->carry_kind)) {
+                    for (int p = 0; p < c->carry; p++) {
+                        FwCreature *s = spawn(w, c->carry_kind, x, y);
+                        if (s) {
+                            s->kingdom = c->kingdom;
+                            s->task = TASK_FOUND;
+                            s->tx = (int16_t)clampi(x + (x - c->x) * 6, 0, w->w - 1);
+                            s->ty = (int16_t)clampi(y + (y - c->y) * 6, 0, w->h - 1);
+                        }
+                    }
+                    landed = 1;
+                }
+            }
+        if (landed || c->age > 1500)
+            c->kind = K_NONE;
+        break;
+    }
+    case K_TORNADO: {
+        int nx = c->x + (int)(r % 3) - 1, ny = c->y + (int)((r >> 4) % 3) - 1;
+        int rad = 1 + c->level / 2;
+        int calm = god >= 0 && EVO(god, FAM_STORM, 2, 1);        /* Calm Eye */
+        if (fw_in(w, nx, ny)) {
+            c->x = (int16_t)nx;
+            c->y = (int16_t)ny;
+        }
+        c->step++;
+        /* it feeds on open water and grows */
+        if (is_water(fw_ctile(w, c->x, c->y)->terrain)) {
+            if (c->carry < 250) c->carry++;
+            if (c->carry > 200 && c->level < 4 && (r >> 12) % 8 == 0) c->level++;
+        }
+        for (int dy = -rad; dy <= rad; dy++)
+            for (int dx = -rad; dx <= rad; dx++)
+                if (fw_in(w, c->x + dx, c->y + dy) && !(calm && faithful_ground(w, c->x + dx, c->y + dy, god))) {
+                    FwTile *t = fw_tile(w, c->x + dx, c->y + dy);
+                    if (t->building && t->building != BL_RUIN && (r >> 8) % 3 == 0) t->building = BL_RUIN;
+                    if (t->terrain == T_FOREST && (r >> 10) % 4 == 0) t->terrain = T_GRASS;
+                    if (t->terrain == T_FARM) t->terrain = T_GRASS;
+                }
+        /* it lifts what it meets and throws it */
+        for (int i = 0; i < w->ncr; i++) {
+            FwCreature *o = &w->cr[i];
+            if (o->kind && o != c && !FW_IS_THING(o->kind) && o->kind != K_TITAN && o->x >= 0 &&
+                iabs(o->x - c->x) <= rad && iabs(o->y - c->y) <= rad &&
+                !(calm && faithful_ground(w, o->x, o->y, god))) {
+                uint32_t q = fw_rand(w, o->id, 3, 21);
+                o->x = o->tx = (int16_t)clampi(o->x + (int)(q % 13) - 6, 0, w->w - 1);
+                o->y = o->ty = (int16_t)clampi(o->y + (int)((q >> 8) % 13) - 6, 0, w->h - 1);
+                hurt(w, o, 12);
+            }
+        }
+        if (god >= 0 && EVO(god, FAM_STORM, 3, 0) && (r >> 16) % 10 == 0)    /* Tempest */
+            strike(w, clampi(c->x + (int)((r >> 20) % 9) - 4, 0, w->w - 1),
+                   clampi(c->y + (int)((r >> 24) % 9) - 4, 0, w->h - 1), god, 0);
+        if ((r >> 20) % 4 == 0)
+            fx(w, FX_DUST, c->x, c->y, 2 + c->level, 0, 0);
+        if (!c->carry || --c->carry == 0)
+            c->kind = K_NONE;
+        break;
+    }
+    case K_METEOR:
+    case K_SUNFALL:
+        if (c->carry) {
+            c->carry--;
+            break;
+        }
+        if (c->kind == K_METEOR) {
+            int rad = 3 + c->level + (god >= 0 && EVO(god, FAM_SKY, 2, 0) ? 2 : 0);   /* Falling Sky */
+            int ore = god >= 0 && EVO(god, FAM_SKY, 1, 1) ? 2 : 0;                  /* Iron Star */
+            crater(w, c->x, c->y, rad, 40, 2, ore);
+            hurt_area(w, c->x, c->y, rad, 255);
+            fx(w, FX_BOOM, c->x, c->y, rad + 1, 0, 0);
+            if (god >= 0 && EVO(god, FAM_SKY, 2, 1)) {
+                /* Star Gift: the towns nearby gather its metal and give thanks */
+                for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+                    FwVillage *V = &w->vil[v];
+                    if (V->alive && iabs(V->cx - c->x) <= 24 && iabs(V->cy - c->y) <= 24 &&
+                        (iabs(V->cx - c->x) > rad + 2 || iabs(V->cy - c->y) > rad + 2)) {
+                        V->gold += 40;
+                        V->faith = (uint8_t)clampi(V->faith + 5, 0, 100);
+                        w->god[god].grace += 2;
+                    }
+                }
+            }
+            chronicle(w, EV_DISASTER, 0, 0, 0, c->x, c->y, 0);
+        } else {
+            int big = god >= 0 && EVO(god, FAM_SKY, 3, 0);      /* Second Sun */
+            int clean = god >= 0 && EVO(god, FAM_SKY, 3, 1);    /* Clean Sun */
+            int rad = big ? 21 : 14, blast = big ? 33 : 22, fall = big ? 39 : 26;
+            crater(w, c->x, c->y, rad, 70, 12, 0);
+            hurt_area(w, c->x, c->y, blast, 2000);
+            if (!clean)
+                for (int dy = -fall; dy <= fall; dy++)
+                    for (int dx = -fall; dx <= fall; dx++)
+                        if (fw_in(w, c->x + dx, c->y + dy) && dx * dx + dy * dy <= fall * fall)
+                            fw_tile(w, c->x + dx, c->y + dy)->acid = 250;     /* fallout */
+            fx(w, FX_SUNFALL, c->x, c->y, fall, 0, 0);
+            fx(w, FX_FLASH, c->x, c->y, 4, 0, 0);
+            chronicle(w, EV_DISASTER, 1, 0, 0, c->x, c->y, 0);
+        }
+        c->kind = K_NONE;
+        break;
+    }
+}
+
+/* the plague in one creature this tick: harm, spreading, mutation, recovery */
+static void sickness(FwWorld *w, FwCreature *c, int i)
+{
+    FwStrain *S = &w->strain[c->strain - 1];
+    int s = c->strain, reach = (S->genes & G_AIRBORNE) ? 2 : 1;
+    uint32_t r = fw_rand(w, c->id, (uint32_t)s, 17);
+    (void)i;
+    if (S->genes & G_FEVER)
+        c->traits |= TR_MAD;
+    if (w->tick % 4 == 0) {
+        hurt(w, c, (int)(S->lethal * (r % 4)) / 96);
+        if (!c->kind)
+            return;
+    }
+    /* the wise know remedies, and recover sooner */
+    c->sick = (uint16_t)(c->sick > ((c->traits & TR_WISE) ? 2 : 1) ? c->sick - ((c->traits & TR_WISE) ? 2 : 1) : 0);
+    if (!c->sick) {
+        c->immune = (uint8_t)s;
+        c->strain = 0;
+        c->traits = (uint16_t)((c->traits & ~TR_PLAGUE) | TR_IMMUNE);
+        if (S->genes & G_FEVER)
+            c->traits &= (uint16_t)~TR_MAD;
+        if (S->active) S->active--;
+        return;
+    }
+    /* those close by */
+    for (int gy = (c->y - reach) / CELL; gy <= (c->y + reach) / CELL; gy++)
+        for (int gx = (c->x - reach) / CELL; gx <= (c->x + reach) / CELL; gx++) {
+            if (gx < 0 || gy < 0 || gx >= GW || gy >= GH)
+                continue;
+            for (int j = gHead[gy * GW + gx]; j >= 0; j = gNextC[j]) {
+                FwCreature *o = &w->cr[j];
+                uint32_t q;
+                if (o == c || !o->kind || o->strain || iabs(o->x - c->x) > reach || iabs(o->y - c->y) > reach)
+                    continue;
+                q = fw_rand(w, o->id, c->id, 18);
+                if (q % 1024 >= S->infect)
+                    continue;
+                if (immune_to(w, o, s)) {
+                    /* immunity presses it to change */
+                    if ((q >> 12) % 256 == 0 && w->strain[s - 1].alive) {
+                        int child = new_strain(w, s, -1, (uint32_t)fw_mix(q));
+                        if (child) {
+                            w->strain[child - 1].shift = 1;
+                            chronicle(w, EV_MUTATE, 0, child, s, c->x, c->y, 0);
+                            infect(w, o, child);
+                        }
+                    }
+                    continue;
+                }
+                /* now and then a copy goes wrong: a new strain */
+                if ((q >> 12) % 600 == 0) {
+                    int child = new_strain(w, s, -1, (uint32_t)fw_mix(q));
+                    if (child) {
+                        /* the chronicle keeps the changes that matter */
+                        if (w->strain[child - 1].genes != S->genes || w->strain[child - 1].shift)
+                            chronicle(w, EV_MUTATE, 0, child, s, c->x, c->y, 0);
+                        infect(w, o, child);
+                        continue;
+                    }
+                }
+                infect(w, o, s);
+            }
+        }
+    /* the wells */
+    if ((S->genes & G_WATER) && c->village) {
+        const FwTile *t = fw_ctile(w, c->x, c->y);
+        if (t->wet || t->terrain == T_SWAMP || (r >> 8) % 8 == 0)
+            gWell[c->village - 1] = (uint8_t)s;
+    }
+}
+
+static void strains(FwWorld *w)
+{
+    for (int s = 1; s <= FW_MAX_STRAINS; s++) {
+        FwStrain *S = &w->strain[s - 1];
+        if (!S->alive)
+            continue;
+        if (!S->active) {
+            S->alive = 0;
+            if (S->cases >= 5)
+                chronicle(w, EV_GONE, 0, s, 0, 0, 0, S->deaths);
+        } else if (S->active >= 150 && !S->pad[0]) {
+            S->pad[0] = 1;
+            chronicle(w, EV_ENDEMIC, 0, s, 0, 0, 0, S->active);
+        }
+    }
+}
+
 /* ----------------------------------------------------------------- tick */
+
+static void compact(FwWorld *w)
+{
+    int n = 0;
+    for (int i = 0; i < w->ncr; i++)
+        if (w->cr[i].kind)
+            w->cr[n++] = w->cr[i];    /* order kept: ids stay sorted */
+    w->ncr = n;
+}
 
 void fw_tick(FwWorld *w, int threads)
 {
+    int keep = 0, nsheep = 0, n;
+
     /* 1. commands for this tick, in order */
-    int keep = 0;
     for (int i = 0; i < w->ncmd; i++) {
         if (w->cmd[i].tick <= w->tick)
             apply_command(w, &w->cmd[i]);
@@ -740,43 +2261,57 @@ void fw_tick(FwWorld *w, int threads)
     w->ncmd = keep;
 
     /* 2. the land */
-    parallel(w, FW_H, threads, land_rows, NULL);
-    memcpy(w->tiles, gNext, sizeof gNext);
+    parallel(w, w->h, threads, land_rows, NULL);
+    memcpy(w->tiles, gNext, sizeof(FwTile) * (size_t)(w->w * w->h));
 
-    /* 3. where the creatures are, and what they will do */
-    {
-        int n = 0;
-        for (int i = 0; i < w->ncr; i++)
-            if (w->cr[i].kind)
-                w->cr[n++] = w->cr[i];        /* the dead go; order kept */
-        /* homes are indices: villages are not compacted, creatures are */
-        w->ncr = n;
-    }
+    /* 3. volcanoes */
+    volcanoes(w);
+
+    /* 4. where the creatures are, and what they will do */
+    compact(w);
     for (int i = 0; i < GW * GH; i++)
         gHead[i] = -1;
     for (int i = w->ncr - 1; i >= 0; i--) {
-        int g = (w->cr[i].y / CELL) * GW + w->cr[i].x / CELL;
+        const FwCreature *c = &w->cr[i];
+        int g;
+        if (c->x < 0 || FW_IS_THING(c->kind))
+            continue;
+        g = (c->y / CELL) * GW + c->x / CELL;
         gNextC[i] = gHead[g];
         gHead[g] = i;
+        nsheep += c->kind == K_SHEEP || c->kind == K_DEER;
     }
     parallel(w, w->ncr, threads, think, NULL);
 
-    /* 4. carry it out, in creature order (those born now act next tick) */
-    int nsheep = 0;
-    for (int i = 0; i < w->ncr; i++)
-        nsheep += w->cr[i].kind == K_SHEEP;
-    for (int i = 0, n = w->ncr; i < n; i++) {
+    /* 5. carry it out, in creature order (those born now act next tick) */
+    memset(gNSeen, 0, sizeof gNSeen);
+    memset(gSick, 0, sizeof gSick);
+    memset(gBlessed, 0, sizeof gBlessed);
+    memset(gThreat, 0, sizeof gThreat);
+    memset(gOccupier, 0, sizeof gOccupier);
+    memset(gSoldiers, 0, sizeof gSoldiers);
+    memset(gWell, 0, sizeof gWell);
+    n = w->ncr;
+    for (int i = 0; i < n; i++) {
         FwCreature *c = &w->cr[i];
         Intent *in = &gIntent[i];
         FwTile *t;
         if (!c->kind)
             continue;
+        if (c->hurt)
+            c->hurt--;
+        if (FW_IS_THING(c->kind)) {
+            things(w, c);
+            continue;
+        }
+        if (c->x < 0)
+            continue;                 /* held by the magnet */
         c->task = in->task;
         c->tx = in->tx;
         c->ty = in->ty;
         switch (in->act) {
         case ACT_MOVE: {
-            int nx = c->x + in->dx, ny = c->y + in->dy;
+            int nx = c->x + in->dx, ny = c->y + in->dy, moved = 1;
             if (fw_walkable(w, nx, ny, c->kind)) {
                 c->x = (int16_t)nx;
                 c->y = (int16_t)ny;
@@ -785,127 +2320,185 @@ void fw_tick(FwWorld *w, int threads)
             } else if (fw_walkable(w, c->x, ny, c->kind)) {
                 c->y = (int16_t)ny;
             } else {
-                c->tx = c->x;          /* blocked: choose again */
+                c->tx = c->x;
                 c->ty = c->y;
+                moved = 0;
                 if (c->task == TASK_FOUND)
                     c->task = TASK_WANDER;
             }
+            if (moved) {
+                if (in->dx) c->dir = in->dx > 0;
+                c->step++;
+            }
             break;
         }
-        case ACT_ATTACK: {
+        case ACT_ATTACK:
+        case ACT_BREATH:
+        case ACT_BEAM: {
             FwCreature *o = &w->cr[in->target];
-            if (o->kind && iabs(o->x - c->x) <= 1 && iabs(o->y - c->y) <= 1) {
-                int dmg = (c->kind == K_WOLF ? 12 : c->kind == K_STOUT ? 14 :
-                           c->kind == K_GRIM ? 15 : 11) + (int)(fw_rand(w, c->id, 1, 6) % 8);
-                if (o->hp <= dmg) {
-                    kill(w, o);
-                    if (c->food < 200)
-                        c->food = (uint8_t)(c->food + 40 > 200 ? 200 : c->food + 40);
-                } else {
-                    o->hp = (uint8_t)(o->hp - dmg);
+            int dmg;
+            if (!o->kind || o->x < 0)
+                break;
+            dmg = kKind[c->kind].dmg + c->level * 2 + (int)(fw_rand(w, c->id, 1, 6) % 8);
+            if (c->traits & TR_STRONG) dmg += 5;
+            if (c->traits & TR_GIANT) dmg += 8;
+            if (c->traits & TR_BLESSED) dmg += 4;
+            if (c->traits & TR_CURSED) dmg -= 3;
+            if (o->x != c->x) c->dir = o->x > c->x;
+            if (in->act == ACT_BREATH) {
+                /* fire along the line to the target */
+                for (int s = 0; s <= 5; s++) {
+                    int x = c->x + (o->x - c->x) * s / 5, y = c->y + (o->y - c->y) * s / 5;
+                    if (fw_in(w, x, y) && flammable(fw_ctile(w, x, y)))
+                        fw_tile(w, x, y)->fire = 18;
+                }
+                fx(w, FX_BREATH, c->x, c->y, 2, o->x, o->y);
+                hurt_area(w, o->x, o->y, 1, dmg);
+            } else if (in->act == ACT_BEAM) {
+                fx(w, FX_BEAM, c->x, c->y, 1, o->x, o->y);
+                hurt(w, o, dmg);
+            } else {
+                int was = o->kind;
+                hurt(w, o, dmg);
+                if (!o->kind) {
+                    c->kills = (uint8_t)(c->kills < 255 ? c->kills + 1 : 255);
+                    c->food = (uint8_t)(c->food + 40 > 200 ? 200 : c->food + 40);
+                    if (FW_IS_PERSON(c->kind) && c->level < 10 && c->kills >= (c->level + 1) * 3) {
+                        c->level++;
+                        if (c->level == 6)
+                            chronicle(w, EV_LEGEND, 0, 0, c->kills, c->x, c->y, c->id);
+                    }
+                    /* a zombie's victim rises; a skeleton's dead may too */
+                    if ((c->kind == K_ZOMBIE && FW_IS_PERSON(was)) ||
+                        (c->kind == K_SKELETON && FW_IS_PERSON(was) && fw_rand(w, c->id, 2, 7) % 4 == 0))
+                        spawn(w, c->kind == K_ZOMBIE ? K_ZOMBIE : K_SKELETON, o->x, o->y);
                 }
             }
             break;
         }
         case ACT_FOUND:
             found_village(w, c);
-            c->task = TASK_WANDER;     /* settled, or the place was taken */
+            c->task = TASK_WANDER;
             break;
         }
+        if (!c->kind)
+            continue;
+        t = fw_tile(w, c->x, c->y);
+        /* what some leave behind */
+        if (c->kind == K_DEMON && flammable(t) && fw_rand(w, c->id, 4, 8) % 6 == 0)
+            t->fire = 15;
+        if (c->kind == K_RIME) {
+            if (is_water(t->terrain)) t->terrain = T_ICE;
+            if (t->terrain == T_GRASS || t->terrain == T_FARM) t->terrain = T_SNOW, t->biome = B_TUNDRA;
+            t->fire = 0;
+        }
+        if (c->kind == K_TITAN && t->building && t->building != BL_RUIN)
+            t->building = BL_RUIN;
         /* the land hurts */
-        t = &w->tiles[c->y * FW_W + c->x];
-        if (t->fire || t->terrain == T_LAVA) {
-            if (c->hp <= 35) kill(w, c); else c->hp = (uint8_t)(c->hp - 35);
-        } else if (is_water(t->terrain)) {
-            if (c->hp <= 10) kill(w, c); else c->hp = (uint8_t)(c->hp - 10);
-        } else if (c->hp < (FW_IS_PERSON(c->kind) ? 100 : 60) && w->tick % 8 == 0) {
+        if ((t->fire || t->terrain == T_LAVA) && c->kind != K_DEMON && !FW_FLIES(c->kind) && c->kind != K_TITAN) {
+            hurt(w, c, 30);
+        } else if (is_water(t->terrain) && !fw_walkable(w, c->x, c->y, c->kind)) {
+            hurt(w, c, 10);
+        } else if (t->acid && c->kind != K_DEMON && !FW_FLIES(c->kind)) {
+            hurt(w, c, 2);
+        } else if (!c->strain && c->hp < max_hp(c) && w->tick % ((c->traits & TR_BLESSED) ? 2 : 8) == 0) {
             c->hp++;
         }
         if (!c->kind)
             continue;
-        /* days and old age */
+        if ((c->traits & TR_CURSED) && w->tick % 20 == 0) {
+            hurt(w, c, 1);
+            if (!c->kind)
+                continue;
+        }
+        /* plague: it spreads, mutates, kills some, leaves the rest immune */
+        if (c->strain) {
+            sickness(w, c, i);
+            if (!c->kind)
+                continue;
+        } else if (c->village && gWell[c->village - 1] &&
+                   fw_rand(w, c->id, 5, 43) % 1024 < (uint32_t)w->strain[gWell[c->village - 1] - 1].infect / 4) {
+            infect(w, c, gWell[c->village - 1]);
+        }
+        /* curses and madness that spread (Creeping Curse, Discord) */
+        if ((c->traits & (TR_CURSED | TR_MAD)) && c->village && (fw_rand(w, c->id, 7, 44) & 127) == 0) {
+            int patron = w->vil[c->village - 1].patron;
+            int g = (c->y / CELL) * GW + c->x / CELL;
+            (void)patron;
+            for (int j = gHead[g]; j >= 0; j = gNextC[j]) {
+                FwCreature *o = &w->cr[j];
+                if (o == c || !FW_IS_PERSON(o->kind) || iabs(o->x - c->x) > 1 || iabs(o->y - c->y) > 1)
+                    continue;
+                for (int gd = 0; gd < FW_MAX_GODS; gd++) {
+                    if (!w->god[gd].alive)
+                        continue;
+                    if ((c->traits & TR_CURSED) && EVO(gd, FAM_LIFE, 2, 1) && !(o->traits & TR_BLESSED))
+                        o->traits |= TR_CURSED;
+                    if ((c->traits & TR_MAD) && EVO(gd, FAM_LIFE, 3, 1))
+                        o->traits |= TR_MAD;
+                }
+                break;
+            }
+        }
+        /* what the villages see this tick */
+        if (t->village) {
+            int tv = t->village - 1;
+            if (FW_IS_MONSTER(c->kind) || ((c->kind == K_WOLF || c->kind == K_BEAR) && c->food < 30))
+                gThreat[tv]++;
+            if (FW_IS_PERSON(c->kind) && c->village && c->village != t->village) {
+                int ka = kingdom_of(w, c), kb = w->vil[tv].kingdom;
+                if (ka && kb && ka != kb && w->rel[ka - 1][kb - 1] == 1)
+                    gOccupier[tv] = (uint16_t)ka, gSoldiers[tv]++;
+            }
+        }
+        if (c->village && FW_IS_PERSON(c->kind)) {
+            int v = c->village - 1;
+            if (gNSeen[v] < SEEN && (fw_rand(w, c->id, 5, 23) & 1))
+                gSeen[v][gNSeen[v]++] = i;
+            if (c->strain) gSick[v]++;
+            if (c->traits & TR_BLESSED) gBlessed[v]++;
+        }
+        /* years and old age */
         if ((w->tick + c->id) % 100 == 0) {
-            int life = FW_IS_PERSON(c->kind) ? (c->kind == K_SYLVAN ? 160 : 90) : c->kind == K_WOLF ? 70 : 55;
+            int life = FW_IS_PERSON(c->kind) ? (c->kind == K_SYLVAN ? 160 : c->kind == K_STOUT ? 120 : 90) :
+                       FW_IS_ANIMAL(c->kind) ? (c->kind == K_BEAR ? 80 : 55) : 400;
+            if (c->traits & TR_LUCKY) life += 20;
             c->age++;
-            if (c->age > life + (int)(fw_rand(w, c->id, 2, 7) % 30))
+            if (c->age > life + (int)(fw_rand(w, c->id, 2, 7) % 30) && c->kind != K_TITAN) {
                 kill(w, c);
-            else if (c->kind == K_SHEEP && t->terrain == T_GRASS && fw_rand(w, c->id, 3, 8) % 6 == 0) {
-                /* lambs, where the flock is not already crowded */
-                int g = (c->y / CELL) * GW + c->x / CELL, near = 0;
-                for (int j = gHead[g]; j >= 0 && near < 6; j = gNextC[j])
-                    near += w->cr[j].kind == K_SHEEP;
-                if (near < 6 && nsheep < 300 && spawn(w, K_SHEEP, c->x, c->y))
+                continue;
+            }
+            if ((c->kind == K_SHEEP || c->kind == K_DEER) && is_green(t->terrain) &&
+                nsheep < 200 + w->w * w->h / 400 && fw_rand(w, c->id, 3, 8) % 6 == 0) {
+                if (spawn(w, c->kind, c->x, c->y))
                     nsheep++;
-            }
-            else if (c->kind == K_WOLF && c->food > 120) {
+            } else if ((c->kind == K_WOLF || c->kind == K_BEAR) && c->food > 120) {
                 c->food = 40;
-                spawn(w, K_WOLF, c->x, c->y);
-            } else if (c->kind == K_WOLF && c->food > 0) {
-                c->food = (uint8_t)(c->food > 8 ? c->food - 8 : 0);
-            } else if (c->kind == K_WOLF && fw_rand(w, c->id, 4, 9) % 5 == 0) {
-                kill(w, c);            /* starved */
+                spawn(w, c->kind, c->x, c->y);
+            } else if (c->kind == K_WOLF || c->kind == K_BEAR) {
+                if (c->food > 8) c->food = (uint8_t)(c->food - 8);
+                else if (fw_rand(w, c->id, 4, 9) % 5 == 0) kill(w, c);
             }
         }
     }
 
-    /* 5. villages, every tenth tick */
-    if (w->tick % 10 == 0)
+    /* 6. villages, every tenth tick; the corrupted land breeds demons */
+    if (w->tick % 10 == 0) {
         villages(w);
+        towers(w);
+        for (int k = 0; k < 4; k++) {
+            uint32_t r = fw_rand(w, (uint32_t)k, 1, 31);
+            int x = (int)(r % (uint32_t)w->w), y = (int)((r >> 16) % (uint32_t)w->h);
+            const FwTile *t = fw_ctile(w, x, y);
+            if (t->biome == B_CORRUPT && (t->building == BL_TUMOR || r % 50 == 0) && !is_water(t->terrain))
+                spawn(w, (r >> 8) % 3 ? K_DEMON : K_SKELETON, x, y);
+        }
+    }
+    /* 7. kingdoms and faith */
+    if (w->tick % 50 == 0)
+        kingdoms(w);
+    /* 8. the plagues, counted */
+    if (w->tick % 100 == 0)
+        strains(w);
     w->tick++;
-}
-
-uint64_t fw_hash(const FwWorld *w)
-{
-    const uint64_t *p = (const uint64_t *)(const void *)w;
-    uint64_t h = 0x9e3779b97f4a7c15ULL;
-    for (size_t i = 0; i < FW_STATE_SIZE / 8; i++)
-        h = fw_mix(h ^ p[i]);
-    return h;
-}
-
-void fw_stats(const FwWorld *w, FwStats *s)
-{
-    memset(s, 0, sizeof *s);
-    for (int i = 0; i < w->ncr; i++)
-        if (w->cr[i].kind) {
-            s->creatures++;
-            if (FW_IS_PERSON(w->cr[i].kind))
-                s->people++;
-        }
-    for (int v = 0; v < FW_MAX_VILLAGES; v++)
-        s->villages += w->vil[v].alive;
-    for (int k = 0; k < FW_MAX_KINGDOMS; k++)
-        s->kingdoms += w->kin[k].alive;
-    for (int i = 0; i < FW_W * FW_H; i++)
-        s->burning += w->tiles[i].fire != 0;
-}
-
-void fw_describe(const FwWorld *w, int x, int y, char *out, int cap)
-{
-    static const char *const tn[T_COUNT] = {
-        "deep sea", "shallow water", "beach", "grassland", "forest", "hills", "mountains",
-        "snow", "lava", "rock", "ash", "farmland",
-    };
-    const FwTile *t;
-    int n = 0;
-    if (x < 0 || y < 0 || x >= FW_W || y >= FW_H) {
-        snprintf(out, (size_t)cap, " ");
-        return;
-    }
-    t = &w->tiles[y * FW_W + x];
-    n = snprintf(out, (size_t)cap, "%s%s%s", tn[t->terrain], t->house ? ", a house" : "",
-                 t->fire ? ", burning" : "");
-    if (t->village && n < cap) {
-        const FwVillage *v = &w->vil[t->village - 1];
-        const FwKingdom *k = v->kingdom ? &w->kin[v->kingdom - 1] : NULL;
-        n += snprintf(out + n, (size_t)(cap - n), ". %s, a %s village of %s: %u people, %u houses",
-                      v->name, fw_kind_names[v->race], k ? k->name : "no kingdom", v->pop, v->houses);
-    }
-    for (int i = 0; i < w->ncr && n < cap; i++) {
-        const FwCreature *c = &w->cr[i];
-        if (c->kind && c->x == x && c->y == y) {
-            snprintf(out + n, (size_t)(cap - n), ". Here: a %s, %u days old", fw_kind_names[c->kind], c->age);
-            break;
-        }
-    }
 }

@@ -147,7 +147,8 @@ jobs:
               -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
             cmake --build /tmp/ah >/dev/null && cp /tmp/ah/EncoreAppHost.bin out/EncoreAppHost.bin'
           sudo chown "$(id -u)" out/EncoreAppHost.bin
-          sudo apt-get install -y -q clang python3-pil python3-yaml >/dev/null
+          # Wayland's client library: Firmament draws its map through a native surface
+          sudo apt-get install -y -q clang python3-pil python3-yaml pkg-config libwayland-dev libwayland-bin >/dev/null
           cmake -S sdk/samples/fractals -B build/fractals \
             -DCMAKE_TOOLCHAIN_FILE=$PWD/sdk/cmake/encore.toolchain.cmake -DENCORE_APPHOST=$PWD/out/EncoreAppHost.bin
           cmake --build build/fractals

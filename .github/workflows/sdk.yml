@@ -73,9 +73,12 @@ jobs:
             cmake --build "build/$n"
           done
           # Firmament's rules are deterministic whatever the number of threads
+          # and after a save and load; faith and resting powers work
           build/app-firmament/firmament-simtest 2000
           # and a network game keeps every machine's world identical
           build/app-firmament/firmament-nettest
+          # and its art draws (images of a world after 300 ticks)
+          build/app-firmament/firmament-rendertest /tmp 300
           ls -la build/*/*.bin
       - name: Samples against a stand-in app host
         run: |

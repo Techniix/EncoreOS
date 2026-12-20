@@ -32,11 +32,12 @@ int main(void)
         printf("host: %s\n", err);
         return 1;
     }
-    fw_generate(&host_w, 99);
+    fw_generate(&host_w, 99, SZ_SMALL);
+    host_w.mode = FW_ASCENSION;
     for (int t = 0; t < 2500; t++) {
         fwn_poll(host, &host_w);
         if (t == 5) {
-            FwCommand c = { 0, 0, P_FOLK, 3, 0, 160, 100 };
+            FwCommand c = { 0, 0, P_FOLK, 3, 0, 160, 100, 0, 0 };
             fwn_command(host, &host_w, &c);
         }
         if (t == 300)
@@ -54,17 +55,21 @@ int main(void)
                     printf("join: %s\n", err);
                     return 1;
                 }
-                printf("joined at tick %u\n", cli_w.tick);
+                printf("joined at tick %u as player %d\n", cli_w.tick, fwn_player(cli));
+                if (fwn_player(cli) != 1) {
+                    printf("wrong player number\n");
+                    return 1;
+                }
             }
         }
         if (cli) {
             fwn_poll(cli, &cli_w);
             if (t == 600) {
-                FwCommand c = { 0, 0, P_GRIM, 3, 0, 120, 90 };
+                FwCommand c = { 0, 0, P_GRIM, 3, 0, 120, 90, 0, 0 };
                 fwn_command(cli, &cli_w, &c);
             }
             if (t == 900) {
-                FwCommand c = { 0, 0, P_METEOR, 1, 0, 150, 100 };
+                FwCommand c = { 0, 0, P_METEOR, 1, 0, 150, 100, 0, 0 };
                 fwn_command(cli, &cli_w, &c);
             }
             while (cli_w.tick < fwn_allowed(cli)) {

@@ -35,6 +35,7 @@ typedef struct {
 struct FwNet {
     int host;
     int listen_fd;
+    int player;                   /* this machine's player (and god): the host is 0 */
     Peer peer[FW_MAX_PEERS];      /* the host: the others; the others: [0] = host */
     uint32_t allowed;
     uint64_t hashes[16];          /* the host's, for ticks that are multiples of 64 */
@@ -221,14 +222,14 @@ FwNet *fwn_join(const char *host, int port, FwWorld *w, char *err, int errcap)
         fwn_close(n);
         return NULL;
     }
+    n->player = len >= 8 ? pl[4] : 1;
     consume(p, len);
-    if (!wait_message(p, M_WORLD, &pl, &len, 30000) || len != FW_STATE_SIZE) {
+    /* the world comes compact (fw_save), and is checked whole as it loads */
+    if (!wait_message(p, M_WORLD, &pl, &len, 30000) || !fw_load(w, pl, len)) {
         snprintf(err, (size_t)errcap, "The world did not arrive from %s.", host);
         fwn_close(n);
         return NULL;
     }
-    memcpy(w, pl, FW_STATE_SIZE);
-    w->ncmd = 0;
     consume(p, len);
     n->allowed = w->tick;
     setup_fd(p->fd);
@@ -315,15 +316,29 @@ static void handle(FwNet *n, FwWorld *w, int i, int type, uint8_t *pl, uint32_t 
                 return;
             }
             /* hello, the world as it stands, and the commands still waiting */
-            put(p, M_HELLO, &ver, 4);
-            put(p, M_WORLD, w, (uint32_t)FW_STATE_SIZE);
+            {
+                uint32_t hello[2] = { ver, (uint32_t)(i + 1) };   /* the version, and who you are */
+                put(p, M_HELLO, hello, 8);
+            }
+            {
+                static uint8_t *snap;
+                size_t len_snap;
+                if (!snap)
+                    snap = malloc(fw_save_bound());
+                len_snap = snap ? fw_save(w, snap, fw_save_bound()) : 0;
+                if (!len_snap) {
+                    drop(p);
+                    return;
+                }
+                put(p, M_WORLD, snap, (uint32_t)len_snap);
+            }
             for (int k = 0; k < w->ncmd; k++)
                 put(p, M_CMD, &w->cmd[k], sizeof w->cmd[k]);
             p->joined = 1;
         } else if (type == M_CMD && len == sizeof(FwCommand) && p->joined) {
             FwCommand c;
             memcpy(&c, pl, sizeof c);
-            if (c.power < P_COUNT)
+            if (c.op == C_EVOLVE ? c.power < FAM_COUNT : c.power < P_COUNT)
                 broadcast_command(n, w, c, i + 1);
         } else if (type == M_HASH && len == 12) {
             uint32_t t;
@@ -424,4 +439,9 @@ void fwn_ticked(FwNet *n, FwWorld *w)
         memcpy(m + 4, &h, 8);
         put(&n->peer[0], M_HASH, m, 12);
     }
+}
+
+int fwn_player(const FwNet *n)
+{
+    return n ? n->player : 0;
 }

@@ -25,8 +25,8 @@
 #include "sim.h"
 
 #define FW_PORT 47250
-#define FW_NET_VERSION 1
-#define FW_MAX_PEERS 8
+#define FW_NET_VERSION 2      /* 2: worlds travel as fw_save snapshots; faith and plagues */
+#define FW_MAX_PEERS (FW_MAX_GODS - 1)   /* the host and seven others: a god each */
 
 typedef struct FwNet FwNet;
 
@@ -37,6 +37,8 @@ FwNet *fwn_join(const char *host, int port, FwWorld *w, char *err, int errcap);
 void fwn_close(FwNet *n);
 
 int fwn_is_host(const FwNet *n);
+/* this machine's player number, which is its god (fw_god_of_player); the host is 0 */
+int fwn_player(const FwNet *n);
 /* read and write what is waiting; on the host also take new players */
 void fwn_poll(FwNet *n, FwWorld *w);
 /* a command of this player: the host gives it its tick and sends it to all */

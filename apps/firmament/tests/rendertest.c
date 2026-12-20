@@ -1,0 +1,130 @@
+/*
+ * Firmament: draws a world after some years into image files (PPM), for
+ * looking at the art without EncoreOS: the map at two zooms and with each
+ * overlay, the powers palette, and the Evolution window.
+ *
+ *   firmament-rendertest [outdir] [ticks]
+ *
+ * SPDX-License-Identifier: MIT
+ */
+#include "../render.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static FwWorld w;
+
+static void save(const char *dir, const char *name, const uint32_t *px, int wd, int ht, int stride)
+{
+    char path[512];
+    FILE *f;
+    snprintf(path, sizeof path, "%s/%s.ppm", dir, name);
+    if (!(f = fopen(path, "wb")))
+        return;
+    fprintf(f, "P6\n%d %d\n255\n", wd, ht);
+    for (int y = 0; y < ht; y++)
+        for (int x = 0; x < wd; x++) {
+            uint32_t c = px[(size_t)y * (size_t)stride + x];
+            unsigned char b[3] = { (unsigned char)(c >> 16), (unsigned char)(c >> 8), (unsigned char)c };
+            fwrite(b, 1, 3, f);
+        }
+    fclose(f);
+}
+
+static void cmd(int t, int player, int op, int p, int x, int y, int br)
+{
+    FwCommand k = { (uint32_t)t, (uint8_t)player, (uint8_t)p, (uint8_t)br, (uint8_t)op, (int16_t)x, (int16_t)y, 0, 0 };
+    fw_command(&w, &k);
+}
+
+static int land(int n, int *x, int *y)
+{
+    for (int k = 0; k < 20000; k++) {
+        uint32_t r = (uint32_t)fw_mix(0x1234 + (uint64_t)n * 7919 + (uint64_t)k);
+        int tx = (int)(r % (uint32_t)w.w), ty = (int)((r >> 16) % (uint32_t)w.h);
+        if (fw_ctile(&w, tx, ty)->terrain == T_GRASS) {
+            *x = tx;
+            *y = ty;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    const char *dir = argc > 1 ? argv[1] : ".";
+    int ticks = argc > 2 ? atoi(argv[2]) : 3000, W = 960, H = 640, x, y, fx = 0, fy = 0;
+    static const int peoples[] = { P_FOLK, P_SYLVAN, P_STOUT, P_GRIM };
+    uint32_t *px = calloc((size_t)W * H, 4);
+    FwView v;
+    FwPalette pal = { TAB_LAND, P_RAISE, 1, -1 };
+    fw_generate(&w, 777, SZ_SMALL);
+    w.almighty = 1;
+    for (int i = 0; i < 12; i++)
+        if (land(i, &x, &y))
+            cmd(1 + i, 0, C_POWER, peoples[i % 4], x, y, 2);
+    for (int f = 0; f < FAM_COUNT; f++)
+        cmd(5, 0, C_EVOLVE, f, 1, f & 1, 0);
+    for (int t = 0; t < ticks; t++) {
+        fw_tick(&w, 4);
+        w.nfx = 0;
+    }
+    /* a busy moment to look at: fire, a meteor, rain, lightning, a tornado, a dragon */
+    for (int v2 = 0; v2 < FW_MAX_VILLAGES; v2++)
+        if (w.vil[v2].alive) {
+            fx = w.vil[v2].cx;
+            fy = w.vil[v2].cy;
+            break;
+        }
+    cmd((int)w.tick, 0, C_POWER, P_FIRE, fx + 6, fy + 4, 1);
+    cmd((int)w.tick, 0, C_POWER, P_METEOR, fx - 8, fy - 5, 1);
+    cmd((int)w.tick, 0, C_POWER, P_TORNADO, fx + 10, fy - 6, 1);
+    cmd((int)w.tick, 0, C_POWER, P_DRAGON, fx - 4, fy + 8, 0);
+    cmd((int)w.tick, 0, C_POWER, P_BLESS, fx, fy, 2);
+    cmd((int)w.tick + 6, 0, C_POWER, P_LIGHTNING, fx + 3, fy - 3, 0);
+    cmd((int)w.tick + 7, 0, C_POWER, P_RAIN, fx - 10, fy + 2, 2);
+    memset(&v, 0, sizeof v);
+    v.x = FW_TOOLBAR_W;
+    v.w = W - FW_TOOLBAR_W;
+    v.h = H;
+    v.zoom = 6;
+    v.cam_x = fx - v.w / v.zoom / 2;
+    v.cam_y = fy - v.h / v.zoom / 2;
+    v.minimap = 1;
+    v.threads = 4;
+    for (int t = 0; t < 9; t++) {
+        fw_tick(&w, 4);
+        fw_render_take_fx(&w);
+        w.nfx = 0;
+        fw_render_map(&w, &v, px, W, (uint32_t)t);
+    }
+    fw_render_toolbar(&w, &v, &pal, px, W, H, 9);
+    save(dir, "map-zoom6", px, W, H, W);
+    v.zoom = 2;
+    v.cam_x = 0;
+    v.cam_y = 0;
+    fw_render_map(&w, &v, px, W, 10);
+    pal.tab = TAB_LIFE;
+    pal.power = P_PLAGUE;
+    fw_render_toolbar(&w, &v, &pal, px, W, H, 10);
+    save(dir, "map-zoom2", px, W, H, W);
+    for (int o = OV_KINGDOMS; o < OV_COUNT; o++) {
+        char name[32];
+        v.overlay = o;
+        v.zoom = 3;
+        fw_render_map(&w, &v, px, W, 11);
+        snprintf(name, sizeof name, "overlay-%d", o);
+        save(dir, name, px + FW_TOOLBAR_W, W - FW_TOOLBAR_W, H, W);
+    }
+    fw_render_evolution(&w, 0, FAM_STORM, 2, 1, px, W, 12);
+    save(dir, "evolution", px, FW_EVO_W, FW_EVO_H, W);
+    {
+        FwStats s;
+        fw_stats(&w, &s);
+        printf("drawn at tick %u: %d people, %d villages, %d kingdoms\n", w.tick, s.people, s.villages, s.kingdoms);
+    }
+    free(px);
+    return 0;
+}
