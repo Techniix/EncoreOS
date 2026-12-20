@@ -109,11 +109,17 @@ int main(int argc, char **argv)
     v.cam_y = fy - v.h / v.zoom / 2;
     fw_render_map(&w, &v, px, W, 9);
     save(dir, "map-zoom14", px + FW_TOOLBAR_W, W - FW_TOOLBAR_W, H, W);
-    v.zoom = 24;
+    /* high definition: the art from the sheets, 16 art pixels a tile */
+    v.zoom = 32;
     v.cam_x = fx - v.w / v.zoom / 2;
     v.cam_y = fy - v.h / v.zoom / 2;
     fw_render_map(&w, &v, px, W, 9);
-    save(dir, "map-zoom24", px + FW_TOOLBAR_W, W - FW_TOOLBAR_W, H, W);
+    save(dir, "map-hd32", px + FW_TOOLBAR_W, W - FW_TOOLBAR_W, H, W);
+    v.zoom = 16;
+    v.cam_x = fx - v.w / v.zoom / 2;
+    v.cam_y = fy - v.h / v.zoom / 2;
+    fw_render_map(&w, &v, px, W, 9);
+    save(dir, "map-hd16", px + FW_TOOLBAR_W, W - FW_TOOLBAR_W, H, W);
     /* the same town at night */
     {
         uint32_t tick = w.tick;

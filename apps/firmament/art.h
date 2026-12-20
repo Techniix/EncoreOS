@@ -16,8 +16,8 @@
 
 #include "sim.h"
 
-#define ST_W 40
-#define ST_H 48
+#define ST_W 64
+#define ST_H 72
 
 typedef struct {
     uint32_t col[ST_H][ST_W];
