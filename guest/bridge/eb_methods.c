@@ -232,6 +232,34 @@ int eb_disks_pc(eb_conn *c, void (*volumes_each)(void *user, const char *item), 
     return EB_OK;
 }
 
+struct eb_disks_eject_args {
+    const char *name;
+};
+static CborError eb_disks_eject_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_disks_eject_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "name");
+    e |= cbor_encode_text_stringz(m, a->name);
+    return e;
+}
+int eb_disks_eject(eb_conn *c, const char *name, char *disk, size_t disk_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_disks_eject_args a = { name };
+    int r = eb_call(c, "disks.eject", eb_disks_eject_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "disk", &v) == CborNoError) {
+        size_t l = disk_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (disk && cbor_value_copy_text_string(&v, disk, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
 int eb_disks_servers(eb_conn *c, void (*servers_each)(void *user, const char *item), void *servers_user)
 {
     CborParser p;

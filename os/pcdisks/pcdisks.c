@@ -44,6 +44,7 @@ typedef struct {
     short vRefNum;             /* 0: not mounted by us */
     Boolean putAway;           /* the user took it off the desktop */
     Boolean seen;              /* offered in this round */
+    Boolean removable;         /* a USB stick or card: put away = eject */
     unsigned long retryAt;
 } Disk;
 
@@ -110,6 +111,24 @@ static void Offered(void *user, const char *line)
         strcpy(d->name, mac);
     }
     d->seen = true;
+    {
+        /* "name TAB read-only TAB removable" */
+        const char *t2 = strchr(tab + 1, '\t');
+        d->removable = t2 && t2[1] == '1';
+    }
+}
+
+static void Notify(const char *msg);
+
+static void EjectDisk(Disk *d)
+{
+    eb_conn *c;
+    char disk[16], utf8[96], msg[160];
+    wc_mac_to_utf8(d->name, strlen(d->name), utf8, sizeof utf8);
+    if ((c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_disks_eject(c, utf8, disk, sizeof disk)) == EB_OK) {
+        snprintf(msg, sizeof msg, "You can now remove the disk \322%s\323.", d->name);
+        Notify(msg);
+    }
 }
 
 static void Check(void)
@@ -146,6 +165,9 @@ static void Check(void)
         if (d->vRefNum && !StillMounted(d->vRefNum)) {
             d->vRefNum = 0;
             d->putAway = true;
+            /* a USB stick or card put away is ejected, as on a Mac: the PC
+               lets go of it and powers it down */
+            if (d->removable) EjectDisk(d);
         }
         if (!d->vRefNum && !d->putAway && TickCount() >= d->retryAt) {
             if (Mount(d) != noErr) d->retryAt = TickCount() + kRetry;

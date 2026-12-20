@@ -16,7 +16,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("bridge", 1, &["version"]),
     ("prefs", 1, &["get", "set"]),
     ("icons", 1, &["for_app"]),
-    ("disks", 1, &["list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
+    ("disks", 1, &["eject", "list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
@@ -199,6 +199,21 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             reply_ok(&id, map(vec![("volumes", Value::Array(vols.iter().map(|v| text(&format!(
                 "{}\t{}\t{}", v.name, u8::from(v.readonly), u8::from(v.removable)))).collect()))]))
         }
+        "disks.eject" => match get(args, "name") {
+            Some(Value::Text(n)) => {
+                let on = st.settings.get("disks-pc").map(String::as_str) != Some("0");
+                let vols = crate::pcdisks::refresh(&st.sysfs, on, &st.dir);
+                let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+                match crate::pcdisks::eject(&st.sysfs, n, &vols, &mounts) {
+                    Ok(disk) => {
+                        crate::pcdisks::refresh(&st.sysfs, on, &st.dir);   // serve what is left
+                        reply_ok(&id, map(vec![("disk", text(&disk))]))
+                    }
+                    Err(e) => reply_err(&id, "failed", &e),
+                }
+            }
+            _ => reply_err(&id, "bad-args", "name must be text"),
+        },
         "library.search" => match get(args, "words") {
             Some(Value::Text(w)) => match st.library.search(&st.dir, w) {
                 Ok(l) => reply_ok(&id, map(vec![("items", Value::Array(l.iter().map(|x| text(x)).collect()))])),

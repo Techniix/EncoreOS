@@ -296,6 +296,40 @@ fn linux_ids() -> (u32, u32) {
 
 /// Brings mounts and the AFP server in line with the PC's disks (or with
 /// none, when "Show the PC's disks" is off), and returns what is served.
+/// The person put away a removable disk's volume in the Finder (dragged
+/// it to the Trash): the PC lets go of the disk and powers it down, as a
+/// Mac ejects a disk, so it can be pulled out at once. Only when it is that
+/// disk's one volume on the Mac; a disk with several stays as it is.
+/// Returns the disk that was let go ("sdb").
+pub fn eject(sysfs: &Path, name: &str, vols: &[Volume], proc_mounts: &str) -> Result<String, String> {
+    let v = vols.iter().find(|v| v.name == name).ok_or("no such disk")?;
+    if !v.removable {
+        return Err("not a removable disk".into());
+    }
+    // the whole disk the volume is on (sdb for sdb1; sdb for sdb itself)
+    let disk = crate::disks::list(sysfs).into_iter()
+        .find(|d| v.dev == *d || (v.dev.starts_with(d.as_str()) && sysfs.join("block").join(d).join(&v.dev).is_dir()))
+        .ok_or("no such disk")?;
+    let on_disk: Vec<&Volume> = vols.iter().filter(|o| o.dev == disk || o.dev.starts_with(disk.as_str()) && o.dev != disk
+        && sysfs.join("block").join(&disk).join(&o.dev).is_dir()).collect();
+    if on_disk.len() > 1 {
+        return Err("the disk has other volumes".into());
+    }
+    for (src, at) in mounted(proc_mounts) {
+        if src.starts_with(&format!("/dev/{disk}")) && at.starts_with(MOUNT_ROOT) {
+            let ok = Command::new("umount").arg(&at).status().is_ok_and(|s| s.success());
+            if !ok {
+                return Err("a program on the PC is still using the disk".into());
+            }
+            let _ = fs::remove_dir(&at);
+        }
+    }
+    // the kernel forgets the device (what udisks' power-off does first);
+    // USB sticks stop, and the slot is free until something is plugged in
+    fs::write(sysfs.join("block").join(&disk).join("device/delete"), "1\n").map_err(|e| e.to_string())?;
+    Ok(disk)
+}
+
 pub fn refresh(sysfs: &Path, enabled: bool, state_dir: &Path) -> Vec<Volume> {
     let proc_mounts = fs::read_to_string("/proc/mounts").unwrap_or_default();
     let want = if enabled {
@@ -418,6 +452,12 @@ mod tests {
             ("PC Disk", "sdb1", "exfat", true),
         ]);
         assert_eq!(v[2].mountpoint, Path::new("/run/encoreos-pc/sdb1"));
+        // putting the stick away lets go of it; internal disks are refused
+        fs::create_dir_all(r.join("sys/block/sdb/device")).unwrap();
+        assert_eq!(eject(&r.join("sys"), "PC Disk", &v, mounts).as_deref(), Ok("sdb"));
+        assert_eq!(fs::read_to_string(r.join("sys/block/sdb/device/delete")).unwrap(), "1\n");
+        assert!(eject(&r.join("sys"), "Acer", &v, mounts).is_err());
+        assert!(eject(&r.join("sys"), "Nothing", &v, mounts).is_err());
     }
 
     #[test]

@@ -33,6 +33,9 @@ int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, 
 /* The PC's own disks for the Finder: mounts what is new, lets go of what is gone and serves the rest over AFP on 10.0.2.2 (guest); one line per volume: name TAB read-only(0/1) TAB removable(0/1). Empty when Show the PC's disks (disks-pc) is off */
 int eb_disks_pc(eb_conn *c, void (*volumes_each)(void *user, const char *item), void *volumes_user);
 
+/* The person put away a removable PC disk's volume (dragged it to the Trash): the PC unmounts the disk and powers it down so it can be pulled out; refused for internal disks and for disks with other volumes still shown. Returns the disk let go */
+int eb_disks_eject(eb_conn *c, const char *name, char *disk, size_t disk_size);
+
 /* File servers on the network (SMB: Windows shares, NAS boxes; announced over Bonjour, and the ones used before): name TAB host */
 int eb_disks_servers(eb_conn *c, void (*servers_each)(void *user, const char *item), void *servers_user);
 
