@@ -13,11 +13,19 @@ proto = static_library('wsproto', 'wsproto.c', dependencies : m)
 
 wlroots = dependency('wlroots-0.20', required : get_option('server'))
 if wlroots.found()
+  deps = [wlroots, dependency('wayland-server'), dependency('xkbcommon'),
+    dependency('pixman-1'), dependency('libdrm'), m]
+  # X11 apps through Xwayland, when wlroots was built with it
+  if wlroots.get_variable(pkgconfig : 'have_xwayland', default_value : 'false') == 'true'
+    xargs = ['-DENCORE_WS_XWAYLAND']
+    deps += dependency('xcb')
+  else
+    xargs = []
+  endif
   executable('encore-ws', 'encore-ws.c',
     link_with : proto,
-    dependencies : [wlroots, dependency('wayland-server'),
-      dependency('xkbcommon'), dependency('pixman-1'), dependency('libdrm'),
-      m],
+    dependencies : deps,
+    c_args : xargs,
     install : true)
 endif
 

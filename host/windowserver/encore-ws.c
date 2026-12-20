@@ -114,6 +114,9 @@
 #include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/types/wlr_xdg_shell.h>
 #include <wlr/util/log.h>
+#ifdef ENCORE_WS_XWAYLAND
+#include <wlr/xwayland.h>
+#endif
 
 #include "wsproto.h"
 
@@ -153,7 +156,23 @@ struct win {
 	struct wl_listener req_min_l, req_max_l, req_full_l, req_move_l,
 		req_resize_l, tl_destroy_l;
 	bool tl_gone; /* the toplevel role went before the surface */
+
+#ifdef ENCORE_WS_XWAYLAND
+	/* X11 windows (Xwayland): xs is NULL and xw is set instead */
+	struct wlr_xwayland_surface *xw;
+	struct wl_listener x_assoc_l, x_dissoc_l, x_destroy_l, x_conf_l,
+		x_title_l, x_class_l, x_geo_l;
+	bool x_surface_listening;        /* map/unmap/commit attached */
+	bool x_announced;                /* "new" sent */
+	int x_dx, x_dy;                  /* popup: offset announced */
+#endif
 };
+
+#ifdef ENCORE_WS_XWAYLAND
+#define IS_X(w) ((w)->xw != NULL)
+#else
+#define IS_X(w) false
+#endif
 
 struct server {
 	struct wl_display *display;
@@ -191,6 +210,10 @@ struct server {
 	size_t clip_len;
 	struct wl_listener set_sel, clip_reading_destroy;
 
+#ifdef ENCORE_WS_XWAYLAND
+	struct wlr_xwayland *xwayland;
+	struct wl_listener new_xsurface;
+#endif
 	struct wl_listener new_toplevel, new_popup, new_deco, kb_key, kb_mods,
 		set_cursor, set_shape, req_set_sel, req_set_psel;
 	struct wlr_cursor_shape_manager_v1 *shapes;
@@ -333,13 +356,33 @@ static bool map_frames(struct win *w, int pw, int ph) {
  * cancels that so every window's geometry starts exactly at its region
  * origin, and the output covers only that geometry. */
 static void layout_window(struct win *w) {
-	struct wlr_box g = w->xs->geometry;
-	if (g.width <= 0 || g.height <= 0) {
-		g.width = w->xs->surface->current.width;
-		g.height = w->xs->surface->current.height;
+	struct wlr_box g = { 0 };
+	if (!w->tree)
+		return;
+#ifdef ENCORE_WS_XWAYLAND
+	if (IS_X(w)) {
+		/* an X window's surface is its whole window: no CSD margin */
+		g.width = w->xw->width;
+		g.height = w->xw->height;
+		if (w->xw->surface && (g.width <= 0 || g.height <= 0)) {
+			g.width = w->xw->surface->current.width;
+			g.height = w->xw->surface->current.height;
+		}
+	} else
+#endif
+	{
+		g = w->xs->geometry;
+		if (g.width <= 0 || g.height <= 0) {
+			g.width = w->xs->surface->current.width;
+			g.height = w->xs->surface->current.height;
+		}
 	}
 	if (g.width <= 0 || g.height <= 0)
 		return;
+#ifdef ENCORE_WS_XWAYLAND
+	if (IS_X(w) && !w->x_announced)
+		return; /* a helper window the Mac never hears of */
+#endif
 	int hx = w->ox - w->tree->node.x, hy = w->oy - w->tree->node.y;
 	if (hx != w->holder->node.x || hy != w->holder->node.y) {
 		wlr_scene_node_set_position(&w->holder->node, hx, hy);
@@ -475,6 +518,12 @@ static struct win *find_win(struct server *s, unsigned id) {
 }
 
 static struct win *win_for_surface(struct server *s, struct wlr_surface *surf) {
+#ifdef ENCORE_WS_XWAYLAND
+	struct wlr_xwayland_surface *xws = surf ?
+		wlr_xwayland_surface_try_from_wlr_surface(surf) : NULL;
+	if (xws)
+		return xws->data;
+#endif
 	struct wlr_xdg_surface *xs =
 		wlr_xdg_surface_try_from_wlr_surface(surf);
 	if (!xs) {
@@ -492,9 +541,17 @@ static struct win *win_for_surface(struct server *s, struct wlr_surface *surf) {
 	return NULL;
 }
 
+#ifdef ENCORE_WS_XWAYLAND
+static void x_announce(struct win *w);
+#endif
+
 static void on_map(struct wl_listener *l, void *data) {
 	(void)data;
 	struct win *w = wl_container_of(l, w, map_l);
+#ifdef ENCORE_WS_XWAYLAND
+	if (IS_X(w) && !w->x_announced)
+		x_announce(w);
+#endif
 	w->mapped = true;
 	layout_window(w);
 }
@@ -510,6 +567,11 @@ static void on_unmap(struct wl_listener *l, void *data) {
 static void on_commit(struct wl_listener *l, void *data) {
 	(void)data;
 	struct win *w = wl_container_of(l, w, commit_l);
+	if (IS_X(w)) {
+		if (w->mapped)
+			layout_window(w);
+		return;
+	}
 	if (w->xs->initial_commit) {
 		if (w->popup) {
 			unconstrain_popup(w);
@@ -687,6 +749,238 @@ static void on_new_popup(struct wl_listener *l, void *data) {
 	emit(s, "new %u popup %u %d %d", w->id, parent ? parent->id : 0, g.x,
 		g.y);
 }
+
+
+/* --------------------------------------------------- X11 apps (Xwayland)
+ *
+ * Apps that only speak X11 run under Xwayland, started on demand by
+ * wlroots (lazy) with DISPLAY set for everything launched here. Each X
+ * window becomes a window like any other: a normal one a Mac document
+ * window, an override-redirect one (menus, tooltips, drop-down lists) a
+ * popup of the window it opens from. X windows share one root, so a
+ * normal window is moved there to where the Mac shows its content; a
+ * popup's absolute position then gives its offset from its window. */
+#ifdef ENCORE_WS_XWAYLAND
+
+static struct win *x_parent_for(struct win *w) {
+	struct server *s = w->srv;
+	struct wlr_xwayland_surface *p = w->xw->parent;
+	for (; p; p = p->parent) {
+		struct win *pw = p->data;
+		if (pw && !pw->popup)
+			return pw;
+	}
+	/* no transient parent: the window it lies over, else the focused one */
+	struct win *o;
+	wl_list_for_each(o, &s->wins, link)
+		if (o != w && IS_X(o) && !o->popup && o->placed &&
+				w->xw->x >= o->place_x && w->xw->y >= o->place_y &&
+				w->xw->x < o->place_x + o->geo.width &&
+				w->xw->y < o->place_y + o->geo.height)
+			return o;
+	return s->focus_win && !s->focus_win->popup ? s->focus_win : NULL;
+}
+
+static void x_announce(struct win *w) {
+	struct server *s = w->srv;
+	/* X clients keep 1x1 override-redirect helper windows mapped (focus
+	 * proxies, selection owners): nothing to show for those */
+	if (w->xw->override_redirect && (w->xw->width <= 1 || w->xw->height <= 1))
+		return;
+	w->x_announced = true;
+	w->popup = w->xw->override_redirect;
+	if (w->popup) {
+		w->parent = x_parent_for(w);
+		int dx = w->xw->x - (w->parent ? w->parent->place_x : 0);
+		int dy = w->xw->y - (w->parent ? w->parent->place_y : 0);
+		w->x_dx = dx;
+		w->x_dy = dy;
+		emit(s, "new %u popup %u %d %d", w->id,
+			w->parent ? w->parent->id : 0, dx, dy);
+		return;
+	}
+	emit(s, "new %u toplevel", w->id);
+	if (w->xw->title)
+		emit_text(s, "title", w->id, w->xw->title);
+	if (w->xw->class)
+		emit_text(s, "app", w->id, w->xw->class);
+}
+
+static void x_surface_unlisten(struct win *w) {
+	if (!w->x_surface_listening)
+		return;
+	wl_list_remove(&w->map_l.link);
+	wl_list_remove(&w->unmap_l.link);
+	wl_list_remove(&w->commit_l.link);
+	w->x_surface_listening = false;
+}
+
+static void on_x_assoc(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, x_assoc_l);
+	struct wlr_surface *surf = w->xw->surface;
+	w->tree = wlr_scene_subsurface_tree_create(w->holder, surf);
+	w->map_l.notify = on_map;
+	wl_signal_add(&surf->events.map, &w->map_l);
+	w->unmap_l.notify = on_unmap;
+	wl_signal_add(&surf->events.unmap, &w->unmap_l);
+	w->commit_l.notify = on_commit;
+	wl_signal_add(&surf->events.commit, &w->commit_l);
+	w->x_surface_listening = true;
+	if (surf->mapped && !w->mapped)
+		on_map(&w->map_l, NULL);
+}
+
+static void on_x_dissoc(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, x_dissoc_l);
+	struct server *s = w->srv;
+	x_surface_unlisten(w);
+	if (w->tree)
+		wlr_scene_node_destroy(&w->tree->node);
+	w->tree = NULL;
+	w->mapped = false;
+	if (s->pointer_win == w)
+		s->pointer_win = NULL;
+	if (s->focus_win == w) {
+		s->focus_win = NULL;
+		wlr_seat_keyboard_notify_clear_focus(s->seat);
+	}
+	/* withdrawn: gone for the Mac until it maps again (X windows are
+	 * often unmapped and mapped again, e.g. menus) */
+	if (w->x_announced) {
+		emit(s, "gone %u", w->id);
+		emit_display(s, "gone %u", w->id);
+		w->x_announced = false;
+		w->announced = false;
+		w->placed = false;
+		w->pw = w->ph = -1;
+	}
+}
+
+static void on_x_destroy(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, x_destroy_l);
+	struct server *s = w->srv;
+	if (w->x_announced) {
+		emit(s, "gone %u", w->id);
+		emit_display(s, "gone %u", w->id);
+	}
+	if (s->pointer_win == w)
+		s->pointer_win = NULL;
+	if (s->focus_win == w)
+		s->focus_win = NULL;
+	struct win *o;
+	wl_list_for_each(o, &s->wins, link)
+		if (o->parent == w)
+			o->parent = NULL;
+	x_surface_unlisten(w);
+	wl_list_remove(&w->x_assoc_l.link);
+	wl_list_remove(&w->x_dissoc_l.link);
+	wl_list_remove(&w->x_destroy_l.link);
+	wl_list_remove(&w->x_conf_l.link);
+	wl_list_remove(&w->x_title_l.link);
+	wl_list_remove(&w->x_class_l.link);
+	wl_list_remove(&w->x_geo_l.link);
+	wl_list_remove(&w->frame_l.link);
+	wl_list_remove(&w->link);
+	w->xw->data = NULL;
+	wlr_scene_node_destroy(&w->holder->node);
+	wlr_scene_output_destroy(w->so);
+	wlr_output_destroy(w->output);
+	unmap_frames(w);
+	unlink(w->path);
+	free(w);
+}
+
+/* The app asks for a size (and a place we only honour for windows not
+ * yet shown: once on the Mac, the Mac decides where it is). */
+static void on_x_conf(struct wl_listener *l, void *data) {
+	struct win *w = wl_container_of(l, w, x_conf_l);
+	struct wlr_xwayland_surface_configure_event *e = data;
+	int16_t x = w->placed ? w->place_x : e->x, y = w->placed ? w->place_y : e->y;
+	wlr_xwayland_surface_configure(w->xw, x, y, e->width, e->height);
+}
+
+/* An override-redirect window (a menu) is often mapped first and placed
+ * just after; the Mac places a popup once, so it is announced again at
+ * its real place and size. */
+static void on_x_geo(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, x_geo_l);
+	struct server *s = w->srv;
+	if (!w->xw->override_redirect || !w->mapped)
+		return;
+	if (w->x_announced) {
+		int dx = w->xw->x - (w->parent ? w->parent->place_x : 0);
+		int dy = w->xw->y - (w->parent ? w->parent->place_y : 0);
+		if (dx == w->x_dx && dy == w->x_dy && w->xw->width == w->geo.width &&
+				w->xw->height == w->geo.height)
+			return;
+		emit(s, "gone %u", w->id);
+		emit_display(s, "gone %u", w->id);
+		w->x_announced = false;
+		w->announced = false;
+		w->placed = false;
+		w->pw = w->ph = -1;
+	}
+	x_announce(w);
+	layout_window(w);
+}
+
+static void on_x_title(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, x_title_l);
+	if (w->x_announced && !w->popup && w->xw->title)
+		emit_text(w->srv, "title", w->id, w->xw->title);
+}
+
+static void on_x_class(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, x_class_l);
+	if (w->x_announced && !w->popup && w->xw->class)
+		emit_text(w->srv, "app", w->id, w->xw->class);
+}
+
+static void on_new_xsurface(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, new_xsurface);
+	struct wlr_xwayland_surface *xs = data;
+	struct win *w = calloc(1, sizeof *w);
+	if (!w)
+		return;
+	w->srv = s;
+	w->id = s->next_id++;
+	w->xw = xs;
+	w->fd = -1;
+	w->pw = w->ph = -1;
+	w->ox = (int)(w->id % 60) * REGION;
+	w->oy = (int)(w->id / 60) * REGION;
+	xs->data = w;
+	w->holder = wlr_scene_tree_create(&s->scene->tree);
+	w->output = wlr_headless_add_output(s->backend, 64, 64);
+	wlr_output_init_render(w->output, s->allocator, s->renderer);
+	wlr_output_create_global(w->output, s->display);
+	w->so = wlr_scene_output_create(s->scene, w->output);
+	wlr_scene_output_set_position(w->so, w->ox, w->oy);
+	w->frame_l.notify = on_frame;
+	wl_signal_add(&w->output->events.frame, &w->frame_l);
+	w->x_assoc_l.notify = on_x_assoc;
+	wl_signal_add(&xs->events.associate, &w->x_assoc_l);
+	w->x_dissoc_l.notify = on_x_dissoc;
+	wl_signal_add(&xs->events.dissociate, &w->x_dissoc_l);
+	w->x_destroy_l.notify = on_x_destroy;
+	wl_signal_add(&xs->events.destroy, &w->x_destroy_l);
+	w->x_conf_l.notify = on_x_conf;
+	wl_signal_add(&xs->events.request_configure, &w->x_conf_l);
+	w->x_title_l.notify = on_x_title;
+	wl_signal_add(&xs->events.set_title, &w->x_title_l);
+	w->x_class_l.notify = on_x_class;
+	wl_signal_add(&xs->events.set_class, &w->x_class_l);
+	w->x_geo_l.notify = on_x_geo;
+	wl_signal_add(&xs->events.set_geometry, &w->x_geo_l);
+	wl_list_insert(&s->wins, &w->link);
+}
+#endif
 
 /* ---------------------------------------------------------- decorations */
 
@@ -1000,17 +1294,36 @@ static void pointer_to(struct server *s, struct win *w, double x, double y) {
 static void focus(struct server *s, struct win *w) {
 	if (s->focus_win == w)
 		return;
-	if (s->focus_win && !s->focus_win->popup && !s->focus_win->tl_gone)
-		wlr_xdg_toplevel_set_activated(s->focus_win->xs->toplevel, false);
+	struct win *old = s->focus_win;
+	if (old && IS_X(old)) {
+#ifdef ENCORE_WS_XWAYLAND
+		if (!old->popup)
+			wlr_xwayland_surface_activate(old->xw, false);
+#endif
+	} else if (old && !old->popup && !old->tl_gone)
+		wlr_xdg_toplevel_set_activated(old->xs->toplevel, false);
 	s->focus_win = w;
 	if (!w) {
 		wlr_seat_keyboard_notify_clear_focus(s->seat);
 		return;
 	}
-	if (!w->popup && !w->tl_gone)
-		wlr_xdg_toplevel_set_activated(w->xs->toplevel, true);
+	struct wlr_surface *surf = NULL;
+#ifdef ENCORE_WS_XWAYLAND
+	if (IS_X(w)) {
+		if (!w->popup)
+			wlr_xwayland_surface_activate(w->xw, true);
+		surf = w->xw->surface;
+	} else
+#endif
+	{
+		if (!w->popup && !w->tl_gone)
+			wlr_xdg_toplevel_set_activated(w->xs->toplevel, true);
+		surf = w->xs->surface;
+	}
+	if (!surf)
+		return;
 	wlr_seat_set_keyboard(s->seat, &s->kb);
-	wlr_seat_keyboard_notify_enter(s->seat, w->xs->surface, s->kb.keycodes,
+	wlr_seat_keyboard_notify_enter(s->seat, surf, s->kb.keycodes,
 		s->kb.num_keycodes, &s->kb.modifiers);
 }
 
@@ -1196,10 +1509,26 @@ static void command(struct server *s, char *line) {
 			w->place_x = c.a;
 			w->place_y = c.b;
 			w->placed = true;
+#ifdef ENCORE_WS_XWAYLAND
+			/* X windows live in one shared root: put the window where
+			 * the Mac shows it, so its menus (absolute positions)
+			 * land next to it */
+			if (IS_X(w) && !w->popup)
+				wlr_xwayland_surface_configure(w->xw, c.a, c.b,
+					w->xw->width, w->xw->height);
+#endif
 			show_window(w);
 		}
 		break;
 	case WS_CONFIGURE:
+#ifdef ENCORE_WS_XWAYLAND
+		if (w && IS_X(w)) {
+			if (!w->popup && c.a > 0 && c.b > 0)
+				wlr_xwayland_surface_configure(w->xw, w->place_x,
+					w->place_y, c.a, c.b);
+			break;
+		}
+#endif
 		if (w && !w->popup && !w->tl_gone && c.a > 0 && c.b > 0)
 			wlr_xdg_toplevel_set_size(w->xs->toplevel, c.a, c.b);
 		break;
@@ -1207,6 +1536,12 @@ static void command(struct server *s, char *line) {
 		focus(s, w);
 		break;
 	case WS_CLOSE:
+#ifdef ENCORE_WS_XWAYLAND
+		if (w && IS_X(w)) {
+			wlr_xwayland_surface_close(w->xw);
+			break;
+		}
+#endif
 		if (w && !w->popup && !w->tl_gone)
 			wlr_xdg_toplevel_send_close(w->xs->toplevel);
 		else if (w && w->popup)
@@ -1300,6 +1635,19 @@ static void greet(struct server *s) {
 	emit(s, "hello 1");
 	struct win *w;
 	wl_list_for_each_reverse(w, &s->wins, link) {
+#ifdef ENCORE_WS_XWAYLAND
+		if (IS_X(w)) {
+			if (w->x_announced) {
+				w->x_announced = false;
+				x_announce(w);
+				if (w->announced)
+					emit(s, "size %u %d %d %d %d %s", w->id,
+						w->geo.width, w->geo.height, w->pw,
+						w->ph, w->path);
+			}
+			continue;
+		}
+#endif
 		if (w->popup ? !w->xs->popup : w->tl_gone)
 			continue; /* the role is gone; the surface soon will be */
 		if (w->popup)
@@ -1557,6 +1905,23 @@ int main(int argc, char **argv) {
 	s.kb_mods.notify = on_kb_mods;
 	wl_signal_add(&s.kb.events.modifiers, &s.kb_mods);
 	wlr_seat_set_keyboard(s.seat, &s.kb);
+
+#ifdef ENCORE_WS_XWAYLAND
+	/* X11 apps: Xwayland, started by wlroots when the first one connects
+	 * (ENCORE_WS_XWAYLAND=0 turns it off) */
+	const char *xon = getenv("ENCORE_WS_XWAYLAND");
+	if (!xon || strcmp(xon, "0")) {
+		s.xwayland = wlr_xwayland_create(s.display, comp, true);
+		if (s.xwayland) {
+			s.new_xsurface.notify = on_new_xsurface;
+			wl_signal_add(&s.xwayland->events.new_surface, &s.new_xsurface);
+			wlr_xwayland_set_seat(s.xwayland, s.seat);
+			setenv("DISPLAY", s.xwayland->display_name, true);
+		} else {
+			wlr_log(WLR_ERROR, "Xwayland is not available: X11 apps will not start");
+		}
+	}
+#endif
 
 	const char *sock = wl_display_add_socket_auto(s.display);
 	if (!sock) {

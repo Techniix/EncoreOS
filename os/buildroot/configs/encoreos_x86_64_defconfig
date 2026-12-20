@@ -139,6 +139,9 @@ BR2_PACKAGE_LIBPNG=y
 # Linux apps in Mac windows: the window server (wlroots, its pixman
 # renderer) and a first app, the foot terminal
 BR2_PACKAGE_WLROOTS=y
+# X11 apps in Linux windows (encore-ws, Xwayland)
+BR2_PACKAGE_XORG7=y
+BR2_PACKAGE_WLROOTS_XWAYLAND=y
 BR2_PACKAGE_ENCORE_WS=y
 BR2_PACKAGE_FOOT=y
 # The PC's own disks on the Mac desktop: netatalk serves them over AFP on
