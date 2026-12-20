@@ -33,3 +33,28 @@ def test_app_ids_and_commands(monkeypatch):
     assert cmd[:4] == ["bwrap", "--bind", ls.ROOT, "/"]
     assert "--setenv" in cmd and cmd[-3:] == ["--", "flatpak", "list"]
     assert "/run/user/1001" in cmd
+
+
+def test_size_and_remove_system(tmp_path, monkeypatch):
+    root = tmp_path / "linux-system"
+    (root / "etc").mkdir(parents=True)
+    (root / "etc/encoreos-linux-system").write_text("x\n")
+    (root / "big").write_bytes(b"\0" * 100000)
+    (root / "link").symlink_to("/etc")            # never followed
+    home = tmp_path / "linux-home"
+    home.mkdir()
+    (home / "notes.txt").write_text("mine")
+    monkeypatch.setattr(ls, "ROOT", str(root))
+    monkeypatch.setattr(ls, "HOME", str(home))
+    monkeypatch.setattr(ls, "STATE", str(tmp_path / "status.json"))
+    assert ls.is_set_up()
+    assert 100000 <= ls.size() < 1000000
+    calls = []
+    real_run = ls.subprocess.run
+    monkeypatch.setattr(ls.subprocess, "run", lambda args, **kw: calls.append(args) or
+                        (real_run(args, **kw) if args[0] == "rm" else None))
+    ls.remove_system()
+    assert not root.exists() and not ls.is_set_up()
+    assert (home / "notes.txt").read_text() == "mine"   # the person's files stay
+    assert ["systemctl", "restart", "encoreos-linux-apps.service"] in calls
+    assert ls.read_status()["state"] == "removed-system"

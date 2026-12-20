@@ -208,9 +208,17 @@ doc = "Remove an installed Flathub application in the background"
 args = { app = "text" }
 returns = {}
 [services.linux.methods.job]
-doc = "The last install or remove: state (none, setting-up, installing, installed, removing, removed, ready, failed), percent, message, app ID"
+doc = "The last install or remove: state (none, setting-up, installing, installed, removing, removed, removed-system, ready, failed), percent, message, app ID"
 args = {}
 returns = { state = "text", percent = "uint", message = "text", app = "text" }
+[services.linux.methods.storage]
+doc = "Whether the Linux system is set up (1 or 0) and the megabytes it takes on disk (Debian, Flatpak and the apps; not the Linux user's files)"
+args = {}
+returns = { set_up = "uint", megabytes = "uint" }
+[services.linux.methods.remove_system]
+doc = "Remove the Linux system and every Linux application in the background (open ones are closed); the Linux user's files stay; progress in linux.job (removing, removed-system, failed)"
+args = {}
+returns = {}
 [services.linux.methods.clip_get]
 doc = "The text last copied in a Linux application (UTF-8, at most 64 KB) and its serial number; the event \"clip N\" says a newer one is waiting"
 args = {}

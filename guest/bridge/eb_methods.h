@@ -128,8 +128,14 @@ int eb_linux_install(eb_conn *c, const char *app);
 /* Remove an installed Flathub application in the background */
 int eb_linux_remove(eb_conn *c, const char *app);
 
-/* The last install or remove: state (none, setting-up, installing, installed, removing, removed, ready, failed), percent, message, app ID */
+/* The last install or remove: state (none, setting-up, installing, installed, removing, removed, removed-system, ready, failed), percent, message, app ID */
 int eb_linux_job(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size, char *app, size_t app_size);
+
+/* Whether the Linux system is set up (1 or 0) and the megabytes it takes on disk (Debian, Flatpak and the apps; not the Linux user's files) */
+int eb_linux_storage(eb_conn *c, uint32_t *set_up, uint32_t *megabytes);
+
+/* Remove the Linux system and every Linux application in the background (open ones are closed); the Linux user's files stay; progress in linux.job (removing, removed-system, failed) */
+int eb_linux_remove_system(eb_conn *c);
 
 /* The text last copied in a Linux application (UTF-8, at most 64 KB) and its serial number; the event "clip N" says a newer one is waiting */
 int eb_linux_clip_get(eb_conn *c, char *text, size_t text_size, uint32_t *serial);

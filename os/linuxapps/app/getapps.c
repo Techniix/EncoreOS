@@ -28,12 +28,13 @@
 
 #define kMaxHits 30
 
-enum { iInstall = 1, iClose, iPrompt, iWords, iSearch, iList, iStatus };
+enum { iInstall = 1, iClose, iPrompt, iWords, iSearch, iList, iStatus, iRemoveSys };
 
 static ListHandle gList;
 static char gIds[kMaxHits][96];
 static int gHits;
 static Boolean gWatching;           /* an install started here is under way */
+static Boolean gRemovingSys;        /* the job is the Linux system's removal */
 static char gWatchApp[96];
 static unsigned long gNextPoll;
 static wm_bridge *gB;
@@ -146,6 +147,62 @@ static void Search(DialogPtr d)
     DrawList(d, iList);
 }
 
+/* How much the Linux system takes, in the status line, and whether there
+ * is one to remove. */
+static void ShowStorage(DialogPtr d)
+{
+    uint32_t set_up = 0, mb = 0;
+    eb_conn *c;
+    short kind;
+    Handle h;
+    Rect r;
+    char line[160];
+    if ((c = wm_conn(gB)) && wm_done(gB, eb_linux_storage(c, &set_up, &mb)) == EB_OK && set_up) {
+        if (mb >= 1000)
+            snprintf(line, sizeof line, "The Linux system and its applications use %lu.%lu GB.",
+                     (unsigned long)(mb / 1000), (unsigned long)(mb % 1000 / 100));
+        else
+            snprintf(line, sizeof line, "The Linux system and its applications use %lu MB.", (unsigned long)mb);
+        SetText(d, iStatus, line);
+    }
+    GetDialogItem(d, iRemoveSys, &kind, &h, &r);
+    HiliteControl((ControlHandle)h, set_up ? 0 : 255);
+}
+
+/* Remove the whole Linux system, after the person agrees (Cancel is the
+ * default: this removes every Linux application). */
+static void RemoveSystem(DialogPtr d)
+{
+    AlertStdAlertParamRec p;
+    short hit = 0;
+    eb_conn *c;
+    int res;
+    memset(&p, 0, sizeof p);
+    p.movable = true;
+    /* "Remove" and "Cancel", with Cancel the default (Return), so the
+       removal always takes a deliberate click. StandardAlert refuses a
+       button that is both default and cancel, so Escape is left off. */
+    p.defaultText = (ConstStringPtr)"\pRemove";
+    p.cancelText = (ConstStringPtr)"\pCancel";
+    p.defaultButton = kAlertStdAlertCancelButton;
+    p.cancelButton = 0;
+    StandardAlert(kAlertCautionAlert, "\pRemove the Linux system and all Linux applications?",
+                  "\pThis frees their space on the PC. Open Linux applications are closed. Your files in the Linux home folder are kept. You can get applications again later.",
+                  &p, &hit);
+    if (hit != kAlertStdAlertOKButton) return;          /* the "Remove" button */
+    if (!(c = wm_conn(gB))) { SetText(d, iStatus, "EncoreOS is not answering."); return; }
+    res = wm_done(gB, eb_linux_remove_system(c));
+    if (res != EB_OK) {
+        SetText(d, iStatus, res == EB_ERR_HOST && c->message[0] ? c->message : "The Linux system could not be removed.");
+        return;
+    }
+    gWatchApp[0] = 0;
+    gWatching = true;
+    gRemovingSys = true;
+    gNextPoll = 0;
+    SetText(d, iStatus, "Removing the Linux system\xE2\x80\xA6");
+}
+
 static void Install(DialogPtr d)
 {
     Cell c = { 0, 0 };
@@ -175,6 +232,14 @@ Boolean GetAppsPoll(char *doneMsg, size_t cap)
     if (!(c = wm_conn(gB))) return false;
     if (wm_done(gB, eb_linux_job(c, state, sizeof state, &pct, msg, sizeof msg, app, sizeof app)) != EB_OK)
         return false;
+    if (!strcmp(state, "removed-system") || (gRemovingSys && !strcmp(state, "failed"))) {
+        gWatching = gRemovingSys = false;
+        if (!strcmp(state, "removed-system"))
+            snprintf(doneMsg, cap, "The Linux system is removed.");
+        else
+            snprintf(doneMsg, cap, "The Linux system could not be removed: %s", msg);
+        return true;
+    }
     if (!strcmp(state, "installed") || !strcmp(state, "failed")) {
         gWatching = false;
         if (!strcmp(state, "installed"))
@@ -210,9 +275,10 @@ static pascal Boolean Filter(DialogPtr d, EventRecord *e, short *item)
         }
     } else if (e->what == nullEvent && gWatching) {
         char line[220];
+        Boolean removing = gRemovingSys;
         Boolean done = GetAppsPoll(line, sizeof line);
         if (line[0]) SetText(d, iStatus, line);
-        (void)done;
+        if (done && removing) ShowStorage(d);   /* nothing left to remove */
     }
     return false;
 }
@@ -236,6 +302,7 @@ void GetLinuxApps(wm_bridge *b)
     AddItem(items, 36, 400, 56, 480, 4, "Search");
     AddItem(items, 70, 17, 250, 479, 0 | 128, "");          /* the list */
     AddItem(items, 258, 16, 280, 480, 8 | 128, "Linux applications open in their own Mac windows.");
+    AddItem(items, 286, 16, 306, 186, 4, "Remove Linux System\311");   /* Mac OS Roman ellipsis */
     SetRect(&r, 0, 0, 496, 318);
     {
         Rect sc = (*GetMainDevice())->gdRect;
@@ -260,12 +327,14 @@ void GetLinuxApps(wm_bridge *b)
     SetDialogCancelItem(gDlg, iClose);
     ShowWindow(gDlg);
     SelectDialogItemText(gDlg, iWords, 0, 32767);
+    ShowStorage(gDlg);
     filter = NewModalFilterUPP(Filter);
     for (;;) {
         ModalDialog(filter, &hit);
         if (hit == iClose) break;
         if (hit == iSearch) Search(gDlg);
         if (hit == iInstall) Install(gDlg);
+        if (hit == iRemoveSys && !gWatching) RemoveSystem(gDlg);
     }
     if (gList) LDispose(gList);
     gList = NULL;

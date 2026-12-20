@@ -21,7 +21,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep"]),
-    ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job", "clip_get", "clip_set"]),
+    ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
 ];
 
@@ -333,6 +333,15 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 Err((code, message)) => reply_err(&id, &code, &message),
             }
         }
+        "linux.storage" => match crate::linuxwin::storage() {
+            Ok((set_up, bytes)) => reply_ok(&id, map(vec![("set_up", Value::Integer(u64::from(set_up).into())),
+                                                          ("megabytes", Value::Integer((bytes / 1_000_000).into()))])),
+            Err((code, message)) => reply_err(&id, &code, &message),
+        },
+        "linux.remove_system" => match st.jobs.remove_system() {
+            Ok(()) => reply_ok(&id, map(vec![])),
+            Err((code, message)) => reply_err(&id, &code, &message),
+        },
         "linux.clip_get" => {
             let (t, serial) = st.linux.clip();
             reply_ok(&id, map(vec![("text", text(&t)), ("serial", Value::Integer(serial.into()))]))

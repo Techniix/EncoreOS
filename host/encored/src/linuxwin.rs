@@ -306,10 +306,20 @@ impl Jobs {
         if !valid || !matches!(what, "install" | "remove") {
             return Err(("bad-args".into(), "That is not a Flathub application.".into()));
         }
+        self.spawn(&[what, app])
+    }
+
+    /// Removes the whole Linux system (Debian and every app) in the
+    /// background; the Linux user's home stays.
+    pub fn remove_system(&self) -> Result<(), (String, String)> {
+        self.spawn(&["remove-system"])
+    }
+
+    fn spawn(&self, args: &[&str]) -> Result<(), (String, String)> {
         if self.busy() {
             return Err(("busy".into(), "Another Linux application is being installed; wait for it to finish.".into()));
         }
-        let child = tool(&[what, app])
+        let child = tool(args)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -317,6 +327,17 @@ impl Jobs {
             .map_err(|e| ("failed".to_string(), e.to_string()))?;
         *self.child.lock().unwrap() = Some(child);
         Ok(())
+    }
+}
+
+/// Whether the Linux system is set up, and the bytes it takes on disk.
+pub fn storage() -> Result<(bool, u64), (String, String)> {
+    let out = tool(&["size"]).output().map_err(|e| ("failed".to_string(), e.to_string()))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut it = text.split_whitespace();
+    match (it.next(), it.next().and_then(|b| b.parse::<u64>().ok())) {
+        (Some(s), Some(bytes)) if out.status.success() => Ok((s == "1", bytes)),
+        _ => Err(("failed".into(), "The Linux system's size could not be measured.".into())),
     }
 }
 

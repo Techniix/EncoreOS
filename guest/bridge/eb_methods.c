@@ -1119,6 +1119,36 @@ int eb_linux_job(eb_conn *c, char *state, size_t state_size, uint32_t *percent, 
     return EB_OK;
 }
 
+int eb_linux_storage(eb_conn *c, uint32_t *set_up, uint32_t *megabytes)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "linux.storage", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "set_up", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (set_up) *set_up = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "megabytes", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (megabytes) *megabytes = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
+int eb_linux_remove_system(eb_conn *c)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "linux.remove_system", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 int eb_linux_clip_get(eb_conn *c, char *text, size_t text_size, uint32_t *serial)
 {
     CborParser p;

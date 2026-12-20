@@ -15,6 +15,8 @@ Linux user's home is /var/lib/encoreos/linux-home.
     python3 -m encoreos.linuxsystem remove APP_ID
     python3 -m encoreos.linuxsystem search WORDS   # Flathub, one line per app
     python3 -m encoreos.linuxsystem status
+    python3 -m encoreos.linuxsystem size           # "SET_UP BYTES" (1 or 0)
+    python3 -m encoreos.linuxsystem remove-system  # Debian and every app; the Linux home stays
 
 Progress goes to status.json for encored (linux.install_status).
 """
@@ -235,6 +237,43 @@ def remove(app: str) -> None:
     status("removed", 100, f"{app} is removed.", app)
 
 
+def size(root: str | None = None) -> int:
+    """Bytes the Linux system takes on disk (allocated blocks, links not
+    followed, each file counted once)."""
+    root = root or ROOT
+    total, seen = 0, set()
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in dirnames + filenames:
+            try:
+                st = os.lstat(os.path.join(dirpath, name))
+            except OSError:
+                continue
+            if (st.st_dev, st.st_ino) in seen:
+                continue
+            seen.add((st.st_dev, st.st_ino))
+            total += getattr(st, "st_blocks", 0) * 512
+    return total
+
+
+def remove_system() -> None:
+    """Removes the Linux system: Debian, Flatpak and every app installed
+    with Get Linux Apps. The Linux user's home (their files) stays. Linux
+    apps that are open are closed first by restarting their window
+    server. The next app the person gets sets the system up again."""
+    status("removing", 10, "Closing Linux applications")
+    subprocess.run(["systemctl", "restart", "encoreos-linux-apps.service"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    status("removing", 30, "Removing the Linux system")
+    for path in (ROOT + ".new", ROOT + ".tar.xz"):
+        subprocess.run(["rm", "-rf", path], check=False)
+    if os.path.lexists(ROOT):
+        gone = ROOT + ".removing"
+        subprocess.run(["rm", "-rf", gone], check=True)
+        os.rename(ROOT, gone)       # no half-removed system left looking set up
+        subprocess.run(["rm", "-rf", gone], check=True)
+    status("removed-system", 100, "The Linux system is removed.")
+
+
 def search(words: str, limit: int = 30) -> list[str]:
     """Flathub apps for these words: ID TAB name TAB summary."""
     d = json.loads(_get(FLATHUB_SEARCH, json.dumps({"query": words}).encode(), timeout=20))
@@ -249,7 +288,7 @@ def search(words: str, limit: int = 30) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if not argv or argv[0] not in ("setup", "install", "remove", "search", "status"):
+    if not argv or argv[0] not in ("setup", "install", "remove", "search", "status", "size", "remove-system"):
         sys.stderr.write(__doc__)
         return 2
     cmd = argv[0]
@@ -264,11 +303,15 @@ def main(argv: list[str]) -> int:
             print("\n".join(search(" ".join(argv[1:]))))
         elif cmd == "status":
             print(json.dumps(read_status()))
+        elif cmd == "size":
+            print(f"{int(is_set_up())} {size() if os.path.isdir(ROOT) else 0}")
+        elif cmd == "remove-system":
+            remove_system()
         else:
             sys.stderr.write(__doc__)
             return 2
     except Exception as e:  # reported to Mac OS through status.json
-        if cmd in ("setup", "install", "remove"):
+        if cmd in ("setup", "install", "remove", "remove-system"):
             app = argv[1] if len(argv) > 1 else ""
             status("failed", 0, f"{e}", app)
         sys.stderr.write(f"linuxsystem: {e}\n")
