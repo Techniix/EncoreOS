@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Install HFS tools used to build test discs
-        run: sudo apt-get update && sudo apt-get install -y hfsutils hfsprogs
+        run: sudo apt-get update && sudo apt-get install -y hfsutils hfsprogs gdisk fdisk
       - name: Install package
         working-directory: tools
         run: pip install -e '.[audit,icons,test]' pyflakes
@@ -26,3 +26,18 @@ jobs:
       - name: Test
         working-directory: tools
         run: python -m pytest -q
+  setup-loop:
+    # EncoreOS Setup end to end on loop devices: a Windows-like disk keeps
+    # every partition entry and every byte of Windows' partitions, replace
+    # keeps the EncoreOS partition's files, a blank BIOS disk gets GRUB
+    # (tools/tests/setup-loop.sh, docs/design/installer.md)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install partitioning tools and GRUB
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gdisk fdisk dosfstools ntfs-3g e2fsprogs \
+            grub-pc-bin grub-efi-amd64-bin grub2-common >/dev/null
+      - name: Run
+        run: sudo tools/tests/setup-loop.sh

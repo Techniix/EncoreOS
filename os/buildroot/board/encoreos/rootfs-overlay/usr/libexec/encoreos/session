@@ -427,9 +427,10 @@ install_from_disc() {
     autoqmp=""
     if command -v python3 >/dev/null && command -v tesseract >/dev/null; then
         # say so first: buttons clicking by themselves look like a fault
-        # (owner's first real install, 2026-12-19)
+        # (owner's first real install, 2026-12-19); EncoreOS Setup has
+        # already said it on its last page
         stop_splash
-        alert -b "Continue" "EncoreOS will install Mac OS for you." \
+        [ -f /run/encoreos/setup-installed ] || alert -b "Continue" "EncoreOS will install Mac OS for you." \
             "Apple's installer opens and EncoreOS clicks through it. You only need to read Apple's licence and click Agree. Please leave the mouse and keyboard alone until Mac OS starts from Macintosh HD by itself (about 10 minutes). If the installer is left waiting, finish it yourself, then choose Shut Down from the Special menu: EncoreOS then starts the new Mac OS."
         autoqmp=/run/encoreos/install-qmp.sock
         rm -f "$autoqmp"
@@ -462,7 +463,54 @@ install_from_disc() {
     echo "$reason"
 }
 
+# EncoreOS Setup (os/setup, docs/design/installer.md): on a start from
+# install media with no EncoreOS installed, the person chooses between
+# installing EncoreOS on the PC and trying it from memory. Installing makes
+# EncoreOS's partitions (tools/encoreos/setup.py); the new EncoreOS
+# partition then becomes /var/lib/encoreos, so the Mac OS install that
+# follows (install_from_disc, Apple's installer) puts Macintosh HD on the
+# PC's disk: one installer with two steps, one Mac OS install.
+offer_setup() {
+    [ -x /usr/bin/encoreos-setup ] || return 0
+    [ -f /run/encoreos/macdisc ] || return 0          # no disc: nothing to install
+    data_on_disk && return 0                          # EncoreOS already installed
+    [ -f /run/encoreos/setup-done ] && return 0       # once per start
+    touch /run/encoreos/setup-done
+    stop_splash
+    out=$(PYTHONPATH=/usr/lib/encoreos/python encoreos-setup)
+    status=$?
+    case $status in
+        3) log "Setup: trying EncoreOS without installing"; return 0 ;;
+        4) log "Setup: shut down"; exec systemctl poweroff ;;
+        0) ;;
+        *) log "Setup did not run ($status): starting live"; return 0 ;;
+    esac
+    part=$(printf '%s\n' "$out" | sed -n 's/^install //p' | tail -n 1)
+    [ -b "$part" ] || { log "Setup gave no partition: starting live"; return 0; }
+    log "Setup: EncoreOS installed, its partition is $part"
+    # the new partition replaces the memory-backed /var/lib/encoreos;
+    # encored keeps its files there, so it restarts on top of it
+    systemctl stop encored.service 2>/dev/null
+    keep=/run/encoreos/live-data
+    mkdir -p "$keep"
+    cp -a "$data/." "$keep/" 2>/dev/null
+    if ! mount -t ext4 "$part" "$data"; then
+        log "could not mount $part"
+        systemctl start encored.service 2>/dev/null
+        return 0
+    fi
+    # what the live start already set (Wi-Fi, settings) comes along
+    for f in settings.conf; do
+        [ -f "$keep/$f" ] && [ ! -f "$data/$f" ] && cp "$keep/$f" "$data/$f"
+    done
+    systemctl start encored.service 2>/dev/null
+    echo 1 > /run/encoreos/setup-installed
+}
+
 while :; do
+    if [ ! -f "$disk" ] || [ ! -f "$rom" ]; then
+        offer_setup
+    fi
     if [ -f "$disk" ] && [ -f "$rom" ]; then
         reason=$(run_macrt -drive "file=$disk,format=raw,if=none,id=hd0" -device virtio-blk-pci,drive=hd0)
     else

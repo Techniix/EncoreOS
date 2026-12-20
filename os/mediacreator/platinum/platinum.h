@@ -57,6 +57,7 @@ enum { PT_BUTTON_H = 20 };
 void pt_button(pt_canvas *c, pt_rect r, const char *label, int is_default, int pressed,
                int enabled);
 void pt_checkbox(pt_canvas *c, int x, int y, const char *label, int on, int enabled);
+void pt_radio(pt_canvas *c, int x, int y, const char *label, int on, int enabled);
 void pt_progress(pt_canvas *c, pt_rect r, int permille);   /* 0..1000 */
 /* list frame with rows of the given height; returns the inner rect */
 pt_rect pt_list_frame(pt_canvas *c, pt_rect r);

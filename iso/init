@@ -101,8 +101,36 @@ esac
 # pid: the session stops the splash right before macrt takes the display,
 # so the grey screen never goes away), and switch root. Without it this
 # is the boot prototype, which reports and powers off.
+# encoreos.boot=UUID (from GRUB): the partition the boot loader came from
+bootuuid=""
+for a in $(cat /proc/cmdline); do
+    case "$a" in encoreos.boot=*) bootuuid=${a#encoreos.boot=} ;; esac
+done
 find_system() {
     mkdir -p /media
+    if [ -n "$bootuuid" ]; then
+        dev=$(findfs UUID="$bootuuid" 2>/dev/null) || dev=""
+        if [ -n "$dev" ] && mount -o ro "$dev" /media 2>/dev/null; then
+            [ -f /media/encoreos/rootfs.squashfs ] && { echo "$dev"; return 0; }
+            umount /media
+        fi
+        # not visible yet (USB): wait for it in the next round, up to 5 s,
+        # before taking any other EncoreOS
+        [ "${i:-40}" -lt 8 ] && return 1
+    fi
+    # the boot partition could not be found by its UUID (an ISO 9660
+    # stick, whose UUID BusyBox cannot read): a start from install media,
+    # so prefer media over an installed EncoreOS (marked by Setup)
+    if [ -n "$bootuuid" ]; then
+        for dev in /dev/sr[0-9] /dev/sd[a-z] /dev/sd[a-z][0-9] /dev/nvme[0-9]n[0-9]p[0-9] /dev/vd[a-z] /dev/vd[a-z][0-9]; do
+            [ -b "$dev" ] || continue
+            mount -o ro "$dev" /media 2>/dev/null || continue
+            if [ -f /media/encoreos/rootfs.squashfs ] && [ ! -f /media/encoreos/installed ]; then
+                echo "$dev"; return 0
+            fi
+            umount /media
+        done
+    fi
     for dev in /dev/sr[0-9] /dev/sd[a-z] /dev/sd[a-z][0-9] /dev/nvme[0-9]n[0-9]p[0-9] /dev/vd[a-z] /dev/vd[a-z][0-9]; do
         [ -b "$dev" ] || continue
         mount -o ro "$dev" /media 2>/dev/null || continue

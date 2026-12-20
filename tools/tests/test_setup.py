@@ -1,0 +1,295 @@
+"""EncoreOS Setup's disk rules (tools/encoreos/setup.py).
+
+Partition tables are real (sgdisk/sfdisk on disk image files); what would
+need root (mounting, mkfs on partition nodes, udev) is replaced. Nothing
+here touches a real disk.
+"""
+import json
+import os
+import shutil
+import subprocess
+
+import pytest
+
+from encoreos import setup as S
+
+GIB = S.GIB
+needs = pytest.mark.skipif(not (shutil.which("sgdisk") and shutil.which("sfdisk")),
+                           reason="sgdisk/sfdisk not installed")
+
+
+def make_disk(tmp_path, size_gib, parts, label="gpt"):
+    """An image file with a partition table: parts = [(start_mib, size_mib, type), ...]."""
+    img = tmp_path / "disk.img"
+    with open(img, "wb") as f:
+        f.truncate(size_gib * GIB)
+    if label == "gpt":
+        args = ["sgdisk", "-o"]
+        for i, (start, size, typ) in enumerate(parts, 1):
+            args += [f"-n{i}:{start * 2048}:{(start + size) * 2048 - 1}", f"-t{i}:{typ}"]
+        subprocess.run(args + [str(img)], check=True, capture_output=True)
+    else:
+        script = "label: dos\n" + "".join(f"start={s * 2048}, size={n * 2048}, type=7\n"
+                                           for s, n, _ in parts)
+        subprocess.run(["sfdisk", "-q", str(img)], input=script, text=True, check=True,
+                       capture_output=True)
+    return str(img)
+
+
+def lsblk_disk(path, size_gib, children, model="Test SSD"):
+    return {"name": "sdz", "path": path, "size": size_gib * GIB, "type": "disk", "tran": "sata",
+            "rm": False, "ro": False, "model": model, "serial": "SN1", "children": children}
+
+
+def child(path, size_gib, fstype="", parttype="", label=""):
+    return {"path": path, "size": int(size_gib * GIB), "fstype": fstype, "parttype": parttype,
+            "label": label, "mountpoints": [None]}
+
+
+def windows_layout(tmp_path, free_gib=40):
+    total = 100 + free_gib
+    img = make_disk(tmp_path, total, [(1, 100, "EF00"), (101, 16, "0C01"),
+                                      (117, 100 * 1024 - 200, "0700"),
+                                      (100 * 1024 - 83, 700, "2700")])
+    kids = [child(img + "1", 0.1, "vfat", S.T_ESP),
+            child(img + "2", 0.016, "", S.T_MSR),
+            child(img + "3", 99, "ntfs", "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7", "Windows"),
+            child(img + "4", 0.7, "ntfs", S.T_WINRE)]
+    return img, lsblk_disk(img, total, kids)
+
+
+def inside_windows(path, fstype):
+    return {"vfat": "windows-boot", "ntfs": "windows"}.get(fstype, "")
+
+
+@pytest.fixture(autouse=True)
+def uefi(monkeypatch, tmp_path):
+    efi = tmp_path / "efi"
+    efi.mkdir()
+    monkeypatch.setenv("ENCOREOS_SETUP_EFI", str(efi))
+    return efi
+
+
+# --- classifying -------------------------------------------------------------------
+
+def test_classify_systems_and_data():
+    none = lambda p, f: ""  # noqa: E731
+    assert S.classify({"fstype": "BitLocker"}, none)[0] == "bitlocker"
+    assert S.classify({"fstype": "crypto_LUKS"}, none)[0] == "luks"
+    assert S.classify({"fstype": "LVM2_member"}, none)[0] == "lvm"
+    assert S.classify({"fstype": "linux_raid_member"}, none)[0] == "raid"
+    assert S.classify({"fstype": "apfs"}, none)[0] == "macos"
+    assert S.classify({"fstype": "", "size": 500 * S.MIB}, none)[0] == "unknown"
+    assert S.classify({"fstype": "", "size": 16 * S.MIB}, none)[0] == "empty"
+    assert S.classify({"fstype": "ntfs", "path": "x"}, lambda p, f: "windows")[0] == "windows"
+    assert S.classify({"fstype": "ntfs", "path": "x"}, none)[0] == "data"
+    assert S.classify({"fstype": "ext4", "path": "x"}, lambda p, f: "linux")[0] == "linux"
+    assert S.classify({"fstype": "ext4", "label": "ENCOREOS-DATA"}, none)[0] == "encoreos-data"
+    assert S.classify({"fstype": "weirdfs"}, none)[0] == "unknown"
+    for kind in ("bitlocker", "luks", "lvm", "raid", "macos", "unknown", "windows", "linux"):
+        assert kind in S.SYSTEM_KINDS
+
+
+def test_classify_tree(tmp_path):
+    esp = tmp_path / "esp"
+    (esp / "EFI" / "Microsoft" / "Boot").mkdir(parents=True)
+    (esp / "EFI" / "Microsoft" / "Boot" / "bootmgfw.efi").write_bytes(b"")
+    assert S.classify_tree(str(esp), "vfat") == "windows-boot"
+    win = tmp_path / "win"
+    (win / "WINDOWS" / "system32").mkdir(parents=True)
+    assert S.classify_tree(str(win), "ntfs") == "windows"
+    lin = tmp_path / "lin"
+    (lin / "@" / "etc").mkdir(parents=True)
+    (lin / "@" / "etc" / "os-release").write_text("ID=fedora\n")
+    assert S.classify_tree(str(lin), "btrfs") == "linux"
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert S.classify_tree(str(plain), "ntfs") == ""
+
+
+# --- what Setup offers -------------------------------------------------------------------
+
+@needs
+def test_windows_disk_with_free_space(tmp_path):
+    img, d = windows_layout(tmp_path, free_gib=40)
+    info = S.describe(d, "", True, inside_windows)
+    assert info["systems"] == ["Windows"]
+    assert set(info["options"]) == {"free"}           # never erase a Windows disk
+    assert "Windows is kept" in info["options"]["free"]["text"]
+    assert info["free"] >= 39 * GIB
+    assert any("will not erase" in n for n in info["notes"])
+
+
+@needs
+def test_windows_disk_without_room_explains(tmp_path):
+    img, d = windows_layout(tmp_path, free_gib=8)
+    info = S.describe(d, "", True, inside_windows)
+    assert info["options"] == {}
+    assert any("Shrink Volume" in n for n in info["notes"])
+
+
+@needs
+def test_bios_pc_never_adds_to_a_shared_disk(tmp_path):
+    img, d = windows_layout(tmp_path, free_gib=40)
+    info = S.describe(d, "", False, inside_windows)
+    assert info["options"] == {}
+    assert any("without UEFI" in n for n in info["notes"])
+
+
+@needs
+def test_mbr_disk_with_data_can_be_erased_not_added_to(tmp_path):
+    img = make_disk(tmp_path, 64, [(1, 30 * 1024, "7")], label="dos")
+    d = lsblk_disk(img, 64, [child(img + "1", 30, "ntfs", "0x7", "Backup")])
+    info = S.describe(d, "", True, lambda p, f: "")
+    assert set(info["options"]) == {"erase"}
+    assert any("MBR" in n for n in info["notes"])
+    assert "Backup" in info["options"]["erase"]["losing"][0]
+
+
+@needs
+def test_unknown_or_encrypted_partitions_block_erasing(tmp_path):
+    img = make_disk(tmp_path, 64, [(1, 30 * 1024, "8300")])
+    for kids in ([child(img + "1", 30, "crypto_LUKS")], [child(img + "1", 30, "")]):
+        info = S.describe(lsblk_disk(img, 64, kids), "", True, lambda p, f: "")
+        assert "erase" not in info["options"]
+
+
+@needs
+def test_empty_disk_and_boot_media(tmp_path):
+    img = tmp_path / "empty.img"
+    with open(img, "wb") as f:
+        f.truncate(64 * GIB)
+    d = lsblk_disk(str(img), 64, [])
+    info = S.describe(d, "", True, lambda p, f: "")
+    assert set(info["options"]) == {"erase"}
+    assert info["options"]["erase"]["text"] == "Install on this disk"
+    info = S.describe(d, str(img), True, lambda p, f: "")
+    assert info["options"] == {} and info.get("is_boot_media")
+
+
+def test_mounted_disk_is_not_erased(tmp_path):
+    d = lsblk_disk("/nonexistent", 64, [dict(child("/nonexistent1", 30, "ext4"), mountpoints=["/mnt"])])
+    info = S.describe(d, "", True, lambda p, f: "")
+    assert "erase" not in info["options"]
+
+
+# --- planning and writing ---------------------------------------------------------
+
+class Recorder:
+    """Stands in for run(): sgdisk/sfdisk run for real on the image;
+    mounting, mkfs, udev and GRUB are recorded."""
+
+    def __init__(self, tamper=None):
+        self.calls = []
+        self.tamper = tamper
+
+    def __call__(self, args, check=True, input=None):
+        self.calls.append(args)
+        if args[0] in ("sgdisk", "sfdisk"):
+            if self.tamper and args[0] == "sgdisk" and any(a.startswith("-n") for a in args):
+                out = subprocess.run(args, capture_output=True, text=True)
+                self.tamper(args[-1])
+                return out.stdout
+            p = subprocess.run(args, capture_output=True, text=True, input=input)
+            if check and p.returncode:
+                raise S.SetupError(p.stderr)
+            return p.stdout
+        return ""
+
+
+@needs
+def test_free_space_install_keeps_every_existing_entry(tmp_path, monkeypatch):
+    img, d = windows_layout(tmp_path, free_gib=40)
+    info = S.describe(d, "", True, inside_windows)
+    p = S.plan(info, "free", mac_gb=20)
+    before = S.entries(img)
+    rec = Recorder()
+    monkeypatch.setattr(S, "run", rec)
+    monkeypatch.setattr(S, "wait_node", lambda path, timeout=15: None)
+    boot, data = S.partition(p, str(tmp_path), open(tmp_path / "log", "w"))
+    after = S.entries(img)
+    for n, e in before.items():
+        assert after[n] == e                         # unchanged, field by field
+    new = {n: e for n, e in after.items() if n not in before}
+    assert len(new) == 2
+    types = sorted(e["type"].lower() for e in new.values())
+    assert types == sorted([S.T_ESP, S.T_LINUX])
+    esp = next(e for e in new.values() if e["type"].lower() == S.T_ESP)
+    assert esp["size"] * 512 == S.ESP_SIZE
+    assert boot.endswith("5") and data.endswith("6")
+    # the backup of the original table was taken first
+    assert os.path.exists(tmp_path / "partition-table.gpt")
+    made = [c[0] for c in rec.calls]
+    assert "mkfs.vfat" in made and "mkfs.ext4" in made
+    assert "wipefs" in made
+    # wipefs only ever on the new partitions, never on the disk
+    assert all(c[-1] in (boot, data) for c in rec.calls if c[0] == "wipefs")
+
+
+@needs
+def test_changed_entry_is_restored(tmp_path, monkeypatch):
+    img, d = windows_layout(tmp_path, free_gib=40)
+    p = S.plan(S.describe(d, "", True, inside_windows), "free")
+    before = S.entries(img)
+
+    def tamper(dev):     # something renames Windows' partition behind our back
+        subprocess.run(["sgdisk", "-c3:oops", dev], check=True, capture_output=True)
+    monkeypatch.setattr(S, "run", Recorder(tamper))
+    monkeypatch.setattr(S, "wait_node", lambda path, timeout=15: None)
+    with pytest.raises(S.SetupError, match="put back"):
+        S.partition(p, str(tmp_path), open(tmp_path / "log", "w"))
+    assert S.entries(img) == before
+
+
+@needs
+def test_apply_refuses_a_changed_disk(tmp_path, monkeypatch):
+    img, d = windows_layout(tmp_path, free_gib=40)
+    info = S.describe(d, "", True, inside_windows)
+    p = S.plan(info, "free")
+    src = tmp_path / "media"
+    (src / "encoreos").mkdir(parents=True)
+    (src / "encoreos" / "rootfs.squashfs").write_bytes(b"x")
+    subprocess.run(["sgdisk", "-c3:renamed", img], check=True, capture_output=True)
+    monkeypatch.setattr(S, "boot_media_disk", lambda: "")
+    with pytest.raises(S.SetupError, match="changed"):
+        S.apply(p, source=str(src), state_dir=str(tmp_path / "w"))
+
+
+@needs
+def test_apply_requires_the_mode_still_offered(tmp_path):
+    img, d = windows_layout(tmp_path, free_gib=40)
+    p = S.plan(S.describe(d, "", True, inside_windows), "free")
+    later = [dict(path=img, options={})]
+    with pytest.raises(S.SetupError, match="no longer"):
+        S.apply(p, disks=later)
+
+
+@needs
+def test_plan_refuses_modes_not_offered(tmp_path):
+    img, d = windows_layout(tmp_path, free_gib=40)
+    info = S.describe(d, "", True, inside_windows)
+    with pytest.raises(S.SetupError):
+        S.plan(info, "erase")
+
+
+@needs
+def test_erase_plan_layout(tmp_path):
+    img = tmp_path / "empty.img"
+    with open(img, "wb") as f:
+        f.truncate(64 * GIB)
+    info = S.describe(lsblk_disk(str(img), 64, []), "", False, lambda p, f: "")
+    p = S.plan(info, "erase")
+    roles = [n["role"] for n in p["new"]]
+    assert roles == ["bios", "boot", "data"]
+    assert p["new"][1]["end"] - p["new"][1]["start"] == S.ESP_SIZE
+    assert p["new"][2]["end"] <= 64 * GIB - S.ALIGN
+    json.dumps(p)
+
+
+def test_free_regions_alignment():
+    tbl = {"label": "gpt", "sectorsize": 512, "firstlba": 34, "lastlba": 2 * 1024 * 2048 - 34,
+           "partitions": [{"start": 2048, "size": 2048}, {"start": 1000000, "size": 4096}]}
+    regs = S.free_regions(tbl, 2 * GIB)
+    for a, b in regs:
+        assert a % S.ALIGN == 0 and b % S.ALIGN == 0 and b > a
+    assert regs[0][0] == 2 * S.MIB

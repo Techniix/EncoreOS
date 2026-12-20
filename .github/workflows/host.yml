@@ -4,7 +4,7 @@ name: host
 # the check that its dispatch table matches bridge/schema.toml.
 on:
   push:
-    paths: ["host/**", "bridge/**", "guest/bridge/**", "os/wifi/**", "os/power/**", "os/linuxapps/**", "os/pcdisks/**", "tools/encoreos/bridge_gen.py", "os/session-tools/**", "iso/macdisc/**", "os/mediacreator/core/disc.*", ".github/workflows/host.yml"]
+    paths: ["host/**", "bridge/**", "guest/bridge/**", "os/wifi/**", "os/power/**", "os/linuxapps/**", "os/pcdisks/**", "tools/encoreos/bridge_gen.py", "os/session-tools/**", "os/setup/**", "os/mediacreator/platinum/**", "iso/macdisc/**", "os/mediacreator/core/disc.*", ".github/workflows/host.yml"]
   pull_request:
     paths: ["host/**", "bridge/**", "guest/bridge/**"]
 
@@ -31,6 +31,28 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq hfsutils hfsprogs >/dev/null
       - name: Test
         run: os/session-tools/test.sh
+  setup:
+    # EncoreOS Setup (os/setup): build it and draw every pane with a
+    # sample of disks (Windows beside free space, a data disk, a Linux
+    # stick), for review (docs/design/installer.md)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install SDL2
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libsdl2-dev >/dev/null
+      - name: Build and draw the panes
+        run: |
+          cmake -S os/setup -B build/setup -DCMAKE_C_FLAGS=-Werror
+          cmake --build build/setup
+          mkdir -p shots
+          for p in 0 1 2 3 4 5 6; do
+            build/setup/encoreos-setup --shot shots/pane-$p.bmp $p --probe os/setup/tests/probe-sample.txt
+          done
+          build/setup/encoreos-setup --shot shots/erase-alert.bmp 3 --probe os/setup/tests/probe-sample.txt --erase-alert
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encoreos-setup-panes
+          path: shots
   encored:
     runs-on: ubuntu-latest
     steps:

@@ -248,6 +248,34 @@ void pt_checkbox(pt_canvas *c, int x, int y, const char *label, int on, int enab
     pt_text(c, x + 18, y, label, pt_bold, enabled ? PT_BLACK : PT_DIM);
 }
 
+void pt_radio(pt_canvas *c, int x, int y, const char *label, int on, int enabled)
+{
+    /* a 12-pixel circle: white inside, black edge, the dot when on */
+    static const char *ring[12] = {
+        "....####....", "..##....##..", ".#........#.", ".#........#.",
+        "#..........#", "#..........#", "#..........#", "#..........#",
+        ".#........#.", ".#........#.", "..##....##..", "....####....",
+    };
+    uint32_t edge = enabled ? PT_BLACK : PT_DIM;
+    for (int j = 0; j < 12; j++) {
+        /* the edge, and white between its first and last pixel */
+        int first = -1, last = -1;
+        for (int i = 0; i < 12; i++)
+            if (ring[j][i] == '#') {
+                put(c, x + i, y + 2 + j, edge);
+                if (first < 0) first = i;
+                last = i;
+            }
+        for (int i = first + 1; i < last; i++)
+            if (ring[j][i] != '#') put(c, x + i, y + 2 + j, PT_WHITE);
+    }
+    if (on)
+        for (int j = 4; j < 8; j++)
+            for (int i = 4; i < 8; i++)
+                if (!((i == 4 || i == 7) && (j == 4 || j == 7))) put(c, x + i, y + 2 + j, edge);
+    pt_text(c, x + 18, y, label, pt_bold, enabled ? PT_BLACK : PT_DIM);
+}
+
 void pt_progress(pt_canvas *c, pt_rect r, int permille)
 {
     pt_frame(c, r, PT_BLACK);

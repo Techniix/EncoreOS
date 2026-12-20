@@ -1,0 +1,15 @@
+disk	/dev/nvme0n1	Samsung SSD 990 PRO 1TB	932 GB	1000204886016	0	Windows	537000000000	1000204000000
+part	1048576	104857600	windows-boot	EFI system (Windows boot)
+part	105906176	16777216	windows-reserved	Microsoft reserved
+part	122683392	536000000000	windows	Windows
+part	536122683392	700000000	windows-recovery	Windows recovery
+option	free	Install in the free space (431 GB); Windows is kept
+note	This disk holds EFI system (Windows boot), Windows, Windows recovery, so EncoreOS Setup will not erase it.
+disk	/dev/sda	WDC WD10EZEX	932 GB	1000204886016	0		0	0
+part	1048576	1000203000000	data	Backup
+option	erase	Erase this disk and install
+losing	erase	Backup (ntfs, 931 GB)
+note	This disk uses the older MBR partition scheme, which EncoreOS does not add to; it can only be installed on it by erasing it.
+disk	/dev/sdb	Kingston DataTraveler	58 GB	62000000000	1	Linux	0	0
+part	1048576	61000000000	linux	Linux
+note	This disk holds Linux, so EncoreOS Setup will not erase it.
