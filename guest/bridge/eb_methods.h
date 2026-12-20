@@ -29,6 +29,9 @@ int eb_disks_list(eb_conn *c, void (*disks_each)(void *user, const char *item), 
 
 /* One disk: size in MB, model, whether it is removable, the systems found on its partitions (Windows, Linux, EncoreOS, Mac) so the installer can protect them, and the largest unpartitioned space in MB (where EncoreOS can go next to them); read-only */
 int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, size_t model_size, uint32_t *removable, void (*systems_each)(void *user, const char *item), void *systems_user, uint32_t *free_mb);
+
+/* The PC's own disks for the Finder: mounts what is new, lets go of what is gone and serves the rest over AFP on 10.0.2.2 (guest); one line per volume: name TAB read-only(0/1) TAB removable(0/1). Empty when Show the PC's disks (disks-pc) is off */
+int eb_disks_pc(eb_conn *c, void (*volumes_each)(void *user, const char *item), void *volumes_user);
 #define EB_WIFI_VERSION 1
 
 /* The radio and the current network: state (no-device, off, idle, joining, connected, bad-password, not-found, unsupported, failed), network name, signal 0-100, security, band, IPv4 address, and the reason when a join failed */

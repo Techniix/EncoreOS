@@ -141,3 +141,6 @@ BR2_PACKAGE_LIBPNG=y
 BR2_PACKAGE_WLROOTS=y
 BR2_PACKAGE_ENCORE_WS=y
 BR2_PACKAGE_FOOT=y
+# The PC's own disks on the Mac desktop: netatalk serves them over AFP on
+# loopback (host/encored/src/pcdisks.rs); ntfs3, exfat and vfat in the kernel
+BR2_PACKAGE_NETATALK=y

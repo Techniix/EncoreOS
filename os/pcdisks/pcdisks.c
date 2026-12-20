@@ -1,0 +1,160 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ * EncoreOS Disks: the PC's own disks on the Mac OS desktop.
+ *
+ * A background-only program in the Extensions folder. Every few seconds
+ * it asks EncoreOS which of the PC's disks it serves (disks.pc over the
+ * Encore Bridge; the PC mounts them and serves them with netatalk, see
+ * host/encored/src/pcdisks.rs) and keeps Mac OS in step:
+ *
+ *   - a disk the PC offers that is not on the desktop is mounted as an
+ *     AppleShare volume from 10.0.2.2 (the PC, through macrt's network),
+ *     as a guest, without any dialog;
+ *   - a disk the user puts away (drags to the Trash) stays away until the
+ *     PC stops offering it and offers it again (a stick pulled and put
+ *     back), or until Mac OS restarts;
+ *   - a disk the PC no longer offers (unplugged, or "Show the PC's disks"
+ *     turned off) is taken off the desktop.
+ *
+ * Mounting waits until TCP/IP is up; failures are retried with a pause so
+ * a missing network costs nothing.
+ */
+#include <Multiverse.h>
+#include <string.h>
+#include <stdio.h>
+
+#include "../wifi/core/wifimac.h"
+#include "core/afpmount.h"
+
+pascal OSErr PBVolumeMount(ParmBlkPtr paramBlock);
+
+#define kMax       16
+#define kEvery     180          /* ticks between checks: 3 s */
+#define kRetry     (20 * 60)    /* after a failed mount: 20 s */
+
+typedef struct {
+    Boolean used;
+    char name[32];             /* Mac OS Roman */
+    short vRefNum;             /* 0: not mounted by us */
+    Boolean putAway;           /* the user took it off the desktop */
+    Boolean seen;              /* offered in this round */
+    unsigned long retryAt;
+} Disk;
+
+static wm_bridge gBridge;
+static uint8_t gBuf[8192];
+static Disk gDisks[kMax];
+
+static Disk *Find(const char *name)
+{
+    int i;
+    for (i = 0; i < kMax; i++)
+        if (gDisks[i].used && !strcmp(gDisks[i].name, name)) return &gDisks[i];
+    return NULL;
+}
+
+static Boolean StillMounted(short vRefNum)
+{
+    HParamBlockRec pb;
+    memset(&pb, 0, sizeof pb);
+    pb.volumeParam.ioVRefNum = vRefNum;
+    return PBHGetVInfoSync(&pb) == noErr;
+}
+
+static OSErr Mount(Disk *d)
+{
+    static const uint8_t ip[4] = { 10, 0, 2, 2 };
+    uint8_t info[256];
+    ParamBlockRec pb;
+    OSErr err;
+    if (!afp_mount_info(info, sizeof info, "EncoreOS PC", ip, 548, d->name)) return paramErr;
+    memset(&pb, 0, sizeof pb);
+    pb.ioParam.ioBuffer = (Ptr)info;
+    err = PBVolumeMount(&pb);
+    if (err == noErr) d->vRefNum = pb.ioParam.ioVRefNum;
+    return err;
+}
+
+static void Offered(void *user, const char *line)
+{
+    char utf8[96], mac[64];
+    const char *tab = strchr(line, '\t');
+    size_t n;
+    Disk *d;
+    int i;
+    (void)user;
+    if (!tab) return;
+    n = (size_t)(tab - line);
+    if (n >= sizeof utf8) return;
+    memcpy(utf8, line, n);
+    utf8[n] = 0;
+    wc_utf8_to_mac(utf8, mac, sizeof mac);
+    if (!mac[0] || strlen(mac) > 27) return;
+    if (!(d = Find(mac))) {
+        for (i = 0; i < kMax && gDisks[i].used; i++)
+            ;
+        if (i == kMax) return;
+        d = &gDisks[i];
+        memset(d, 0, sizeof *d);
+        d->used = true;
+        strcpy(d->name, mac);
+    }
+    d->seen = true;
+}
+
+static void Check(void)
+{
+    eb_conn *c;
+    int i;
+    if (!(c = wm_conn(&gBridge))) return;
+    for (i = 0; i < kMax; i++) gDisks[i].seen = false;
+    if (wm_done(&gBridge, eb_disks_pc(c, Offered, NULL)) != EB_OK) return;
+    /* If every disk we had mounted went at once, the PC's file server
+       restarted (Mac OS has already said so); that is not the user
+       putting them away, so they are mounted again. */
+    {
+        int had = 0, gone = 0;
+        for (i = 0; i < kMax; i++)
+            if (gDisks[i].used && gDisks[i].vRefNum) {
+                had++;
+                if (!StillMounted(gDisks[i].vRefNum)) gone++;
+            }
+        if (had > 1 && gone == had)
+            for (i = 0; i < kMax; i++)
+                if (gDisks[i].used && gDisks[i].vRefNum) gDisks[i].vRefNum = 0;
+    }
+    for (i = 0; i < kMax; i++) {
+        Disk *d = &gDisks[i];
+        if (!d->used) continue;
+        if (!d->seen) {
+            /* gone from the PC: off the desktop too, and forgotten, so it
+               comes back if it is offered again */
+            if (d->vRefNum && StillMounted(d->vRefNum)) UnmountVol(NULL, d->vRefNum);
+            memset(d, 0, sizeof *d);
+            continue;
+        }
+        if (d->vRefNum && !StillMounted(d->vRefNum)) {
+            d->vRefNum = 0;
+            d->putAway = true;
+        }
+        if (!d->vRefNum && !d->putAway && TickCount() >= d->retryAt) {
+            if (Mount(d) != noErr) d->retryAt = TickCount() + kRetry;
+        }
+    }
+}
+
+int main(void)
+{
+    EventRecord ev;
+    unsigned long next = 0;
+    wm_bridge_init(&gBridge, gBuf, sizeof gBuf);
+    for (;;) {
+        if (TickCount() >= next) {
+            Check();
+            next = TickCount() + kEvery;
+        }
+        if (WaitNextEvent(everyEvent, &ev, kEvery, NULL) && ev.what == kHighLevelEvent)
+            AEProcessAppleEvent(&ev);
+    }
+    return 0;
+}

@@ -4,7 +4,7 @@ name: host
 # the check that its dispatch table matches bridge/schema.toml.
 on:
   push:
-    paths: ["host/**", "bridge/**", "guest/bridge/**", "os/wifi/**", "os/power/**", "os/linuxapps/**", "tools/encoreos/bridge_gen.py", "os/session-tools/**", "iso/macdisc/**", "os/mediacreator/core/disc.*", ".github/workflows/host.yml"]
+    paths: ["host/**", "bridge/**", "guest/bridge/**", "os/wifi/**", "os/power/**", "os/linuxapps/**", "os/pcdisks/**", "tools/encoreos/bridge_gen.py", "os/session-tools/**", "iso/macdisc/**", "os/mediacreator/core/disc.*", ".github/workflows/host.yml"]
   pull_request:
     paths: ["host/**", "bridge/**", "guest/bridge/**"]
 
@@ -62,6 +62,10 @@ jobs:
             vendor/tinycbor/cborencoder.c vendor/tinycbor/cborencoder_close_container_checked.c \
             vendor/tinycbor/cborparser.c vendor/tinycbor/cborparser_dup_string.c vendor/tinycbor/cborerrorstrings.c
           ./stale_test
+      - name: EncoreOS Disks' AppleShare mount record
+        run: |
+          gcc -std=c99 -Wall -Wextra -Werror -o afpmount_test os/pcdisks/tests/afpmount_test.c os/pcdisks/core/afpmount.c
+          ./afpmount_test
       - name: Linux windows' portable code (events, keys)
         run: |
           gcc -std=c99 -Wall -Wextra -Werror -o lacore_test os/linuxapps/tests/lacore_test.c os/linuxapps/core/lacore.c

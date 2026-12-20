@@ -68,6 +68,12 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           cmake --build build/linuxwindows
           test -s build/linuxwindows/LinuxWindows.bin
+      - name: Build EncoreOS Disks (the PC's disks in the Finder)
+        run: |
+          cmake -S os/pcdisks -B build/pcdisks \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake --build build/pcdisks
+          test -s build/pcdisks/EncoreOSDisks.bin
       - name: Build EncoreBridgeLib (guest side of the Encore Bridge)
         run: |
           cmake -S guest/bridge -B build/bridge \

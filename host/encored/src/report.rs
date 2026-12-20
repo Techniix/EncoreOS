@@ -158,6 +158,12 @@ pub fn text(sysfs: &Path, settings_dir: &Path) -> String {
     run(&mut out, "Kernel", "uname", &["-a"], 4096);
     file(&mut out, "Memory", "/proc/meminfo");
     out.push_str(&devices(sysfs));
+    // touchpads, mice and keyboards: which the kernel found, and whether
+    // EncoreOS's touchpad helper took them (encoreos-touchpad@*)
+    file(&mut out, "Input devices", "/proc/bus/input/devices");
+    run(&mut out, "Touchpad helper", "systemctl", &["status", "--no-pager", "-n", "40", "encoreos-touchpad@*"], 32 << 10);
+    run(&mut out, "Linux apps' window server", "systemctl",
+        &["status", "--no-pager", "-n", "40", "encoreos-linux-apps", "encoreos-afp"], 32 << 10);
     file(&mut out, "Sound cards", "/proc/asound/cards");
     run(&mut out, "Sound (PipeWire)", "wpctl", &["status"], 32 << 10);
     run(&mut out, "Network devices", "nmcli", &["-t", "-f", "DEVICE,TYPE,STATE", "device"], 8 << 10);

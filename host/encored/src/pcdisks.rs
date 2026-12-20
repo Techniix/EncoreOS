@@ -1,0 +1,435 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The PC's own disks in the Mac OS Finder (docs/design/host-settings-map.md,
+//! "Disks"; owner test 2026-12-19: "I did not see the laptop's disks").
+//!
+//! Mac OS 9 cannot read NTFS, exFAT or ext4, but it has always been able to
+//! use AppleShare volumes. So the PC's partitions are mounted on the Linux
+//! side and served to Mac OS by netatalk (AFP over TCP, the server Mac users
+//! of the time used, still maintained), listening only on the PC's loopback,
+//! which Mac OS reaches through macrt's network as 10.0.2.2. The EncoreOS
+//! Disks program in Mac OS mounts each volume at startup and as disks come
+//! and go, so they appear on the desktop like any other disk.
+//!
+//! What is offered: partitions with NTFS, exFAT, FAT or ext2/3/4 on any
+//! disk that EncoreOS itself is not running from; never EFI, Microsoft
+//! reserved or Windows recovery partitions, swap, or EncoreOS's own data.
+//! A Windows partition that Windows left hibernated or "fast started" is
+//! offered read-only (writing to it would lose data when Windows resumes).
+//!
+//! Mounts live under /run/encoreos-pc (never inside encored's own runtime
+//! directory, which systemd empties when encored restarts).
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub const MOUNT_ROOT: &str = "/run/encoreos-pc";
+
+/// GPT partition types never shown: EFI system, Microsoft reserved,
+/// Windows recovery, Linux swap, BIOS boot.
+const HIDDEN_TYPES: &[&str] = &[
+    "c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
+    "e3c9e316-0b5c-4db8-817d-f92df00215ae",
+    "de94bba4-06d1-4d40-a16a-bfd50179d6ac",
+    "0657fd6d-a4ab-43c4-84e5-0933c84b4f4f",
+    "21686148-6449-6e6f-744e-656564454649",
+];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Volume {
+    /// the name Mac OS shows (unique, at most 27 characters, no colons)
+    pub name: String,
+    pub dev: String,
+    pub fs: String,
+    pub mountpoint: PathBuf,
+    pub readonly: bool,
+    pub removable: bool,
+}
+
+/// udev's properties for a block device (/run/udev/data/bMAJ:MIN).
+fn udev_props(udev: &Path, sysfs_dev: &Path) -> BTreeMap<String, String> {
+    let mut m = BTreeMap::new();
+    let Ok(majmin) = fs::read_to_string(sysfs_dev.join("dev")) else { return m };
+    let Ok(text) = fs::read_to_string(udev.join(format!("b{}", majmin.trim()))) else { return m };
+    for line in text.lines() {
+        if let Some(kv) = line.strip_prefix("E:") {
+            if let Some((k, v)) = kv.split_once('=') {
+                m.insert(k.to_string(), v.to_string());
+            }
+        }
+    }
+    m
+}
+
+/// udev's \x20-style escapes in ID_FS_LABEL_ENC.
+fn unescape(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'\\' && i + 3 < b.len() && b[i + 1] == b'x' {
+            if let Ok(v) = u8::from_str_radix(&s[i + 2..i + 4], 16) {
+                out.push(v);
+                i += 4;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The file system from the first sectors, when udev has not said.
+fn sniff(head: &[u8]) -> Option<&'static str> {
+    if head.len() < 2048 {
+        return None;
+    }
+    if &head[3..11] == b"NTFS    " {
+        return Some("ntfs");
+    }
+    if &head[3..11] == b"EXFAT   " {
+        return Some("exfat");
+    }
+    if &head[82..87] == b"FAT32" || &head[54..59] == b"FAT16" || &head[54..59] == b"FAT12" {
+        return Some("vfat");
+    }
+    if head[1080] == 0x53 && head[1081] == 0xef {
+        return Some("ext4");
+    }
+    None
+}
+
+/// A Mac-safe volume name: no colons (the Mac's path separator), at most
+/// 27 characters (AFP 2), never empty.
+fn mac_name(s: &str) -> String {
+    let t: String = s.replace(':', "-").chars().filter(|c| !c.is_control()).collect();
+    let t = t.trim();
+    let t: String = t.chars().take(27).collect();
+    if t.trim().is_empty() { "PC Disk".into() } else { t.trim_end().to_string() }
+}
+
+fn mounted(proc_mounts: &str) -> Vec<(String, String)> {
+    proc_mounts
+        .lines()
+        .filter_map(|l| {
+            let mut f = l.split_whitespace();
+            Some((f.next()?.to_string(), f.next()?.replace("\\040", " ")))
+        })
+        .collect()
+}
+
+/// Partitions to offer, before mounting. `dev` is /dev, `udev` is
+/// /run/udev/data; all three roots are parameters for tests.
+pub fn candidates(sysfs: &Path, dev: &Path, udev: &Path, proc_mounts: &str) -> Vec<Volume> {
+    let mounts = mounted(proc_mounts);
+    let mut out: Vec<Volume> = Vec::new();
+    for disk in crate::disks::list(sysfs) {
+        let blk = sysfs.join("block").join(&disk);
+        let mut parts: Vec<String> = fs::read_dir(&blk)
+            .map(|d| {
+                d.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .filter(|n| n.starts_with(&disk) && n.len() > disk.len())
+                    .collect()
+            })
+            .unwrap_or_default();
+        parts.sort();
+        if parts.is_empty() {
+            parts.push(disk.clone()); // a file system filling the disk
+        }
+        // EncoreOS's own disk (its system or data is mounted from it) and
+        // disks mounted by anything else are left alone.
+        let busy = parts.iter().chain(std::iter::once(&disk)).any(|p| {
+            let node = format!("/dev/{p}");
+            mounts.iter().any(|(src, at)| src == &node && !at.starts_with(MOUNT_ROOT))
+        });
+        if busy {
+            continue;
+        }
+        let removable = fs::read_to_string(blk.join("removable")).is_ok_and(|s| s.trim() == "1")
+            || fs::canonicalize(&blk).is_ok_and(|p| p.to_string_lossy().contains("/usb"));
+        let model = fs::read_to_string(blk.join("device/model")).unwrap_or_default().trim().to_string();
+        for p in parts {
+            let sys = if p == disk { blk.clone() } else { blk.join(&p) };
+            let props = udev_props(udev, &sys);
+            if props.get("ID_PART_ENTRY_TYPE").is_some_and(|t| HIDDEN_TYPES.contains(&t.to_lowercase().as_str())) {
+                continue;
+            }
+            let mut head = vec![0u8; 4096];
+            let read_ok = fs::File::open(dev.join(&p))
+                .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head))
+                .is_ok();
+            let fs_type = match props.get("ID_FS_TYPE").map(String::as_str) {
+                Some("ntfs") | Some("ntfs3") => "ntfs",
+                Some("exfat") => "exfat",
+                Some("vfat") => "vfat",
+                Some("ext2") | Some("ext3") | Some("ext4") => "ext4",
+                Some(_) => continue,
+                None => match read_ok.then(|| sniff(&head)).flatten() {
+                    Some(f) => f,
+                    None => continue,
+                },
+            };
+            let label = props
+                .get("ID_FS_LABEL_ENC")
+                .map(|l| unescape(l))
+                .or_else(|| props.get("ID_FS_LABEL").cloned())
+                .unwrap_or_default();
+            if label == "ENCOREOS-DATA" || label.starts_with("ENCOREOS") {
+                continue;
+            }
+            // a small FAT partition with no label is almost always a
+            // firmware or boot partition on an MBR disk
+            let size_mb = fs::read_to_string(sys.join("size"))
+                .ok()
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .unwrap_or(0)
+                / 2048;
+            if fs_type == "vfat" && label.is_empty() && size_mb < 1024 && !removable {
+                continue;
+            }
+            let name = if !label.is_empty() {
+                label
+            } else if fs_type == "ntfs" {
+                "Windows".to_string()
+            } else if !model.is_empty() {
+                model.clone()
+            } else {
+                "PC Disk".to_string()
+            };
+            out.push(Volume {
+                name: mac_name(&name),
+                dev: p.clone(),
+                fs: fs_type.into(),
+                mountpoint: Path::new(MOUNT_ROOT).join(&p),
+                readonly: false,
+                removable,
+            });
+        }
+    }
+    // unique names: "Windows", "Windows 2", ...
+    let mut seen: BTreeMap<String, u32> = BTreeMap::new();
+    for v in &mut out {
+        let n = seen.entry(v.name.to_lowercase()).or_insert(0);
+        *n += 1;
+        if *n > 1 {
+            let suffix = format!(" {n}");
+            let base: String = v.name.chars().take(27 - suffix.len()).collect();
+            v.name = format!("{}{suffix}", base.trim_end());
+        }
+    }
+    out
+}
+
+/// Mounts a volume for the Linux user that serves it, read-only when a
+/// read-write mount is refused (a hibernated Windows, a damaged disk).
+fn mount(v: &mut Volume, uid: u32, gid: u32) -> bool {
+    let _ = fs::create_dir_all(&v.mountpoint);
+    let src = format!("/dev/{}", v.dev);
+    let owner = format!("uid={uid},gid={gid}");
+    let attempts: Vec<(&str, String)> = match v.fs.as_str() {
+        // ntfs3 refuses to write to a volume Windows left hibernated or
+        // dirty; then it is mounted read-only
+        "ntfs" => vec![
+            ("ntfs3", format!("{owner},iocharset=utf8,windows_names")),
+            ("ntfs3", format!("{owner},iocharset=utf8,ro")),
+        ],
+        "exfat" => vec![("exfat", format!("{owner},iocharset=utf8,fmask=0022,dmask=0022"))],
+        "vfat" => vec![("vfat", format!("{owner},utf8,shortname=mixed,fmask=0022,dmask=0022"))],
+        _ => vec![("ext4", String::new()), ("ext4", "ro".into())],
+    };
+    for (t, opts) in attempts {
+        let mut c = Command::new(std::env::var("ENCORED_MOUNT").unwrap_or_else(|_| "mount".into()));
+        c.args(["-t", t]);
+        if !opts.is_empty() {
+            c.args(["-o", &opts]);
+        }
+        if c.arg(&src).arg(&v.mountpoint).status().is_ok_and(|s| s.success()) {
+            v.readonly = opts.split(',').any(|o| o == "ro");
+            return true;
+        }
+    }
+    false
+}
+
+/// netatalk's configuration for these volumes: guest access as the Linux
+/// user, loopback only. Metadata (Finder info, resource forks) goes in
+/// extended attributes where the file system has them and in AppleDouble
+/// "._" files on FAT and exFAT, as macOS does on such disks.
+pub fn afp_conf(vols: &[Volume], guest: &str, cnid: &Path) -> String {
+    let mut s = format!(
+        "; Written by encored: the PC's disks for Mac OS (pcdisks.rs)\n\
+         [Global]\n\
+         hostname = EncoreOS PC\n\
+         afp listen = 127.0.0.1\n\
+         uam list = uams_guest.so\n\
+         guest account = {guest}\n\
+         vol dbpath = {}/$v\n\
+         log file = /var/log/encoreos-afp.log\n\
+         log level = default:warn\n",
+        cnid.display()
+    );
+    for v in vols {
+        let ea = if matches!(v.fs.as_str(), "vfat" | "exfat") { "ad" } else { "auto" };
+        s.push_str(&format!(
+            "\n[{}]\npath = {}\nea = {ea}\nread only = {}\nconvert appledouble = no\n",
+            v.name.replace(['[', ']'], "-"),
+            v.mountpoint.display(),
+            if v.readonly { "yes" } else { "no" }
+        ));
+    }
+    s
+}
+
+fn linux_ids() -> (u32, u32) {
+    let text = fs::read_to_string("/etc/passwd").unwrap_or_default();
+    for l in text.lines() {
+        let f: Vec<&str> = l.split(':').collect();
+        if f.len() > 3 && f[0] == "linux" {
+            return (f[2].parse().unwrap_or(65534), f[3].parse().unwrap_or(65534));
+        }
+    }
+    (65534, 65534)
+}
+
+/// Brings mounts and the AFP server in line with the PC's disks (or with
+/// none, when "Show the PC's disks" is off), and returns what is served.
+pub fn refresh(sysfs: &Path, enabled: bool, state_dir: &Path) -> Vec<Volume> {
+    let proc_mounts = fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let want = if enabled {
+        candidates(sysfs, Path::new("/dev"), Path::new("/run/udev/data"), &proc_mounts)
+    } else {
+        Vec::new()
+    };
+    let ours: Vec<String> = mounted(&proc_mounts)
+        .into_iter()
+        .filter(|(_, at)| at.starts_with(&format!("{MOUNT_ROOT}/")))
+        .map(|(_, at)| at)
+        .collect();
+    // gone or no longer wanted: unmount (lazily: a Mac still holding a
+    // file open must not keep a pulled USB stick mounted)
+    for at in &ours {
+        if !want.iter().any(|v| v.mountpoint.to_string_lossy() == *at) {
+            let _ = Command::new("umount").args(["-l", at]).status();
+            let _ = fs::remove_dir(at);
+        }
+    }
+    let (uid, gid) = linux_ids();
+    let mut served = Vec::new();
+    for mut v in want {
+        let at = v.mountpoint.to_string_lossy().into_owned();
+        if ours.contains(&at) {
+            v.readonly = proc_mounts.lines().any(|l| {
+                let f: Vec<&str> = l.split_whitespace().collect();
+                f.len() > 3 && f[1] == at && f[3].split(',').any(|o| o == "ro")
+            });
+            served.push(v);
+        } else if mount(&mut v, uid, gid) {
+            served.push(v);
+        }
+    }
+    let conf = afp_conf(&served, "linux", &state_dir.join("afp-cnid"));
+    let path = Path::new(MOUNT_ROOT).join("afp.conf");
+    if fs::read_to_string(&path).ok().as_deref() != Some(conf.as_str()) {
+        let _ = fs::create_dir_all(MOUNT_ROOT);
+        let _ = fs::create_dir_all(state_dir.join("afp-cnid"));
+        if fs::write(&path, &conf).is_ok() {
+            // netatalk re-reads its volumes on reload; started on first use
+            let _ = Command::new("systemctl").args(["reload-or-restart", "encoreos-afp.service"]).status();
+        }
+    }
+    served
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tmp(n: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("encored-pc-{n}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// A disk with partitions in a fake sysfs, /dev and udev database.
+    fn part(root: &Path, disk: &str, p: &str, majmin: &str, props: &[(&str, &str)], head: Option<&[u8]>) {
+        let d = root.join("sys/block").join(disk).join(p);
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("dev"), format!("{majmin}\n")).unwrap();
+        fs::write(d.join("size"), "209715200\n").unwrap();
+        fs::create_dir_all(root.join("udev")).unwrap();
+        let mut text = String::new();
+        for (k, v) in props {
+            text.push_str(&format!("E:{k}={v}\n"));
+        }
+        fs::write(root.join("udev").join(format!("b{majmin}")), text).unwrap();
+        fs::create_dir_all(root.join("dev")).unwrap();
+        let mut h = vec![0u8; 4096];
+        if let Some(src) = head {
+            h[..src.len()].copy_from_slice(src);
+        }
+        fs::write(root.join("dev").join(p), h).unwrap();
+    }
+
+    #[test]
+    fn offers_the_right_partitions() {
+        let r = tmp("offer");
+        // a Windows laptop disk: EFI, reserved, Windows, recovery, data
+        part(&r, "nvme0n1", "nvme0n1p1", "259:1", &[("ID_FS_TYPE", "vfat"),
+            ("ID_PART_ENTRY_TYPE", "C12A7328-F81F-11D2-BA4B-00A0C93EC93B")], None);
+        part(&r, "nvme0n1", "nvme0n1p2", "259:2", &[("ID_PART_ENTRY_TYPE", "e3c9e316-0b5c-4db8-817d-f92df00215ae")], None);
+        part(&r, "nvme0n1", "nvme0n1p3", "259:3", &[("ID_FS_TYPE", "ntfs"), ("ID_FS_LABEL_ENC", "Acer")], None);
+        part(&r, "nvme0n1", "nvme0n1p4", "259:4", &[("ID_FS_TYPE", "ntfs"),
+            ("ID_PART_ENTRY_TYPE", "de94bba4-06d1-4d40-a16a-bfd50179d6ac")], None);
+        part(&r, "nvme0n1", "nvme0n1p5", "259:5", &[("ID_FS_TYPE", "ntfs")], None);
+        // a USB stick without udev data: found by its boot sector
+        let mut ex = vec![0u8; 16];
+        ex[3..11].copy_from_slice(b"EXFAT   ");
+        part(&r, "sdb", "sdb1", "8:17", &[], Some(&ex));
+        fs::write(r.join("sys/block/sdb/removable"), "1\n").unwrap();
+        // the disk EncoreOS runs from is left alone
+        part(&r, "sda", "sda1", "8:1", &[("ID_FS_TYPE", "vfat")], None);
+        part(&r, "sda", "sda2", "8:2", &[("ID_FS_TYPE", "ext4"), ("ID_FS_LABEL", "ENCOREOS-DATA")], None);
+        let mounts = "/dev/sda2 /var/lib/encoreos ext4 rw 0 0\n";
+
+        let v = candidates(&r.join("sys"), &r.join("dev"), &r.join("udev"), mounts);
+        let got: Vec<(&str, &str, &str, bool)> =
+            v.iter().map(|v| (v.name.as_str(), v.dev.as_str(), v.fs.as_str(), v.removable)).collect();
+        assert_eq!(got, [
+            ("Acer", "nvme0n1p3", "ntfs", false),
+            ("Windows", "nvme0n1p5", "ntfs", false),
+            ("PC Disk", "sdb1", "exfat", true),
+        ]);
+        assert_eq!(v[2].mountpoint, Path::new("/run/encoreos-pc/sdb1"));
+    }
+
+    #[test]
+    fn names_are_mac_safe_and_unique() {
+        assert_eq!(mac_name("Data: 2024"), "Data- 2024");
+        assert_eq!(mac_name("   "), "PC Disk");
+        assert_eq!(mac_name("A very long volume name that goes on"), "A very long volume name tha");
+        assert_eq!(unescape("My\\x20Stuff"), "My Stuff");
+        let r = tmp("dup");
+        part(&r, "nvme0n1", "nvme0n1p1", "259:1", &[("ID_FS_TYPE", "ntfs")], None);
+        part(&r, "nvme1n1", "nvme1n1p1", "259:9", &[("ID_FS_TYPE", "ntfs")], None);
+        let v = candidates(&r.join("sys"), &r.join("dev"), &r.join("udev"), "");
+        assert_eq!(v.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["Windows", "Windows 2"]);
+    }
+
+    #[test]
+    fn afp_configuration() {
+        let v = vec![
+            Volume { name: "Acer".into(), dev: "nvme0n1p3".into(), fs: "ntfs".into(),
+                     mountpoint: "/run/encoreos-pc/nvme0n1p3".into(), readonly: true, removable: false },
+            Volume { name: "STICK [1]".into(), dev: "sdb1".into(), fs: "exfat".into(),
+                     mountpoint: "/run/encoreos-pc/sdb1".into(), readonly: false, removable: true },
+        ];
+        let c = afp_conf(&v, "linux", Path::new("/var/lib/encoreos/afp-cnid"));
+        assert!(c.contains("afp listen = 127.0.0.1\n") && c.contains("guest account = linux\n"));
+        assert!(c.contains("[Acer]\npath = /run/encoreos-pc/nvme0n1p3\nea = auto\nread only = yes\n"));
+        assert!(c.contains("[STICK -1-]\npath = /run/encoreos-pc/sdb1\nea = ad\nread only = no\n"));
+    }
+}

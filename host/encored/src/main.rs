@@ -14,6 +14,7 @@
 
 mod bridge;
 mod disks;
+mod pcdisks;
 mod report;
 mod power;
 mod linuxwin;

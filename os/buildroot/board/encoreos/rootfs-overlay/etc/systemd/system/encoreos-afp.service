@@ -1,0 +1,13 @@
+[Unit]
+Description=EncoreOS: the PC's disks for Mac OS (netatalk, loopback only)
+# encored writes the configuration when it mounts the PC's disks
+# (host/encored/src/pcdisks.rs) and reloads or starts this service
+ConditionPathExists=/run/encoreos-pc/afp.conf
+
+[Service]
+ExecStart=/usr/sbin/netatalk -d -F /run/encoreos-pc/afp.conf
+# new or removed disks: netatalk re-reads its volumes; Mac OS keeps its
+# connections (a restart would tell Mac OS "the file server has closed down")
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=2

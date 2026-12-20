@@ -16,7 +16,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("bridge", 1, &["version"]),
     ("prefs", 1, &["get", "set"]),
     ("icons", 1, &["for_app"]),
-    ("disks", 1, &["list", "info"]),
+    ("disks", 1, &["list", "info", "pc"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report"]),
     ("power", 1, &["status", "sleep"]),
@@ -144,6 +144,19 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             },
             _ => reply_err(&id, "bad-args", "disk must be text"),
         },
+        "disks.pc" => {
+            // ENCORED_PCDISKS_FAKE: a file of answer lines, for trying the
+            // Mac side on a machine whose disks must not be touched
+            if let Some(f) = std::env::var_os("ENCORED_PCDISKS_FAKE") {
+                let lines = std::fs::read_to_string(f).unwrap_or_default();
+                return reply_ok(&id, map(vec![("volumes", Value::Array(
+                    lines.lines().filter(|l| !l.is_empty()).map(text).collect()))]));
+            }
+            let on = st.settings.get("disks-pc").map(String::as_str) != Some("0");
+            let vols = crate::pcdisks::refresh(&st.sysfs, on, &st.dir);
+            reply_ok(&id, map(vec![("volumes", Value::Array(vols.iter().map(|v| text(&format!(
+                "{}\t{}\t{}", v.name, u8::from(v.readonly), u8::from(v.removable)))).collect()))]))
+        }
         m if m.starts_with("wifi.") => wifi(st, &id, m, args),
         "system.save_report" => match crate::report::save(&st.sysfs, &st.dev, &st.dir, &st.run) {
             Ok((device, file)) => reply_ok(&id, map(vec![("device", text(&device)), ("file", text(&file))])),

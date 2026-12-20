@@ -212,6 +212,26 @@ int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, 
     return EB_OK;
 }
 
+int eb_disks_pc(eb_conn *c, void (*volumes_each)(void *user, const char *item), void *volumes_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "disks.pc", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "volumes", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[128];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (volumes_each) volumes_each(volumes_user, k);
+        }
+    }
+    return EB_OK;
+}
+
 int eb_wifi_status(eb_conn *c, char *state, size_t state_size, char *ssid, size_t ssid_size, uint32_t *signal, char *security, size_t security_size, char *band, size_t band_size, char *address, size_t address_size, char *message, size_t message_size)
 {
     CborParser p;

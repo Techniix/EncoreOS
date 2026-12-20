@@ -1,0 +1,27 @@
+--- a/device-input.c
++++ b/device-input.c
+@@ -174,9 +174,21 @@
+ 		Scroll(e.value);
+ 	} else if (e.type == EV_SYN) {
+ 		if (knowpos) {
+-			// Scale to screen size (in lowmem globals)
+-			unsigned long realx = x * XLMGetRowBits() / 0x8000 + 1;
+-			unsigned long realy = y * XLMGetColLines() / 0x8000 + 1;
++			// Scale to the cursor's pinning rectangle (CrsrPin, low
++			// memory $0834): all screens, kept current by the Display
++			// Manager when the resolution changes. RowBits/ColLines are
++			// set once at startup, so after a switch to a larger mode the
++			// pointer stopped at the old size, an invisible border
++			// (EncoreOS, owner's test 2026-12-19).
++			const short *pin = (const short *)0x834; // top, left, bottom, right
++			__asm__("" : "+r"(pin)); // a fixed low-memory address, not an empty array
++			long w = pin[3] - pin[1], h = pin[2] - pin[0];
++			if (w <= 0 || h <= 0) {
++				w = XLMGetRowBits();
++				h = XLMGetColLines();
++			}
++			unsigned long realx = pin[1] + x * w / 0x8000 + (w == XLMGetRowBits() ? 1 : 0);
++			unsigned long realy = pin[0] + y * h / 0x8000 + (h == XLMGetColLines() ? 1 : 0);
+ 
+ 			LMSetMouseTemp((Point){realy, realx});
+ 			LMSetRawMouseLocation((Point){realy, realx});
