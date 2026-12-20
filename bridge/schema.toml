@@ -130,3 +130,20 @@ returns = { apps = "array<text>" }
 doc = "Commands for the window server, one per line (screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch)"
 args = { lines = "array<text>" }
 returns = { sent = "uint" }
+
+# Other systems on this PC (owner request 2026-12-19): the firmware's boot
+# list on UEFI PCs. Used by the EncoreOS Power Control Strip module.
+[services.boot]
+version = 1
+[services.boot.methods.systems]
+doc = "Whether this PC started the UEFI way, and the systems it can start, the default first: id TAB name TAB kind (windows, linux, encoreos, mac, other) TAB current(0/1) TAB default(0/1)"
+args = {}
+returns = { uefi = "uint", systems = "array<text>" }
+[services.boot.methods.restart_into]
+doc = "Start this system at the next start only (BootNext); the PC restarts when Mac OS has shut down"
+args = { id = "text" }
+returns = {}
+[services.boot.methods.set_default]
+doc = "Start this system from now on (first in the firmware's boot order)"
+args = { id = "text" }
+returns = {}

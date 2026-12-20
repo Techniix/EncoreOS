@@ -12,6 +12,7 @@
 //!   ENCORED_STATE=DIR           where host-side settings are kept
 //!                               (default $XDG_STATE_HOME/encoreos)
 
+mod boot;
 mod bridge;
 mod disks;
 mod pcdisks;

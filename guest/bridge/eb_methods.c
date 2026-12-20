@@ -584,3 +584,72 @@ int eb_linux_send(eb_conn *c, const char *const *lines, int lines_count, uint32_
     }
     return EB_OK;
 }
+
+int eb_boot_systems(eb_conn *c, uint32_t *uefi, void (*systems_each)(void *user, const char *item), void *systems_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "boot.systems", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "uefi", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (uefi) *uefi = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "systems", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[128];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (systems_each) systems_each(systems_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_boot_restart_into_args {
+    const char *id;
+};
+static CborError eb_boot_restart_into_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_boot_restart_into_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "id");
+    e |= cbor_encode_text_stringz(m, a->id);
+    return e;
+}
+int eb_boot_restart_into(eb_conn *c, const char *id)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_boot_restart_into_args a = { id };
+    int r = eb_call(c, "boot.restart_into", eb_boot_restart_into_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+struct eb_boot_set_default_args {
+    const char *id;
+};
+static CborError eb_boot_set_default_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_boot_set_default_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "id");
+    e |= cbor_encode_text_stringz(m, a->id);
+    return e;
+}
+int eb_boot_set_default(eb_conn *c, const char *id)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_boot_set_default_args a = { id };
+    int r = eb_call(c, "boot.set_default", eb_boot_set_default_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}

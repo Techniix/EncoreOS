@@ -21,6 +21,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report"]),
     ("power", 1, &["status", "sleep"]),
     ("linux", 1, &["poll", "send", "apps"]),
+    ("boot", 1, &["systems", "restart_into", "set_default"]),
 ];
 
 /// Settings that take effect at once on the host; the rest wait for the
@@ -200,6 +201,32 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             match st.linux.send(&lines) {
                 Ok(n) => reply_ok(&id, map(vec![("sent", Value::Integer(n.into()))])),
                 Err((code, message)) => reply_err(&id, &code, &message),
+            }
+        }
+        "boot.systems" => {
+            let efi = st.sysfs.join("firmware/efi/efivars");
+            let list = crate::boot::systems(&efi);
+            reply_ok(&id, map(vec![
+                ("uefi", Value::Integer(u64::from(efi.exists()).into())),
+                ("systems", Value::Array(list.iter().map(|s| text(&format!("{}\t{}\t{}\t{}\t{}",
+                    s.id, s.name, s.kind, u8::from(s.current), u8::from(s.default)))).collect())),
+            ]))
+        }
+        "boot.restart_into" | "boot.set_default" => {
+            let Some(Value::Text(sys)) = get(args, "id") else { return reply_err(&id, "bad-args", "id must be text") };
+            let efi = st.sysfs.join("firmware/efi/efivars");
+            let r = if method == "boot.set_default" {
+                crate::boot::set_default(&efi, sys)
+            } else {
+                crate::boot::set_next(&efi, sys).and_then(|()| {
+                    // the PC restarts when Mac OS has shut down (the session)
+                    std::fs::create_dir_all(&st.run).and_then(|_| std::fs::write(st.run.join("after-mac"), "reboot"))
+                        .map_err(|e| e.to_string())
+                })
+            };
+            match r {
+                Ok(()) => reply_ok(&id, map(vec![])),
+                Err(e) => reply_err(&id, "failed", &format!("The startup system could not be changed. {e}")),
             }
         }
         "power.sleep" => match crate::power::sleep() {

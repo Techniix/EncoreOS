@@ -59,6 +59,10 @@ typedef void (*wm_modal_fn)(ModalFilterUPP filter, short *item);
 Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
                     char *nameOut, size_t nameSize, char *pwOut, size_t pwSize);
 
+/* A caution alert that works inside the Control Strip too (StandardAlert
+ * drew no text there); cancel may be NULL. True for OK. */
+Boolean wm_alert(wm_modal_fn modal, const char *message, const char *explain, const char *ok, const char *cancel);
+
 /* A C string as a Pascal string (cut at 255). */
 void wm_pstr(Str255 out, const char *s);
 

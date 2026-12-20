@@ -75,5 +75,15 @@ int eb_linux_apps(eb_conn *c, void (*apps_each)(void *user, const char *item), v
 
 /* Commands for the window server, one per line (screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch) */
 int eb_linux_send(eb_conn *c, const char *const *lines, int lines_count, uint32_t *sent);
+#define EB_BOOT_VERSION 1
+
+/* Whether this PC started the UEFI way, and the systems it can start, the default first: id TAB name TAB kind (windows, linux, encoreos, mac, other) TAB current(0/1) TAB default(0/1) */
+int eb_boot_systems(eb_conn *c, uint32_t *uefi, void (*systems_each)(void *user, const char *item), void *systems_user);
+
+/* Start this system at the next start only (BootNext); the PC restarts when Mac OS has shut down */
+int eb_boot_restart_into(eb_conn *c, const char *id);
+
+/* Start this system from now on (first in the firmware's boot order) */
+int eb_boot_set_default(eb_conn *c, const char *id);
 
 #endif

@@ -288,3 +288,49 @@ Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
     DisposeDialog(d);
     return hit == 1;
 }
+
+/* An alert for code that runs inside the Control Strip: StandardAlert
+ * there drew its buttons but not its text, so this is a plain dialog run
+ * through the given modal function. Caution icon (the system's 'cicn'/
+ * ICON 2), bold message, smaller explanation, OK and optional Cancel.
+ * Returns true for OK. */
+Boolean wm_alert(wm_modal_fn modal, const char *message, const char *explain, const char *ok, const char *cancel)
+{
+    Handle items = NewHandle(2);
+    DialogPtr d;
+    short hit = 0, h;
+    Rect r;
+    if (!items) return false;
+    *(short *)*items = -1;
+    AddItem(items, 110, 300, 130, 370, kBtn, ok);
+    if (cancel) AddItem(items, 110, 214, 130, 284, kBtn, cancel);
+    else AddItem(items, 0, 0, 0, 0, kStat, "");
+    AddItem(items, 12, 64, 48, 370, kStat, message);
+    AddItem(items, 52, 64, 100, 370, kStat, explain);
+    h = 142;
+    SetRect(&r, 0, 0, 382, h);
+    {
+        Rect sc = (*GetMainDevice())->gdRect;
+        OffsetRect(&r, (short)((sc.right - sc.left - 382) / 2), (short)((sc.bottom - sc.top - h) / 3));
+    }
+    d = NewDialog(NULL, &r, "\p", false, 1 /* dBoxProc */, (WindowPtr)-1, false, 0, items);
+    if (!d) return false;
+    SetDialogDefaultItem(d, 1);
+    if (cancel) SetDialogCancelItem(d, 2);
+    ShowWindow(d);
+    {
+        GrafPtr save;
+        Rect ir = { 14, 16, 46, 48 };
+        Handle icon = GetIcon(2);           /* the system's caution icon */
+        GetPort(&save);
+        SetPort(d);
+        DrawDialog(d);
+        if (icon) PlotIcon(&ir, icon);
+        SetPort(save);
+    }
+    do {
+        modal(NULL, &hit);
+    } while (hit != 1 && !(cancel && hit == 2));
+    DisposeDialog(d);
+    return hit == 1;
+}

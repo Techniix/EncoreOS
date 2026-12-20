@@ -62,6 +62,10 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           cmake --build build/batterystrip
           test -s build/batterystrip/BatteryStrip.bin
+          cmake -S os/power/powerstrip -B build/powerstrip \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake --build build/powerstrip
+          test -s build/powerstrip/PowerStrip.bin
       - name: Build Linux Windows (Linux apps in Mac windows)
         run: |
           cmake -S os/linuxapps/app -B build/linuxwindows \

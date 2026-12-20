@@ -64,6 +64,7 @@ name = "encored"
 version = "0.1.0"
 dependencies = [
  "ciborium",
+ "libc",
  "serde",
  "toml",
  "vsock",
