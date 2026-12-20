@@ -22,7 +22,11 @@ typedef struct {
     int god;                 /* whose eyes: the faith overlay and the HUD */
     int minimap;             /* draw the minimap in the corner */
     int threads;             /* cores to draw with */
+    int no_night;            /* always day */
 } FwView;
+
+/* a day and a night, in ticks */
+#define FW_DAY 1200
 
 /* the colour each god shows as (banners of faith, its name in texts) */
 extern const uint32_t fw_god_colour[FW_MAX_GODS];

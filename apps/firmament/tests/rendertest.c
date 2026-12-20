@@ -102,6 +102,34 @@ int main(int argc, char **argv)
     }
     fw_render_toolbar(&w, &v, &pal, px, W, H, 9);
     save(dir, "map-zoom6", px, W, H, W);
+    /* close up, where people show their craft and gear */
+    v.zoom = 14;
+    v.cam_x = fx - v.w / v.zoom / 2;
+    v.cam_y = fy - v.h / v.zoom / 2;
+    fw_render_map(&w, &v, px, W, 9);
+    save(dir, "map-zoom14", px + FW_TOOLBAR_W, W - FW_TOOLBAR_W, H, W);
+    v.zoom = 24;
+    v.cam_x = fx - v.w / v.zoom / 2;
+    v.cam_y = fy - v.h / v.zoom / 2;
+    fw_render_map(&w, &v, px, W, 9);
+    save(dir, "map-zoom24", px + FW_TOOLBAR_W, W - FW_TOOLBAR_W, H, W);
+    /* the same town at night */
+    {
+        uint32_t tick = w.tick;
+        w.tick = tick - tick % FW_DAY + FW_DAY * 3 / 4;
+        v.zoom = 8;
+        v.cam_x = fx - v.w / v.zoom / 2;
+        v.cam_y = fy - v.h / v.zoom / 2;
+        fw_render_map(&w, &v, px, W, 9);
+        save(dir, "map-night", px + FW_TOOLBAR_W, W - FW_TOOLBAR_W, H, W);
+        w.tick = tick - tick % FW_DAY + FW_DAY / 4;
+        fw_render_map(&w, &v, px, W, 9);
+        save(dir, "map-noon", px + FW_TOOLBAR_W, W - FW_TOOLBAR_W, H, W);
+        w.tick = tick;
+    }
+    v.zoom = 6;
+    v.cam_x = fx - v.w / v.zoom / 2;
+    v.cam_y = fy - v.h / v.zoom / 2;
     v.zoom = 2;
     v.cam_x = 0;
     v.cam_y = 0;

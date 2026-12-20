@@ -32,7 +32,7 @@ enum { mApple = 128, mFile, mWorld, mGods, mBrush };
 enum { iAbout = 1 };
 enum { iNew = 1, iOpen, iSep1, iSave, iSaveAs, iSep2, iHost, iJoin, iLeave, iSep6, iQuit };
 enum { iPause = 1, iSep3, iSlow, iNormal, iFast, iFastest, iSep4, iZoomIn, iZoomOut, iSep5,
-       iOvNone, iOvKingdoms, iOvFaith, iOvPlague, iSep7, iMinimap };
+       iOvNone, iOvKingdoms, iOvFaith, iOvPlague, iSep7, iMinimap, iNight };
 enum { iEvolution = 1, iChronicle, iKingdoms, iSep8, iWar, iPeace };
 
 #define STATUS_H 20
@@ -133,11 +133,22 @@ static void centre_on(int tx, int ty)
     clamp_camera();
 }
 
+/* zoom in steps that grow with the zoom: the close views (12 pixels a
+   tile and up) show people's faces, crafts and gear */
 static void zoom(int dz)
 {
-    int z = gView.zoom + dz;
+    static const int steps[] = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48 };
+    const int n = (int)(sizeof steps / sizeof steps[0]);
+    int i = 0, z;
     int cx = gView.cam_x + gView.w / gView.zoom / 2, cy = gView.cam_y + gView.h / gView.zoom / 2;
-    if (z < 1 || z > (gPres ? 16 : 8))
+    while (i < n - 1 && steps[i] < gView.zoom)
+        i++;
+    if (dz > 0 && steps[i] > gView.zoom) i--;    /* between steps: the next one up is steps[i] */
+    i += dz;
+    if (i < 0 || i >= n)
+        return;
+    z = steps[i];
+    if (z > (gPres ? 48 : 24))
         return;
     gView.zoom = z;
     centre_on(cx, cy);
@@ -341,6 +352,7 @@ static void update_menus(void)
     for (int i = iOvNone; i <= iOvPlague; i++)
         CheckItem(gMenus[2], (short)i, i - iOvNone == gView.overlay);
     CheckItem(gMenus[2], iMinimap, gView.minimap);
+    CheckItem(gMenus[2], iNight, !gView.no_night);
     /* in a network game the world is everyone's: the host sets the pace,
        nobody replaces the world */
     if (gNet) {
@@ -380,7 +392,7 @@ static void make_menus(void)
                "Host Network Game;Join Network Game...;Leave Network Game;(-;Quit/Q");
     gMenus[2] = NewMenu(mWorld, "\pWorld");
     AppendMenu(gMenus[2], "\pPause/P;(-;Slow;Normal;Fast;Very Fast;(-;Zoom In/=;Zoom Out/-;(-;"
-               "Plain Map;Kingdoms/K;Faith/F;Plagues/L;(-;Minimap/M");
+               "Plain Map;Kingdoms/K;Faith/F;Plagues/L;(-;Minimap/M;Day and Night");
     gMenus[3] = NewMenu(mGods, "\pGods");
     AppendMenu(gMenus[3], "\pEvolution.../E;Chronicle/R;Kingdoms/J;(-;Declare War;Make Peace");
     gMenus[4] = NewMenu(mBrush, "\pBrush");
@@ -441,7 +453,7 @@ static int save_as(void)
 
 static void reset_view(void)
 {
-    gView.zoom = gPres ? 4 * gView.w / gMacMapW : 4;
+    gView.zoom = gPres ? 6 * gView.w / gMacMapW : 6;
     if (gView.zoom < 1) gView.zoom = 1;
     centre_on(gW->w / 2, gW->h / 2);
     gWinnerShown = gW->winner != 0;
@@ -756,6 +768,7 @@ static void do_menu(long choice)
         else if (item == iZoomOut) zoom(-1);
         else if (item >= iOvNone && item <= iOvPlague) gView.overlay = item - iOvNone;
         else if (item == iMinimap) gView.minimap = !gView.minimap;
+        else if (item == iNight) gView.no_night = !gView.no_night;
         break;
     case mGods:
         if (item == iEvolution) show_evolution();

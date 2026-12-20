@@ -14,6 +14,7 @@
  * SPDX-License-Identifier: MIT
  */
 #include "render.h"
+#include "art.h"
 
 #include <math.h>
 #include <pthread.h>
@@ -216,164 +217,45 @@ static int text_wrap(const Canvas *c, int x, int y, int w, const char *s, uint32
     return lines;
 }
 
-/* ---------------------------------------------------------------- sprites */
+/* ---------------------------------------------------------------- stamps */
 
-typedef struct {
-    const char *rows[12];
-    int w, h;
-} Sprite;
-
-/* letters are colours: see sprite_colour (per kind) */
-static const Sprite kPerson[2] = {
-    { { "..hhh..", ".hsssh.", "..sks..", ".ccccc.", "s.ccc.s", "..ccc..", "..l.l..", ".ll.ll." }, 7, 8 },
-    { { "..hhh..", ".hsssh.", "..sks..", ".ccccc.", ".sccc.s", "..ccc..", "...ll..", "..ll..." }, 7, 8 },
-};
-static const Sprite kSylvanS[2] = {
-    { { "..hhh..", "shsssh.", "..sks..", ".ccccc.", "s.ccc.s", "..ccc..", "..l.l..", ".ll.ll." }, 7, 8 },
-    { { "..hhh..", "shsssh.", "..sks..", ".ccccc.", ".sccc.s", "..ccc..", "...ll..", "..ll..." }, 7, 8 },
-};
-static const Sprite kStoutS[2] = {
-    { { ".......", "..aaa..", ".hsssh.", ".hhhhh.", "sccccs.", ".ccccc.", ".l...l.", "ll...ll" }, 7, 8 },
-    { { ".......", "..aaa..", ".hsssh.", ".hhhhh.", ".ccccs.", "sccccc.", "..l.l..", ".ll.ll." }, 7, 8 },
-};
-static const Sprite kGrimS[2] = {
-    { { "..hhh..", ".sssss.", ".sksks.", ".swsws.", "sccccc.", "s.ccc.s", "..l.l..", ".ll.ll." }, 7, 8 },
-    { { "..hhh..", ".sssss.", ".sksks.", ".swsws.", ".ccccc.", "s.ccc..", "...ll..", "..ll..." }, 7, 8 },
-};
-static const Sprite kSheep[2] = {
-    { { "........", "........", "..wwwww.", ".wwwwwwk", ".wwwwwwk", "..wwwww.", "..k..k..", "........" }, 8, 8 },
-    { { "........", "........", "..wwwww.", ".wwwwwwk", ".wwwwwwk", "..wwwww.", "...k..k.", "........" }, 8, 8 },
-};
-static const Sprite kDeer[2] = {
-    { { "......a.", ".....aa.", "......bb", ".bbbbbbk", "bbbbbbb.", ".bbbbb..", ".b...b..", ".b...b.." }, 8, 8 },
-    { { "......a.", ".....aa.", "......bb", ".bbbbbbk", "bbbbbbb.", ".bbbbb..", "..b.b...", "..b.b..." }, 8, 8 },
-};
-static const Sprite kWolf[2] = {
-    { { "........", "......gg", ".....ggk", "gggggggw", ".gggggg.", ".ggggg..", ".g...g..", ".g...g.." }, 8, 8 },
-    { { "........", "......gg", ".....ggk", "gggggggw", ".gggggg.", ".ggggg..", "..g.g...", "..g.g..." }, 8, 8 },
-};
-static const Sprite kBear[2] = {
-    { { "........", ".....bb.", "....bbbb", ".bbbbbbk", "bbbbbbbb", "bbbbbbb.", ".bb..bb.", ".bb..bb." }, 8, 8 },
-    { { "........", ".....bb.", "....bbbb", ".bbbbbbk", "bbbbbbbb", "bbbbbbb.", "..bbbb..", "..b..b.." }, 8, 8 },
-};
-static const Sprite kSkeleton[2] = {
-    { { "..www..", ".wkwkw.", "..www..", "...w...", ".wwwww.", "w.www.w", "..w.w..", ".w...w." }, 7, 8 },
-    { { "..www..", ".wkwkw.", "..www..", "...w...", ".wwwww.", ".wwww.w", "...ww..", "..w.w.." }, 7, 8 },
-};
-static const Sprite kZombie[2] = {
-    { { "..hhh..", ".sssss.", ".sksrs.", "..sss..", "ssccc..", "..cccss", "..l.l..", ".ll.l.." }, 7, 8 },
-    { { "..hhh..", ".sssss.", ".srsks.", "..sss..", "ssccc..", "..cccss", "...ll..", "..l.l.." }, 7, 8 },
-};
-static const Sprite kDemon[2] = {
-    { { "a.....a", ".a.r.a.", "..rrr..", ".ryryr.", "rrrrrrr", "r.rrr.r", "..r.r..", ".kk.kk." }, 7, 8 },
-    { { "a.....a", ".a.r.a.", "..rrr..", ".ryryr.", ".rrrrrr", "rrrrr.r", "...rr..", "..kk.k." }, 7, 8 },
-};
-static const Sprite kRime[2] = {
-    { { "..c.c..", ".ccccc.", ".cwcwc.", "ccccccc", "c.ccc.c", "c.ccc.c", "..c.c..", ".cc.cc." }, 7, 8 },
-    { { "..c.c..", ".ccccc.", ".cwcwc.", "ccccccc", ".cccc.c", "c.ccc..", "...cc..", "..cc.c." }, 7, 8 },
-};
-static const Sprite kDragon[2] = {
-    { { "aa......aa..", ".aaa..aaa...", "..aaaaaa....", "...gggggg.gg", "..ggggggggyk", ".gggggggg...",
-        "g..g..g.....", "............" }, 12, 8 },
-    { { "............", "............", "...gggggg.gg", "..ggggggggyk", ".gaaaaaag...", "gaa.aa..aa..",
-        "aa.......a..", "............" }, 12, 8 },
-};
-static const Sprite kVisitor[2] = {
-    { { "....cccc....", "...cwwwwc...", ".ssssssssss.", "ssyssyssysss", ".ssssssssss.", "............" }, 12, 6 },
-    { { "....cccc....", "...cwwwwc...", ".ssssssssss.", "sssysssyssys", ".ssssssssss.", "............" }, 12, 6 },
-};
-static const Sprite kTitan[2] = {
-    { { "..sss..", ".syyys.", ".sssss.", "sssssss", "s.sss.s", "s.sss.s", "..s.s..", ".ss.ss." }, 7, 8 },
-    { { "..sss..", ".syyys.", ".sssss.", "sssssss", ".ssss.s", "s.sss..", "...ss..", "..ss.s." }, 7, 8 },
-};
-static const Sprite kBoat[2] = {
-    { { "...w....", "...ww...", "...www..", "...w....", "bbbbbbbb", ".bbbbbb.", "........" }, 8, 7 },
-    { { "...w....", "...ww...", "...www..", "...w....", "bbbbbbbb", ".bbbbbb.", "........" }, 8, 7 },
-};
-
-/* a people's colours: skin, hair, clothes */
-static const uint32_t kRaceSkin[5] = { 0, 0xf0c8a0, 0xf4d8b8, 0xe0b090, 0x7aa050 };
-static const uint32_t kRaceHair[5] = { 0, 0x6a4020, 0xe8d070, 0xa04020, 0x202020 };
-static const uint32_t kRaceCloth[5] = { 0, 0xc83c32, 0x3caa50, 0xc8962a, 0x8246be };
-
-static const Sprite *sprite_of(int kind, int frame)
+/* light, per channel: 256 is as drawn */
+static inline uint32_t litc(uint32_t c, const int *L)
 {
-    frame &= 1;
-    switch (kind) {
-    case K_FOLK: return &kPerson[frame];
-    case K_SYLVAN: return &kSylvanS[frame];
-    case K_STOUT: return &kStoutS[frame];
-    case K_GRIM: return &kGrimS[frame];
-    case K_SHEEP: return &kSheep[frame];
-    case K_DEER: return &kDeer[frame];
-    case K_WOLF: return &kWolf[frame];
-    case K_BEAR: return &kBear[frame];
-    case K_SKELETON: return &kSkeleton[frame];
-    case K_ZOMBIE: return &kZombie[frame];
-    case K_DEMON: return &kDemon[frame];
-    case K_RIME: return &kRime[frame];
-    case K_DRAGON: return &kDragon[frame];
-    case K_VISITOR: return &kVisitor[frame];
-    case K_TITAN: return &kTitan[frame];
-    case K_BOAT: return &kBoat[frame];
-    }
-    /* until each has its own picture (stage 3) */
-    if (FW_IS_ANIMAL(kind)) return &kSheep[frame];
-    if (FW_IS_GREAT(kind)) return &kDragon[frame];
-    if (FW_IS_MONSTER(kind)) return &kDemon[frame];
-    if (kind == K_CARAVAN) return &kBoat[frame];
-    return NULL;
+    int r = (int)(c >> 16 & 255) * L[0] >> 8, g = (int)(c >> 8 & 255) * L[1] >> 8, b = (int)(c & 255) * L[2] >> 8;
+    return (uint32_t)((r > 255 ? 255 : r) << 16 | (g > 255 ? 255 : g) << 8 | (b > 255 ? 255 : b));
 }
 
-static uint32_t sprite_colour(int kind, int race, uint32_t cloth, char k)
+/* a stamp onto the canvas, its foot at (fx, fy), u pixels a stamp pixel;
+   flip faces it left; alpha 255 is solid */
+static void blit(const Canvas *c, const Stamp *s, int fx, int fy, int u, int flip, const int *L, uint32_t tint,
+                 int tint_t, int flash, int alpha)
 {
-    switch (k) {
-    case 'k': return 0x141414;
-    case 'w': return kind == K_SKELETON ? 0xe8e4d0 : 0xf4f4f4;
-    case 'r': return kind == K_DEMON ? 0xc0201c : 0xb02020;
-    case 'y': return kind == K_TITAN ? 0xffd040 : 0xf8e040;
-    case 'a': return kind == K_DEMON ? 0x302020 : kind == K_DRAGON ? 0x8a2020 : kind == K_STOUT ? 0x909098 : 0xb08a50;
-    case 'b': return kind == K_BOAT ? 0x7a4a24 : kind == K_BEAR ? 0x6a4428 : 0xa06a38;
-    case 'g': return kind == K_DRAGON ? 0x3a8a3a : 0x80808a;
-    case 'c': return kind == K_RIME ? 0xa0d8f0 : kind == K_VISITOR ? 0x80e0ff : kind == K_ZOMBIE ? 0x506a40 : cloth;
-    case 's':
-        if (kind == K_ZOMBIE) return 0x8aa070;
-        if (kind == K_TITAN) return 0x8a8a90;
-        if (kind == K_VISITOR) return 0xa8b0b8;
-        return kRaceSkin[race];
-    case 'h': return kind == K_ZOMBIE ? 0x3a3020 : kRaceHair[race];
-    case 'l': return 0x3c2a1e;
-    }
-    return 0;
-}
-
-/* a sprite, its feet at (fx, fy), u pixels a sprite pixel; flip faces it left */
-static void draw_sprite(const Canvas *c, const Sprite *s, int fx, int fy, int u, int flip, int kind, int race,
-                        uint32_t cloth, int flash, uint32_t tint, int tint_t)
-{
-    int ox = fx - s->w * u / 2, oy = fy - s->h * u;
-    for (int r = 0; r < s->h; r++) {
-        const char *row = s->rows[r];
-        int len = (int)strlen(row);
-        for (int i = 0; i < len; i++) {
-            char k = row[flip ? len - 1 - i : i];
+    for (int y = s->y0; y <= s->y1; y++)
+        for (int x = s->x0; x <= s->x1; x++) {
+            int a = s->a[y][x], px, py;
             uint32_t col;
-            if (k == '.')
+            if (!a)
                 continue;
-            col = sprite_colour(kind, race, cloth, k);
+            col = s->col[y][x];
             if (tint_t) col = mix(col, tint, tint_t);
             if (flash) col = mix(col, 0xffffff, 170);
+            if (!s->emit[y][x] && L) col = litc(col, L);
+            px = fx + (flip ? s->fx - x : x - s->fx) * u - u / 2;
+            py = fy - (s->fy - y) * u - u + 1;
+            a = a * alpha / 255;
             for (int yy = 0; yy < u; yy++)
-                for (int xx = 0; xx < u; xx++)
-                    put(c, ox + i * u + xx, oy + r * u + yy, col);
+                for (int xx = 0; xx < u; xx++) {
+                    if (a >= 250) put(c, px + xx, py + yy, col);
+                    else blend(c, px + xx, py + yy, col, a);
+                }
         }
-    }
 }
 
 /* ------------------------------------------------------------- particles */
 
 enum { PT_SPARK, PT_SMOKE, PT_BLOOD, PT_DUST, PT_DROP, PT_ACID, PT_MOTE, PT_EMBER, PT_RING, PT_BOLT, PT_BEAM,
-       PT_CLOUD, PT_PRAYER };
+       PT_CLOUD, PT_PRAYER, PT_SNOW };
 
 typedef struct {
     float x, y, vx, vy, z, vz;    /* tiles; z is height above the ground, in tiles */
@@ -582,6 +464,10 @@ static void step_particles(void)
         case PT_MOTE: case PT_PRAYER:
             p->vx += (frand() - 0.5f) * 0.01f;
             break;
+        case PT_SNOW:
+            p->vx = sinf(p->life * 0.1f + p->x2) * 0.03f;
+            if (p->z < 0) p->life = 0;
+            break;
         }
         gP[n++] = *p;
     }
@@ -613,89 +499,318 @@ static uint32_t biome_tint(uint32_t c, int terrain, int biome)
     return c;
 }
 
-static uint32_t tile_colour(const FwWorld *w, int x, int y, int lx, int ly, int z, uint32_t frame)
+/* a cheap hash for per-pixel texture (not for anything the rules see) */
+static inline uint32_t fh(int x, int y, uint32_t s)
 {
-    const FwTile *t = fw_ctile(w, x, y);
-    uint32_t h = hash2(x, y, 0xabc);
+    uint32_t h = (uint32_t)x * 0x9e3779b1u ^ (uint32_t)y * 0x85ebca77u ^ s * 0xc2b2ae3du;
+    h ^= h >> 15;
+    h *= 0x2c1b3c6du;
+    return h ^ (h >> 12);
+}
+
+/* random lattices for the noise: sixteen tables of 256x256 */
+static uint8_t gLat[16][65536];
+static int gLatOk;
+
+static void lattice_init(void)
+{
+    for (int t = 0; t < 16; t++)
+        for (int i = 0; i < 65536; i++)
+            gLat[t][i] = (uint8_t)(fh(i & 255, i >> 8, (uint32_t)t * 7919u + 1) >> 7);
+    gLatOk = 1;
+}
+
+/* smooth value noise: x, y in 1/256 of a cell; 0-255 */
+static inline int vnoise(int x, int y, uint32_t seed)
+{
+    int gx = x >> 8, gy = y >> 8, fx = x & 255, fy = y & 255, top, bot;
+    const uint8_t *T = gLat[seed & 15];
+    int x0 = gx & 255, x1 = (gx + 1) & 255, y0 = (gy & 255) << 8, y1 = ((gy + 1) & 255) << 8;
+    int a = T[y0 | x0], b = T[y0 | x1], c = T[y1 | x0], d = T[y1 | x1];
+    fx = fx * fx * (768 - 2 * fx) >> 16;
+    fy = fy * fy * (768 - 2 * fy) >> 16;
+    top = a + ((b - a) * fx >> 8);
+    bot = c + ((d - c) * fx >> 8);
+    return top + ((bot - top) * fy >> 8);
+}
+
+static inline uint32_t sh_dark(uint32_t c) { return mix(c, 0x000000, 90); }
+
+static inline int is_wet(int terrain) { return terrain == T_DEEP || terrain == T_SHALLOW; }
+
+/* the sky over the world: the time of day, the era's mood, the sun's angle */
+typedef struct {
+    int day;              /* 0 night, 256 full day */
+    int amb[3];           /* light on open ground, 256 as drawn */
+    int sdx, sdy;         /* cast shadows: ground offset per pixel of height, in 1/256 */
+    int shadow;           /* their darkness, 0-255 */
+    uint32_t sky;         /* what the water reflects */
+} Sky;
+static Sky gSky;
+
+static void compute_sky(const FwWorld *w, const FwView *v)
+{
+    float t = (float)(w->tick % FW_DAY) / (float)FW_DAY;
+    float sn = sinf(6.2831853f * t), cs = cosf(6.2831853f * t);
+    float d = 0.55f + 0.8f * sn, dusk, r, g, b, elev;
+    static const float era[ERA_COUNT][3] = {
+        { 1.00f, 1.00f, 1.00f }, { 1.08f, 0.93f, 0.82f }, { 0.93f, 0.98f, 1.10f }, { 0.96f, 1.03f, 0.84f },
+        { 1.04f, 1.03f, 1.02f }, { 0.84f, 0.78f, 1.00f }, { 1.05f, 1.03f, 0.95f }, { 1.06f, 0.88f, 0.88f },
+    };
+    if (v->no_night) d = 1, sn = 0.8f, cs = 0.35f;
+    d = d < 0 ? 0 : d > 1 ? 1 : d;
+    dusk = d < 1 ? 4 * d * (1 - d) : 0;
+    r = 72 + (260 - 72) * d + dusk * 34;
+    g = 84 + (254 - 84) * d - dusk * 26;
+    b = 142 + (242 - 142) * d - dusk * 64;
+    if (w->era < ERA_COUNT) r *= era[w->era][0], g *= era[w->era][1], b *= era[w->era][2];
+    gSky.day = (int)(d * 256);
+    gSky.amb[0] = (int)r;
+    gSky.amb[1] = (int)g;
+    gSky.amb[2] = (int)b;
+    elev = sn > 0.2f ? sn : 0.2f;
+    gSky.sdx = clampi((int)(-cs / elev * 170), -640, 640);
+    gSky.sdy = 64;
+    gSky.shadow = d > 0.08f ? (int)(30 + 95 * sqrtf(d)) : 28;
+    if (d <= 0.08f) gSky.sdx = 70;   /* the moon */
+    gSky.sky = mix(mix(0x101c3a, 0x9ad0f4, gSky.day), 0xf09050, (int)(dusk * 120));
+}
+
+/* light on a grid of tiles round the view: hillshade, ambient and lamps,
+   sampled smoothly for every pixel */
+static int *gLight;
+static uint8_t *gHeight;
+static int gGX, gGY, gGW, gGH, gGCap;
+
+static inline int H(const FwWorld *w, int x, int y)
+{
+    x = clampi(x, 0, w->w - 1);
+    y = clampi(y, 0, w->h - 1);
+    return fw_ctile(w, x, y)->height;
+}
+
+static void lamp(int i, int j, int r, int g, int b, int rad, int str)
+{
+    for (int dy = -rad; dy <= rad; dy++) {
+        int y = j + dy;
+        if (y < 0 || y >= gGH)
+            continue;
+        for (int dx = -rad; dx <= rad; dx++) {
+            int x = i + dx, d2 = dx * dx + dy * dy, f, *L;
+            if (x < 0 || x >= gGW || d2 > rad * rad)
+                continue;
+            f = str * (rad * rad - d2 + 1) / (rad * rad + 1);
+            f = f * f / 255;
+            L = &gLight[(y * gGW + x) * 3];
+            L[0] += r * f >> 8;
+            L[1] += g * f >> 8;
+            L[2] += b * f >> 8;
+        }
+    }
+}
+
+static void compute_light(const FwWorld *w, const FwView *v)
+{
+    int z = v->zoom, night = 256 - gSky.day;
+    gGX = v->cam_x - 4;
+    gGY = v->cam_y - 4;
+    gGW = v->w / z + 10;
+    gGH = v->h / z + 12;
+    if (gGW * gGH > gGCap) {
+        gGCap = gGW * gGH;
+        gLight = realloc(gLight, sizeof *gLight * 3 * (size_t)gGCap);
+        gHeight = realloc(gHeight, (size_t)gGCap);
+    }
+    for (int j = 0; j < gGH; j++)
+        for (int i = 0; i < gGW; i++) {
+            int tx = clampi(gGX + i, 0, w->w - 1), ty = clampi(gGY + j, 0, w->h - 1), k = j * gGW + i, s = 256;
+            const FwTile *t = fw_ctile(w, tx, ty);
+            int h = t->height;
+            gHeight[k] = (uint8_t)h;
+            if (!is_wet(t->terrain) && t->terrain != T_LAVA) {
+                int hx = H(w, tx + 1, ty) - H(w, tx - 1, ty), hy = H(w, tx, ty + 1) - H(w, tx, ty - 1);
+                int avg = (H(w, tx - 1, ty) + H(w, tx + 1, ty) + H(w, tx, ty - 1) + H(w, tx, ty + 1)) / 4;
+                s += (hx + hy) * 7;
+                if (avg > h) s -= (avg - h) * 4;
+                s = clampi(s, 130, 380);
+            }
+            gLight[k * 3] = gSky.amb[0] * s >> 8;
+            gLight[k * 3 + 1] = gSky.amb[1] * s >> 8;
+            gLight[k * 3 + 2] = gSky.amb[2] * s >> 8;
+        }
+    /* lamps: fire and lava always, windows and altars at night */
+    for (int j = 0; j < gGH; j++)
+        for (int i = 0; i < gGW; i++) {
+            int tx = gGX + i, ty = gGY + j;
+            const FwTile *t;
+            if (!fw_in(w, tx, ty))
+                continue;
+            t = fw_ctile(w, tx, ty);
+            if (t->fire)
+                lamp(i, j, 255, 150, 60, 4, 120 + 120 * night / 256);
+            else if (t->terrain == T_LAVA && ((tx + ty) & 1))
+                lamp(i, j, 255, 110, 30, 3, 70 + 110 * night / 256);
+            if (!t->building || night < 24)
+                continue;
+            switch (t->building) {
+            case BL_HOUSE: case BL_HALL: case BL_HUT: case BL_BARRACKS: case BL_LIBRARY: case BL_TOWER:
+                if (hash2(tx, ty, 91) % 2 == 0) lamp(i, j, 255, 190, 110, 2, 170 * night / 256);
+                break;
+            case BL_SHRINE: case BL_TEMPLE: case BL_CATHEDRAL: {
+                uint32_t gc = 0xfff0c0;
+                if (t->village && w->vil[t->village - 1].patron)
+                    gc = fw_god_colour[(w->vil[t->village - 1].patron - 1) % FW_MAX_GODS];
+                lamp(i, j, (int)(gc >> 16 & 255), (int)(gc >> 8 & 255), (int)(gc & 255),
+                     t->building == BL_CATHEDRAL ? 4 : 3, 170 * night / 256);
+                break;
+            }
+            case BL_SMITHY:
+                lamp(i, j, 255, 140, 50, 2, 60 + 100 * night / 256);
+                break;
+            case BL_TUMOR:
+                lamp(i, j, 200, 80, 255, 2, 120 * night / 256);
+                break;
+            }
+        }
+    /* creatures that shine */
+    for (int n = 0; n < w->ncr; n++) {
+        const FwCreature *k = &w->cr[n];
+        int i = k->x - gGX, j = k->y - gGY;
+        if (!k->kind || i < 0 || j < 0 || i >= gGW || j >= gGH)
+            continue;
+        if (k->flags & CF_PROPHET) lamp(i, j, 255, 240, 180, 3, 90 + 100 * night / 256);
+        else if (k->kind == K_PHOENIX) lamp(i, j, 255, 160, 60, 4, 200);
+        else if (k->kind == K_DEMON) lamp(i, j, 255, 60, 30, 2, 110 * night / 256);
+        else if (k->kind == K_VISITOR) lamp(i, j, 90, 255, 140, 3, 150 * night / 256);
+        else if (k->kind == K_FORSAKEN) lamp(i, j, 190, 70, 255, 4, 90 + 120 * night / 256);
+        else if (k->kind == K_WRAITH) lamp(i, j, 120, 200, 255, 2, 120 * night / 256);
+        else if (k->kind == K_DRAGON) lamp(i, j, 255, 120, 40, 2, 80 * night / 256);
+    }
+    /* light past full brightness rolls off instead of burning out */
+    for (int k = 0; k < gGW * gGH * 3; k++)
+        if (gLight[k] > 300) gLight[k] = 300 + (gLight[k] - 300) * 60 / (gLight[k] - 300 + 60);
+}
+
+/* the light at a point, X and Y in 1/256 tiles */
+static inline void light_at(int X, int Y, int *out)
+{
+    int gx = X - 128 - gGX * 256, gy = Y - 128 - gGY * 256;
+    int i = gx >> 8, j = gy >> 8, fx = gx & 255, fy = gy & 255;
+    const int *a, *b, *c, *d;
+    if (i < 0) i = 0, fx = 0;
+    if (j < 0) j = 0, fy = 0;
+    if (i > gGW - 2) i = gGW - 2, fx = 255;
+    if (j > gGH - 2) j = gGH - 2, fy = 255;
+    a = &gLight[(j * gGW + i) * 3];
+    b = a + 3;
+    c = a + gGW * 3;
+    d = c + 3;
+    for (int k = 0; k < 3; k++) {
+        int top = a[k] + ((b[k] - a[k]) * fx >> 8), bot = c[k] + ((d[k] - c[k]) * fx >> 8);
+        out[k] = top + ((bot - top) * fy >> 8);
+    }
+}
+
+static inline int height_at(int X, int Y)
+{
+    int gx = X - 128 - gGX * 256, gy = Y - 128 - gGY * 256;
+    int i = clampi(gx >> 8, 0, gGW - 2), j = clampi(gy >> 8, 0, gGH - 2), fx = gx & 255, fy = gy & 255;
+    const uint8_t *a = &gHeight[j * gGW + i];
+    int top = a[0] + ((a[1] - a[0]) * fx >> 8), bot = a[gGW] + ((a[gGW + 1] - a[gGW]) * fx >> 8);
+    return top + ((bot - top) * fy >> 8);
+}
+
+static inline const FwTile *tile_at(const FwWorld *w, int X, int Y)
+{
+    return fw_ctile(w, clampi(X >> 8, 0, w->w - 1), clampi(Y >> 8, 0, w->h - 1));
+}
+
+/* the ground at a point (X, Y in 1/256 tiles, after the coastline's
+   wander; px, py the world pixel); *emit when it makes its own light */
+static uint32_t ground(const FwWorld *w, const FwTile *t, int X, int Y, int px, int py, int z, uint32_t frame,
+                       int *emit)
+{
     uint32_t c = kTerrain[t->terrain];
-    int v = (int)(h & 7) - 4;
+    int blot = vnoise(X / 3, Y / 3, 41) - 128, grain = z >= 6 ? (int)(fh(px, py, 5) & 15) - 8 : 0;
     switch (t->terrain) {
     case T_DEEP: case T_SHALLOW: {
-        /* depth, rolling light, and foam on the shore */
-        int wave = tri((x * 37 + y * 23) + (int)frame * 6 + (lx + ly) * 8);
-        c = mix(0x0c2458, 0x3a78c4, clampi((t->height - 20) * 256 / 70, 0, 256));
-        c = add(c, 0x203a60, wave / 8);
-        if (t->terrain == T_SHALLOW && tri((int)frame * 5 + (int)(h & 255)) > 150)
-            for (int d = 0; d < 4; d++) {
-                int nx = x + (d == 0) - (d == 1), ny = y + (d == 2) - (d == 3);
-                if (fw_in(w, nx, ny)) {
-                    int tt = fw_ctile(w, nx, ny)->terrain;
-                    if (tt != T_DEEP && tt != T_SHALLOW && tt != T_ICE) {
-                        c = mix(c, 0xe8f4ff, 60);
-                        break;
-                    }
-                }
-            }
-        v = 0;
-        break;
-    }
-    case T_LAVA:
-        c = mix(0xb02808, 0xffc030, tri((int)(h & 511) + (int)frame * 12 + (lx - ly) * 20));
-        v = 0;
-        break;
-    case T_FOREST:
-        /* trees: a dark crown in the tile */
+        int hgt = height_at(X, Y), n1, n2, r, foam = 0;
+        c = mix(0x0a2050, 0x3a7ac4, clampi((hgt - 20) * 256 / 70, 0, 256));
+        if (t->terrain == T_SHALLOW) c = mix(c, 0x40a8c0, 70);
+        n1 = vnoise(X * 3 + (int)frame * 5, Y * 3, 21);
+        n2 = vnoise(X * 4 - (int)frame * 3, Y * 4 + (int)frame * 4, 23);
+        r = n1 + n2;
+        c = shade(c, (r - 255) / 32);
+        if (abs(r - 255) < 5) c = add(c, 0x2a4a70, 70);
+        c = mix(c, gSky.sky, 46);
         if (z >= 3) {
-            int cx = z / 2 + (int)(h % 3) - 1, cy = z / 2;
-            int d2 = (lx - cx) * (lx - cx) + (ly - cy) * (ly - cy);
-            c = d2 <= z * z / 5 ? (ly < cy ? 0x3a8a3a : 0x225a24) : 0x4a9a3a;
-            if (ly >= z - 1 && lx == cx) c = 0x5a3a20;
+            static const int off[4][2] = { { 48, 0 }, { -48, 0 }, { 0, 48 }, { 0, -48 } };
+            for (int d = 0; d < 4 && !foam; d++) {
+                int tt = tile_at(w, X + off[d][0], Y + off[d][1])->terrain;
+                foam = !is_wet(tt) && tt != T_ICE && fw_in(w, (X + off[d][0]) >> 8, (Y + off[d][1]) >> 8);
+            }
+            if (foam) c = mix(c, 0xe0f0fa, 40 + tri((int)frame * 7 + (X + Y) / 3) / 4);
+        }
+        if (gSky.day > 100 && r > 440 && ((fh(px, py, frame / 4) & 31) == 0)) {
+            c = mix(c, 0xfff8e0, 200);
+            *emit = 1;
+        }
+        return c;
+    }
+    case T_LAVA: {
+        int n = vnoise(X * 2 + (int)frame * 2, Y * 2 - (int)frame, 31);
+        *emit = 1;
+        return n > 140 ? mix(0xff5010, 0xffe060, (n - 140) * 2) : mix(0x2a0c06, 0xb02c0c, n * 256 / 140);
+    }
+    case T_GRASS:
+        if (z >= 6) {
+            uint32_t h = fh(px, py, 9);
+            if ((h & 31) == 0) c = shade(c, -16);
+            else if ((h & 31) == 1) c = shade(c, 14);
+            if (z >= 12 && h % 251 == 7) {
+                static const uint32_t fl[4] = { 0xf8f0f0, 0xf8d838, 0xf080b0, 0x90a0f8 };
+                c = fl[(h >> 8) & 3];
+            }
         }
         break;
+    case T_FOREST:
+        if (z >= 6) c = mix(0x2c5a28, 0x467a34, vnoise(X * 2, Y * 2, 43));
+        break;
     case T_FARM:
-        if (z >= 3 && ((ly + (int)(h & 1)) & 1)) c = 0xb08a30;
+        c = ((Y * 8 >> 8) & 1) ? 0xc0a044 : 0x8a7032;
+        if (z >= 6 && (fh(px, py, 13) & 7) == 0) c = shade(c, 12);
+        break;
+    case T_SAND:
+        c = shade(c, (tri(X * 3 + Y * 5 + vnoise(X, Y, 47)) - 128) / 22);
         break;
     case T_SNOW: case T_ICE:
-        if (z >= 3 && ((lx * 7 + ly * 3 + (int)h) % 11) == 0) c = 0xffffff;
+        if (z >= 4 && fh(px, py, frame / 8) % 97 == 0) c = 0xffffff, *emit = gSky.day > 100;
+        if (t->terrain == T_ICE) c = mix(c, 0x9ac8e8, vnoise(X * 2, Y * 2, 53) / 3);
         break;
     case T_SWAMP:
-        if (z >= 3 && ((lx + ly * 2 + (int)h) % 5) == 0) c = 0x2a4a5a;
+        if (vnoise(X * 2, Y * 2, 51) > 165) c = mix(0x203a48, gSky.sky, 40);
+        else if (z >= 6 && fh(px, py, 17) % 13 == 0) c = 0x6a8a3a;
+        break;
+    case T_MOUNTAIN:
+        c = mix(0x8a8178, 0x5e5a56, vnoise(X * 3, Y * 3, 61));
+        break;
+    case T_ROCK:
+        if (abs(vnoise(X * 3, Y * 3, 63) - 128) < 8) c = 0x2e2a28;
+        break;
+    case T_ASH:
+        if (fh(px, py, frame / 6) % 211 == 0) c = 0xff7020, *emit = 1;
         break;
     }
     c = biome_tint(c, t->terrain, t->biome);
-    /* relief: light from the north-west */
-    if (t->terrain != T_DEEP && t->terrain != T_SHALLOW && t->terrain != T_LAVA && x > 0 && y > 0) {
-        int dh = (int)t->height - (int)fw_ctile(w, x - 1, y - 1)->height;
-        v += clampi(dh * 2, -12, 12);
-    }
-    c = shade(c, v);
-    if ((t->flags & TF_ROAD) && z >= 2 && (z < 3 || (lx > 0 && ly > 0 && lx < z - 1 && ly < z - 1)))
-        c = mix(c, 0x7a5a36, z < 3 ? 120 : 190);
-    if (z >= 4 && (t->flags & (TF_ORE | TF_GOLD)) && lx == (int)(h % (uint32_t)z) && ly == (int)((h >> 4) % (uint32_t)z))
-        c = t->flags & TF_GOLD ? 0xffd700 : 0xb0b8c8;
-    if (t->wet && t->terrain != T_DEEP && t->terrain != T_SHALLOW)
-        c = mix(c, 0x2a4a80, t->wet / 5);
-    if (t->acid)
-        c = mix(c, 0x80d020, t->acid / 4);
-    if (t->fire) {
-        int f = tri((int)(h & 511) + (int)frame * 40 + ly * 60);
-        c = mix(0xd02000, 0xffe060, f);
-        if (z >= 3 && ly < z / 3) c = mix(c, 0xff8000, 120);
-    }
-    /* cloud shadows drifting by: smooth noise, moving east */
-    {
-        int px = (x * z + lx) * 16 / z + (int)frame * 2, py = (y * z + ly) * 16 / z;
-        int gx = px >> 9, gy = py >> 9, fx = px & 511, fy = py & 511;
-        int a = (int)(hash2(gx, gy, 77) & 255), b = (int)(hash2(gx + 1, gy, 77) & 255);
-        int cc = (int)(hash2(gx, gy + 1, 77) & 255), d = (int)(hash2(gx + 1, gy + 1, 77) & 255);
-        int top = a + (b - a) * fx / 512, bot = cc + (d - cc) * fx / 512, n = top + (bot - top) * fy / 512;
-        if (n > 170)
-            c = shade(c, -(n - 170) / 4);
-    }
+    c = shade(c, blot / 10 + grain / 2);
+    if (z >= 4 && (t->flags & (TF_ORE | TF_GOLD | TF_STAR)) && fh(px, py, 71) % 37 == 0)
+        c = t->flags & TF_STAR ? 0x9adcff : t->flags & TF_GOLD ? 0xffd700 : 0xb0b8c8;
+    if (t->wet) c = mix(c, 0x2a4a80, t->wet / 5);
+    if (t->acid) c = mix(c, 0x80d020, t->acid / 4);
     return c;
 }
 
-/* buildings, 8x8 */
+/* buildings as ground pictures, for middling zoom (4-5) */
 static const char *const kBuild[BL_COUNT][8] = {
     [BL_HUT] = { "........", "...rr...", "..rrrr..", ".rrrrrr.", "..wwww..", "..wdww..", "..wdww..", "........" },
     [BL_HOUSE] = { "...rr...", "..rrrr..", ".rrrrrr.", "rrrrrrrr", ".wwwwww.", ".wdwwgw.", ".wdwwww.", "........" },
@@ -723,18 +838,20 @@ static uint32_t build_colour(char k, uint32_t roof, uint32_t god, uint32_t frame
     case 'r': case 'f': return roof;
     case 'w': return 0xe8dcc0;
     case 'd': return 0x5a3a20;
-    case 'g': return (frame / 8) & 1 ? 0xffe080 : 0xf0c860;   /* lit windows */
+    case 'g': return (frame / 8) & 1 ? 0xffe080 : 0xf0c860;
     case 's': return 0xa0a0a8;
     case 'k': return 0x3a3430;
     case 'p': return 0x6a2a7a;
     case 'P': return 0x9a3aa8;
     case 'm': return mix(0xd060e0, 0xff90ff, tri((int)frame * 20));
     case 'b': return 0x7a4a24;
-    case 'o': return (frame / 4) & 1 ? 0xff9020 : 0xffd040;     /* the forge */
+    case 'o': return (frame / 4) & 1 ? 0xff9020 : 0xffd040;
     case 'y': return mix(god, 0xffffff, tri((int)frame * 10) / 3);
     }
     return 0;
 }
+
+static const uint32_t kRoofs[5] = { 0xa8402c, 0xa8402c, 0x4a8a3a, 0x8a6a3a, 0x5a4a6a };
 
 typedef struct {
     const FwWorld *w;
@@ -750,32 +867,61 @@ static void draw_band(const Band *b)
 {
     const FwWorld *w = b->w;
     const FwView *v = b->v;
-    int z = v->zoom;
+    int z = v->zoom, objects = z >= 6;
     for (int sy = b->y0; sy < b->y1; sy++) {
         uint32_t *row = b->px + (size_t)(v->y + sy) * (size_t)b->stride + v->x;
         int wy = sy + b->oy, ty = v->cam_y + fdiv(wy, z), ly = wy - fdiv(wy, z) * z;
         for (int sx = 0; sx < v->w; sx++) {
             int wx = sx + b->ox, tx = v->cam_x + fdiv(wx, z), lx = wx - fdiv(wx, z) * z;
+            int X = tx * 256 + (lx * 256 + 128) / z, Y = ty * 256 + (ly * 256 + 128) / z;
+            int Xw = X, Yw = Y, emit = 0, L[3];
             uint32_t c;
-            const FwTile *t;
+            const FwTile *t, *tw;
             if (!fw_in(w, tx, ty)) {
-                row[sx] = add(0x0a1a3e, 0x1a2a50, tri(sx + sy + (int)b->frame) / 8);
+                c = add(0x0a1a3e, 0x1a2a50, tri(sx + sy + (int)b->frame) / 8);
+                row[sx] = litc(c, gSky.amb);
                 continue;
             }
             t = fw_ctile(w, tx, ty);
-            c = tile_colour(w, tx, ty, lx, ly, z, b->frame);
-            if (t->building && !t->fire) {
+            tw = t;
+            if (z >= 3) {
+                /* coastlines and the edges of forests wander inside their tiles */
+                Xw = X + (vnoise(X, Y, 11) - 128) * 90 / 128;
+                Yw = Y + (vnoise(X, Y, 12) - 128) * 90 / 128;
+                tw = tile_at(w, Xw, Yw);
+                if (t->building || (t->flags & TF_ROAD) || t->terrain == T_FARM || tw->terrain == T_FARM)
+                    tw = t, Xw = X, Yw = Y;
+            }
+            c = ground(w, tw, Xw, Yw, tx * z + lx, ty * z + ly, z, b->frame, &emit);
+            if (z < 6 && t->terrain == T_FOREST && z >= 3) {
+                /* at middling zoom, trees are crowns in the tile */
+                uint32_t h = hash2(tx, ty, 0xabc);
+                int cx = z / 2 + (int)(h % 3) - 1, cy = z / 2, d2 = (lx - cx) * (lx - cx) + (ly - cy) * (ly - cy);
+                c = d2 <= z * z / 5 ? (ly < cy ? 0x3a8a3a : 0x225a24) : 0x4a9a3a;
+                c = biome_tint(c, T_FOREST, t->biome);
+            }
+            if ((t->flags & TF_ROAD) && z >= 2) {
+                int edge = z >= 4 && (lx == 0 || ly == 0 || lx == z - 1 || ly == z - 1);
+                c = mix(c, edge ? 0x5a4026 : 0x8a6a40, z < 3 ? 120 : edge ? 140 : 200);
+                if (z >= 6 && (fh(tx * z + lx, ty * z + ly, 19) & 7) == 0) c = shade(c, -10);
+            }
+            if (t->fire) {
+                int f = tri((int)(hash2(tx, ty, 3) & 511) + (int)b->frame * 40 + ly * 60 / (z ? z : 1));
+                c = mix(0xd02000, 0xffe060, f);
+                emit = 1;
+            }
+            if (t->building && !t->fire && !objects) {
                 if (z >= 4) {
                     char k = kBuild[t->building][ly * 8 / z][lx * 8 / z];
                     if (k != '.') {
                         uint32_t roof = 0xa8402c, gc = 0xffd040;
                         if (t->village) {
-                            static const uint32_t roofs[5] = { 0xa8402c, 0xa8402c, 0x4a8a3a, 0x8a6a3a, 0x5a4a6a };
                             const FwVillage *vl = &w->vil[t->village - 1];
-                            roof = roofs[vl->race < 5 ? vl->race : 0];
+                            roof = kRoofs[vl->race < 5 ? vl->race : 0];
                             if (vl->patron) gc = fw_god_colour[(vl->patron - 1) % FW_MAX_GODS];
                         }
                         c = build_colour(k, roof, gc, b->frame + (uint32_t)(tx * 3));
+                        emit = k == 'g' && gSky.day < 160;
                     }
                 } else {
                     static const uint32_t dots[BL_COUNT] = { 0, 0xb06a3a, 0xc07a4a, 0xd8c090, 0xa0a0a8, 0x4a4440,
@@ -783,6 +929,15 @@ static void draw_band(const Band *b)
                                                              0x8a6a3a, 0x606060, 0x8a3030, 0xd0a040, 0x7a4a24, 0xb0a0c0,
                                                              0x909098 };
                     c = dots[t->building < BL_COUNT ? t->building : 0];
+                }
+            }
+            if (!emit) {
+                light_at(X, Y, L);
+                c = litc(c, L);
+                if (gSky.day > 40) {
+                    /* cloud shadows drifting east */
+                    int n = vnoise(X / 6 + (int)b->frame * 2, Y / 6, 77);
+                    if (n > 165) c = shade(c, -(n - 165) * gSky.day / 1024);
                 }
             }
             /* overlays */
@@ -837,87 +992,289 @@ static uint32_t strain_colour(int s)
     return pal[s & 7];
 }
 
-static void draw_creatures(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy, uint32_t frame)
+/* ---------------------------------------------------- things on the land */
+
+enum { OB_CREATURE, OB_BUILDING, OB_TREE, OB_PEAK };
+typedef struct {
+    int y, x;            /* the foot, on the screen */
+    int idx;             /* creature index, or tile x | y << 16 */
+    uint8_t type, var;
+} Obj;
+static Obj *gObj;
+static int gNObj, gObjCap;
+static uint32_t *gMask, gSerial;
+static int gMaskN;
+
+static void add_obj(int type, int x, int y, int idx, int var)
 {
-    int z = v->zoom, u = z >= 6 ? 2 : 1;
+    if (gNObj == gObjCap) {
+        gObjCap = gObjCap ? gObjCap * 2 : 4096;
+        gObj = realloc(gObj, sizeof *gObj * (size_t)gObjCap);
+    }
+    gObj[gNObj++] = (Obj){ y, x, idx, (uint8_t)type, (uint8_t)var };
+}
+
+static int obj_cmp(const void *a, const void *b)
+{
+    const Obj *p = a, *q = b;
+    if (p->y != q->y) return p->y - q->y;
+    if (p->x != q->x) return p->x - q->x;
+    return p->type - q->type;
+}
+
+/* a stamp's shadow on the ground, cast by the sun (or the moon) */
+static void cast(const Canvas *c, const FwView *v, const Stamp *s, int fx, int fy, int u, int flip, int lift)
+{
+    uint32_t serial = ++gSerial;
+    int sdx = gSky.sdx, sdy = gSky.sdy, str = gSky.shadow;
+    int ww = u + (abs(sdx) * u + 255) / 256, hh = (sdy * u + 255) / 256;
+    if (str <= 0)
+        return;
+    if (hh < 1) hh = 1;
+    for (int y = s->y0; y <= s->y1; y++)
+        for (int x = s->x0; x <= s->x1; x++) {
+            int hgt, gx, gy;
+            if (s->a[y][x] != 255)
+                continue;
+            hgt = (s->fy - y) + lift;
+            gx = fx + (flip ? s->fx - x : x - s->fx) * u - u / 2 + (hgt * u * sdx >> 8) - (sdx < 0 ? ww - u : 0);
+            gy = fy + (hgt * u * sdy >> 8);
+            for (int yy = gy; yy < gy + hh; yy++) {
+                if (yy < c->y0 || yy >= c->y1)
+                    continue;
+                for (int xx = gx; xx < gx + ww; xx++) {
+                    uint32_t *m;
+                    if (xx < c->x0 || xx >= c->x1)
+                        continue;
+                    m = &gMask[(size_t)(yy - v->y) * (size_t)v->w + (size_t)(xx - v->x)];
+                    if (*m == serial)
+                        continue;
+                    *m = serial;
+                    blend(c, xx, yy, 0x0c1020, str);
+                }
+            }
+        }
+}
+
+static Stamp gSt;
+static Stamp gTreeCache[B_COUNT][8][2], gBurntCache[8], gPeakCache[8][2];
+static uint8_t gTreeOk[B_COUNT][8][2], gBurntOk[8], gPeakOk[8][2];
+
+static void collect(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy)
+{
+    int z = v->zoom;
+    gNObj = 0;
     for (int i = 0; i < w->ncr; i++) {
         const FwCreature *k = &w->cr[i];
-        int sx, sy, race = FW_IS_PERSON(k->kind) ? k->kind : 0;
-        uint32_t cloth = race ? kRaceCloth[race] : 0, tint = 0;
-        int tint_t = 0;
+        int sx, sy;
+        uint32_t h;
         if (!k->kind || k->x < 0)
             continue;
         to_screen(v, k->x + 0.5f, k->y + 0.5f, ox, oy, &sx, &sy);
-        if (sx < c->x0 - 60 || sy < c->y0 - 60 || sx > c->x1 + 60 || sy > c->y1 + 200)
+        if (sx < c->x0 - 80 || sy < c->y0 - 40 || sx > c->x1 + 80 || sy > c->y1 + 200)
             continue;
-        if (race && k->village) {
-            const FwVillage *vl = &w->vil[k->village - 1];
-            if (vl->kingdom) {
-                const FwKingdom *K = &w->kin[vl->kingdom - 1];
-                cloth = (uint32_t)(K->r << 16 | K->g << 8 | K->b);
+        /* a little apart from each other, so a crowd is not a column */
+        h = hash2((int)k->id, 0, 0x51);
+        if (z >= 4 && FW_IS_PERSON(k->kind)) {
+            sx += ((int)(h & 255) - 128) * z / 700;
+            sy += ((int)(h >> 8 & 255) - 128) * z / 900;
+        }
+        add_obj(OB_CREATURE, sx, sy + z / 2, i, 0);
+    }
+    if (z < 6)
+        return;
+    for (int ty = v->cam_y - 1; ty <= v->cam_y + v->h / z + 5; ty++)
+        for (int tx = v->cam_x - 3; tx <= v->cam_x + v->w / z + 3; tx++) {
+            const FwTile *t;
+            uint32_t h;
+            int sx, sy;
+            if (!fw_in(w, tx, ty))
+                continue;
+            t = fw_ctile(w, tx, ty);
+            sx = v->x + (tx - v->cam_x) * z + z / 2 - ox;
+            sy = v->y + (ty - v->cam_y) * z + z - 1 - oy;
+            h = hash2(tx, ty, 0x7ee);
+            if (t->building) {
+                add_obj(OB_BUILDING, sx, sy, tx | ty << 16, t->building);
+                continue;
+            }
+            switch (t->terrain) {
+            case T_FOREST:
+                add_obj(OB_TREE, sx + (int)(h % 5) * z / 8 - z / 4, sy - (int)(h >> 4 & 3) * z / 8, tx | ty << 16, 0);
+                if (t->biome == B_JUNGLE && (h & 64))
+                    add_obj(OB_TREE, sx - z / 3, sy - z / 2, (tx | ty << 16) ^ 0x5a5a, 0);
+                break;
+            case T_GRASS: case T_HILLS:
+                if ((t->biome == B_SAVANNA && h % 31 == 0) || (t->biome != B_DESERT && t->biome != B_SAVANNA && h % 41 == 0))
+                    add_obj(OB_TREE, sx + (int)(h % 5) * z / 8 - z / 4, sy, tx | ty << 16, 0);
+                break;
+            case T_SAND:
+                if (t->biome == B_DESERT && h % 61 == 0) add_obj(OB_TREE, sx, sy, tx | ty << 16, 0);
+                break;
+            case T_ASH:
+                if (h % 3 == 0) add_obj(OB_TREE, sx, sy, tx | ty << 16, 1);
+                break;
+            case T_MOUNTAIN:
+                if (h % 3) add_obj(OB_PEAK, sx + (int)(h % 3) - 1, sy + z / 3, tx | ty << 16, 0);
+                break;
             }
         }
-        if (v->overlay == OV_PLAGUE) {
-            if (k->strain)
-                disc(c, sx, sy, z < 3 ? 1 : 2, strain_colour(k->strain), 255, 1);
-            continue;
+}
+
+static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy, uint32_t frame)
+{
+    int z = v->zoom, ub = z / 6 < 1 ? 1 : z / 6, night = 256 - gSky.day;
+    if (gMaskN < v->w * v->h) {
+        gMaskN = v->w * v->h;
+        gMask = realloc(gMask, sizeof *gMask * (size_t)gMaskN);
+        memset(gMask, 0, sizeof *gMask * (size_t)gMaskN);
+        gSerial = 0;
+    }
+    collect(w, v, c, ox, oy);
+    qsort(gObj, (size_t)gNObj, sizeof *gObj, obj_cmp);
+    for (int n = 0; n < gNObj; n++) {
+        const Obj *o = &gObj[n];
+        const Stamp *s = &gSt;
+        int L[3], tx, ty, u = ub, flip = 0, lift = 0, tint_t = 0, alpha = 255, flash = 0;
+        uint32_t tint = 0;
+        const FwCreature *k = NULL;
+        if (o->type == OB_CREATURE) {
+            k = &w->cr[o->idx];
+            tx = k->x;
+            ty = k->y;
+        } else {
+            tx = o->idx & 0xffff;
+            ty = o->idx >> 16 & 0x7fff;
         }
-        if (k->strain) tint = 0x70c040, tint_t = 90;
-        if (k->traits & TR_MAD) tint = 0xb040c0, tint_t = 70;
-        if (k->kind == K_TORNADO) {
-            /* a funnel, spinning, wider at the top; it grows over the sea */
-            int hgt = (6 + k->level * 2) * z;
-            for (int yy = 0; yy < hgt; yy++) {
-                int wdt = z / 2 + yy * (2 + k->level) * z / (2 * hgt) + 1;
-                int sway = (int)(sinf((float)(yy + (int)frame * 3) * 0.25f) * (float)z * 0.6f);
-                for (int xx = -wdt; xx <= wdt; xx++) {
-                    int stripe = tri((xx * 40) + (int)frame * 30 + yy * 12);
-                    blend(c, sx + xx + sway, sy - yy, stripe > 128 ? 0xd8d8e0 : 0x8a8a9a, 150);
+        light_at(tx * 256 + 128, ty * 256 + 128, L);
+        switch (o->type) {
+        case OB_TREE: {
+            const FwTile *t = fw_ctile(w, clampi(tx, 0, w->w - 1), clampi(ty, 0, w->h - 1));
+            uint32_t h = hash2(o->idx, 0, 0x7e1);
+            int var = (int)(h & 7), sway = tri((int)frame * 2 + (int)(h >> 3 & 511)) > 210, bi = t->biome % B_COUNT;
+            if (o->var) {
+                if (!gBurntOk[var]) art_tree(&gBurntCache[var], bi, (uint32_t)var, 0, 1), gBurntOk[var] = 1;
+                s = &gBurntCache[var];
+            } else {
+                if (!gTreeOk[bi][var][sway]) art_tree(&gTreeCache[bi][var][sway], bi, (uint32_t)var * 977u + (uint32_t)bi, sway, 0), gTreeOk[bi][var][sway] = 1;
+                s = &gTreeCache[bi][var][sway];
+            }
+            flip = (int)(h >> 12 & 1);
+            break;
+        }
+        case OB_PEAK: {
+            const FwTile *t = fw_ctile(w, tx, ty);
+            uint32_t h = hash2(tx, ty, 0x9ea);
+            int var = (int)(h & 7), snow = t->biome == B_TUNDRA || t->height > 215 || (h >> 5) % 4 == 0;
+            if (!gPeakOk[var][snow]) art_peak(&gPeakCache[var][snow], (uint32_t)var, snow), gPeakOk[var][snow] = 1;
+            s = &gPeakCache[var][snow];
+            flip = (int)(h >> 9 & 1);
+            break;
+        }
+        case OB_BUILDING: {
+            const FwTile *t = fw_ctile(w, tx, ty);
+            uint32_t roof = kRoofs[0], gc = 0xffd040, flag = 0xc03030;
+            if (t->village) {
+                const FwVillage *vl = &w->vil[t->village - 1];
+                roof = kRoofs[vl->race < 5 ? vl->race : 0];
+                if (vl->patron) gc = fw_god_colour[(vl->patron - 1) % FW_MAX_GODS];
+                if (vl->kingdom) {
+                    const FwKingdom *K = &w->kin[vl->kingdom - 1];
+                    flag = (uint32_t)(K->r << 16 | K->g << 8 | K->b);
+                    roof = mix(roof, flag, 60);
                 }
             }
-            continue;
+            art_building(&gSt, o->var, roof, gc, flag, frame + (uint32_t)(tx * 7 + ty * 3), night);
+            if (t->fire) tint = 0x301008, tint_t = 120;
+            break;
         }
-        if (k->kind == K_METEOR || k->kind == K_SUNFALL) {
-            /* falling from the north-east; it lands when carry reaches 0 */
-            int up = k->carry * z * (k->kind == K_SUNFALL ? 3 : 2);
-            int mx = sx + up / 2, my = sy - up, r = k->kind == K_SUNFALL ? 2 + z : 1 + z / 2;
-            for (int s = 0; s < 14; s++)
-                disc(c, mx + s * z / 2, my - s * z, r - s / 5 > 0 ? r - s / 5 : 1,
-                     k->kind == K_SUNFALL ? 0xfff0a0 : 0xff8030, 220 - s * 14, 1);
-            disc(c, mx, my, r, 0xffffff, 255, 1);
-            if ((frame / 4) & 1)
-                ring(c, sx, sy, (k->kind == K_SUNFALL ? 14 : 3 + k->level) * z, 0, 0xff4020, 140);
-            continue;
-        }
-        if (z < 4) {
-            /* too small for a figure: a mark */
-            uint32_t col = race ? cloth : FW_IS_MONSTER(k->kind) ? 0xe02020 : k->kind == K_BOAT ? 0x7a4a24 : 0xe8e8e8;
-            int s = k->kind >= K_DRAGON ? 2 : 1;
-            fill(c, sx - s / 2, sy - s / 2, s + (z > 2), s + (z > 2), col);
-            continue;
-        }
-        {
-            const Sprite *sp = sprite_of(k->kind, k->step >> 1);
-            int uu = u, lift = 0, bob = 0;
-            if (!sp)
+        case OB_CREATURE: {
+            int sx = o->x, sy = o->y;
+            if (v->overlay == OV_PLAGUE) {
+                if (k->strain) disc(c, sx, sy - z / 2, z < 3 ? 1 : 2, strain_colour(k->strain), 255, 1);
                 continue;
-            if (k->kind == K_TITAN || k->kind == K_DRAGON || (k->traits & TR_GIANT)) uu = u * 2;
-            if (k->kind == K_TITAN) uu = u * 3;
-            if (FW_FLIES(k->kind)) lift = (4 + tri((int)frame * 16 + (int)k->id * 40) / 64) * u;
-            if (k->kind == K_BOAT) bob = tri((int)frame * 20 + (int)k->id * 50) / 128;
-            if (lift) disc(c, sx, sy + z / 2, 2 * uu, 0x000000, 90, 0);    /* a shadow under fliers */
-            if (k->kind == K_VISITOR && (frame / 3) % 3 == 0)
-                for (int yy = 0; yy < lift; yy++)
-                    for (int xx = -yy / 3; xx <= yy / 3; xx++)
-                        glow(c, sx + xx, sy - lift + yy + z / 2, 0x40ff80, 60);
-            draw_sprite(c, sp, sx, sy + z / 2 - lift + bob, uu, !k->dir, k->kind, race, cloth, k->hurt > 3, tint, tint_t);
+            }
+            if (k->kind == K_TORNADO) {
+                int hgt = (6 + k->level * 2) * z;
+                for (int yy = 0; yy < hgt; yy++) {
+                    int wdt = z / 2 + yy * (2 + k->level) * z / (2 * hgt) + 1;
+                    int sw = (int)(sinf((float)(yy + (int)frame * 3) * 0.25f) * (float)z * 0.6f);
+                    for (int xx = -wdt; xx <= wdt; xx++) {
+                        int stripe = tri((xx * 40) + (int)frame * 30 + yy * 12);
+                        blend(c, sx + xx + sw, sy - z / 2 - yy, litc(stripe > 128 ? 0xd8d8e0 : 0x8a8a9a, L), 150);
+                    }
+                }
+                continue;
+            }
+            if (k->kind == K_METEOR || k->kind == K_SUNFALL) {
+                int up = k->carry * z * (k->kind == K_SUNFALL ? 3 : 2);
+                int mx = sx + up / 2, my = sy - z / 2 - up, r = k->kind == K_SUNFALL ? 2 + z : 1 + z / 2;
+                for (int st = 0; st < 14; st++)
+                    disc(c, mx + st * z / 2, my - st * z, r - st / 5 > 0 ? r - st / 5 : 1,
+                         k->kind == K_SUNFALL ? 0xfff0a0 : 0xff8030, 220 - st * 14, 1);
+                disc(c, mx, my, r, 0xffffff, 255, 1);
+                if ((frame / 4) & 1)
+                    ring(c, sx, sy - z / 2, (k->kind == K_SUNFALL ? 14 : 3 + k->level) * z, 0, 0xff4020, 140);
+                continue;
+            }
+            if (z < 4) {
+                int race = FW_IS_PERSON(k->kind) ? k->kind : 0;
+                uint32_t col = race ? art_race_cloth[race] : FW_IS_MONSTER(k->kind) ? 0xe02020 :
+                               k->kind == K_BOAT ? 0x7a4a24 : 0xe8e8e8;
+                int sz = k->kind >= K_DRAGON && k->kind <= K_FORSAKEN ? 2 : 1;
+                if (race && k->village && w->vil[k->village - 1].kingdom) {
+                    const FwKingdom *K = &w->kin[w->vil[k->village - 1].kingdom - 1];
+                    col = (uint32_t)(K->r << 16 | K->g << 8 | K->b);
+                }
+                fill(c, sx - sz / 2, sy - z / 2 - sz / 2, sz + (z > 2), sz + (z > 2), litc(col, L));
+                continue;
+            }
+            if (FW_IS_PERSON(k->kind)) {
+                ArtLook look = { art_race_cloth[k->kind], sh_dark(art_race_cloth[k->kind]), 0 };
+                if (k->village) {
+                    const FwVillage *vl = &w->vil[k->village - 1];
+                    if (vl->kingdom) {
+                        const FwKingdom *K = &w->kin[vl->kingdom - 1];
+                        look.cloth = (uint32_t)(K->r << 16 | K->g << 8 | K->b);
+                        look.cloth2 = (uint32_t)(K->r2 << 16 | K->g2 << 8 | K->b2);
+                    }
+                    if (vl->patron) look.god = fw_god_colour[(vl->patron - 1) % FW_MAX_GODS];
+                }
+                art_person(&gSt, k, &look, frame, z >= 12);
+                u = z >= 12 ? z / 12 : 1;
+            } else {
+                art_creature(&gSt, k, frame);
+                u = z >= 12 ? z / 12 : 1;
+                if (k->kind == K_DRAGON || k->kind == K_TROLL || k->kind == K_TREANT || (k->traits & TR_GIANT)) u *= 2;
+                if (k->kind == K_TITAN) u *= 3;
+                if (FW_FLIES(k->kind)) lift = 4 + tri((int)frame * 16 + (int)k->id * 40) / 64;
+                if (k->kind == K_BOAT) lift = -(tri((int)frame * 20 + (int)k->id * 50) / 128);
+                if (k->kind == K_WRAITH) alpha = 170;
+                if (k->kind == K_FISH || k->kind == K_SERPENT || k->kind == K_SANDWORM) alpha = 210;
+            }
+            flip = !k->dir;
+            if (k->strain) tint = 0x70c040, tint_t = 90;
+            if (k->traits & TR_MAD) tint = 0xb040c0, tint_t = 70;
+            flash = k->hurt > 3;
+            break;
+        }
+        }
+        if (s->x1 < 0)
+            continue;
+        if (o->type != OB_CREATURE || (k->kind != K_FISH && k->kind != K_SERPENT))
+            cast(c, v, s, o->x, o->y, u, flip, lift > 0 ? lift : 0);
+        blit(c, s, o->x, o->y - lift * u, u, flip, L, tint, tint_t, flash, alpha);
+        if (k && z >= 4) {
+            int top = o->y - lift * u - (s->fy - s->y0) * u;
             if (k->flags & CF_PROPHET)
-                disc(c, sx, sy + z / 2 - sp->h * uu / 2 - lift, 4 * uu + 2, 0xfff0a0, 70 + tri((int)frame * 12) / 4, 1);
+                disc(c, o->x, top + 2 * u, 4 * u + 2, 0xfff0a0, 70 + tri((int)frame * 12) / 4, 1);
             if (k->traits & TR_BLESSED)
-                for (int xx = -2 * uu; xx <= 2 * uu; xx++)
-                    glow(c, sx + xx, sy + z / 2 - sp->h * uu - 2 - lift, 0xffe060, 120 + tri((int)frame * 20) / 4);
-            if (k->level >= 6 && race)
-                fill(c, sx - uu, sy + z / 2 - sp->h * uu - 1 - lift, 2 * uu + 1, 1, 0xffd700);
+                for (int xx = -2 * u; xx <= 2 * u; xx++)
+                    glow(c, o->x + xx, top - 2, 0xffe060, 120 + tri((int)frame * 20) / 4);
+            if (k->kind == K_VISITOR && (frame / 3) % 3 == 0)
+                for (int yy = 0; yy < lift * u; yy++)
+                    for (int xx = -yy / 3; xx <= yy / 3; xx++)
+                        glow(c, o->x + xx, o->y - lift * u + yy, 0x40ff80, 60);
         }
     }
 }
@@ -1008,7 +1365,11 @@ static void draw_particles(const FwView *v, const Canvas *c, int ox, int oy)
             blend(c, sx, sy, p->col, a / 2);
             break;
         case PT_DROP: case PT_ACID:
-            line(c, sx, sy, sx - 1, sy - 3, p->col, 180, 0);
+            line(c, sx, sy, sx - 1, sy - 3 - z / 4, p->col, p->type == PT_DROP ? 110 : 180, 0);
+            break;
+        case PT_SNOW:
+            blend(c, sx, sy, 0xffffff, a > 200 ? 220 : a);
+            if (z >= 8) blend(c, sx + 1, sy, 0xffffff, a / 2);
             break;
         case PT_MOTE: case PT_PRAYER:
             glow(c, sx, sy, p->col, a);
@@ -1118,6 +1479,10 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
         ox = (int)((frand() - 0.5f) * gShake);
         oy = (int)((frand() - 0.5f) * gShake);
     }
+    if (!gLatOk)
+        lattice_init();
+    compute_sky(w, v);
+    compute_light(w, v);
     /* the land, in bands on every core */
     for (int i = 0; i < k; i++) {
         bands[i] = (Band){ w, v, px, stride, v->h * i / k, v->h * (i + 1) / k, ox, oy, frame };
@@ -1148,11 +1513,25 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
             } else if (t->acid && frand() < 0.1f) {
                 if ((p = spawn(PT_MOTE, tx + frand(), ty + frand(), 30, 0x90e040))) p->vz = 0.02f;
             }
+            /* weather: snow in the cold, rain where the land is wet */
+            if ((w->era == ERA_FROST || t->biome == B_TUNDRA || t->terrain == T_SNOW) && frand() < 0.35f) {
+                if ((p = spawn(PT_SNOW, tx + frand(), ty + frand() - 2, 200, 0xffffff))) {
+                    p->z = 4 + frand() * 4;
+                    p->vz = -0.025f - frand() * 0.015f;
+                    p->x2 = frand() * 6;
+                }
+            } else if (t->wet > 40 && frand() < 0.5f) {
+                if ((p = spawn(PT_DROP, tx + frand(), ty + frand(), 40, 0xa8c4f0))) {
+                    p->z = 5 + frand() * 3;
+                    p->vz = -0.3f;
+                    p->vx = -0.03f;
+                }
+            }
         }
     }
 
+    draw_objects(w, v, &c, ox, oy, frame);
     draw_villages(w, v, &c, ox, oy, frame);
-    draw_creatures(w, v, &c, ox, oy, frame);
     draw_particles(v, &c, ox, oy);
     step_particles();
 
@@ -1287,11 +1666,28 @@ void fw_draw_icon(uint32_t *px, int stride, int x, int y, int power)
         fill(&c, x + 7, y + 8, 4, 2, 0x50b040);
         return;
     }
-    if (kind && sprite_of(kind, 0)) {
-        const Sprite *s = sprite_of(kind, 0);
-        int k = kind, u = s->w > 8 ? 2 : 3;
-        draw_sprite(&c, s, x + 12, y + 12 + s->h * u / 2, u, 0, k, FW_IS_PERSON(k) ? k : 0,
-                    FW_IS_PERSON(k) ? kRaceCloth[k] : 0, 0, 0, 0);
+    if (kind) {
+        static Stamp st;
+        FwCreature cr;
+        int u, wd, ht;
+        memset(&cr, 0, sizeof cr);
+        cr.kind = (uint8_t)kind;
+        cr.age = 20;
+        cr.dir = 1;
+        if (FW_IS_PERSON(kind)) {
+            ArtLook look = { art_race_cloth[kind], sh_dark(art_race_cloth[kind]), 0 };
+            cr.job = JOB_FARMER;
+            art_person(&st, &cr, &look, 0, 1);
+        } else {
+            art_creature(&st, &cr, 0);
+        }
+        if (st.x1 < 0)
+            return;
+        wd = st.x1 - st.x0 + 1;
+        ht = st.y1 - st.y0 + 1;
+        u = wd * 2 <= 24 && ht * 2 <= 24 ? 2 : 1;
+        blit(&c, &st, x + 12 - ((st.x0 + st.x1 + 1) / 2 - st.fx) * u, y + 12 + (ht * u) / 2 - (st.y1 - st.fy) * u, u, 0,
+             NULL, 0, 0, 0, 255);
         return;
     }
     for (int yy = 0; yy < 24; yy++)
