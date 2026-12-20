@@ -17,3 +17,4 @@
 0017-target-ppc-encore_hcall-copy-non-overlapping-memmove.patch
 0018-hw-display-ati-CNTL_PAINT-mono-brushes-with-a-fourth-dword.patch
 0019-ui-sdl2-EncoreOS-Linux-app-windows-composited-under-the-Mac-screen.patch
+0020-hw-display-ati-QuickDraw-hilite-through-the-source-and-destination-colour-compare.patch

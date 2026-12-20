@@ -1,0 +1,121 @@
+From 2d2b4ce2f99ecfab58fda7cb5d3a30069daf7d14 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 02:04:06 -0500
+Subject: [PATCH] hw/display/ati: QuickDraw hilite through the
+ source-and-destination colour compare
+
+Mac OS's ATI accelerator draws QuickDraw's hilite transfer mode (text
+selections, List Manager rows, Finder list views) as one blit with
+CLR_CMP_CNTL source-and-destination mode (CLR_CMP_SRC = 3), the
+highlight colour in CLR_CMP_CLR_SRC, the background colour in
+CLR_CMP_CLR_DST and GMC_CLR_CMP_CNTL_DIS set. We treated the set bit as
+'no comparison' and filled the rectangle with the brush, so every
+selection became a solid box hiding its text, and a deselection never
+came back.
+
+In this mode the background and highlight colours now trade places
+pixel by pixel and every other pixel (the text) is left alone, which is
+what QuickDraw's hilite mode means and makes one operation select and
+deselect. The bit still disables comparing in the other modes.
+
+Checked on Mac OS 9.2.2: Stickies word selection shows its text on the
+highlight and clears on a click; Software Library's result list moves
+its highlight row by row.
+---
+ hw/display/ati_2d.c | 58 +++++++++++++++++++++++++++++++++++----------
+ 1 file changed, 46 insertions(+), 12 deletions(-)
+
+diff --git a/hw/display/ati_2d.c b/hw/display/ati_2d.c
+index 13fe850..2f785ad 100644
+--- a/hw/display/ati_2d.c
++++ b/hw/display/ati_2d.c
+@@ -71,6 +71,12 @@ typedef struct ATI2DCtx {
+     int cmp_fcn;
+     bool cmp_src;
+     uint32_t cmp_clr, cmp_mask;
++    /* CLR_CMP_SRC = 3: source and destination each compared with their
++     * own colour and function (Mac OS's ATI accelerator draws QuickDraw's
++     * hilite mode this way) */
++    bool cmp_both;
++    int cmp_fcn_dst;
++    uint32_t cmp_clr_dst;
+ } ATI2DCtx;
+ 
+ static int ati_bpp_from_datatype(const ATIVGAState *s)
+@@ -286,8 +292,16 @@ static void setup_2d_blt_ctx(const ATIVGAState *s, ATI2DCtx *ctx)
+ 
+     ctx->wmask_en = !(gmc & BIT(30)) && s->regs.dp_write_mask != 0xffffffff;
+     ctx->wmask = vram_color(ctx, s->regs.dp_write_mask);
+-    ctx->cmp_en = ati_is_radeon(s) && !(gmc & BIT(28)) && (cmp & 0x707);
++    ctx->cmp_both = ati_is_radeon(s) && ((cmp >> 24) & 3) == 3 && (cmp & 0x707);
++    /* GMC bit 28 (CLR_CMP_CNTL_DIS) turns comparing off, except for the
++     * source-and-destination mode: Mac OS's driver sets the bit there
++     * and still means the comparison (hilite selections were drawn as
++     * solid boxes hiding the text) */
++    ctx->cmp_en = ati_is_radeon(s) && (cmp & 0x707) &&
++                  (!(gmc & BIT(28)) || ctx->cmp_both);
+     ctx->cmp_src = cmp & BIT(24);
++    ctx->cmp_fcn_dst = (cmp >> 8) & 7;
++    ctx->cmp_clr_dst = vram_color(ctx, s->regfile[CLR_CMP_CLR_DST / 4]);
+     ctx->cmp_fcn = ctx->cmp_src ? (cmp & 7) : ((cmp >> 8) & 7);
+     ctx->cmp_clr = vram_color(ctx, s->regfile[(ctx->cmp_src ? CLR_CMP_CLR_SRC
+                                                : CLR_CMP_CLR_DST) / 4]);
+@@ -327,6 +341,18 @@ static inline bool mono_bit(const ATI2DCtx *c, const uint8_t *row, int x)
+     return c->lsb_first ? (b >> (x & 7)) & 1 : (b >> (7 - (x & 7))) & 1;
+ }
+ 
++/* A colour comparison (CLR_CMP_CNTL function): true means the pixel is
++ * not written. */
++static inline bool cmp_hit(int fcn, uint32_t v, uint32_t ref)
++{
++    switch (fcn) {
++    case 1: return true;
++    case 4: return v == ref;
++    case 5: return v != ref;
++    default: return false;
++    }
++}
++
+ /*
+  * General per-pixel blit over the (already clipped) rectangle vis_dst,
+  * with sx/sy the source position of its top-left pixel.
+@@ -397,17 +423,25 @@ static void ati_2d_generic(ATI2DCtx *c, const QemuRect *vis, int sx, int sy,
+                 }
+             }
+             if (c->cmp_en) {
+-                uint32_t v = (c->cmp_src ? S : D) & c->cmp_mask;
+-                uint32_t ref = c->cmp_clr & c->cmp_mask;
+-                bool hit;
+-                switch (c->cmp_fcn) {
+-                case 0: hit = false; break;
+-                case 1: hit = true; break;
+-                case 4: hit = v == ref; break;
+-                case 5: hit = v != ref; break;
+-                default: hit = false; break;
+-                }
+-                if (hit) {
++                if (c->cmp_both) {
++                    /* Mac OS's hilite mode: the background colour
++                     * (CLR_CMP_CLR_DST) and the highlight colour
++                     * (CLR_CMP_CLR_SRC) trade places, every other pixel
++                     * (the text) stays. One operation both selects and
++                     * deselects, as QuickDraw's hilite transfer mode. */
++                    uint32_t m = c->cmp_mask, dv = D & m;
++                    if (dv == (c->cmp_clr_dst & m)) {
++                        res = (D & ~m) | (c->cmp_clr & m);
++                    } else if (dv == (c->cmp_clr & m)) {
++                        res = (D & ~m) | (c->cmp_clr_dst & m);
++                    } else {
++                        continue;
++                    }
++                    st_px(d, bypp, res);
++                    continue;
++                } else if (cmp_hit(c->cmp_fcn,
++                                   (c->cmp_src ? S : D) & c->cmp_mask,
++                                   c->cmp_clr & c->cmp_mask)) {
+                     continue;       /* comparison true: pixel not written */
+                 }
+             }
+-- 
+2.43.0
+
