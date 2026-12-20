@@ -131,7 +131,13 @@ int eb_linux_remove(eb_conn *c, const char *app);
 /* The last install or remove: state (none, setting-up, installing, installed, removing, removed, ready, failed), percent, message, app ID */
 int eb_linux_job(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size, char *app, size_t app_size);
 
-/* Commands for the window server, one per line (screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch) */
+/* The text last copied in a Linux application (UTF-8, at most 64 KB) and its serial number; the event "clip N" says a newer one is waiting */
+int eb_linux_clip_get(eb_conn *c, char *text, size_t text_size, uint32_t *serial);
+
+/* Makes text copied in Mac OS (UTF-8, at most 64 KB) the clipboard of Linux applications */
+int eb_linux_clip_set(eb_conn *c, const char *text);
+
+/* Commands for the window server, one per line (hello, screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch) */
 int eb_linux_send(eb_conn *c, const char *const *lines, int lines_count, uint32_t *sent);
 #define EB_BOOT_VERSION 1
 

@@ -211,8 +211,16 @@ returns = {}
 doc = "The last install or remove: state (none, setting-up, installing, installed, removing, removed, ready, failed), percent, message, app ID"
 args = {}
 returns = { state = "text", percent = "uint", message = "text", app = "text" }
+[services.linux.methods.clip_get]
+doc = "The text last copied in a Linux application (UTF-8, at most 64 KB) and its serial number; the event \"clip N\" says a newer one is waiting"
+args = {}
+returns = { text = "text", serial = "uint" }
+[services.linux.methods.clip_set]
+doc = "Makes text copied in Mac OS (UTF-8, at most 64 KB) the clipboard of Linux applications"
+args = { text = "text" }
+returns = {}
 [services.linux.methods.send]
-doc = "Commands for the window server, one per line (screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch)"
+doc = "Commands for the window server, one per line (hello, screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch)"
 args = { lines = "array<text>" }
 returns = { sent = "uint" }
 

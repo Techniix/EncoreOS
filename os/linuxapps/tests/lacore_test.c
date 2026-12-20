@@ -48,6 +48,22 @@ int main(void)
     CHECK(la_mod_changes(LA_MOD_CMD, 0, k, d) == 1 && k[0] == 29 && !d[0]);
     CHECK(la_mod_changes(LA_MOD_OPTION, LA_MOD_OPTION, k, d) == 0);
 
+    {
+        la_event e;
+        char mac[64], lin[64], tiny[4];
+        CHECK(la_parse("clip 7", &e) == LA_CLIP && e.id == 7);
+        CHECK(la_parse("clip", &e) == LA_NONE);
+        /* LF and CR LF become CR, tabs stay, é is 0x8E in Mac OS Roman,
+           the bell and the emoji go */
+        la_clip_to_mac("Caf\xC3\xA9\tbar\nline 2\r\nend\a\xF0\x9F\x98\x80", mac, sizeof mac);
+        CHECK(!strcmp(mac, "Caf\x8E\tbar\rline 2\rend?"));
+        la_clip_to_linux(mac, strlen(mac), lin, sizeof lin);
+        CHECK(!strcmp(lin, "Caf\xC3\xA9\tbar\nline 2\nend?"));
+        CHECK(la_clip_to_mac("abcdef", tiny, sizeof tiny) == 3 && !strcmp(tiny, "abc"));
+        CHECK(la_clip_to_linux("\x8E\x8E\x8E", 3, tiny, sizeof tiny) <= 3 && strlen(tiny) <= 3);
+        CHECK(la_clip_to_mac("", mac, sizeof mac) == 0 && !mac[0]);
+    }
+
     if (fails) return 1;
     puts("lacore: all tests passed");
     return 0;

@@ -54,7 +54,7 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		{ "focus", WS_FOCUS }, { "close", WS_CLOSE },
 		{ "motion", WS_MOTION }, { "button", WS_BUTTON },
 		{ "axis", WS_AXIS }, { "key", WS_KEY }, { "leave", WS_LEAVE },
-		{ "launch", WS_LAUNCH },
+		{ "launch", WS_LAUNCH }, { "clip", WS_CLIP }, { "hello", WS_HELLO },
 	};
 	memset(c, 0, sizeof *c);
 	size_t wl = strcspn(line, " ");
@@ -118,7 +118,29 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 			return false;
 		break;
 	case WS_LEAVE:
+	case WS_HELLO:
 		break;
+	case WS_CLIP: {
+		/* "clip TEXT": one token of percent-encoded text (spaces and
+		 * line breaks are encoded), or nothing for an empty clipboard */
+		size_t enc = 0, dec = 0;
+		if (*p == ' ')
+			p++;
+		c->text = p;
+		for (; p[enc]; enc++) {
+			if ((unsigned char)p[enc] <= ' ')
+				return false;
+			if (p[enc] == '%') {
+				if (!p[enc + 1] || !p[enc + 2])
+					return false;
+				enc += 2;
+			}
+			dec++;
+		}
+		if (dec > WS_CLIP_MAX)
+			return false;
+		return true;
+	}
 	case WS_LAUNCH: {
 		/* a desktop file ID only: no paths, no arguments */
 		size_t n = 0;

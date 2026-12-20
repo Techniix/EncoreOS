@@ -48,7 +48,10 @@ pascal OSErr GetFrontProcess(ProcessSerialNumber *psn);
 #include "getapps.h"
 
 #define kMaxWins     64
-#define kBufSize     16384
+/* room for a Bridge message carrying the whole clipboard (64 KB of
+   UTF-8, linux.clip_get / clip_set) */
+#define kBufSize     (72L * 1024)
+#define kClipMax     65536
 #define kOutMax      32
 #define kAppleMenu   128
 #define kFileMenu    129
@@ -81,6 +84,13 @@ static short gStagger;
 static MenuHandle gApps;
 static char gAppIds[kMaxApps][96];
 static int gAppCount;
+/* the clipboard (see Clipboard below) */
+static unsigned long gClipWanted, gClipHave;
+static short gScrapSeen = -1;
+static Boolean gGiveClip;
+static unsigned long gGiveAt; /* not before this tick */
+static short gGiveTries;
+static char gClipU[kClipMax + 1], gClipM[kClipMax + 1];
 
 /* --- talking to the window server ------------------------------------------ */
 
@@ -328,6 +338,9 @@ static void Event(void *user, const char *line)
         gUp = true;
         LoadApps();
         Out("screen %d %d", qd.screenBits.bounds.right, qd.screenBits.bounds.bottom);
+        gGiveClip = true; /* a new server has an empty clipboard */
+        gGiveTries = 0;
+        gScrapSeen = -1;
         break;
     case LA_DOWN:
         if (gUp) ForgetAll();
@@ -359,6 +372,10 @@ static void Event(void *user, const char *line)
         LaunchAlert(msg, "It may have been removed. Choose it again from the Applications menu after reinstalling it.");
         break;
     }
+    case LA_CLIP:
+        /* fetched after the poll: no Bridge call inside its callback */
+        gClipWanted = e.id;
+        break;
     case LA_GONE:
         if ((x = Find(e.id))) Forget(x);
         if (gPointerWin == e.id) gPointerWin = 0;
@@ -479,10 +496,75 @@ static Boolean IsFront(void)
     return same;
 }
 
+/* --- the clipboard -----------------------------------------------------------
+ *
+ * One clipboard for Mac OS and the Linux apps (text for now). Text a
+ * Linux app copies is put on the Mac clipboard straight away (encore-ws
+ * reads it the moment it is copied and says "clip N"), so it is there to
+ * paste in any Mac program, even after the Linux app quits. Text copied
+ * in Mac OS goes to the Linux apps when this program comes to the front,
+ * the moment Mac programs hand over their clipboards too (Inside
+ * Macintosh: Macintosh Toolbox Essentials, Scrap Manager). The scrap
+ * count tells whether the Mac clipboard changed since we last synced. */
+
+static void TakeLinuxClip(void)
+{
+    eb_conn *c;
+    uint32_t serial = 0;
+    size_t n;
+    if (gClipWanted == gClipHave || !(c = wm_conn(&gBridge))) return;
+    if (wm_done(&gBridge, eb_linux_clip_get(c, gClipU, sizeof gClipU, &serial)) != EB_OK) return;
+    gClipHave = gClipWanted;
+    n = la_clip_to_mac(gClipU, gClipM, sizeof gClipM);
+    ZeroScrap();
+    PutScrap((long)n, 'TEXT', gClipM);
+    gScrapSeen = InfoScrap()->scrapCount;
+}
+
+static Boolean IsFront(void);
+
+static void GiveMacClip(void)
+{
+    eb_conn *c;
+    Handle h;
+    long off, len;
+    short count = InfoScrap()->scrapCount;
+    gGiveClip = false;
+    /* only the frontmost program can read another's clipboard (the
+       Scrap Manager answers memFullErr in the background) */
+    if (count == gScrapSeen || !gUp || !IsFront()) return;
+    if (!(h = NewHandle(0))) return;
+    len = GetScrap(h, 'TEXT', &off);
+    if (len == memFullErr && ++gGiveTries < 5) {
+        /* not handed over yet: again in half a second */
+        gGiveClip = true;
+        gGiveAt = TickCount() + 30;
+    } else if (len > 0) {
+        HLock(h);
+        /* at most kClipMax bytes of UTF-8 come out of it */
+        la_clip_to_linux(*h, (size_t)(len > kClipMax ? kClipMax : len), gClipU, sizeof gClipU);
+        HUnlock(h);
+        if ((c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_linux_clip_set(c, gClipU)) == EB_OK)
+            gScrapSeen = count;
+    } else {
+        gScrapSeen = count; /* nothing that is text: leave Linux's alone */
+    }
+    DisposeHandle(h);
+}
+
 static void Focus(void)
 {
     Win *x;
+    Boolean was = gInFront;
     gInFront = IsFront();
+    if (gInFront && !was) {
+        /* the program that was in front hands its clipboard to the
+           Scrap Manager as it is switched out; until that is done the
+           Scrap Manager answers memFullErr, so ask a moment later */
+        gGiveClip = true;
+        gGiveAt = TickCount() + 10;
+        gGiveTries = 0;
+    }
     x = gInFront ? ForWindow(FrontWindow()) : NULL;
     Out("focus %u", x && !x->popup ? x->id : 0);
 }
@@ -615,6 +697,8 @@ int main(void)
     RgnHandle mouseRgn = NewRgn();
     unsigned long nextPoll = 0;
 
+    MaxApplZone(); /* the whole partition as heap from the start: the
+                      clipboard is loaded into it (Scrap Manager) */
     InitGraf(&qd.thePort);
     InitFonts();
     InitWindows();
@@ -636,6 +720,9 @@ int main(void)
     AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, NewAEEventHandlerUPP(QuitEvent), 0, false);
     SetEventMask(everyEvent);   /* key-ups too: Linux apps want releases */
     wm_bridge_init(&gBridge, gBuf, sizeof gBuf);
+    /* Mac OS may have restarted while encored and the window server ran
+       on: ask for every window (and the Linux clipboard) afresh */
+    Out("hello");
     FinderToFront();
     gInFront = false;
 
@@ -647,6 +734,8 @@ int main(void)
             PollEvents();
             nextPoll = TickCount() + (gUp ? 1 : 30);
         }
+        TakeLinuxClip();
+        if (gGiveClip && gInFront && TickCount() >= gGiveAt) GiveMacClip();
         Send();
         {
             Point p;
@@ -659,7 +748,10 @@ int main(void)
         if (!got) {
             if (ev.what == nullEvent && (ev.modifiers & 0xFF00) != gMods && ForWindow(FrontWindow()))
                 Modifiers(ev.modifiers);
-            continue;
+            /* on to the checks below, which must not wait for an event:
+               coming to the front with no window of ours and the mouse
+               still, an install finishing */
+            ev.what = nullEvent;
         }
         switch (ev.what) {
         case updateEvt: {
@@ -695,10 +787,9 @@ int main(void)
             break;
         case osEvt:
             if (((ev.message >> 24) & 0xFF) == mouseMovedMessage) Motion(ev.where);
-            else if (((ev.message >> 24) & 0xFF) == suspendResumeMessage) {
-                gInFront = (ev.message & resumeFlag) != 0;
-                Focus();
-            }
+            else if (((ev.message >> 24) & 0xFF) == suspendResumeMessage)
+                Focus(); /* asks the Process Manager itself, and notices
+                            the change (the clipboard hand-over) */
             break;
         case kHighLevelEvent:
             AEProcessAppleEvent(&ev);

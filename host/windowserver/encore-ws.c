@@ -75,6 +75,7 @@
 #include <getopt.h>
 #include <signal.h>
 #include <math.h>
+#include <poll.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -150,7 +151,8 @@ struct win {
 	struct wl_listener map_l, unmap_l, commit_l, destroy_l;
 	struct wl_listener title_l, appid_l, frame_l;
 	struct wl_listener req_min_l, req_max_l, req_full_l, req_move_l,
-		req_resize_l;
+		req_resize_l, tl_destroy_l;
+	bool tl_gone; /* the toplevel role went before the surface */
 };
 
 struct server {
@@ -175,8 +177,17 @@ struct server {
 	/* the display side (macrt): where windows are and when they change */
 	int dlisten_fd, dclient_fd;
 	struct wl_event_source *dlisten_src, *dclient_src;
-	char inbuf[4096];
+	/* Mac commands; big enough for a "clip" line (WS_CLIP_MAX bytes of
+	 * text, up to three bytes each once encoded) */
+	char inbuf[3 * WS_CLIP_MAX + 64];
 	size_t inlen;
+	/* the clipboard: a Linux app's selection being read for Mac OS */
+	struct wlr_data_source *clip_reading;
+	int clip_fd;
+	struct wl_event_source *clip_src;
+	char *clip_buf;
+	size_t clip_len;
+	struct wl_listener set_sel, clip_reading_destroy;
 
 	struct wl_listener new_toplevel, new_popup, new_deco, kb_key, kb_mods,
 		set_cursor, set_shape, req_set_sel, req_set_psel;
@@ -200,6 +211,14 @@ static void write_line(int fd, const char *line, int n) {
 		ssize_t w = write(fd, line + off, n - off);
 		if (w < 0 && errno == EINTR)
 			continue;
+		if (w < 0 && errno == EAGAIN) {
+			/* a long line (the clipboard) filled the socket: give
+			 * the reader a moment rather than cut the line */
+			struct pollfd pf = { .fd = fd, .events = POLLOUT };
+			if (poll(&pf, 1, 2000) > 0)
+				continue;
+			break;
+		}
 		if (w <= 0)
 			break;
 		off += w;
@@ -495,7 +514,8 @@ static void on_commit(struct wl_listener *l, void *data) {
 		} else {
 			/* Decorations are settled by deco_commit. No size: let the app choose, as on a Mac where the app
 			 * opens its window at the size it wants. */
-			wlr_xdg_toplevel_set_size(w->xs->toplevel, 0, 0);
+			if (!w->tl_gone)
+				wlr_xdg_toplevel_set_size(w->xs->toplevel, 0, 0);
 		}
 		return;
 	}
@@ -530,12 +550,41 @@ WANTS(on_req_full, req_full_l, "fullscreen")
 WANTS(on_req_move, req_move_l, "move")
 WANTS(on_req_resize, req_resize_l, "resize")
 
+/* The listeners on the toplevel role. wlroots destroys the role first
+ * when a client destroys its xdg_toplevel before the xdg_surface (as
+ * wl-clipboard does), and checks that nothing still listens to it; the
+ * surface's own destroy comes later. */
+static void remove_toplevel_listeners(struct win *w) {
+	if (w->popup || w->tl_gone)
+		return;
+	w->tl_gone = true;
+	wl_list_remove(&w->title_l.link);
+	wl_list_remove(&w->appid_l.link);
+	wl_list_remove(&w->req_min_l.link);
+	wl_list_remove(&w->req_max_l.link);
+	wl_list_remove(&w->req_full_l.link);
+	wl_list_remove(&w->req_move_l.link);
+	wl_list_remove(&w->req_resize_l.link);
+	wl_list_remove(&w->tl_destroy_l.link);
+}
+
+static void on_tl_destroy(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, tl_destroy_l);
+	remove_toplevel_listeners(w);
+	/* no window any more as far as Mac OS is concerned */
+	emit(w->srv, "gone %u", w->id);
+	emit_display(w->srv, "gone %u", w->id);
+}
+
 static void on_destroy(struct wl_listener *l, void *data) {
 	(void)data;
 	struct win *w = wl_container_of(l, w, destroy_l);
 	struct server *s = w->srv;
-	emit(s, "gone %u", w->id);
-	emit_display(s, "gone %u", w->id);
+	if (!w->tl_gone || w->popup) {
+		emit(s, "gone %u", w->id);
+		emit_display(s, "gone %u", w->id);
+	}
 	if (s->pointer_win == w)
 		s->pointer_win = NULL;
 	if (s->focus_win == w)
@@ -549,15 +598,7 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	wl_list_remove(&w->commit_l.link);
 	wl_list_remove(&w->destroy_l.link);
 	wl_list_remove(&w->frame_l.link);
-	if (!w->popup) {
-		wl_list_remove(&w->title_l.link);
-		wl_list_remove(&w->appid_l.link);
-		wl_list_remove(&w->req_min_l.link);
-		wl_list_remove(&w->req_max_l.link);
-		wl_list_remove(&w->req_full_l.link);
-		wl_list_remove(&w->req_move_l.link);
-		wl_list_remove(&w->req_resize_l.link);
-	}
+	remove_toplevel_listeners(w);
 	wl_list_remove(&w->link);
 	wlr_scene_node_destroy(&w->holder->node);
 	wlr_scene_output_destroy(w->so);
@@ -623,6 +664,8 @@ static void on_new_toplevel(struct wl_listener *l, void *data) {
 	wl_signal_add(&tl->events.request_move, &w->req_move_l);
 	w->req_resize_l.notify = on_req_resize;
 	wl_signal_add(&tl->events.request_resize, &w->req_resize_l);
+	w->tl_destroy_l.notify = on_tl_destroy;
+	wl_signal_add(&tl->events.destroy, &w->tl_destroy_l);
 	emit(s, "new %u toplevel", w->id);
 	if (tl->title)
 		emit_text(s, "title", w->id, tl->title);
@@ -742,6 +785,193 @@ static void on_req_psel(struct wl_listener *l, void *data) {
 	wlr_seat_set_primary_selection(s->seat, e->source, e->serial);
 }
 
+/* ------------------------------------------------------------ clipboard
+ *
+ * One clipboard for both sides (docs/design/seamless-linux-apps.md):
+ *
+ * Mac OS -> Linux: Linux Windows sends "clip TEXT" when it comes to the
+ * front and the Mac clipboard has changed. The text becomes the seat's
+ * selection, offered as UTF-8 text, so the app with the keyboard can
+ * paste it.
+ *
+ * Linux -> Mac OS: whenever a Linux app sets the selection, its text is
+ * read at once (through a pipe, in the event loop) and sent as the event
+ * "clip TEXT"; Linux Windows puts it on the Mac clipboard. Reading at
+ * once, not on paste, is what Mac OS expects: its clipboard holds data,
+ * not a promise, and the app may quit before the user pastes.
+ *
+ * Text only for now; pictures and styled text are later work. */
+
+struct mac_clip {
+	struct wlr_data_source base;
+	char *text;
+	size_t len;
+};
+
+static const char *const clip_types[] = {
+	"text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING",
+};
+
+static void mac_clip_send(struct wlr_data_source *src, const char *mime,
+		int32_t fd) {
+	(void)mime;
+	struct mac_clip *c = wl_container_of(src, c, base);
+	/* Small enough to write at once; a reader that stalls only loses
+	 * this paste. The pipe is ours alone, so blocking writes are fine
+	 * for this short while. */
+	int fl = fcntl(fd, F_GETFL);
+	if (fl >= 0)
+		fcntl(fd, F_SETFL, fl & ~O_NONBLOCK);
+	size_t off = 0;
+	while (off < c->len) {
+		ssize_t w = write(fd, c->text + off, c->len - off);
+		if (w < 0 && errno == EINTR)
+			continue;
+		if (w <= 0)
+			break;
+		off += (size_t)w;
+	}
+	close(fd);
+}
+
+static void mac_clip_destroy(struct wlr_data_source *src) {
+	struct mac_clip *c = wl_container_of(src, c, base);
+	free(c->text);
+	free(c);
+}
+
+static const struct wlr_data_source_impl mac_clip_impl = {
+	.send = mac_clip_send,
+	.destroy = mac_clip_destroy,
+};
+
+static void clip_read_done(struct server *s, bool ok) {
+	if (s->clip_src)
+		wl_event_source_remove(s->clip_src);
+	if (s->clip_fd >= 0)
+		close(s->clip_fd);
+	s->clip_src = NULL;
+	s->clip_fd = -1;
+	if (s->clip_reading)
+		wl_list_remove(&s->clip_reading_destroy.link);
+	s->clip_reading = NULL;
+	if (ok && s->client_fd >= 0) {
+		s->clip_buf[s->clip_len] = 0;
+		size_t cap = 3 * s->clip_len + 8;
+		char *line = malloc(cap);
+		if (line) {
+			memcpy(line, "clip ", 5);
+			size_t n = 5 + ws_encode(s->clip_buf, line + 5, cap - 6);
+			line[n++] = '\n';
+			write_line(s->client_fd, line, (int)n);
+			free(line);
+		}
+	}
+	free(s->clip_buf);
+	s->clip_buf = NULL;
+	s->clip_len = 0;
+}
+
+static int on_clip_data(int fd, uint32_t mask, void *data) {
+	(void)mask;
+	struct server *s = data;
+	for (;;) {
+		if (s->clip_len >= WS_CLIP_MAX) {
+			/* too long for the Mac clipboard: keep what fits */
+			clip_read_done(s, true);
+			return 0;
+		}
+		ssize_t n = read(fd, s->clip_buf + s->clip_len,
+			WS_CLIP_MAX - s->clip_len);
+		if (n > 0) {
+			s->clip_len += (size_t)n;
+			continue;
+		}
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0 && errno == EAGAIN)
+			return 0;
+		/* end of the text (or the app gave up) */
+		clip_read_done(s, n == 0);
+		return 0;
+	}
+}
+
+static void on_clip_reading_destroy(struct wl_listener *l, void *data) {
+	(void)data;
+	struct server *s = wl_container_of(l, s, clip_reading_destroy);
+	/* the app replaced or withdrew the selection; the pipe still ends
+	 * with what it wrote, so only forget the source */
+	wl_list_remove(&s->clip_reading_destroy.link);
+	s->clip_reading = NULL;
+}
+
+static void on_set_sel(struct wl_listener *l, void *data) {
+	(void)data;
+	struct server *s = wl_container_of(l, s, set_sel);
+	struct wlr_data_source *src = s->seat->selection_source;
+	if (!src || src->impl == &mac_clip_impl)
+		return; /* cleared, or the Mac's own text coming back */
+	const char *mime = NULL;
+	for (size_t i = 0; i < sizeof clip_types / sizeof clip_types[0] && !mime; i++) {
+		char **t;
+		wl_array_for_each(t, &src->mime_types)
+			if (!strcmp(*t, clip_types[i])) {
+				mime = clip_types[i];
+				break;
+			}
+	}
+	if (!mime)
+		return; /* not text: the Mac clipboard keeps what it has */
+	if (s->clip_fd >= 0)
+		clip_read_done(s, false); /* a newer copy wins */
+	int p[2];
+	if (pipe2(p, O_CLOEXEC | O_NONBLOCK) < 0)
+		return;
+	s->clip_buf = malloc(WS_CLIP_MAX + 1);
+	if (!s->clip_buf) {
+		close(p[0]);
+		close(p[1]);
+		return;
+	}
+	s->clip_len = 0;
+	s->clip_fd = p[0];
+	s->clip_reading = src;
+	s->clip_reading_destroy.notify = on_clip_reading_destroy;
+	wl_signal_add(&src->events.destroy, &s->clip_reading_destroy);
+	s->clip_src = wl_event_loop_add_fd(s->loop, p[0], WL_EVENT_READABLE,
+		on_clip_data, s);
+	wlr_data_source_send(src, mime, p[1]); /* closes p[1] */
+}
+
+/* "clip TEXT" from Mac OS: the text becomes the Linux selection. */
+static void set_mac_clip(struct server *s, const char *enc) {
+	struct mac_clip *c = calloc(1, sizeof *c);
+	if (!c)
+		return;
+	c->text = strdup(enc);
+	if (!c->text) {
+		free(c);
+		return;
+	}
+	ws_decode(c->text);
+	c->len = strlen(c->text);
+	wlr_data_source_init(&c->base, &mac_clip_impl);
+	for (size_t i = 0; i < sizeof clip_types / sizeof clip_types[0]; i++) {
+		char **t = wl_array_add(&c->base.mime_types, sizeof *t);
+		if (t)
+			*t = strdup(clip_types[i]);
+		if (!t || !*t) {
+			if (t)
+				c->base.mime_types.size -= sizeof *t;
+			wlr_data_source_destroy(&c->base);
+			return;
+		}
+	}
+	wlr_seat_set_selection(s->seat, &c->base,
+		wl_display_next_serial(s->display));
+}
+
 static void pointer_to(struct server *s, struct win *w, double x, double y) {
 	double sx, sy;
 	struct wlr_scene_node *n = wlr_scene_node_at(&w->tree->node,
@@ -768,14 +998,14 @@ static void pointer_to(struct server *s, struct win *w, double x, double y) {
 static void focus(struct server *s, struct win *w) {
 	if (s->focus_win == w)
 		return;
-	if (s->focus_win && !s->focus_win->popup)
+	if (s->focus_win && !s->focus_win->popup && !s->focus_win->tl_gone)
 		wlr_xdg_toplevel_set_activated(s->focus_win->xs->toplevel, false);
 	s->focus_win = w;
 	if (!w) {
 		wlr_seat_keyboard_notify_clear_focus(s->seat);
 		return;
 	}
-	if (!w->popup)
+	if (!w->popup && !w->tl_gone)
 		wlr_xdg_toplevel_set_activated(w->xs->toplevel, true);
 	wlr_seat_set_keyboard(s->seat, &s->kb);
 	wlr_seat_keyboard_notify_enter(s->seat, w->xs->surface, s->kb.keycodes,
@@ -922,6 +1152,8 @@ static void launch(struct server *s, const char *id) {
 
 /* -------------------------------------------------------- control socket */
 
+static void greet(struct server *s);
+
 static void command(struct server *s, char *line) {
 	struct ws_cmd c;
 	if (!ws_parse(line, &c)) {
@@ -950,16 +1182,16 @@ static void command(struct server *s, char *line) {
 		}
 		break;
 	case WS_CONFIGURE:
-		if (w && !w->popup && c.a > 0 && c.b > 0)
+		if (w && !w->popup && !w->tl_gone && c.a > 0 && c.b > 0)
 			wlr_xdg_toplevel_set_size(w->xs->toplevel, c.a, c.b);
 		break;
 	case WS_FOCUS:
 		focus(s, w);
 		break;
 	case WS_CLOSE:
-		if (w && !w->popup)
+		if (w && !w->popup && !w->tl_gone)
 			wlr_xdg_toplevel_send_close(w->xs->toplevel);
-		else if (w)
+		else if (w && w->popup)
 			wlr_xdg_popup_destroy(w->xs->popup);
 		break;
 	case WS_MOTION:
@@ -995,6 +1227,12 @@ static void command(struct server *s, char *line) {
 	}
 	case WS_LAUNCH:
 		launch(s, c.name);
+		break;
+	case WS_CLIP:
+		set_mac_clip(s, c.text);
+		break;
+	case WS_HELLO:
+		greet(s);
 		break;
 	case WS_KEY: {
 		struct wlr_keyboard_key_event e = {
@@ -1048,20 +1286,16 @@ static int on_client(int fd, uint32_t mask, void *data) {
 	return 0;
 }
 
-static int on_listen(int fd, uint32_t mask, void *data) {
-	(void)mask;
-	struct server *s = data;
-	int c = accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
-	if (c < 0)
-		return 0;
-	drop_client(s); /* one Mac at a time; the newest wins */
-	s->client_fd = c;
-	s->client_src = wl_event_loop_add_fd(s->loop, c, WL_EVENT_READABLE,
-		on_client, s);
+/* "hello" and every window as it stands, for a Mac side that is new or
+ * started afresh (Linux Windows asks with "hello" when it starts, as
+ * Mac OS may have restarted while this connection stayed up), and the
+ * text a Linux app has on the clipboard. */
+static void greet(struct server *s) {
 	emit(s, "hello 1");
-	/* Bring the new client up to date. */
 	struct win *w;
 	wl_list_for_each_reverse(w, &s->wins, link) {
+		if (w->popup ? !w->xs->popup : w->tl_gone)
+			continue; /* the role is gone; the surface soon will be */
 		if (w->popup)
 			emit(s, "new %u popup %u %d %d", w->id,
 				w->parent ? w->parent->id : 0,
@@ -1076,6 +1310,20 @@ static int on_listen(int fd, uint32_t mask, void *data) {
 			emit(s, "size %u %d %d %d %d %s", w->id, w->geo.width,
 				w->geo.height, w->pw, w->ph, w->path);
 	}
+	on_set_sel(&s->set_sel, NULL);
+}
+
+static int on_listen(int fd, uint32_t mask, void *data) {
+	(void)mask;
+	struct server *s = data;
+	int c = accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+	if (c < 0)
+		return 0;
+	drop_client(s); /* one Mac at a time; the newest wins */
+	s->client_fd = c;
+	s->client_src = wl_event_loop_add_fd(s->loop, c, WL_EVENT_READABLE,
+		on_client, s);
+	greet(s);
 	return 0;
 }
 
@@ -1170,7 +1418,7 @@ static void usage(void) {
 
 int main(int argc, char **argv) {
 	struct server s = { .scale = 1, .client_fd = -1, .listen_fd = -1,
-		.dclient_fd = -1, .dlisten_fd = -1, .next_id = 1 };
+		.dclient_fd = -1, .dlisten_fd = -1, .clip_fd = -1, .next_id = 1 };
 	const char *ctl = getenv("ENCORE_WS_CONTROL");
 	/* ENCORE_WS_SCALE: the default scale, so a service can be told it
 	 * without a command line of its own (-s wins) */
@@ -1255,6 +1503,8 @@ int main(int argc, char **argv) {
 		WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
 	s.set_cursor.notify = on_set_cursor;
 	wl_signal_add(&s.seat->events.request_set_cursor, &s.set_cursor);
+	s.set_sel.notify = on_set_sel;
+	wl_signal_add(&s.seat->events.set_selection, &s.set_sel);
 	s.req_set_sel.notify = on_req_sel;
 	wl_signal_add(&s.seat->events.request_set_selection, &s.req_set_sel);
 	s.req_set_psel.notify = on_req_psel;

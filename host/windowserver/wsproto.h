@@ -13,7 +13,7 @@
 
 enum ws_op {
 	WS_SCREEN, WS_SCALE, WS_PLACE, WS_CONFIGURE, WS_FOCUS, WS_CLOSE,
-	WS_MOTION, WS_BUTTON, WS_AXIS, WS_KEY, WS_LEAVE, WS_LAUNCH,
+	WS_MOTION, WS_BUTTON, WS_AXIS, WS_KEY, WS_LEAVE, WS_LAUNCH, WS_CLIP, WS_HELLO,
 };
 
 struct ws_cmd {
@@ -23,7 +23,15 @@ struct ws_cmd {
 	double x, y;   /* motion position, scroll amounts */
 	double f;      /* scale */
 	char name[128]; /* launch: a desktop file ID (letters, digits, . _ -) */
+	const char *text; /* clip: the encoded text, pointing into the line
+	                   * (empty for an empty clipboard); at most
+	                   * WS_CLIP_MAX bytes once decoded */
 };
+
+/* The most clipboard text that crosses between Mac OS and Linux, in
+ * bytes of UTF-8. Mac OS 9's TextEdit holds 32 KB; this leaves room for
+ * the same text in multi-byte UTF-8. */
+#define WS_CLIP_MAX 65536
 
 /* Parses one command line (no newline). False for anything malformed,
  * out of range or unknown; the caller ignores such lines. */

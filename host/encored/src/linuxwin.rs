@@ -24,9 +24,51 @@ const QUEUE_MAX: usize = 4096;
 /// Lines handed over per poll, so one Bridge reply stays small.
 const POLL_MAX: usize = 64;
 const RETRY: Duration = Duration::from_secs(2);
+/// The most clipboard text that crosses, in bytes (WS_CLIP_MAX in
+/// host/windowserver/wsproto.h).
+pub const CLIP_MAX: usize = 65536;
+
+/// encore-ws's text encoding (ws_encode): '%', spaces, control
+/// characters and DEL as %XX.
+pub fn encode(text: &str) -> String {
+    let mut bytes = Vec::with_capacity(text.len());
+    for b in text.bytes() {
+        if b == b'%' || b <= b' ' || b == 0x7f {
+            bytes.extend_from_slice(format!("%{b:02X}").as_bytes());
+        } else {
+            bytes.push(b); // other UTF-8 bytes pass through whole
+        }
+    }
+    String::from_utf8(bytes).expect("only ASCII bytes were replaced")
+}
+
+/// Reverses encode (ws_decode); bytes that do not form UTF-8 are
+/// replaced.
+pub fn decode(enc: &str) -> String {
+    let b = enc.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let hex = |c: u8| (c as char).to_digit(16);
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let (Some(h), Some(l)) = (hex(b[i + 1]), hex(b[i + 2])) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
 
 struct Inner {
     events: VecDeque<String>,
+    /// The latest text a Linux app copied (decoded), with a count Mac OS
+    /// uses to tell a new copy from one it already took.
+    clip: String,
+    clip_serial: u64,
     writer: Option<UnixStream>,
     last_try: Option<Instant>,
 }
@@ -41,7 +83,7 @@ impl LinuxWin {
         let path = std::env::var_os("ENCORED_WS")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/run/encoreos/encore-ws.sock"));
-        LinuxWin { path, inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), writer: None, last_try: None })) }
+        LinuxWin { path, inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), clip: String::new(), clip_serial: 0, writer: None, last_try: None })) }
     }
 
     /// Connects when not connected (at most every 2 s); a reader thread
@@ -63,6 +105,17 @@ impl LinuxWin {
             for line in BufReader::new(reader).lines() {
                 let Ok(line) = line else { break };
                 let mut g = inner.lock().unwrap();
+                // The clipboard is kept here rather than queued: it can be
+                // 190 KB encoded, and only the newest copy matters. Mac OS
+                // hears "clip N" and fetches it with linux.clip_get.
+                let line = match line.strip_prefix("clip") {
+                    Some(rest) if rest.is_empty() || rest.starts_with(' ') => {
+                        g.clip = decode(rest.trim_start());
+                        g.clip_serial += 1;
+                        format!("clip {}", g.clip_serial)
+                    }
+                    _ => line,
+                };
                 if g.events.len() >= QUEUE_MAX {
                     g.events.pop_front();
                 }
@@ -86,6 +139,32 @@ impl LinuxWin {
             out.push("down".into());
         }
         out
+    }
+
+    /// The latest text copied in a Linux app, and its serial number.
+    pub fn clip(&self) -> (String, u64) {
+        let g = self.inner.lock().unwrap();
+        (g.clip.clone(), g.clip_serial)
+    }
+
+    /// Makes text copied in Mac OS the Linux apps' clipboard.
+    pub fn set_clip(&self, text: &str) -> Result<(), (String, String)> {
+        if text.len() > CLIP_MAX {
+            return Err(("too-big".into(), "The clipboard holds too much text for Linux applications.".into()));
+        }
+        if !self.ensure() {
+            return Err(("down".into(), "Linux applications are not running.".into()));
+        }
+        let mut g = self.inner.lock().unwrap();
+        let Some(w) = g.writer.as_mut() else {
+            return Err(("down".into(), "Linux applications are not running.".into()));
+        };
+        let line = format!("clip {}\n", encode(text));
+        if w.write_all(line.as_bytes()).is_err() {
+            g.writer = None;
+            return Err(("down".into(), "Linux applications stopped.".into()));
+        }
+        Ok(())
     }
 
     /// Sends command lines; returns how many were sent.
@@ -295,23 +374,30 @@ mod tests {
         let listener = UnixListener::bind(&sock).unwrap();
         let server = std::thread::spawn(move || {
             let (mut s, _) = listener.accept().unwrap();
-            s.write_all(b"hello 1\nnew 1 toplevel\ntitle 1 Untitled%201\n").unwrap();
-            let mut got = [0u8; 64];
-            let n = s.read(&mut got).unwrap();
-            String::from_utf8_lossy(&got[..n]).to_string()
+            s.write_all(b"hello 1\nnew 1 toplevel\ntitle 1 Untitled%201\nclip H%C3%A9llo%0Aw%25rld\n").unwrap();
+            let mut got = Vec::new();
+            let mut buf = [0u8; 256];
+            while !String::from_utf8_lossy(&got).contains("focus 1\n") {
+                let n = s.read(&mut buf).unwrap();
+                got.extend_from_slice(&buf[..n]);
+            }
+            String::from_utf8_lossy(&got).to_string()
         });
         let lw = LinuxWin { path: sock.clone(), inner: Arc::new(Mutex::new(Inner {
-            events: VecDeque::new(), writer: None, last_try: None })) };
+            events: VecDeque::new(), clip: String::new(), clip_serial: 0, writer: None, last_try: None })) };
         let mut events = Vec::new();
         for _ in 0..50 {
             events.extend(lw.poll());
-            if events.len() >= 3 { break; }
+            if events.len() >= 4 { break; }
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(events, ["hello 1", "new 1 toplevel", "title 1 Untitled%201"]);
+        assert_eq!(events, ["hello 1", "new 1 toplevel", "title 1 Untitled%201", "clip 1"]);
+        assert_eq!(lw.clip(), ("Héllo\nw%rld".to_string(), 1));
         assert!(lw.send(&["focus 1\nclose 1".into()]).is_err());
+        lw.set_clip("Mac text\r50%").unwrap();
+        assert!(lw.set_clip(&"x".repeat(CLIP_MAX + 1)).is_err());
         assert_eq!(lw.send(&["place 1 40 60".into(), "focus 1".into()]).unwrap(), 2);
-        assert_eq!(server.join().unwrap(), "place 1 40 60\nfocus 1\n");
+        assert_eq!(server.join().unwrap(), "clip Mac%20text%0D50%25\nplace 1 40 60\nfocus 1\n");
         // the server hung up
         let mut tail = Vec::new();
         for _ in 0..50 {
@@ -320,6 +406,15 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(tail.contains(&"down".to_string()));
+    }
+
+    #[test]
+    fn clipboard_encoding_matches_encore_ws() {
+        assert_eq!(encode("a b\tc%ü"), "a%20b%09c%25ü");
+        assert_eq!(decode("a%20b%09c%25ü"), "a b\tc%ü");
+        assert_eq!(decode("50%"), "50%");
+        assert_eq!(decode("%zz%4"), "%zz%4");
+        assert_eq!(decode(""), "");
     }
 
     #[test]
@@ -343,7 +438,7 @@ mod tests {
     #[test]
     fn no_server_is_down() {
         let lw = LinuxWin { path: PathBuf::from("/nonexistent/ws.sock"), inner: Arc::new(Mutex::new(Inner {
-            events: VecDeque::new(), writer: None, last_try: None })) };
+            events: VecDeque::new(), clip: String::new(), clip_serial: 0, writer: None, last_try: None })) };
         assert_eq!(lw.poll(), ["down"]);
         assert_eq!(lw.send(&["focus 0".into()]).unwrap_err().0, "down");
     }

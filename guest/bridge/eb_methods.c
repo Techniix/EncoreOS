@@ -1119,6 +1119,49 @@ int eb_linux_job(eb_conn *c, char *state, size_t state_size, uint32_t *percent, 
     return EB_OK;
 }
 
+int eb_linux_clip_get(eb_conn *c, char *text, size_t text_size, uint32_t *serial)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "linux.clip_get", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "text", &v) == CborNoError) {
+        size_t l = text_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (text && cbor_value_copy_text_string(&v, text, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "serial", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (serial) *serial = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
+struct eb_linux_clip_set_args {
+    const char *text;
+};
+static CborError eb_linux_clip_set_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_clip_set_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "text");
+    e |= cbor_encode_text_stringz(m, a->text);
+    return e;
+}
+int eb_linux_clip_set(eb_conn *c, const char *text)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_clip_set_args a = { text };
+    int r = eb_call(c, "linux.clip_set", eb_linux_clip_set_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 struct eb_linux_send_args {
     const char *const *lines;
     int lines_count;

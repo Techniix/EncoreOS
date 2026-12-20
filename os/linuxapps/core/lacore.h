@@ -11,7 +11,8 @@
 
 typedef enum {
     LA_NONE, LA_HELLO, LA_DOWN, LA_NEW, LA_TITLE, LA_APP, LA_SIZE, LA_CURSOR, LA_WANTS, LA_GONE,
-    LA_FAILED            /* a launch did not start: text = desktop ID, reason in text after a NUL */
+    LA_FAILED,           /* a launch did not start: text = desktop ID, reason in text after a NUL */
+    LA_CLIP              /* a Linux app copied text: id = its serial (fetch with linux.clip_get) */
 } la_kind;
 
 typedef struct {
@@ -33,6 +34,14 @@ la_kind la_parse(const char *line, la_event *ev);
 
 /* Reverses the window server's percent-encoding into out. */
 void la_decode(const char *in, char *out, size_t cap);
+
+/* Clipboard text between the two sides (the conversions live in
+ * os/wifi/core/wificore.c). Line breaks become the other side's (CR on
+ * the Mac; LF, from LF or CR LF, on Linux), tabs stay, other control
+ * characters are dropped, and characters Mac OS Roman lacks become '?'.
+ * Both always NUL-terminate and return the length written. */
+size_t la_clip_to_mac(const char *utf8, char *out, size_t cap);
+size_t la_clip_to_linux(const char *mac, size_t len, char *out, size_t cap);
 
 /* The Linux (evdev) key code for a Mac virtual key code, 0 for none. */
 int la_linux_key(int mac);

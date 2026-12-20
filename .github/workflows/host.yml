@@ -90,7 +90,7 @@ jobs:
           ./afpmount_test
       - name: Linux windows' portable code (events, keys)
         run: |
-          gcc -std=c99 -Wall -Wextra -Werror -o lacore_test os/linuxapps/tests/lacore_test.c os/linuxapps/core/lacore.c
+          gcc -std=c99 -Wall -Wextra -Werror -o lacore_test os/linuxapps/tests/lacore_test.c os/linuxapps/core/lacore.c os/wifi/core/wificore.c
           ./lacore_test
       - name: Battery module's portable code (words, warnings)
         run: |

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "lacore.h"
+#include "../../wifi/core/wificore.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -68,6 +69,8 @@ la_kind la_parse(const char *line, la_event *ev)
         ev->kind = LA_FAILED;
     } else if (!strcmp(word, "gone") && sscanf(line, "gone %u", &ev->id) == 1) {
         ev->kind = LA_GONE;
+    } else if (!strcmp(word, "clip") && sscanf(line, "clip %u", &ev->id) == 1) {
+        ev->kind = LA_CLIP;
     }
     return ev->kind;
 }
@@ -116,4 +119,67 @@ int la_parse_app(const char *line, char *id, size_t idcap, char *name, size_t na
     id[n] = 0;
     snprintf(name, namecap, "%s", tab + 1);
     return 0;
+}
+
+/* --- the clipboard ---------------------------------------------------------- */
+
+size_t la_clip_to_mac(const char *in, char *out, size_t cap)
+{
+    size_t o = 0;
+    if (!cap) return 0;
+    out[0] = 0;
+    while (*in && o + 1 < cap) {
+        /* a run of printable text, converted as a whole */
+        size_t n = 0;
+        while (in[n] && ((unsigned char)in[n] >= 0x20 && in[n] != 0x7F)) n++;
+        if (n) {
+            char run[512];
+            size_t take = n < sizeof run - 1 ? n : sizeof run - 1;
+            /* never split a UTF-8 sequence */
+            while (take < n && take > 0 && ((unsigned char)in[take] & 0xC0) == 0x80) take--;
+            memcpy(run, in, take);
+            run[take] = 0;
+            o += wc_utf8_to_mac(run, out + o, cap - o);
+            in += take;
+            continue;
+        }
+        if (*in == '\r') {
+            out[o++] = '\r';
+            if (in[1] == '\n') in++;
+        } else if (*in == '\n') {
+            out[o++] = '\r';
+        } else if (*in == '\t') {
+            out[o++] = '\t';
+        }
+        in++;
+    }
+    out[o] = 0;
+    return o;
+}
+
+size_t la_clip_to_linux(const char *in, size_t len, char *out, size_t cap)
+{
+    size_t o = 0, i = 0;
+    if (!cap) return 0;
+    out[0] = 0;
+    while (i < len && o + 1 < cap) {
+        size_t n = 0;
+        while (i + n < len && (unsigned char)in[i + n] >= 0x20 && in[i + n] != 0x7F) n++;
+        if (n) {
+            size_t w = wc_mac_to_utf8(in + i, n, out + o, cap - o);
+            o += w;
+            if (o + 4 >= cap) break; /* full: no room for another character */
+            i += n;
+            continue;
+        }
+        if (in[i] == '\r' || in[i] == '\n') {
+            out[o++] = '\n';
+            if (in[i] == '\r' && i + 1 < len && in[i + 1] == '\n') i++;
+        } else if (in[i] == '\t') {
+            out[o++] = '\t';
+        }
+        i++;
+    }
+    out[o] = 0;
+    return o;
 }

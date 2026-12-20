@@ -33,6 +33,13 @@ int main(void) {
 	CHECK(!ws_parse("launch foot --server", &c));
 	CHECK(!ws_parse("launch", &c));
 	CHECK(!ws_parse("launch .hidden", &c));
+	CHECK(ws_parse("clip Hello%20world%0A", &c) && c.op == WS_CLIP &&
+		!strcmp(c.text, "Hello%20world%0A"));
+	CHECK(ws_parse("clip", &c) && c.op == WS_CLIP && !strcmp(c.text, ""));
+	CHECK(!ws_parse("clip two words", &c));
+	CHECK(!ws_parse("clip cut%2", &c));
+	CHECK(ws_parse("hello", &c) && c.op == WS_HELLO);
+	CHECK(!ws_parse("hello again", &c));
 
 	/* Rejected: unknown, malformed, trailing junk, out of range. */
 	CHECK(!ws_parse("", &c));

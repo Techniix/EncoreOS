@@ -21,7 +21,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep"]),
-    ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job"]),
+    ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job", "clip_get", "clip_set"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
 ];
 
@@ -333,6 +333,17 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 Err((code, message)) => reply_err(&id, &code, &message),
             }
         }
+        "linux.clip_get" => {
+            let (t, serial) = st.linux.clip();
+            reply_ok(&id, map(vec![("text", text(&t)), ("serial", Value::Integer(serial.into()))]))
+        }
+        "linux.clip_set" => match get(args, "text") {
+            Some(Value::Text(t)) => match st.linux.set_clip(t) {
+                Ok(()) => reply_ok(&id, map(vec![])),
+                Err((code, message)) => reply_err(&id, &code, &message),
+            },
+            _ => reply_err(&id, "bad-args", "text must be text"),
+        },
         "boot.systems" => {
             let efi = st.sysfs.join("firmware/efi/efivars");
             let list = crate::boot::systems(&efi);

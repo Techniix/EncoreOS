@@ -324,6 +324,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | Radeon video memory up to 128 MB (default 64), not the 1–2 GB asked about | 128 MB is the R100's own addressing limit (27-bit offsets) and Mac OS 9's 32-bit address space holds RAM and every PCI BAR (the aperture is twice the VRAM); OS 9 games targeted 16–64 MB cards |
 | 2026-12-18 | Screen size on the Radeon through the card's EDID plus a small startup extension (ClassicMac Display, MIT) rather than patching ATI's driver | ATI's driver already offers the EDID mode; the Display Manager switch is what Monitors does; no Apple code is touched |
 | 2026-12-18 | EncoreOS's Mac programs are written onto the blank Macintosh HD by mkhfs before Apple's installer runs | Apple's installer installs into an existing System Folder and keeps third-party files (tested); no HFS writer is needed on an existing volume and nothing touches Apple's files |
+| 2026-12-20 | Linux → Mac clipboard: encore-ws reads a Linux app's text the moment it is copied; Mac → Linux: Linux Windows hands the Mac clipboard over when it comes to the front | Mac OS's clipboard holds data, not a promise, and the Linux app may have quit before the paste; the Scrap Manager only lets the frontmost program read another program's clipboard (memFullErr in the background, found in testing) |
 | 2026-12-20 | With the INTERFACESFILE secret, buildroot.yml builds the guest drivers itself (and keeps them as an artifact); without it the guest-drivers release is used as before | The owner asked how to have CI build them; one secret is the only step left to the owner (docs/ci.md) |
 | 2026-12-20 | EncoreOS Setup: one installer before Mac OS (Platinum, SDL on KMS) with Apple's installer as its step 2, instead of a Mac app in a live Mac OS | The Mac-app plan installed Mac OS twice (once in memory to run the installer, once on the disk); the owner asked for one natural installer. Partitioner rules (never change existing partitions, never erase a disk that may hold a system, free-space installs only on GPT/UEFI, EncoreOS's own ESP, plan-confirm-apply with fingerprints) reviewed twice by independent reviewers, all findings fixed |
 | 2026-12-20 | The installed data partition is mounted by PARTUUID recorded on its boot partition, not by label | Two installs, or a live stick on a PC with EncoreOS, must never mount the wrong Mac OS disk (safety review) |
@@ -673,7 +674,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Check Get Linux Apps on the next image: first-time set-up time, progress, a Flathub app opening from the Applications menu
   - [ ] Installing with apt from the Terminal: the Terminal runs as the `linux` user in an unprivileged namespace, so `sudo apt` does not work yet; a root helper (encored, asked from Mac OS with the user's agreement) is needed
   - [ ] Linux apps' storage: show the Linux system's size and let the person remove it (Repertoire / Linux Apps panel)
-  - [ ] Clipboard and drag and drop through the seat (see the clipboard task)
+  - [x] Clipboard, text, both ways (2026-12-20): a Linux app's copy is read by encore-ws at once and put on the Mac clipboard (`clip` event, `linux.clip_get`), so it can be pasted in any Mac program even after the app quits; text copied in Mac OS becomes the Linux selection when Linux Windows comes to the front (`linux.clip_set`, a seat data source offering UTF-8 text). Line breaks and Mac OS Roman converted, 64 KB at most. Checked on 9.2.2 with wl-copy/wl-paste: Linux text (accents, an em dash) in the Finder's clipboard window, Stickies text pasted in Linux; `host/windowserver/tests/clip-smoke.sh`
+  - [ ] Drag and drop through the seat; styled text, pictures and files on the clipboard (see the clipboard task)
   - [ ] Zero-copy frames: dmabuf to macrt's GPU output instead of a CPU copy; direct scan-out for windows without CSD
   - [ ] Cursor shapes → Mac cursors; app cursor images
 - [ ] Proxy windows: Apple WDEF frames, visRgn clipping, focus, input
@@ -682,13 +684,17 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Grow box drawn over the content's corner; live resizing while dragging the grow box
   - [ ] Check at 150 % and 200 % on a real high-DPI panel (Linux pixels 1:1, Mac pixels scaled)
   - [ ] Key presses in quick succession: one of two arrow presses was lost in the first test; find out where (typing "Hello Mac" later lost nothing)
-  - [ ] Linux Windows must not need suspend/resume events: front-process state is now asked (GetFrontProcess); check the app's SIZE flags too
+  - [x] Linux Windows had Retro68's default SIZE (cannot run in the background), so the window server's events were taken in only while it was in front; now its own SIZE (background and foreground, suspend/resume events, high-level events, 2 MB), MaxApplZone at start, and the front check on idle passes too (2026-12-20)
+  - [x] A window whose toplevel role is destroyed before its surface (wl-clipboard does this) crashed encore-ws on a wlroots assertion; the role's listeners are now removed with the role (2026-12-20)
+  - [x] "hello" from the Mac side replays every window and the Linux clipboard, so Mac OS restarting while encored and encore-ws run on picks everything up again (2026-12-20)
   - [ ] 16-bit Mac screens (the key is exact only at millions of colours): switch Mac OS to millions while Linux windows are open, or key in 16-bit
   - [ ] Mouse wheel (scroll events from the PC's mouse to the Linux window under the pointer)
   - [ ] Cursor shapes from the app (text I-beam, hand, resize) as Mac cursors
   - [ ] One Mac process per Linux app (menus, Application menu, Command-Tab), replacing the single "Linux Windows" app
 - [ ] Stub applications in `Applications (Linux)`; Application menu presence
 - [ ] Clipboard bridge (text, styled text, pictures, file references, both ways); file-chooser portal → Navigation Services
+  - [x] Plain text both ways (2026-12-20, see Linux apps above)
+  - [ ] Styled text (styl ↔ text/html or RTF), pictures (PICT ↔ PNG), file references
 - [ ] Seamless Linux apps (rule 9, `docs/design/seamless-linux-apps.md`, owner requirement 2026-12-18):
   - [ ] One set of files: the user's Mac volume is the Linux apps' home; live Finder updates; lossless name translation; no `._`/escaped names shown
   - [ ] Kinds and opening: MIME ↔ type/creator, one shared "open with" binding for Mac and Linux documents
