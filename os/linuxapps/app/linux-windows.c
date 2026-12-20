@@ -207,6 +207,36 @@ static void AddCopy(Handle h, ResType t, short id, const char *name)
     AddResource(h, t, id, n);
 }
 
+/* The icon in "Applications (Linux)" for a desktop ID, whatever the
+   person renamed it to. */
+static Boolean FindStub(short vRef, long dir, const char *id, FSSpec *out)
+{
+    CInfoPBRec pb;
+    Str63 name;
+    short idx, res;
+    Boolean found = false;
+    for (idx = 1; !found; idx++) {
+        Handle h;
+        memset(&pb, 0, sizeof pb);
+        name[0] = 0;
+        pb.hFileInfo.ioNamePtr = name;
+        pb.hFileInfo.ioVRefNum = vRef;
+        pb.hFileInfo.ioDirID = dir;
+        pb.hFileInfo.ioFDirIndex = idx;
+        if (PBGetCatInfoSync(&pb) != noErr) break;
+        if ((pb.hFileInfo.ioFlAttrib & 0x10) || pb.hFileInfo.ioFlFndrInfo.fdCreator != 'EnLA' ||
+            FSMakeFSSpec(vRef, dir, name, out) != noErr)
+            continue;
+        if ((res = FSpOpenResFile(out, fsRdPerm)) == -1) continue;
+        if ((h = Get1Resource('STR ', 128)) && **(unsigned char **)h == strlen(id) &&
+            !memcmp(*h + 1, id, strlen(id)))
+            found = true;
+        CloseResFile(res);
+        UseResFile(gOwnRes);
+    }
+    return found;
+}
+
 static void WriteStub(const char *id, const unsigned char *menuName)
 {
     short vRef, ref, res;
@@ -222,8 +252,8 @@ static void WriteStub(const char *id, const unsigned char *menuName)
     if (StubFolder(&vRef, &dir) != noErr) return;
     name[0] = (unsigned char)n;
     for (i = 1; i <= n; i++) name[i] = menuName[i] == ':' ? '-' : menuName[i];
-    if (FSMakeFSSpec(vRef, dir, name, &spec) == noErr) {
-        /* there already: its code brought up to date (a newer Linux
+    if (FindStub(vRef, dir, id, &spec) || FSMakeFSSpec(vRef, dir, name, &spec) == noErr) {
+        /* there already (perhaps renamed): its code brought up to date (a newer Linux
            Windows carries a newer stub), its name, icon and place kept */
         FInfo old;
         if (FSpGetFInfo(&spec, &old) == noErr && old.fdCreator == 'EnLA' && (code = OwnResource('STUB', 128))) {
@@ -334,6 +364,7 @@ static void RemoveOldStubs(void)
 /* An app chosen from the Applications menu is opened through its Finder
    icon when it has one, so it gets its own process (Application menu,
    Command-Tab) as when opened from the Finder. */
+static Boolean OpenStub(short item) __attribute__((unused));
 static Boolean OpenStub(short item)
 {
     short vRef;
@@ -1141,9 +1172,10 @@ static void Menu(long m)
             OpenDeskAcc(name);
         }
     } else if (menu == kAppsMenu) {
-        if (item >= 1 && item <= gAppCount) {
-            if (!OpenStub(item)) Out("launch %s", gAppIds[item - 1]);
-        }
+        /* started directly: opening it through its Finder icon (OpenStub)
+           worked once on 9.2.2, then launched nothing in a later run;
+           kept for when that is understood */
+        if (item >= 1 && item <= gAppCount) Out("launch %s", gAppIds[item - 1]);
         else if (item == CountMItems(gApps)) {
             GetLinuxApps(&gBridge);
             LoadApps();
