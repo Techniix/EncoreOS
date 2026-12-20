@@ -364,22 +364,15 @@ static void RemoveOldStubs(void)
 /* An app chosen from the Applications menu is opened through its Finder
    icon when it has one, so it gets its own process (Application menu,
    Command-Tab) as when opened from the Finder. */
-static Boolean OpenStub(short item) __attribute__((unused));
 static Boolean OpenStub(short item)
 {
     short vRef;
     long dir;
-    Str255 menuName;
-    Str63 name;
     FSSpec spec;
     FInfo fi;
     LaunchParamBlockRec lp;
-    int i, n;
-    GetMenuItemText(gApps, item, menuName);
-    n = menuName[0] > 31 ? 31 : menuName[0];
-    name[0] = (unsigned char)n;
-    for (i = 1; i <= n; i++) name[i] = menuName[i] == ':' ? '-' : menuName[i];
-    if (StubFolder(&vRef, &dir) != noErr || FSMakeFSSpec(vRef, dir, name, &spec) != noErr ||
+    /* by ID: the person may have renamed it */
+    if (StubFolder(&vRef, &dir) != noErr || !FindStub(vRef, dir, gAppIds[item - 1], &spec) ||
         FSpGetFInfo(&spec, &fi) != noErr || fi.fdCreator != 'EnLA')
         return false;
     memset(&lp, 0, sizeof lp);
@@ -1172,10 +1165,9 @@ static void Menu(long m)
             OpenDeskAcc(name);
         }
     } else if (menu == kAppsMenu) {
-        /* started directly: opening it through its Finder icon (OpenStub)
-           worked once on 9.2.2, then launched nothing in a later run;
-           kept for when that is understood */
-        if (item >= 1 && item <= gAppCount) Out("launch %s", gAppIds[item - 1]);
+        if (item >= 1 && item <= gAppCount) {
+            if (!OpenStub(item)) Out("launch %s", gAppIds[item - 1]);
+        }
         else if (item == CountMItems(gApps)) {
             GetLinuxApps(&gBridge);
             LoadApps();
