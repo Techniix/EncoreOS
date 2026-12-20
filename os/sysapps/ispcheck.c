@@ -38,7 +38,7 @@ enum { kNeeds = 4, W = 360, H = 260 };
 static ISpNeed gNeed[kNeeds];
 static ISpElementReference gVirt[kNeeds];
 static UInt32 gState[kNeeds];
-static OSStatus gInitErr = -1;
+static OSStatus gInitErr = -1, gConfErr = 1;
 static WindowPtr gWin;
 
 static void Need(short i, const char *name, ISpElementKind kind, ISpElementLabel label)
@@ -60,7 +60,7 @@ static void Draw(void)
     r = gWin->portRect;
     EraseRect(&r);
     MoveTo(10, 18);
-    snprintf(s, sizeof s, "ISpInit: %ld   Move %08lx %08lx  Fire %lu  Jump %lu", (long)gInitErr,
+    snprintf(s, sizeof s, "ISpInit %ld, ISpConfigure %ld   Move %08lx %08lx  Fire %lu  Jump %lu", (long)gInitErr, (long)gConfErr,
              (unsigned long)gState[0], (unsigned long)gState[1], (unsigned long)gState[2], (unsigned long)gState[3]);
     TextFont(1);
     TextSize(9);
@@ -110,7 +110,8 @@ int main(void)
                     long ch = MenuSelect(ev.where);
                     if ((ch >> 16) == kFileMenu && (ch & 0xFFFF) == 1) {
                         HiliteMenu(0);
-                        if (gInitErr == noErr) ISpConfigure(NULL);
+                        if (gInitErr == noErr) gConfErr = ISpConfigure(NULL);
+                        Draw();
                     } else {
                         /* File's own items moved down by one */
                         if ((ch >> 16) == kFileMenu) ch--;

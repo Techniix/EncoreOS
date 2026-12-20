@@ -862,7 +862,7 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] Sticks as the mouse in Keyboard Keys (Renga has it): needs relative pointer motion beside virtio-tablet
 - [x] Back and Start held 3 s turn keys off until the settings change again (2026-12-20)
 - [ ] Test with a commercial InputSprocket game and a real DualSense on the owner's PC
-- [ ] ISp Check (os/sysapps/ispcheck.c, a test "game" on InputSprocket's high-level API): ISpInit succeeds, but File > Configure Controls (ISpConfigure) showed no dialog yet and the needs are not bound by default; find out why (a missing 'isap'/'setl' resource or icon suites, most likely)
+- [ ] ISp Check (os/sysapps/ispcheck.c, a test "game" on InputSprocket's high-level API): ISpInit succeeds, but ISpConfigure returns -108 (memFullErr) and shows no dialog, even with an 'isap' resource and a 4 MB partition, and the needs are not bound by default; next suspects: icon suites for the needs (ISp Check has none) and a 'setl' list. Matters for real games: their setup goes through the same dialog
 - [ ] SDL's HIDAPI drivers in the image's SDL2 (Buildroot disables them): DualSense lightbar, gyro, adaptive triggers, HD rumble
 - [ ] Game Controllers needs Mac OS to see a pad first: it restarts InputSprocket when a pad plugged in later is not found (checked); a pad plugged in while a game runs is found by the game only if the game looks again
 - [ ] Game mode virtualisation: classic modes scaled by the compositor (aspect, integer, sharp bilinear, CRT), 8-bit palettes on the GPU

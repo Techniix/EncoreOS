@@ -30,7 +30,7 @@ target_compile_options(GameControllers PRIVATE -Wall -Wno-multichar -Wno-pointer
 target_link_libraries(GameControllers AppearanceLib ControlsLib InputSprocketLib)
 # ISp Check: InputSprocket's high-level API as a game uses it, for testing
 # controllers (not in the image)
-add_application(ISpCheck ispcheck.c ${COMMON} TYPE "APPL" CREATOR "EnIC")
+add_application(ISpCheck ispcheck.c ispcheck.r ${COMMON} TYPE "APPL" CREATOR "EnIC")
 target_include_directories(ISpCheck PRIVATE ${B} ${TC})
 set_target_properties(ISpCheck PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
 target_compile_options(ISpCheck PRIVATE -Wall -Wno-multichar -Wno-pointer-sign)
