@@ -1,0 +1,17 @@
+[Unit]
+Description=EncoreOS: download Infinite HD from Infinite Mac (on request)
+# Infinite HD is Infinite Mac's classic software collection (Mihai
+# Parparita, infinitemac.org). EncoreOS does not ship it; encored starts
+# this when the person turns it on in the EncoreOS control panel.
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/var/lib/encoreos
+
+[Service]
+Environment=PYTHONPATH=/usr/lib/encoreos/python
+ExecStart=/usr/bin/python3 -m encoreos.infinitehd fetch /var/lib/encoreos/infinite-hd
+# a background job: Mac OS and the PC's other work come first
+Nice=10
+IOSchedulingClass=idle
+Restart=on-failure
+RestartSec=60

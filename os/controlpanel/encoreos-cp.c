@@ -66,7 +66,7 @@ static const char *const kNotes[kSectionCount] = {
     "Mac OS starts at this size; Monitors can change it until it restarts.",
     "The Radeon needs 32 MB or more for 3D, and shows at most 2048 wide.",
     "Changes here take effect when Mac OS restarts.",
-    "PC disks appear on the desktop like any other disk.",
+    "Infinite HD comes from infinitemac.org by Mihai Parparita (1.3 GB).",
     "When classic icons are off, Linux applications show their own icons.",
     "Hold Option while the computer starts to see the chooser once.",
 };
@@ -121,6 +121,11 @@ static struct Setting gSettings[] = {
       NULL, NULL, 1, false, NULL },
     { kSecDisks, kKindCheck, "disks-home", "Show my Linux home folder as a disk",
       NULL, NULL, 1, false, NULL },
+    /* Infinite Mac's software collection (Mihai Parparita, infinitemac.org),
+       downloaded from there when turned on; on the desktop from the next
+       start (EncoreOS Disks says when it is ready) */
+    { kSecDisks, kKindCheck, "disks-infinite-hd", "Infinite HD: classic software from Infinite Mac",
+      NULL, NULL, 0, true, NULL },
     { kSecLinux, kKindCheck, "classic-linux-icons", "Use classic icons for Linux applications",
       NULL, NULL, 1, false, NULL },
     { kSecLinux, kKindCheck, "linux-badge", "Mark Linux applications with a penguin badge",

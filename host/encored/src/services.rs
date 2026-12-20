@@ -16,7 +16,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("bridge", 1, &["version"]),
     ("prefs", 1, &["get", "set"]),
     ("icons", 1, &["for_app"]),
-    ("disks", 1, &["list", "info", "pc"]),
+    ("disks", 1, &["list", "info", "pc", "infinite_hd"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report"]),
     ("power", 1, &["status", "sleep"]),
@@ -28,7 +28,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
 /// next Mac OS start (docs/design/encoreos-settings.md).
 const APPLY_NOW: &[&str] = &["classic-linux-icons", "linux-badge", "disks-pc", "disks-home", "display-double",
     "net-protoweb", "net-protoweb-server",
-    "power-lid", "power-button", "power-profile", "power-charge-limit"];
+    "power-lid", "power-button", "power-profile", "power-charge-limit", "disks-infinite-hd"];
 
 /// Keys the guest may set: the EncoreOS control panel's settings. A key
 /// outside this list is refused rather than stored.
@@ -40,6 +40,7 @@ const KNOWN_KEYS: &[&str] = &[
     "display-vram-mb", "display-size", "display-refresh", "display-hw-cursor", "display-advanced",
     "display-filter", "display-integer-scale", "display-tex-filter", "display-anisotropy",
     "power-lid", "power-button", "power-profile", "power-charge-limit", "power-strip-show",
+    "disks-infinite-hd",
 ];
 
 pub struct State {
@@ -79,6 +80,10 @@ impl State {
                 logind: std::env::var_os("ENCORED_LOGIND_DIR").map(PathBuf::from)
                     .unwrap_or_else(|| PathBuf::from("/run/systemd/logind.conf.d")),
                 linux: crate::linuxwin::LinuxWin::new() }
+    }
+
+    pub fn dir_path(&self) -> PathBuf {
+        self.dir.clone()
     }
 
     /// The Power settings, at start and whenever one changes.
@@ -157,6 +162,12 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             let vols = crate::pcdisks::refresh(&st.sysfs, on, &st.dir);
             reply_ok(&id, map(vec![("volumes", Value::Array(vols.iter().map(|v| text(&format!(
                 "{}\t{}\t{}", v.name, u8::from(v.readonly), u8::from(v.removable)))).collect()))]))
+        }
+        "disks.infinite_hd" => {
+            let s = crate::infinitehd::status(&st.dir);
+            reply_ok(&id, map(vec![
+                ("state", text(&s.state)), ("percent", Value::Integer(s.percent.into())), ("message", text(&s.message)),
+            ]))
         }
         m if m.starts_with("wifi.") => wifi(st, &id, m, args),
         "system.save_report" => match crate::report::save(&st.sysfs, &st.dev, &st.dir, &st.run) {
@@ -311,6 +322,9 @@ fn prefs_set(st: &mut State, id: &Value, args: &Value) -> Value {
     }
     if now.iter().any(|k| matches!(k, Value::Text(k) if k.starts_with("power-"))) {
         st.apply_power(true);
+    }
+    if now.iter().any(|k| matches!(k, Value::Text(k) if k == "disks-infinite-hd")) {
+        crate::infinitehd::apply(&st.dir, st.settings.get("disks-infinite-hd").map(String::as_str) == Some("1"));
     }
     reply_ok(id, map(vec![("applied", Value::Array(now)), ("at_restart", Value::Array(later))]))
 }

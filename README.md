@@ -183,6 +183,16 @@ for the rules that keep the project's own code independent.
 A performance track (direct-mapped guest memory, an OS 9-tuned JIT,
 AltiVec on SSE/AVX, API remoting) runs alongside, from M3 on.
 
+## Thanks
+
+- **Infinite Mac** by Mihai Parparita ([infinitemac.org](https://infinitemac.org),
+  [source](https://github.com/mihaip/infinite-mac), Apache-2.0): EncoreOS can
+  fetch its *Infinite HD* software collection from the site when you turn it on
+  in the EncoreOS control panel. It is not part of EncoreOS's downloads.
+- **netatalk**, **WRP** (Antoni Sawicki), **wlroots**, **classicvirtio**
+  (Elliot Nunn), **Retro68** (Wolfgang Thaller), **QEMU** and the other projects
+  listed in `docs/PROJECT.md` ("Reuse audit").
+
 ## Licence
 
 GPL-2.0-or-later (see `COPYING`), which keeps the project compatible with

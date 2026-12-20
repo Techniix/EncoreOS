@@ -14,7 +14,7 @@ ENCOREOS_PYTOOLS_DEPENDENCIES = python3 python-pillow tesseract-ocr
 define ENCOREOS_PYTOOLS_INSTALL_TARGET_CMDS
 	rm -rf $(TARGET_DIR)/usr/lib/encoreos/python
 	mkdir -p $(TARGET_DIR)/usr/lib/encoreos/python/encoreos
-	$(INSTALL) -m 0644 $(@D)/__init__.py $(TARGET_DIR)/usr/lib/encoreos/python/encoreos/
+	$(INSTALL) -m 0644 $(@D)/__init__.py $(@D)/infinitehd.py $(TARGET_DIR)/usr/lib/encoreos/python/encoreos/
 	for d in oracle disk; do \
 		mkdir -p $(TARGET_DIR)/usr/lib/encoreos/python/encoreos/$$d && \
 		$(INSTALL) -m 0644 $(@D)/$$d/*.py $(TARGET_DIR)/usr/lib/encoreos/python/encoreos/$$d/ || exit 1; \

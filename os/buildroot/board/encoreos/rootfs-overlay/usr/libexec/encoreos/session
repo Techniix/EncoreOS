@@ -346,6 +346,14 @@ run_macrt() {
     else
         log "encored is not running: starting Mac OS without the Bridge"
     fi
+    # Infinite HD (Infinite Mac's software collection, downloaded on
+    # request): a disk of its own. Programs on it can save, but what they
+    # save is gone at the next start (snapshot), as on infinitemac.org
+    ihd=""
+    if [ "$(setting disks-infinite-hd)" = 1 ] && [ -f "$data/infinite-hd/infinite-hd.dsk" ]; then
+        ihd="-drive file=$data/infinite-hd/infinite-hd.dsk,format=raw,if=none,id=ihd,snapshot=on
+             -device virtio-blk-pci,drive=ihd"
+    fi
     rm -f "$qmp"
     # SDL draws on the card holding the chosen screen
     conn=$(display_connector)
@@ -357,6 +365,7 @@ run_macrt() {
         -device virtio-tablet-pci -device virtio-keyboard-pci \
         -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
         $bridge \
+        $ihd \
         -audiodev "$audio,id=snd0" -device virtio-sound-pci,audiodev=snd0 \
         -prom-env "encoreos-proxy=$proxy" \
         -rtc base=localtime -name encoreos,debug-threads=on -no-reboot \

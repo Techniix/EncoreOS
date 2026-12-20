@@ -42,6 +42,10 @@ typedef struct {
 } Disk;
 
 static wm_bridge gBridge;
+static char gIhdState[24];      /* Infinite HD's last state, to notice changes */
+static NMRec gNm;
+static Str255 gNmText;
+static Boolean gNmUp;
 static uint8_t gBuf[8192];
 static Disk gDisks[kMax];
 
@@ -143,6 +147,46 @@ static void Check(void)
     }
 }
 
+static void Notify(const char *msg)
+{
+    size_t n = strlen(msg);
+    if (n > 255) n = 255;
+    if (gNmUp) NMRemove(&gNm);
+    gNmText[0] = (unsigned char)n;
+    memcpy(gNmText + 1, msg, n);
+    memset(&gNm, 0, sizeof gNm);
+    gNm.qType = 8;                              /* nmType */
+    gNm.nmStr = gNmText;
+    gNm.nmResp = (ProcPtr)-1;                   /* removes itself when dismissed */
+    gNmUp = NMInstall(&gNm) == noErr;
+}
+
+/* Infinite HD downloads in the background on the PC once turned on in the
+ * EncoreOS control panel; say when it is ready (or why not), once. */
+static void CheckInfiniteHD(void)
+{
+    char state[24] = "", msg[200] = "", mac[200];
+    uint32_t pct = 0;
+    eb_conn *c;
+    if (!(c = wm_conn(&gBridge))) return;
+    if (wm_done(&gBridge, eb_disks_infinite_hd(c, state, sizeof state, &pct, msg, sizeof msg)) != EB_OK) return;
+    if (!gIhdState[0]) {             /* first look since Mac OS started */
+        strcpy(gIhdState, state);
+        return;
+    }
+    if (strcmp(state, gIhdState)) {
+        if (!strcmp(state, "ready"))
+            Notify("Infinite HD has finished downloading. It appears on the desktop the next time Mac OS starts "
+                   "(choose Restart from the Special menu). Infinite HD is from Infinite Mac by Mihai Parparita, "
+                   "infinitemac.org.");
+        else if (!strcmp(state, "failed") || !strcmp(state, "needs-install") || !strcmp(state, "no-space")) {
+            wc_utf8_to_mac(msg, mac, sizeof mac);
+            Notify(mac);
+        }
+        strcpy(gIhdState, state);
+    }
+}
+
 int main(void)
 {
     EventRecord ev;
@@ -151,6 +195,7 @@ int main(void)
     for (;;) {
         if (TickCount() >= next) {
             Check();
+            CheckInfiniteHD();
             next = TickCount() + kEvery;
         }
         if (WaitNextEvent(everyEvent, &ev, kEvery, NULL) && ev.what == kHighLevelEvent)

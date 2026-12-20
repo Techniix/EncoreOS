@@ -232,6 +232,33 @@ int eb_disks_pc(eb_conn *c, void (*volumes_each)(void *user, const char *item), 
     return EB_OK;
 }
 
+int eb_disks_infinite_hd(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "disks.infinite_hd", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "state", &v) == CborNoError) {
+        size_t l = state_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (state && cbor_value_copy_text_string(&v, state, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "percent", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (percent) *percent = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "message", &v) == CborNoError) {
+        size_t l = message_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (message && cbor_value_copy_text_string(&v, message, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
 int eb_wifi_status(eb_conn *c, char *state, size_t state_size, char *ssid, size_t ssid_size, uint32_t *signal, char *security, size_t security_size, char *band, size_t band_size, char *address, size_t address_size, char *message, size_t message_size)
 {
     CborParser p;

@@ -15,6 +15,7 @@
 mod boot;
 mod bridge;
 mod disks;
+mod infinitehd;
 mod pcdisks;
 mod report;
 mod power;
@@ -62,6 +63,13 @@ fn main() {
     let state = Arc::new(Mutex::new(services::State::load(state_dir())));
     // Lid, power button, profile and charge limit as last saved.
     state.lock().unwrap().apply_power(true);
+    // Infinite HD: carry on with a download that a restart interrupted
+    {
+        let st = state.lock().unwrap();
+        if st.settings.get("disks-infinite-hd").map(String::as_str) == Some("1") {
+            infinitehd::apply(&st.dir_path(), true);
+        }
+    }
     match args.get(1).map(String::as_str) {
         Some("--unix") if args.len() > 2 => {
             let path = &args[2];

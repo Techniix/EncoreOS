@@ -32,6 +32,9 @@ int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, 
 
 /* The PC's own disks for the Finder: mounts what is new, lets go of what is gone and serves the rest over AFP on 10.0.2.2 (guest); one line per volume: name TAB read-only(0/1) TAB removable(0/1). Empty when Show the PC's disks (disks-pc) is off */
 int eb_disks_pc(eb_conn *c, void (*volumes_each)(void *user, const char *item), void *volumes_user);
+
+/* Infinite HD (Infinite Mac's classic software collection, fetched from infinitemac.org on request, setting disks-infinite-hd): state (none, starting, downloading, ready, failed, needs-install, no-space), percent, and a message to show (the credit once ready) */
+int eb_disks_infinite_hd(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size);
 #define EB_WIFI_VERSION 1
 
 /* The radio and the current network: state (no-device, off, idle, joining, connected, bad-password, not-found, unsupported, failed), network name, signal 0-100, security, band, IPv4 address, and the reason when a join failed */
