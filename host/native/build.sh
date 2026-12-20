@@ -6,3 +6,4 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"
 ${CC:-cc} -O2 -Wall -Wextra -Werror -fPIC -shared -o "$1/demo.so" "$here/demo.c"
+${CC:-cc} -O2 -Wall -Wextra -Werror -fPIC -shared -o "$1/app.so" "$here/app.c"

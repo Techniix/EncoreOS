@@ -1,0 +1,115 @@
+# Annotations for the remote Toolbox (tools/encoreos/toolboxgen.py).
+# What Multiversal's types alone cannot say.
+
+# The managers whose calls native apps get (first milestone: the
+# interface; more as they are checked).
+managers:
+  - QuickDraw
+  - CQuickDraw
+  - WindowMgr
+  - EventMgr
+  - ToolboxEvent
+  - OSEvent
+  - MenuMgr
+  - ControlMgr
+  - DialogMgr
+  - ResourceMgr
+  - MemoryMgr
+  - FontMgr
+  - ToolboxUtil
+  - OSUtil
+  - TextEdit
+  - Iconutil
+  - ScrapMgr
+  - SoundMgr
+  - ProcessMgr
+  - Gestalt
+  - FileMgr
+  - ListMgr
+  - ScriptMgr
+
+# Mac objects: the native side only holds them and passes them back.
+opaque:
+  - WindowPtr
+  - WindowRef
+  - WindowPeek
+  - GrafPtr
+  - CGrafPtr
+  - DialogPtr
+  - DialogRef
+  - DialogPeek
+  - Handle
+  - ControlHandle
+  - ControlRef
+  - MenuHandle
+  - MenuRef
+  - RgnHandle
+  - PicHandle
+  - PolyHandle
+  - TEHandle
+  - PixMapHandle
+  - PixPatHandle
+  - PatHandle
+  - CTabHandle
+  - GDHandle
+  - PaletteHandle
+  - CIconHandle
+  - CursHandle
+  - CCrsrHandle
+  - ListHandle
+  - StringHandle
+  - CharsHandle
+  - SndListHandle
+  - SndChannelPtr
+  - AuxWinHandle
+  - AuxCtlHandle
+  - Ptr
+
+# Per argument: "Function.arg": how it moves.
+#   nullptr    must be NULL (storage for windows: Mac OS allocates)
+#   bufin:EXPR an input buffer of EXPR bytes (EXPR uses argument names)
+#   pstr_out   a Str255 the call fills in
+args:
+  NewCWindow.storage: nullptr
+  NewWindow.storage: nullptr
+  GetNewCWindow.a1: nullptr
+  GetNewWindow.a1: nullptr
+  NewDialog.storage: nullptr
+  NewCDialog.storage: nullptr
+  GetNewDialog.a1: nullptr
+  DrawText.tb: bufin:fb+bc
+  TextWidth.tb: bufin:fb+bc
+  GetIndString.s: pstr_out
+  GetItemText.s: pstr_out
+  GetMenuItemText.s: pstr_out
+  GetDialogItemText.s: pstr_out
+  NumToString.s: pstr_out
+  FSRead.buffp: bufout:*count
+  FSWrite.buffp: bufin:*count
+  GetFNum.s: pstr_out
+
+# Calls kept out even though their types look movable (they take or
+# return Mac memory the native side cannot use, or change the app host's
+# own state in ways the SDK manages itself).
+exclude:
+  - ExitToShell
+  - InitGraf
+  - InitFonts
+  - InitWindows
+  - InitMenus
+  - TEInit
+  - InitDialogs
+  - InitCursor
+  - MaxApplZone
+  - MoreMasters
+  - SetApplLimit
+  - DisposePtr
+  - NewPtr
+  - NewPtrClear
+  - NewPtrSys
+  - NewPtrSysClear
+  - BlockMove
+  - BlockMoveData
+  - HLock
+  - HUnlock
+  - DirCreate        # exported, but not in Retro68's headers

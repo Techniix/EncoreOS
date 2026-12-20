@@ -1,0 +1,62 @@
+name: sdk
+
+# The native x86-64 SDK (docs/native-sdk.md, docs/design/native-apps.md):
+# the app host (PowerPC, Retro68), then the SDK's samples built the way a
+# developer builds them (Clang, CMake, the toolchain file), and the SDK as
+# an artifact with the app host prebuilt.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  apphost:
+    runs-on: ubuntu-latest
+    container: ghcr.io/autc04/retro68:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app host
+        run: |
+          cmake -S sdk/apphost -B build/apphost \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake --build build/apphost
+          test -s build/apphost/EncoreAppHost.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apphost
+          path: build/apphost/EncoreAppHost.bin
+
+  samples:
+    needs: apphost
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: apphost
+          path: sdk/prebuilt
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang cmake python3-yaml
+      - name: Generated Toolbox is current
+        run: |
+          PYTHONPATH=tools python3 -m encoreos.toolboxgen sdk/third_party/multiversal/defs sdk/toolbox /tmp/gen
+          for f in Toolbox.h toolbox_calls.c dispatch.c; do diff -u sdk/generated/$f /tmp/gen/$f; done
+          diff -u sdk/generated/Toolbox.h sdk/include/Encore/Toolbox.h
+          git diff --exit-code sdk/toolbox/numbers.txt sdk/toolbox/available.txt
+      - name: Build the samples
+        run: |
+          for s in sdk/samples/*/; do
+            n=$(basename "$s")
+            cmake -S "$s" -B "build/$n" -DCMAKE_TOOLCHAIN_FILE=$PWD/sdk/cmake/encore.toolchain.cmake
+            cmake --build "build/$n"
+          done
+          ls -la build/*/*.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encoreos-sdk
+          path: |
+            sdk
+            tools/encoreos
+            build/*/*.bin

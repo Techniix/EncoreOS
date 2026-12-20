@@ -1,0 +1,263 @@
+/*
+ * libencore: the native side of the remote Toolbox (frames, batching,
+ * the handshake). docs/design/native-apps.md.
+ *
+ * Copyright (c) 2026 Techniix
+ * SPDX-License-Identifier: MIT
+ *
+ * The channel is file descriptor ENCORE_APP_FD (3), a SOCK_SEQPACKET
+ * socket whose other end is macrt's encore.app module; each send is one
+ * frame. Toolbox calls are made from one thread at a time (a recursive
+ * lock held for the length of a call). Calls that answer nothing are
+ * collected into one frame; a flusher thread sends them if the program
+ * stops calling the Toolbox, so drawing never waits for the next call.
+ */
+#define _GNU_SOURCE
+#include "encore_frame.h"
+#include "Encore/Encore.h"
+
+#include <errno.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+#define FRAME_MAX (1u << 20)
+#define FLUSH_AT (64u << 10)
+
+static pthread_mutex_t lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+static int fd = -1;
+static uint8_t out[FRAME_MAX];
+static size_t used = ENCORE_FRAME_HEADER;   /* bytes in out, header included */
+static int records;
+static uint32_t seq;
+static uint8_t in[FRAME_MAX];
+static int64_t last_queued;                 /* ns, when async records wait */
+static int ready;
+
+static void die(const char *what)
+{
+    fprintf(stderr, "libencore: %s\n", what);
+    _exit(70);
+}
+
+void encore_unsupported(const char *what)
+{
+    fprintf(stderr, "libencore: %s\n", what);
+    abort();
+}
+
+static int64_t now_ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+
+static void header(uint8_t *h, int kind, uint32_t len)
+{
+    h[0] = 'E';
+    h[1] = 'N';
+    h[2] = (uint8_t)kind;
+    h[3] = ENCORE_FRAME_ABI;
+    ew32(h + 4, ++seq);
+    ew32(h + 8, len);
+}
+
+static void send_frame(int kind)
+{
+    header(out, kind, (uint32_t)(used - ENCORE_FRAME_HEADER));
+    if (send(fd, out, used, MSG_NOSIGNAL) != (ssize_t)used) {
+        /* the Mac side has gone: the application was quit there */
+        _exit(0);
+    }
+    used = ENCORE_FRAME_HEADER;
+    records = 0;
+    last_queued = 0;
+}
+
+static ssize_t recv_frame(void)
+{
+    ssize_t r;
+    do {
+        r = recv(fd, in, sizeof in, 0);
+    } while (r < 0 && errno == EINTR);
+    if (r <= 0)
+        _exit(0);          /* quit from the Mac side */
+    if (r < ENCORE_FRAME_HEADER || in[0] != 'E' || in[1] != 'N')
+        die("bad frame from the app host");
+    return r;
+}
+
+static void *flusher(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        struct timespec t = { 0, 4 * 1000 * 1000 };
+        nanosleep(&t, NULL);
+        pthread_mutex_lock(&lock);
+        /* queued drawing older than ~8 ms goes out on its own */
+        if (records && last_queued && now_ns() - last_queued > 8000000)
+            send_frame(ENCORE_FRAME_CALLS);
+        pthread_mutex_unlock(&lock);
+    }
+    return NULL;
+}
+
+static void start(void)
+{
+    const char *s = getenv("ENCORE_APP_FD");
+    pthread_t th;
+    uint8_t *p;
+
+    if (ready)
+        return;
+    fd = s ? atoi(s) : -1;
+    if (fd < 0) {
+        fprintf(stderr, "This is an EncoreOS application: open it in Mac OS on EncoreOS.\n");
+        exit(1);
+    }
+    ready = 1;
+    /* hello: our ABI and the number of functions we may call */
+    p = out + used;
+    ew32(p, ENCORE_FRAME_ABI);
+    used += 4;
+    send_frame(ENCORE_FRAME_HELLO);
+    recv_frame();
+    if (in[2] != ENCORE_FRAME_HELLO || er32(in + ENCORE_FRAME_HEADER) != ENCORE_FRAME_ABI)
+        die("this app host speaks another version of the remote Toolbox");
+    if (pthread_create(&th, NULL, flusher, NULL) == 0)
+        pthread_detach(th);
+}
+
+void EncoreInitToolbox(void)
+{
+    pthread_mutex_lock(&lock);
+    start();
+    pthread_mutex_unlock(&lock);
+}
+
+void EncoreFlush(void)
+{
+    pthread_mutex_lock(&lock);
+    start();
+    if (records)
+        send_frame(ENCORE_FRAME_CALLS);
+    pthread_mutex_unlock(&lock);
+}
+
+void encore_begin(EncoreCall *c, uint32_t fn, int reply)
+{
+    (void)reply;
+    pthread_mutex_lock(&lock);
+    start();
+    if (used + 64 * 1024 > FRAME_MAX)
+        send_frame(ENCORE_FRAME_CALLS);
+    c->record = used;
+    ew32(out + used, fn);
+    ew32(out + used + 4, 0);
+    used += 8;
+    c->res = c->res_end = NULL;
+}
+
+static void room(uint32_t n)
+{
+    if (used + n > FRAME_MAX)
+        die("a single call's arguments are larger than a frame (1 MiB)");
+}
+
+void encore_put32(EncoreCall *c, uint32_t v)
+{
+    (void)c;
+    room(4);
+    ew32(out + used, v);
+    used += 4;
+}
+
+uint8_t *encore_space(EncoreCall *c, uint32_t n)
+{
+    uint8_t *p;
+    (void)c;
+    room(n);
+    p = out + used;
+    memset(p, 0, n);
+    used += n;
+    return p;
+}
+
+void encore_put_bytes(EncoreCall *c, const void *p, uint32_t n)
+{
+    memcpy(encore_space(c, encore_pad4(n)), p, n);
+}
+
+void encore_put_pstr(EncoreCall *c, const unsigned char *s)
+{
+    if (!s) {
+        static const unsigned char empty[1] = { 0 };
+        s = empty;
+    }
+    encore_put_bytes(c, s, (uint32_t)s[0] + 1);
+}
+
+void encore_put_buf(EncoreCall *c, const void *p, uint32_t n)
+{
+    encore_put32(c, n);
+    if (n)
+        encore_put_bytes(c, p, n);
+}
+
+static void close_record(EncoreCall *c)
+{
+    ew32(out + c->record + 4, (uint32_t)(used - c->record - 8));
+    records++;
+}
+
+void encore_send(EncoreCall *c)
+{
+    close_record(c);
+    if (!last_queued)
+        last_queued = now_ns();
+    if (used >= FLUSH_AT)
+        send_frame(ENCORE_FRAME_CALLS);
+    pthread_mutex_unlock(&lock);
+}
+
+void encore_call(EncoreCall *c)
+{
+    ssize_t r;
+    close_record(c);
+    send_frame(ENCORE_FRAME_CALLS_REPLY);
+    r = recv_frame();
+    if (in[2] != ENCORE_FRAME_RESULT)
+        die("expected a result from the app host");
+    if ((int32_t)er32(in + ENCORE_FRAME_HEADER) != 0) {
+        fprintf(stderr, "libencore: the app host could not make call %u (status %d)\n",
+                er32(out + c->record), (int)(int32_t)er32(in + ENCORE_FRAME_HEADER));
+        abort();
+    }
+    c->res = in + ENCORE_FRAME_HEADER + 4;
+    c->res_end = in + r;
+}
+
+const uint8_t *encore_take(EncoreCall *c, uint32_t n)
+{
+    const uint8_t *p = c->res;
+    if (!p || c->res_end - p < (ptrdiff_t)n)
+        die("short result from the app host");
+    c->res += n;
+    return p;
+}
+
+uint32_t encore_get32(EncoreCall *c)
+{
+    return er32(encore_take(c, 4));
+}
+
+void encore_end(EncoreCall *c)
+{
+    (void)c;
+    pthread_mutex_unlock(&lock);
+}

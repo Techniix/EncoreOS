@@ -1,0 +1,38 @@
+# Calls the SDK adds to the Toolbox (written by hand on both sides:
+# sdk/libencore/pseudo.c and sdk/apphost/pseudo.c). Mostly Carbon's
+# accessors, which Mac OS 9 has only with CarbonLib, made available to
+# every native app because native code cannot read Mac structures. Numbers
+# 1-255 are reserved for these.
+- name: GetWindowPort
+  number: 16
+  proto: "CGrafPtr GetWindowPort(WindowPtr window)"
+- name: SetPortWindowPort
+  number: 17
+  proto: "void SetPortWindowPort(WindowPtr window)"
+- name: GetPortBounds
+  number: 18
+  proto: "Rect *GetPortBounds(CGrafPtr port, Rect *bounds)"
+- name: GetWindowPortBounds
+  number: 19
+  proto: "Rect *GetWindowPortBounds(WindowPtr window, Rect *bounds)"
+- name: EncoreGetScreenBounds
+  number: 20
+  proto: "Rect *EncoreGetScreenBounds(Rect *bounds)"
+- name: EncoreSetArrowCursor
+  number: 21
+  proto: "void EncoreSetArrowCursor(void)"
+- name: EncoreGetHandleData
+  number: 22
+  proto: "long EncoreGetHandleData(Handle h, long offset, void *buf, long len)"
+- name: EncoreSetHandleData
+  number: 23
+  proto: "OSErr EncoreSetHandleData(Handle h, long offset, const void *buf, long len)"
+- name: GetWindowKind
+  number: 24
+  proto: "short GetWindowKind(WindowPtr window)"
+- name: GetDialogWindow
+  number: 25
+  proto: "WindowPtr GetDialogWindow(DialogPtr dialog)"
+- name: EncoreGetMouseInWindow
+  number: 26
+  proto: "void EncoreGetMouseInWindow(WindowPtr window, Point *where)"

@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The native SDK's generator (toolboxgen) and packer (nativepack)."""
+
+import os
+import struct
+
+import pytest
+import yaml
+
+from encoreos import nativepack, toolboxgen
+from encoreos.mac import macbinary
+from encoreos.mac.rsrc import ResourceFork, build_resource_fork
+
+ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
+SDK = os.path.join(ROOT, "sdk")
+DEFS = os.path.join(SDK, "third_party", "multiversal", "defs")
+
+
+@pytest.fixture(scope="module")
+def model():
+    notes = yaml.safe_load(open(os.path.join(SDK, "toolbox", "annotations.yaml")))
+    return toolboxgen.Model(toolboxgen.load_defs(DEFS), notes)
+
+
+def test_mac_layouts(model):
+    # 68K alignment: EventRecord is 16 bytes with 'where' at 10
+    fields, size = model.layout("EventRecord")
+    assert size == 16
+    assert [(f[0], f[2]) for f in fields] == [("what", 0), ("message", 2), ("when", 6),
+                                             ("where", 10), ("modifiers", 14)]
+    assert model.layout("Rect")[1] == 8
+    assert model.layout("Pattern")[1] == 8
+
+
+def test_argument_rules(model):
+    def plan(name):
+        f = next(f for f in model.functions if f["name"] == name)
+        return [model.arg(name, dict(a, name=a.get("name", "a%d" % i)), model.notes)[0]
+                for i, a in enumerate(f["args"])]
+    assert plan("NewCWindow") == ["null", "sref", "pstr", "scalar", "scalar", "object", "scalar", "scalar"]
+    assert plan("FindWindow") == ["sval", "oref"]
+    assert plan("DrawText") == ["bufin", "scalar", "scalar"]
+    assert plan("ModalDialog") == ["upp", "iref"]
+
+
+def test_trap_bit_variants(model):
+    names = {f["name"]: f for f in model.functions}
+    assert "NewHandleClear" in names
+    assert [a["name"] for a in names["NewHandleClear"]["args"]] == ["size"]
+
+
+def test_generated_files_are_current(tmp_path):
+    """sdk/generated matches what the generator writes now."""
+    toolbox = tmp_path / "toolbox"
+    toolbox.mkdir()
+    for f in ("annotations.yaml", "pseudo.yaml", "exports.txt", "numbers.txt"):
+        (toolbox / f).write_bytes(open(os.path.join(SDK, "toolbox", f), "rb").read())
+    out = tmp_path / "gen"
+    assert toolboxgen.main([DEFS, str(toolbox), str(out)]) == 0
+    for f in ("Toolbox.h", "toolbox_calls.c", "dispatch.c"):
+        assert (out / f).read_text() == open(os.path.join(SDK, "generated", f)).read(), f
+    assert (toolbox / "numbers.txt").read_text() == open(os.path.join(SDK, "toolbox", "numbers.txt")).read()
+
+
+def test_function_numbers_are_stable(tmp_path):
+    reg = tmp_path / "numbers.txt"
+    reg.write_text("300 DrawString\n")
+    n = toolboxgen.numbers(str(reg), ["MoveTo", "DrawString", "LineTo"])
+    assert n["DrawString"] == 300
+    assert {n["MoveTo"], n["LineTo"]} == {301, 302}
+
+
+def _elf():
+    return b"\x7fELF\x02\x01" + b"\0" * 58
+
+
+def test_pack():
+    host_rsrc = build_resource_fork([("cfrg", 0, None, b"x"), ("SIZE", -1, None, b"host")])
+    host = macbinary.encode("EncoreAppHost", b"APPL", b"EnNA", b"Joy!peffpwpc", host_rsrc)
+    app_rsrc = build_resource_fork([("SIZE", -1, None, b"mine"), ("BNDL", 128, None, b"b")])
+    out = macbinary.decode(nativepack.pack(host, _elf(), app_rsrc, "Hello", b"HeLo"))
+    assert (out.name, out.file_type, out.creator) == ("Hello", b"APPL", b"HeLo")
+    assert out.data == b"Joy!peffpwpc"
+    fork = ResourceFork(out.rsrc)
+    assert fork.get("ELF ", 128).data == _elf()
+    assert fork.get("SIZE", -1).data == b"mine"        # the app's own wins
+    assert fork.get("cfrg", 0).data == b"x"            # the host's code stays
+    assert out.finder_flags & nativepack.HAS_BUNDLE
+
+
+def test_pack_refuses():
+    host = macbinary.encode("H", b"APPL", b"EnNA", b"pef", b"")
+    with pytest.raises(ValueError):
+        nativepack.pack(host, b"MZ" + b"\0" * 62, b"", "X", b"XXXX")      # not ELF
+    with pytest.raises(ValueError):
+        nativepack.pack(host, _elf(), build_resource_fork([("cfrg", 0, None, b"y")]), "X", b"XXXX")
+    assert struct.calcsize(">I") == 4

@@ -1,0 +1,32 @@
+#!/bin/sh
+# Starts an EncoreOS native application's x86-64 program in a sandbox
+# (docs/design/native-apps.md). macrt's encore.app module runs
+#   native-run PROGRAM NAME
+# with the program's channel to its app host as file descriptor 3.
+#
+# The program runs in the Linux system (Debian, the one Linux apps use)
+# when it is set up, so it finds the usual libraries (Mesa, SDL, ...);
+# otherwise on EncoreOS's own root, which is enough for programs that need
+# only the C library. Either way: the root read-only, its own data folder
+# as $HOME (kept between runs, per application), the GPU and sound
+# devices, no other process's files.
+prog=$1
+name=${2:-app}
+[ -x "$prog" ] || { echo "native-run: no program $prog" >&2; exit 127; }
+safe=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')
+data=${ENCOREOS_NATIVE_DATA:-/var/lib/encoreos/native-data}/$safe
+mkdir -p "$data"
+ROOT=${ENCOREOS_LINUX_SYSTEM:-/var/lib/encoreos/linux-system}
+root=/
+[ -f "$ROOT/etc/encoreos-linux-system" ] && root=$ROOT
+exec bwrap --ro-bind "$root" / --dev /dev \
+    $( [ -d /dev/dri ] && echo "--dev-bind /dev/dri /dev/dri" ) \
+    $( [ -d /dev/snd ] && echo "--dev-bind /dev/snd /dev/snd" ) \
+    --proc /proc --ro-bind /sys /sys --tmpfs /tmp --tmpfs /run \
+    --ro-bind /etc/resolv.conf /etc/resolv.conf \
+    $( [ -S /run/pipewire/pipewire-0 ] && echo "--ro-bind /run/pipewire/pipewire-0 /run/pipewire-0" ) \
+    --tmpfs /home --bind "$data" /home/app --ro-bind "$prog" /run/encoreos-app \
+    --setenv HOME /home/app --setenv TMPDIR /tmp --setenv ENCORE_APP_FD 3 \
+    --setenv PIPEWIRE_REMOTE /run/pipewire-0 \
+    --unshare-ipc --unshare-pid --die-with-parent --new-session \
+    --chdir /home/app -- /run/encoreos-app

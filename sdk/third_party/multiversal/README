@@ -1,0 +1,3 @@
+Multiversal Interfaces, defs/ only, from https://github.com/autc04/multiversal
+commit 0b3806c82e2b5a7347c99f7fdf35de890e285ac4 (2026-12-19). MIT (COPYING).
+Used by tools/encoreos/toolboxgen.py to generate the native SDK's Toolbox.

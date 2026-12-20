@@ -1,0 +1,193 @@
+/*
+ * The EncoreOS app host (docs/design/native-apps.md): the PowerPC program
+ * at the heart of every native application file. It is the Mac process
+ * the person sees (Application menu, heap, resources, events); the
+ * application's own code is the x86-64 program in resource 'ELF ' 128,
+ * which it starts on the PC through macrt's encore.app module and then
+ * serves: each Toolbox call the program makes arrives as a record, is
+ * made here for real, and its result goes back.
+ *
+ * Copyright (c) 2026 Techniix
+ * SPDX-License-Identifier: MIT
+ */
+#include "apphost.h"
+#include "encore_hcall.h"
+
+#include <stdio.h>
+
+/* Virtual memory (documented Memory Manager calls; not in Retro68's
+   interfaces) */
+extern pascal OSErr HoldMemory(void *address, unsigned long count);
+
+enum { kHeader = 12, kCalls = 1, kCallsReply = 2, kResult = 3, kHello = 6, kABI = 1 };
+
+static long gStart, gRecv, gSend, gClose;
+static uint32_t gChannel;
+static uint8_t *gIn, *gOut;
+static uint32_t gInCap = 256 * 1024;
+static const uint32_t gOutCap = 1024 * 1024 + 64;
+static uint32_t gSeq;
+
+/* Appearance Manager (Mac OS 8+, documented; not in Retro68's interfaces) */
+extern pascal OSErr StandardAlert(short alertType, ConstStr255Param error, ConstStr255Param explanation,
+                                  const void *param, short *outItemHit);
+
+static void Fail(const char *msg)
+{
+    Str255 s;
+    short hit;
+    size_t n = strlen(msg);
+    if (n > 255) n = 255;
+    s[0] = (unsigned char)n;
+    memcpy(s + 1, msg, n);
+    StandardAlert(0 /* stop */, s, NULL, NULL, &hit);
+    ExitToShell();
+}
+
+static void Put32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
+static uint32_t Get32(const uint8_t *p) { uint32_t v; memcpy(&v, p, 4); return v; }
+
+static void SendFrame(int kind, uint32_t len)
+{
+    gOut[0] = 'E';
+    gOut[1] = 'N';
+    gOut[2] = (uint8_t)kind;
+    gOut[3] = kABI;
+    Put32(gOut + 4, ++gSeq);
+    Put32(gOut + 8, len);
+    if (EncoreHCall((uint32_t)gSend, gChannel, (uint32_t)gOut, kHeader + len, 0, NULL, NULL) == -4)
+        ExitToShell();
+}
+
+/* Run every record of a CALLS frame; answer the last one if asked. */
+static void Serve(uint32_t len, int reply)
+{
+    const uint8_t *p = gIn + kHeader, *end = gIn + kHeader + len;
+    while (p + 8 <= end) {
+        uint32_t fn = Get32(p), alen = Get32(p + 4);
+        AHIn in;
+        AHOut out;
+        int st;
+        const uint8_t *next = p + 8 + alen;
+        if (next > end) break;
+        in.p = p + 8;
+        in.end = next;
+        in.bad = 0;
+        out.p = gOut + kHeader + 4;
+        out.end = gOut + gOutCap;
+        out.bad = 0;
+        st = fn < 256 ? ah_dispatch_pseudo(fn, &in, &out) : ah_dispatch_generated(fn, &in, &out);
+        if (next == end && reply) {
+            if (out.bad) st = -2;
+            Put32(gOut + kHeader, (uint32_t)st);
+            SendFrame(kResult, st ? 4 : (uint32_t)(out.p - (gOut + kHeader)));
+        }
+        p = next;
+    }
+}
+
+static void ProgramName(char *name, size_t cap)
+{
+    ProcessSerialNumber psn = { 0, kCurrentProcess };
+    ProcessInfoRec info;
+    Str31 pname;
+    memset(&info, 0, sizeof info);
+    info.processInfoLength = sizeof info;
+    info.processName = pname;
+    name[0] = 0;
+    if (GetProcessInformation(&psn, &info) == noErr) {
+        size_t n = pname[0] < cap - 1 ? pname[0] : cap - 1;
+        memcpy(name, pname + 1, n);
+        name[n] = 0;
+    }
+}
+
+int main(void)
+{
+    Handle elf;
+    char name[32];
+    uint32_t res0, res1;
+    int32_t st;
+    int idle = 0;
+    EventRecord ev;
+
+    MaxApplZone();
+    MoreMasters();
+    MoreMasters();
+    InitGraf(&qd.thePort);
+    InitFonts();
+    InitWindows();
+    InitMenus();
+    TEInit();
+    InitDialogs(NULL);
+    InitCursor();
+    FlushEvents(everyEvent, 0);
+
+    if (!EncoreHCallAvailable() || (gStart = EncoreHCallLookup("app.start")) < 0 ||
+        (gRecv = EncoreHCallLookup("app.recv")) < 0 || (gSend = EncoreHCallLookup("app.send")) < 0 ||
+        (gClose = EncoreHCallLookup("app.close")) < 0)
+        Fail("This application runs only on EncoreOS: its program is for the PC's processor.");
+    elf = Get1Resource('ELF ', 128);
+    if (!elf)
+        Fail("This application is damaged: its program (resource 'ELF ' 128) is missing.");
+    HLock(elf);
+    HoldMemory(*elf, (unsigned long)GetHandleSize(elf));
+    gIn = (uint8_t *)NewPtr(gInCap);
+    gOut = (uint8_t *)NewPtr(gOutCap);
+    if (!gIn || !gOut)
+        Fail("There is not enough memory to open this application.");
+    HoldMemory(gIn, gInCap);
+    HoldMemory(gOut, gOutCap);
+    ProgramName(name, sizeof name);
+    st = EncoreHCall((uint32_t)gStart, (uint32_t)*elf, (uint32_t)GetHandleSize(elf), (uint32_t)name,
+                     (uint32_t)strlen(name), &res0, &res1);
+    if (st)
+        Fail("EncoreOS could not start this application's program.");
+    gChannel = res0;
+    /* the program is running on the PC now; its copy here is not needed */
+    HUnlock(elf);
+    ReleaseResource(elf);
+
+    for (;;) {
+        st = EncoreHCall((uint32_t)gRecv, gChannel, (uint32_t)gIn, gInCap, 0, &res0, &res1);
+        if (st == -4)
+            break;                          /* the program ended */
+        if (st == -5) {                     /* a frame larger than the buffer */
+            uint8_t *bigger = (uint8_t *)NewPtr(res1 + 1024);
+            if (!bigger)
+                Fail("There is not enough memory for this application. Give it more in Get Info.");
+            DisposePtr((Ptr)gIn);
+            gIn = bigger;
+            gInCap = res1 + 1024;
+            HoldMemory(gIn, gInCap);
+            continue;
+        }
+        if (st)
+            Fail("The connection to this application's program failed.");
+        if (res0 == 0) {
+            /*
+             * Nothing from the program: it is computing. Give time to other
+             * programs without taking any event (mask 0), quickly at first
+             * so a busy exchange stays fast, then a tick at a time.
+             */
+            WaitNextEvent(0, &ev, idle > 200 ? 1 : 0, NULL);
+            idle++;
+            continue;
+        }
+        idle = 0;
+        if (res0 < kHeader || gIn[0] != 'E' || gIn[1] != 'N')
+            continue;
+        switch (gIn[2]) {
+        case kHello:
+            Put32(gOut + kHeader, kABI);
+            SendFrame(kHello, 4);
+            break;
+        case kCalls:
+        case kCallsReply:
+            Serve(Get32(gIn + 8), gIn[2] == kCallsReply);
+            break;
+        }
+    }
+    EncoreHCall((uint32_t)gClose, gChannel, 0, 0, 0, NULL, NULL);
+    return 0;
+}
