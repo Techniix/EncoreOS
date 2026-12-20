@@ -1,0 +1,395 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! The power service: the PC's battery and power settings, reachable from
+//! Mac OS 9 (docs/design/host-settings-map.md, "Power" and "Battery").
+//!
+//! Status comes straight from the kernel's power_supply class, so no
+//! UPower daemon is needed. Settings are applied by encored itself (it
+//! runs as root):
+//!
+//! - `power-lid` (sleep, nothing, shut-down) and `power-button` (sleep,
+//!   shut-down, nothing; shut-down is Mac OS's own shut-down alert) become
+//!   a logind drop-in in /run, then logind is asked to reload;
+//! - `power-profile` (quiet, balanced, performance) goes to ACPI
+//!   platform_profile and each CPU's energy_performance_preference,
+//!   whichever the PC has;
+//! - `power-charge-limit` (0 = off, else 50-100 %) goes to every battery
+//!   that has charge_control_end_threshold.
+//!
+//! Sleep runs `systemctl suspend` (ENCORED_SYSTEMCTL in tests).
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Status {
+    /// 1 on mains power, 0 on battery; 1 for a PC with no battery
+    pub ac: u64,
+    pub batteries: u64,
+    /// all batteries together, 0-100
+    pub percent: u64,
+    /// charging, discharging, full, not-charging, or none
+    pub state: String,
+    /// to empty when discharging, to full when charging; 0 when unknown
+    pub minutes: u64,
+    /// full capacity now against design capacity, 0-100; 0 when unknown
+    pub health: u64,
+    pub cycles: u64,
+    /// the end threshold in force, 0 when off or not supported
+    pub limit: u64,
+    /// 1 if the batteries accept a charge limit
+    pub can_limit: u64,
+    /// quiet, balanced, performance, or empty when the PC has no profiles
+    pub profile: String,
+}
+
+fn read(p: &Path) -> Option<String> {
+    fs::read_to_string(p).ok().map(|s| s.trim().to_string())
+}
+
+fn num(dir: &Path, name: &str) -> Option<u64> {
+    read(&dir.join(name)).and_then(|s| s.parse::<i64>().ok()).map(|v| v.unsigned_abs())
+}
+
+/// Energy-type figures (µWh, µW) where the battery reports them, else
+/// charge-type ones (µAh, µA); the arithmetic below only takes ratios
+/// between figures of the same kind.
+fn figures(dir: &Path) -> (Option<u64>, Option<u64>, Option<u64>, Option<u64>) {
+    if let Some(now) = num(dir, "energy_now") {
+        (Some(now), num(dir, "energy_full"), num(dir, "energy_full_design"), num(dir, "power_now"))
+    } else {
+        (num(dir, "charge_now"), num(dir, "charge_full"), num(dir, "charge_full_design"), num(dir, "current_now"))
+    }
+}
+
+fn supplies(sysfs: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = fs::read_dir(sysfs.join("class/power_supply"))
+        .map(|d| d.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+fn is_system_battery(dir: &Path) -> bool {
+    // Mice, keyboards and gamepads report "Device" scope; their batteries
+    // are shown by the Bluetooth panel, not as the PC's battery.
+    read(&dir.join("type")).as_deref() == Some("Battery")
+        && read(&dir.join("scope")).as_deref() != Some("Device")
+        && read(&dir.join("present")).as_deref() != Some("0")
+}
+
+pub fn status(sysfs: &Path) -> Status {
+    let mut st = Status { ac: 1, state: "none".into(), ..Default::default() };
+    let mut saw_mains = false;
+    let mut mains_online = false;
+    let (mut now, mut full, mut design, mut rate) = (0u64, 0u64, 0u64, 0u64);
+    let mut states = Vec::new();
+    let mut caps = Vec::new();
+    let mut limit = None;
+    for dir in supplies(sysfs) {
+        match read(&dir.join("type")).as_deref() {
+            Some("Mains") | Some("USB") => {
+                saw_mains = true;
+                mains_online |= read(&dir.join("online")).as_deref() == Some("1");
+            }
+            Some("Battery") if is_system_battery(&dir) => {
+                st.batteries += 1;
+                let (n, f, d, r) = figures(&dir);
+                if let (Some(n), Some(f)) = (n, f) {
+                    now += n;
+                    full += f;
+                    design += d.unwrap_or(0);
+                    rate += r.unwrap_or(0);
+                } else if let Some(c) = num(&dir, "capacity") {
+                    caps.push(c.min(100));
+                }
+                states.push(read(&dir.join("status")).unwrap_or_default().to_lowercase());
+                st.cycles = st.cycles.max(num(&dir, "cycle_count").unwrap_or(0));
+                if let Some(t) = num(&dir, "charge_control_end_threshold") {
+                    st.can_limit = 1;
+                    limit = Some(t);
+                }
+            }
+            _ => {}
+        }
+    }
+    if st.batteries == 0 {
+        st.profile = profile(sysfs);
+        return st;
+    }
+    st.percent = if full > 0 {
+        (now * 100 + full / 2) / full
+    } else {
+        caps.iter().sum::<u64>().checked_div(caps.len() as u64).unwrap_or(0)
+    }
+    .min(100);
+    if full > 0 && design > 0 {
+        st.health = ((full * 100 + design / 2) / design).min(100);
+    }
+    st.state = if states.iter().any(|s| s == "charging") {
+        "charging"
+    } else if states.iter().any(|s| s == "discharging") {
+        "discharging"
+    } else if states.iter().all(|s| s == "full") {
+        "full"
+    } else {
+        "not-charging"
+    }
+    .into();
+    // A laptop that reports no mains supply is on mains unless a battery
+    // says it is discharging.
+    st.ac = if saw_mains { u64::from(mains_online) } else { u64::from(st.state != "discharging") };
+    if rate > 0 {
+        let hours = match st.state.as_str() {
+            "discharging" => Some(now as f64 / rate as f64),
+            "charging" => Some(full.saturating_sub(now) as f64 / rate as f64),
+            _ => None,
+        };
+        // Rates from a battery that has just changed state can be wild;
+        // anything beyond two days is not worth showing.
+        if let Some(h) = hours.filter(|h| *h > 0.0 && *h < 48.0) {
+            st.minutes = (h * 60.0).round() as u64;
+        }
+    }
+    st.limit = match limit {
+        Some(t) if t < 100 => t,
+        _ => 0,
+    };
+    st.profile = profile(sysfs);
+    st
+}
+
+/// ACPI platform profiles and cpufreq preferences, in EncoreOS's words.
+fn profile(sysfs: &Path) -> String {
+    if let Some(p) = read(&sysfs.join("firmware/acpi/platform_profile")) {
+        return match p.as_str() {
+            "low-power" | "quiet" | "cool" => "quiet",
+            "performance" => "performance",
+            _ => "balanced",
+        }
+        .into();
+    }
+    match read(&sysfs.join("devices/system/cpu/cpu0/cpufreq/energy_performance_preference")).as_deref() {
+        Some("power") | Some("balance_power") => "quiet".into(),
+        Some("performance") => "performance".into(),
+        Some(_) => "balanced".into(),
+        None => String::new(),
+    }
+}
+
+fn write_profile(sysfs: &Path, want: &str) {
+    let pp = sysfs.join("firmware/acpi/platform_profile");
+    if pp.exists() {
+        let choices = read(&sysfs.join("firmware/acpi/platform_profile_choices")).unwrap_or_default();
+        let has = |c: &str| choices.split_whitespace().any(|x| x == c);
+        let pick = match want {
+            "quiet" => ["low-power", "quiet", "cool"].into_iter().find(|c| has(c)),
+            "performance" => has("performance").then_some("performance"),
+            _ => ["balanced", "balanced-performance"].into_iter().find(|c| has(c)),
+        };
+        if let Some(p) = pick {
+            let _ = fs::write(&pp, p);
+        }
+    }
+    let epp = match want {
+        "quiet" => "power",
+        "performance" => "performance",
+        _ => "balance_performance",
+    };
+    if let Ok(cpus) = fs::read_dir(sysfs.join("devices/system/cpu")) {
+        for c in cpus.flatten() {
+            let f = c.path().join("cpufreq/energy_performance_preference");
+            if f.exists() {
+                let _ = fs::write(f, epp);
+            }
+        }
+    }
+}
+
+fn write_limit(sysfs: &Path, limit: u64) {
+    let limit = if limit == 0 { 100 } else { limit.clamp(50, 100) };
+    for dir in supplies(sysfs) {
+        if is_system_battery(&dir) {
+            let f = dir.join("charge_control_end_threshold");
+            if f.exists() {
+                let _ = fs::write(f, limit.to_string());
+            }
+        }
+    }
+}
+
+fn logind_action(v: Option<&String>, default: &'static str) -> &'static str {
+    match v.map(String::as_str) {
+        Some("sleep") => "suspend",
+        Some("shut-down") => "poweroff",
+        Some("nothing") => "ignore",
+        _ => default,
+    }
+}
+
+/// logind's lid and power-button policy, as a drop-in in /run (rebuilt at
+/// every start from the saved settings). Returns the file's text.
+pub fn logind_conf(settings: &BTreeMap<String, String>) -> String {
+    let lid = logind_action(settings.get("power-lid"), "suspend");
+    // "Shut down" leaves the key to Mac OS: logind ignores it, macrt passes
+    // it on as the Mac's power key and Mac OS asks "Are you sure you want
+    // to shut down your computer now?" as on a real Mac. Powering off from
+    // under Mac OS would leave its disk unclean.
+    let button = match settings.get("power-button").map(String::as_str) {
+        Some("sleep") => "suspend",
+        _ => "ignore",
+    };
+    format!(
+        "# Written by encored from the EncoreOS Power settings\n[Login]\n\
+         HandleLidSwitch={lid}\nHandleLidSwitchExternalPower={lid}\nHandleLidSwitchDocked=ignore\n\
+         HandlePowerKey={button}\n"
+    )
+}
+
+/// Applies every power setting. `logind_dir` is /run/systemd/logind.conf.d.
+pub fn apply(settings: &BTreeMap<String, String>, sysfs: &Path, logind_dir: &Path, reload: bool) {
+    if let Some(p) = settings.get("power-profile") {
+        write_profile(sysfs, p);
+    }
+    if let Some(l) = settings.get("power-charge-limit").and_then(|v| v.parse::<u64>().ok()) {
+        write_limit(sysfs, l);
+    }
+    let conf = logind_conf(settings);
+    let path = logind_dir.join("90-encoreos-power.conf");
+    if read(&path).as_deref() != Some(conf.trim()) {
+        let _ = fs::create_dir_all(logind_dir);
+        if fs::write(&path, conf).is_ok() && reload {
+            // logind re-reads its configuration on SIGHUP.
+            let _ = Command::new(systemctl()).args(["kill", "-s", "HUP", "systemd-logind"]).status();
+        }
+    }
+}
+
+fn systemctl() -> String {
+    std::env::var("ENCORED_SYSTEMCTL").unwrap_or_else(|_| "systemctl".into())
+}
+
+pub fn sleep() -> Result<(), (String, String)> {
+    match Command::new(systemctl()).arg("suspend").output() {
+        Ok(o) if o.status.success() => Ok(()),
+        Ok(o) => Err(("failed".into(), format!(
+            "The computer could not go to sleep. {}", String::from_utf8_lossy(&o.stderr).trim()))),
+        Err(e) => Err(("failed".into(), format!("The computer could not go to sleep. {e}"))),
+    }
+}
+
+/// Validates a power setting's value before it is stored.
+pub fn valid(key: &str, v: &str) -> bool {
+    match key {
+        "power-lid" => matches!(v, "sleep" | "nothing" | "shut-down"),
+        "power-button" => matches!(v, "sleep" | "nothing" | "shut-down"),
+        "power-profile" => matches!(v, "quiet" | "balanced" | "performance"),
+        // what the battery Control Strip module shows beside the battery
+        "power-strip-show" => matches!(v, "percent" | "time" | "nothing"),
+        "power-charge-limit" => v == "0" || v.parse::<u64>().is_ok_and(|n| (50..=100).contains(&n)),
+        _ => true,
+    }
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+
+    pub fn supply(root: &Path, name: &str, files: &[(&str, &str)]) {
+        let d = root.join("class/power_supply").join(name);
+        fs::create_dir_all(&d).unwrap();
+        for (k, v) in files {
+            fs::write(d.join(k), format!("{v}\n")).unwrap();
+        }
+    }
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("encored-power-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn desktop_without_battery() {
+        let t = tmp("desktop");
+        let s = status(&t);
+        assert_eq!((s.ac, s.batteries, s.state.as_str(), s.profile.as_str()), (1, 0, "none", ""));
+    }
+
+    #[test]
+    fn laptop_discharging_with_health_and_time() {
+        let t = tmp("laptop");
+        supply(&t, "AC", &[("type", "Mains"), ("online", "0")]);
+        supply(&t, "BAT0", &[("type", "Battery"), ("present", "1"), ("status", "Discharging"),
+            ("energy_now", "30000000"), ("energy_full", "50000000"), ("energy_full_design", "57000000"),
+            ("power_now", "10000000"), ("cycle_count", "212"), ("charge_control_end_threshold", "80")]);
+        // a wireless mouse's battery is not the PC's
+        supply(&t, "hidpp_battery_0", &[("type", "Battery"), ("scope", "Device"), ("capacity", "5"),
+            ("status", "Discharging")]);
+        let s = status(&t);
+        assert_eq!(s, Status { ac: 0, batteries: 1, percent: 60, state: "discharging".into(), minutes: 180,
+            health: 88, cycles: 212, limit: 80, can_limit: 1, profile: String::new() });
+    }
+
+    #[test]
+    fn charge_figures_and_two_batteries() {
+        let t = tmp("two");
+        supply(&t, "ADP1", &[("type", "Mains"), ("online", "1")]);
+        supply(&t, "BAT0", &[("type", "Battery"), ("status", "Charging"), ("charge_now", "1000000"),
+            ("charge_full", "4000000"), ("current_now", "1500000")]);
+        supply(&t, "BAT1", &[("type", "Battery"), ("status", "Full"), ("charge_now", "2000000"),
+            ("charge_full", "2000000"), ("current_now", "0")]);
+        let s = status(&t);
+        assert_eq!((s.ac, s.batteries, s.percent, s.state.as_str()), (1, 2, 50, "charging"));
+        assert_eq!(s.minutes, 120); // 3 Ah missing at 1.5 A
+        assert_eq!((s.health, s.limit, s.can_limit), (0, 0, 0));
+    }
+
+    #[test]
+    fn capacity_only_battery_and_no_mains_supply() {
+        let t = tmp("cap");
+        supply(&t, "BAT0", &[("type", "Battery"), ("status", "Not charging"), ("capacity", "77")]);
+        let s = status(&t);
+        assert_eq!((s.ac, s.percent, s.state.as_str(), s.minutes), (1, 77, "not-charging", 0));
+    }
+
+    #[test]
+    fn settings_reach_the_pc() {
+        let t = tmp("apply");
+        supply(&t, "BAT0", &[("type", "Battery"), ("status", "Full"), ("capacity", "100"),
+            ("charge_control_end_threshold", "100")]);
+        let acpi = t.join("firmware/acpi");
+        fs::create_dir_all(&acpi).unwrap();
+        fs::write(acpi.join("platform_profile"), "balanced\n").unwrap();
+        fs::write(acpi.join("platform_profile_choices"), "low-power balanced performance\n").unwrap();
+        let cpu = t.join("devices/system/cpu/cpu3/cpufreq");
+        fs::create_dir_all(&cpu).unwrap();
+        fs::write(cpu.join("energy_performance_preference"), "balance_performance\n").unwrap();
+
+        let mut s = BTreeMap::new();
+        s.insert("power-profile".to_string(), "quiet".to_string());
+        s.insert("power-charge-limit".to_string(), "80".to_string());
+        s.insert("power-lid".to_string(), "nothing".to_string());
+        apply(&s, &t, &t.join("logind"), false);
+        assert_eq!(read(&acpi.join("platform_profile")).unwrap(), "low-power");
+        assert_eq!(read(&cpu.join("energy_performance_preference")).unwrap(), "power");
+        let st = status(&t);
+        assert_eq!((st.limit, st.profile.as_str()), (80, "quiet"));
+        let conf = read(&t.join("logind/90-encoreos-power.conf")).unwrap();
+        assert!(conf.contains("HandleLidSwitch=ignore\n") && conf.contains("HandlePowerKey=ignore"));
+
+        s.insert("power-charge-limit".to_string(), "0".to_string());
+        apply(&s, &t, &t.join("logind"), false);
+        assert_eq!(status(&t).limit, 0);
+    }
+
+    #[test]
+    fn values_are_checked() {
+        assert!(valid("power-lid", "sleep") && !valid("power-lid", "hibernate"));
+        assert!(valid("power-charge-limit", "0") && valid("power-charge-limit", "80"));
+        assert!(!valid("power-charge-limit", "20") && !valid("power-charge-limit", "x"));
+        assert!(valid("power-profile", "performance") && !valid("power-profile", ""));
+    }
+}

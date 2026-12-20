@@ -15,6 +15,7 @@
 mod bridge;
 mod disks;
 mod report;
+mod power;
 mod services;
 mod wifi;
 
@@ -56,6 +57,8 @@ fn state_dir() -> PathBuf {
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let state = Arc::new(Mutex::new(services::State::load(state_dir())));
+    // Lid, power button, profile and charge limit as last saved.
+    state.lock().unwrap().apply_power(true);
     match args.get(1).map(String::as_str) {
         Some("--unix") if args.len() > 2 => {
             let path = &args[2];

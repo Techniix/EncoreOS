@@ -92,3 +92,18 @@ returns = {}
 doc = "Save a text report (hardware, drivers, system log, EncoreOS settings; nothing of the person's) as a new file on the first free USB stick with FAT, exFAT or NTFS; returns the stick and the file name, or error no-stick"
 args = {}
 returns = { device = "text", file = "text" }
+
+# The PC's power, reachable from Mac OS 9 (docs/design/host-settings-map.md):
+# the battery Control Strip module and the Energy Saver companion. Settings
+# (power-lid, power-button, power-profile, power-charge-limit) go through
+# prefs.set and apply at once.
+[services.power]
+version = 1
+[services.power.methods.status]
+doc = "Mains power (ac 1/0; 1 on a PC without a battery), number of the PC's own batteries (not mice or gamepads), charge 0-100 across them, state (charging, discharging, full, not-charging, none), minutes to empty or to full (0 when unknown), health = full capacity against design 0-100 (0 when unknown), charge cycles, the charge limit in force (0 when off), whether a limit is possible, and the power profile (quiet, balanced, performance, or empty)"
+args = {}
+returns = { ac = "uint", batteries = "uint", percent = "uint", state = "text", minutes = "uint", health = "uint", cycles = "uint", limit = "uint", can_limit = "uint", profile = "text" }
+[services.power.methods.sleep]
+doc = "Put the PC to sleep now (Mac OS pauses with it and carries on when it wakes)"
+args = {}
+returns = {}

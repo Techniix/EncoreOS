@@ -56,6 +56,12 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           cmake --build build/wifipanel
           test -s build/wifipanel/WifiPanel.bin
+      - name: Build the battery Control Strip module
+        run: |
+          cmake -S os/power/strip -B build/batterystrip \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake --build build/batterystrip
+          test -s build/batterystrip/BatteryStrip.bin
       - name: Build EncoreBridgeLib (guest side of the Encore Bridge)
         run: |
           cmake -S guest/bridge -B build/bridge \

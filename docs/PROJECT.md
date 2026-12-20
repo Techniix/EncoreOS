@@ -705,8 +705,11 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] **Gate:** join Wi-Fi, pair a Bluetooth controller and turn on HDR without leaving Mac OS
 - [ ] Everything reachable from Mac OS 9 (`docs/design/host-settings-map.md`, owner 2026-12-19), one task per row:
   - [ ] Energy Saver made real: display sleep, system sleep (suspend), scheduled start/shut down; Special > Sleep suspends the PC
-  - [ ] Power: lid and power-button actions, low-battery action, power profile, charge limit
-  - [ ] Battery Control Strip module (PowerBook style) and battery health; low-battery alerts
+  - [x] encored `power` service: battery status from the kernel's power_supply class (no UPower; several batteries; energy or charge figures; mice and gamepads left out), health, cycles, time to empty or full, charge limit, profile; `power.sleep`; settings `power-lid`, `power-button`, `power-profile`, `power-charge-limit` checked and applied at once and at start (logind drop-in in /run, ACPI platform_profile and EPP, charge_control_end_threshold). The power key is left to Mac OS by default ("shut down" = Mac OS's own shut-down alert) so Mac OS never loses power under it (2026-12-19)
+  - [ ] Power panel (or Energy Saver companion) for lid, power button, profile and charge limit; "Power Settings…" in the battery menu
+  - [ ] Check that the PC's power key reaches Mac OS as the Mac power key through macrt (SDL → QEMU → paravirt input) and brings up the shut-down alert
+  - [x] Battery Control Strip module, EncoreOS's own drawing in the PowerBook spirit: fill, plug on mains, bolt when charging, red when low; percentage or time beside it (kept in `power-strip-show`); menu with charge, time, condition, display choice and Sleep; low-battery notices at 10 % and 5 %; left out on PCs without a battery. Checked on 9.2.2 with a stand-in laptop battery (ENCORED_SYSFS): 60 %, time 3:00, charging 2:00, 9 % red with the notice (2026-12-19)
+  - [ ] Mac OS's clock after the PC wakes (guest time resync on resume)
   - [ ] Brightness: Control Strip module and the brightness keys (backlight, DDC/CI)
   - [ ] Monitors made real for several displays (arrangement, mirroring, rotation)
   - [ ] Sound panel made real: output/input devices and levels from PipeWire; volume and mute keys

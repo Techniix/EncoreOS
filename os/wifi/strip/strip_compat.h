@@ -19,6 +19,8 @@ enum {
 };
 /* feature bits returned for sdevFeatures */
 enum { sdevWantMouseClicks = 0, sdevDontAutoTrack = 1, sdevHasCustomHelp = 2, sdevKeepModuleLocked = 3 };
+/* bits a module may return from sdevPeriodicTickle */
+enum { sdevResizeDisplay = 0, sdevNeedToSave = 1, sdevHelpStateChange = 2, sdevCloseNow = 3 };
 /* the mark Control Strip menus put beside the current choice */
 enum { sdevMenuItemMark = 0xA5 };
 

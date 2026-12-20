@@ -19,12 +19,14 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("disks", 1, &["list", "info"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report"]),
+    ("power", 1, &["status", "sleep"]),
 ];
 
 /// Settings that take effect at once on the host; the rest wait for the
 /// next Mac OS start (docs/design/encoreos-settings.md).
 const APPLY_NOW: &[&str] = &["classic-linux-icons", "linux-badge", "disks-pc", "disks-home", "display-double",
-    "net-protoweb", "net-protoweb-server"];
+    "net-protoweb", "net-protoweb-server",
+    "power-lid", "power-button", "power-profile", "power-charge-limit"];
 
 /// Keys the guest may set: the EncoreOS control panel's settings. A key
 /// outside this list is refused rather than stored.
@@ -35,6 +37,7 @@ const KNOWN_KEYS: &[&str] = &[
     "net-protoweb", "net-protoweb-server", "net-gateway", "net-web",
     "display-vram-mb", "display-size", "display-refresh", "display-hw-cursor", "display-advanced",
     "display-filter", "display-integer-scale", "display-tex-filter", "display-anisotropy",
+    "power-lid", "power-button", "power-profile", "power-charge-limit", "power-strip-show",
 ];
 
 pub struct State {
@@ -47,6 +50,8 @@ pub struct State {
     pub wifi: crate::wifi::Wifi,
     /// where the session looks for what to do after Mac OS stops
     pub run: PathBuf,
+    /// logind drop-ins for the lid and power-button policy
+    pub logind: PathBuf,
 }
 
 impl State {
@@ -61,9 +66,19 @@ impl State {
                 }
             }
         }
-        State { dir, settings, sysfs: PathBuf::from("/sys"), dev: PathBuf::from("/dev"),
+        // ENCORED_SYSFS: a stand-in /sys for trying a laptop's battery
+        // or other hardware on a machine without it
+        let sysfs = std::env::var_os("ENCORED_SYSFS").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/sys"));
+        State { dir, settings, sysfs, dev: PathBuf::from("/dev"),
                 wifi: crate::wifi::Wifi::new(std::sync::Arc::new(crate::wifi::Nmcli)),
-                run: std::env::var_os("ENCORED_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/encoreos")) }
+                run: std::env::var_os("ENCORED_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/encoreos")),
+                logind: std::env::var_os("ENCORED_LOGIND_DIR").map(PathBuf::from)
+                    .unwrap_or_else(|| PathBuf::from("/run/systemd/logind.conf.d")) }
+    }
+
+    /// The Power settings, at start and whenever one changes.
+    pub fn apply_power(&self, reload: bool) {
+        crate::power::apply(&self.settings, &self.sysfs, &self.logind, reload);
     }
 
     fn save(&self) -> std::io::Result<()> {
@@ -138,6 +153,20 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 Err(e) => reply_err(&id, "io", &e.to_string()),
             }
         }
+        "power.status" => {
+            let p = crate::power::status(&st.sysfs);
+            let u = |v: u64| Value::Integer(v.into());
+            reply_ok(&id, map(vec![
+                ("ac", u(p.ac)), ("batteries", u(p.batteries)), ("percent", u(p.percent)),
+                ("state", text(&p.state)), ("minutes", u(p.minutes)), ("health", u(p.health)),
+                ("cycles", u(p.cycles)), ("limit", u(p.limit)), ("can_limit", u(p.can_limit)),
+                ("profile", text(&p.profile)),
+            ]))
+        }
+        "power.sleep" => match crate::power::sleep() {
+            Ok(()) => reply_ok(&id, map(vec![])),
+            Err((code, message)) => reply_err(&id, &code, &message),
+        },
         _ => reply_err(&id, "unknown", "no such method"),
     }
 }
@@ -197,6 +226,9 @@ fn prefs_set(st: &mut State, id: &Value, args: &Value) -> Value {
     for (k, v) in entries {
         match (k, v) {
             (Value::Text(k), Value::Text(v)) if KNOWN_KEYS.contains(&k.as_str()) && v.len() <= 64 => {
+                if !crate::power::valid(k, v) {
+                    return reply_err(id, "bad-args", &format!("not a value for {k}: {v}"));
+                }
                 new.push((k.clone(), v.clone()))
             }
             (Value::Text(k), _) => return reply_err(id, "bad-args", &format!("not a setting: {k}")),
@@ -210,6 +242,9 @@ fn prefs_set(st: &mut State, id: &Value, args: &Value) -> Value {
     }
     if let Err(e) = st.save() {
         return reply_err(id, "io", &e.to_string());
+    }
+    if now.iter().any(|k| matches!(k, Value::Text(k) if k.starts_with("power-"))) {
+        st.apply_power(true);
     }
     reply_ok(id, map(vec![("applied", Value::Array(now)), ("at_restart", Value::Array(later))]))
 }

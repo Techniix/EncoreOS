@@ -74,7 +74,11 @@ jobs:
             cmake -S os/wifi/panel -B /tmp/wfp \
               -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
             cmake --build /tmp/wfp >/dev/null &&
-            cp /tmp/wfp/WifiPanel.bin "out/guest/mac/System Folder/Control Panels/Wi-Fi.bin"'
+            cp /tmp/wfp/WifiPanel.bin "out/guest/mac/System Folder/Control Panels/Wi-Fi.bin" &&
+            cmake -S os/power/strip -B /tmp/bts \
+              -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
+            cmake --build /tmp/bts >/dev/null &&
+            cp /tmp/bts/BatteryStrip.bin "out/guest/mac/System Folder/Control Strip Modules/EncoreOS Battery.bin"'
           # EncoreOS Web: Archaic (WRP's own browser) built for PowerPC, with
           # its options file pointing at the PC's WRP (encoreos-web.socket)
           docker run --rm -v "$PWD":/src -w /src ghcr.io/autc04/retro68:latest sh -c '

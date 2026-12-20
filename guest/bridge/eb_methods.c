@@ -419,3 +419,75 @@ int eb_system_save_report(eb_conn *c, char *device, size_t device_size, char *fi
     }
     return EB_OK;
 }
+
+int eb_power_status(eb_conn *c, uint32_t *ac, uint32_t *batteries, uint32_t *percent, char *state, size_t state_size, uint32_t *minutes, uint32_t *health, uint32_t *cycles, uint32_t *limit, uint32_t *can_limit, char *profile, size_t profile_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "power.status", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "ac", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (ac) *ac = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "batteries", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (batteries) *batteries = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "percent", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (percent) *percent = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "state", &v) == CborNoError) {
+        size_t l = state_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (state && cbor_value_copy_text_string(&v, state, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "minutes", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (minutes) *minutes = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "health", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (health) *health = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "cycles", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (cycles) *cycles = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "limit", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (limit) *limit = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "can_limit", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (can_limit) *can_limit = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "profile", &v) == CborNoError) {
+        size_t l = profile_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (profile && cbor_value_copy_text_string(&v, profile, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
+int eb_power_sleep(eb_conn *c)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "power.sleep", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
