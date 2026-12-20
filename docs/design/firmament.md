@@ -58,7 +58,8 @@ too large to send each tick but cheap to simulate:
   joining player gets the current snapshot; a hash of the state every
   few ticks detects a desync.
 
-Later, in order: lockstep over TCP on the LAN (one machine hosts; the
+Built (2026-12-20, `net.c`): lockstep over TCP on the LAN, port 47250,
+the host being the clock and the relay (see `net.h`). Later, in order: (one machine hosts; the
 host's tick schedule is the clock; commands are sent for tick N+k),
 player colours on commands, chat, then over the internet. Gods may
 compete (powers limited by mana) or cooperate.

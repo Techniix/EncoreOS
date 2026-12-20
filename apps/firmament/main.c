@@ -12,6 +12,7 @@
  */
 #include <Encore/Encore.h>
 
+#include "net.h"
 #include "render.h"
 #include "sim.h"
 
@@ -23,7 +24,7 @@
 
 enum { mApple = 128, mFile, mWorld, mPowers, mBrush };
 enum { iAbout = 1 };
-enum { iNew = 1, iOpen, iSep1, iSave, iSaveAs, iSep2, iQuit };
+enum { iNew = 1, iOpen, iSep1, iSave, iSaveAs, iSep2, iHost, iJoin, iLeave, iSep6, iQuit };
 enum { iPause = 1, iSep3, iSlow, iNormal, iFast, iFastest, iSep4, iZoomIn, iZoomOut, iSep5, iKingdoms };
 
 #define STATUS_H 20
@@ -41,6 +42,8 @@ static FSSpec gFile;
 static int gHaveFile, gDirty;
 static char gInfo[200];
 static double gTickMs;
+static FwNet *gNet;               /* a network game, hosted or joined */
+static char gLastHost[64] = "";
 
 static const int kTicksPerSecond[4] = { 4, 10, 20, 40 };
 
@@ -107,7 +110,10 @@ static void draw_status(void)
     char line[240];
     static const char *const speeds[4] = { "Slow", "Normal", "Fast", "Very fast" };
     fw_stats(gW, &st);
-    if (gInfo[0])
+    if (gNet && !gInfo[0])
+        snprintf(line, sizeof line, "%s - day %u - %d people, %d villages - %.1f ms a tick",
+                 fwn_status(gNet), gW->tick / 100, st.people, st.villages, gTickMs);
+    else if (gInfo[0])
         snprintf(line, sizeof line, "%s", gInfo);
     else
         snprintf(line, sizeof line, "%s%s - day %u - %d people, %d villages, %d kingdoms, %d animals - "
@@ -143,6 +149,23 @@ static void update_menus(void)
         CheckItem(gMenus[2], (short)i, i - iSlow == gSpeed);
     CheckItem(gMenus[2], iPause, gPaused);
     CheckItem(gMenus[2], iKingdoms, gView.kingdoms);
+    /* in a network game the world is everyone's: the host sets the pace,
+       nobody replaces the world */
+    if (gNet) {
+        DisableItem(gMenus[1], iNew);
+        DisableItem(gMenus[1], iOpen);
+        DisableItem(gMenus[1], iHost);
+        DisableItem(gMenus[1], iJoin);
+        EnableItem(gMenus[1], iLeave);
+    } else {
+        EnableItem(gMenus[1], iNew);
+        EnableItem(gMenus[1], iOpen);
+        EnableItem(gMenus[1], iHost);
+        EnableItem(gMenus[1], iJoin);
+        DisableItem(gMenus[1], iLeave);
+    }
+    for (int i = iPause; i <= iFastest; i++)
+        if (gNet && !fwn_is_host(gNet)) DisableItem(gMenus[2], (short)i); else EnableItem(gMenus[2], (short)i);
     for (int p = 0; p < P_COUNT; p++)
         CheckItem(gMenus[3], (short)(p + 1), p == gPower);
     for (int b = 0; b < 4; b++)
@@ -156,7 +179,8 @@ static void make_menus(void)
     AppendMenu(gMenus[0], "\pAbout Firmament...;(-");
     AppendResMenu(gMenus[0], 0x44525652u);      /* 'DRVR': desk accessories */
     gMenus[1] = NewMenu(mFile, "\pFile");
-    AppendMenu(gMenus[1], "\pNew World/N;Open World.../O;(-;Save/S;Save As...;(-;Quit/Q");
+    AppendMenu(gMenus[1], "\pNew World/N;Open World.../O;(-;Save/S;Save As...;(-;"
+               "Host Network Game;Join Network Game...;Leave Network Game;(-;Quit/Q");
     gMenus[2] = NewMenu(mWorld, "\pWorld");
     AppendMenu(gMenus[2], "\pPause/P;(-;Slow;Normal;Fast;Very Fast;(-;Zoom In/=;Zoom Out/-;(-;Show Kingdoms/K");
     gMenus[3] = NewMenu(mPowers, "\pPowers");
@@ -265,6 +289,105 @@ static void about(void)
                 "as x86-64 code, inside Mac OS 9. Open source (MIT), by Techniix.");
 }
 
+/* --- network games --- */
+
+static int put_item(uint8_t *p, short top, short left, short bottom, short right, uint8_t type,
+                    const char *text)
+{
+    size_t n = text ? strlen(text) : 0;
+    memset(p, 0, 4);
+    p[4] = (uint8_t)(top >> 8); p[5] = (uint8_t)top;
+    p[6] = (uint8_t)(left >> 8); p[7] = (uint8_t)left;
+    p[8] = (uint8_t)(bottom >> 8); p[9] = (uint8_t)bottom;
+    p[10] = (uint8_t)(right >> 8); p[11] = (uint8_t)right;
+    p[12] = type;
+    p[13] = (uint8_t)n;
+    memcpy(p + 14, text, n);
+    return (int)((14 + n + 1) & ~1u);
+}
+
+/* asks for the host's address; 0 if cancelled */
+static int ask_address(char *out, int cap)
+{
+    uint8_t b[300];
+    int n = 2;
+    Handle h;
+    Rect r, screen;
+    DialogPtr d;
+    short item = 0, type;
+    Handle ih;
+    Rect box;
+    unsigned char text[256];
+    b[0] = 0;
+    b[1] = 4 - 1;
+    n += put_item(b + n, 86, 230, 106, 300, 4, "Join");
+    n += put_item(b + n, 86, 150, 106, 220, 4, "Cancel");
+    n += put_item(b + n, 12, 14, 46, 300, 8 + 128,
+                  "Join the Firmament game hosted on another EncoreOS computer. Its address:");
+    n += put_item(b + n, 54, 17, 70, 297, 16, gLastHost);
+    h = NewHandle(n);
+    EncoreSetHandleData(h, 0, b, n);
+    EncoreGetScreenBounds(&screen);
+    SetRect(&r, 0, 0, 314, 118);
+    OffsetRect(&r, (short)((screen.right - screen.left - 314) / 2), 120);
+    d = NewColorDialog(NULL, &r, "\pJoin Network Game", true, movableDBoxProc, (WindowPtr)-1, false, 0, h);
+    SetDialogDefaultItem(d, 1);
+    SetDialogCancelItem(d, 2);
+    SelectDialogItemText(d, 4, 0, 255);
+    do {
+        ModalDialog(NULL, &item);
+    } while (item != 1 && item != 2);
+    GetDialogItem(d, 4, &type, &ih, &box);
+    GetDialogItemText(ih, text);
+    DisposeDialog(d);
+    if (item != 1 || text[0] == 0)
+        return 0;
+    memcpy(out, text + 1, text[0] < cap - 1 ? text[0] : (size_t)cap - 1);
+    out[text[0] < cap - 1 ? text[0] : cap - 1] = 0;
+    return 1;
+}
+
+static void net_failed(const char *why)
+{
+    unsigned char m[200];
+    pstr(m, why);
+    EncoreAlert(2, "\pThe network game could not start.", m);
+}
+
+static void host_game(void)
+{
+    char err[160];
+    gNet = fwn_host(FW_PORT, err, sizeof err);
+    if (!gNet)
+        net_failed(err);
+}
+
+static void join_game(void)
+{
+    char addr[64], err[160];
+    static FwWorld joined;
+    if (!ask_address(addr, sizeof addr))
+        return;
+    snprintf(gLastHost, sizeof gLastHost, "%s", addr);
+    EncoreSetCursorID(4);
+    gNet = fwn_join(addr, FW_PORT, &joined, err, sizeof err);
+    EncoreSetCursorID(0);
+    if (!gNet) {
+        net_failed(err);
+        return;
+    }
+    memcpy(gW, &joined, FW_STATE_SIZE);
+    gW->ncmd = 0;
+    gHaveFile = 0;
+    set_title();
+}
+
+static void leave_game(void)
+{
+    fwn_close(gNet);
+    gNet = NULL;
+}
+
 static void do_menu(long choice)
 {
     short menu = (short)(choice >> 16), item = (short)choice;
@@ -284,10 +407,18 @@ static void do_menu(long choice)
         case iOpen: open_dialog(); break;
         case iSave: if (gHaveFile) save_to(&gFile); else save_as(); break;
         case iSaveAs: save_as(); break;
-        case iQuit: exit(0);
+        case iHost: host_game(); break;
+        case iJoin: join_game(); break;
+        case iLeave: leave_game(); break;
+        case iQuit:
+            if (gNet)
+                leave_game();
+            exit(0);
         }
         break;
     case mWorld:
+        if (gNet && !fwn_is_host(gNet) && item <= iFastest)
+            break;                       /* the host sets the pace */
         if (item == iPause) gPaused = !gPaused;
         else if (item >= iSlow && item <= iFastest) gSpeed = item - iSlow, gPaused = 0;
         else if (item == iZoomIn) zoom(1);
@@ -332,7 +463,10 @@ static void use_power(int tx, int ty)
     c.brush = (uint8_t)gBrush;
     c.x = (int16_t)tx;
     c.y = (int16_t)ty;
-    fw_command(gW, &c);
+    if (gNet)
+        fwn_command(gNet, gW, &c);
+    else
+        fw_command(gW, &c);
     gDirty = 1;
 }
 
@@ -487,9 +621,29 @@ int main(void)
             }
         }
 
-        /* the world: whole ticks at the chosen speed */
+        /* the world: whole ticks at the chosen speed; in a network game the
+           others run what the host has allowed */
         t = now();
-        if (gPaused) {
+        if (gNet) {
+            fwn_poll(gNet, gW);
+            if (fwn_ended(gNet)) {
+                unsigned char m[160];
+                pstr(m, fwn_ended(gNet));
+                leave_game();
+                EncoreAlert(2, "\pThe network game is over.", m);
+                update_menus();
+            }
+        }
+        if (gNet && !fwn_is_host(gNet)) {
+            int k = 0;
+            while (gW->tick < fwn_allowed(gNet) && k++ < 16) {
+                double a = now();
+                fw_tick(gW, gThreads);
+                fwn_ticked(gNet, gW);
+                gTickMs = gTickMs * 0.9 + (now() - a) * 1000 * 0.1;
+            }
+            last_tick = t;
+        } else if (gPaused) {
             last_tick = t;
         } else {
             double step = 1.0 / kTicksPerSecond[gSpeed];
@@ -497,6 +651,8 @@ int main(void)
             while (t - last_tick >= step && n < 8) {
                 double a = now();
                 fw_tick(gW, gThreads);
+                if (gNet)
+                    fwn_ticked(gNet, gW);
                 gTickMs = gTickMs * 0.9 + (now() - a) * 1000 * 0.1;
                 last_tick += step;
                 n++;

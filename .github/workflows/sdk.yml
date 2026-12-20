@@ -74,6 +74,8 @@ jobs:
           done
           # Firmament's rules are deterministic whatever the number of threads
           build/app-firmament/firmament-simtest 2000
+          # and a network game keeps every machine's world identical
+          build/app-firmament/firmament-nettest
           ls -la build/*/*.bin
       - name: Samples against a stand-in app host
         run: |
