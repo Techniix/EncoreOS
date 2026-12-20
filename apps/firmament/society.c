@@ -541,7 +541,8 @@ static void prayers(FwWorld *w, int v, uint32_t r)
     if (want) {
         V->prayer = (uint8_t)want;
         V->prayer_left = 400;
-        chronicle(w, EV_PRAYER, want, v + 1, 0, V->cx, V->cy, 0);
+        if (V->patron || V->pop >= 30)
+            chronicle(w, EV_PRAYER, want, v + 1, 0, V->cx, V->cy, 0);
         fx(w, FX_PRAYER, V->cx, V->cy, want, 0, 0);
     }
 }
@@ -811,6 +812,14 @@ static int build(FwWorld *w, int v, uint32_t r)
         }
     }
     return 0;
+}
+
+static int active_strains(const FwWorld *w)
+{
+    int n = 0;
+    for (int i = 0; i < FW_MAX_STRAINS; i++)
+        n += w->strain[i].alive && !w->strain[i].god;
+    return n;
 }
 
 /* --- the towns, every tenth tick --- */
@@ -1119,8 +1128,8 @@ void villages(FwWorld *w)
         }
         prayers(w, v, r);
         /* a crowded town breeds a plague of its own now and then */
-        if (fw_law(w, LAW_PLAGUES) && V->pop >= 40 && gNSeen[v] &&
-            (uint32_t)fw_mix(r ^ 0x77) % (w->era == ERA_PLAGUES ? 4000u : 20000u) == 0) {
+        if (fw_law(w, LAW_PLAGUES) && V->pop >= 40 && gNSeen[v] && active_strains(w) < 4 &&
+            (uint32_t)fw_mix(r ^ 0x77) % (w->era == ERA_PLAGUES ? 15000u : 60000u) == 0) {
             int s = new_strain(w, 0, -1, r);
             if (s) {
                 infect(w, &w->cr[gSeen[v][0]], s);

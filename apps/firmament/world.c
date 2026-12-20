@@ -253,7 +253,7 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         snprintf(out, (size_t)cap, "%s%s is crowned ruler of %s.", year, name, ka ? ka->name : "?");
         break;
     case EV_REBEL:
-        snprintf(out, (size_t)cap, "%s%s rebels against %s and stands alone.", year,
+        snprintf(out, (size_t)cap, "%s%s breaks away from %s and stands alone.", year,
                  kb ? kb->name : "A town", ka ? ka->name : "its king");
         break;
     case EV_BOAT:
@@ -358,6 +358,68 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         break;
     case EV_PROPHET_DIED:
         snprintf(out, (size_t)cap, "%sThe prophet of %s is dead.", year, fw_god_name(e->a8));
+        break;
+    case EV_PACT:
+        snprintf(out, (size_t)cap, "%s%s is sworn.", year, e->a && e->a <= FW_MAX_ALLIANCES ? w->pact[e->a - 1].name : "A pact");
+        break;
+    case EV_PACT_JOIN:
+        snprintf(out, (size_t)cap, "%s%s joins %s.", year, kb ? kb->name : "?",
+                 e->a && e->a <= FW_MAX_ALLIANCES ? w->pact[e->a - 1].name : "a pact");
+        break;
+    case EV_PACT_END:
+        snprintf(out, (size_t)cap, "%s%s is no more.", year, e->a && e->a <= FW_MAX_ALLIANCES ? w->pact[e->a - 1].name : "A pact");
+        break;
+    case EV_PLOT:
+        switch (e->a8) {
+        case PL_COUP: snprintf(out, (size_t)cap, "%sCoup in %s! %s seizes the throne.", year, ka ? ka->name : "?", name); break;
+        case PL_ASSASSINATE: snprintf(out, (size_t)cap, "%sThe ruler of %s is murdered; %s's plot succeeded.", year,
+                                      ka ? ka->name : "?", name); break;
+        case PL_BETRAY: snprintf(out, (size_t)cap, "%s%s betrays its ally %s!", year, ka ? ka->name : "?", kb ? kb->name : "?"); break;
+        case PL_UNITE: snprintf(out, (size_t)cap, "%s%s and %s unite as one kingdom.", year, ka ? ka->name : "?",
+                                kb ? kb->name : "?"); break;
+        default: snprintf(out, (size_t)cap, "%sA plot in %s succeeds.", year, ka ? ka->name : "?");
+        }
+        break;
+    case EV_PLOT_FAIL:
+        snprintf(out, (size_t)cap, "%s%s's plot against the ruler of %s is uncovered; the plotter is put to death.", year,
+                 name, ka ? ka->name : "?");
+        break;
+    case EV_HOLY_WAR:
+        snprintf(out, (size_t)cap, "%sHoly war! %s marches on the unbelievers of %s.", year, ka ? ka->name : "?",
+                 kb ? kb->name : "?");
+        break;
+    case EV_ARMY:
+        snprintf(out, (size_t)cap, "%s%s musters an army under %s.", year, ka ? ka->name : "?", name);
+        break;
+    case EV_SIEGE:
+        snprintf(out, (size_t)cap, "%sThe armies of %s besiege %s.", year, ka ? ka->name : "?",
+                 e->b && e->b <= FW_MAX_VILLAGES ? w->vil[e->b - 1].name : "a town");
+        break;
+    case EV_BAND:
+        snprintf(out, (size_t)cap, e->a ? "%sBarbarians come out of the wild, led by %s." :
+                                          "%sOutlaws gather on the roads around %s.", year, e->a ? name : town(w, e->x, e->y));
+        break;
+    case EV_RAID:
+        snprintf(out, (size_t)cap, "%s%s is raided and burned by %s.", year, va ? va->name : "A town",
+                 e->b && e->b <= FW_MAX_ARMIES ? w->army[e->b - 1].name : "outlaws");
+        break;
+    case EV_FORSAKEN:
+        snprintf(out, (size_t)cap, "%sBetrayed by %s once too often, %s raises the Forsaken!", year, fw_god_name(e->a8),
+                 va ? va->name : "a town");
+        break;
+    case EV_FORSAKEN_END:
+        snprintf(out, (size_t)cap, "%sThe Forsaken that hunted %s's faithful is destroyed.", year, fw_god_name(e->a8));
+        break;
+    case EV_ERA:
+        if (e->a == 1)
+            snprintf(out, (size_t)cap, "%sArmageddon! Every people marches to the last battle.", year);
+        else
+            snprintf(out, (size_t)cap, "%s%s begins. %s", year, fw_era_names[e->a8 < ERA_COUNT ? e->a8 : 0],
+                     fw_era_text[e->a8 < ERA_COUNT ? e->a8 : 0]);
+        break;
+    case EV_ITEM:
+        snprintf(out, (size_t)cap, "%s%s forges %s.", year, name,
+                 e->a && e->a <= FW_MAX_ITEMS ? w->item[e->a - 1].name : "a legendary weapon");
         break;
     case EV_ASCEND:
         snprintf(out, (size_t)cap, "%s%s ascends, worshipped in %u of %u towns!", year, fw_god_name(e->a8), e->a, e->b);

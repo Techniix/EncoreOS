@@ -468,6 +468,14 @@ void kill(FwWorld *w, FwCreature *c)
                 w->god[g].prophet = 0;
                 chronicle(w, EV_PROPHET_DIED, g, 0, 0, x, y, c->id);
             }
+    if (c->kind == K_FORSAKEN && c->carry_kind) {
+        FwGod *G = &w->god[(c->carry_kind - 1) % FW_MAX_GODS];
+        if (G->forsaken == c->id) {
+            G->forsaken = 0;
+            G->grace += 30;                /* the world breathes again */
+            chronicle(w, EV_FORSAKEN_END, c->carry_kind - 1, 0, 0, x, y, c->id);
+        }
+    }
     if (c->item && c->item <= FW_MAX_ITEMS)
         w->item[c->item - 1].owner = 0;  /* it lies where its bearer fell, until found (politics.c) */
     if (c->strain) {
@@ -1480,6 +1488,36 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
             }
             goto walk;
         }
+        if (w->armageddon && w->tick - w->armageddon < 3000 && c->kind != K_TITAN && !FW_IS_THING(c->kind) &&
+            c->age >= 6 && c->kind != K_FISH) {
+            /* Armageddon: everyone marches to the god's mark */
+            for (int g = 0; g < FW_MAX_GODS; g++)
+                if (w->god[g].beacon_until == w->armageddon + 3000) {
+                    tx = w->god[g].beacon_x + (int)((r >> 12) % 13) - 6;
+                    ty = w->god[g].beacon_y + (int)((r >> 20) % 13) - 6;
+                }
+            goto walk;
+        }
+        if (c->kind == K_FORSAKEN && ((r >> 4) % 32 == 0 || (tx == c->x && ty == c->y))) {
+            /* it hunts the towns of the god that betrayed it */
+            int best = -1, bd = 1 << 30;
+            for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+                const FwVillage *V = &w->vil[v];
+                int d = iabs(V->cx - c->x) + iabs(V->cy - c->y);
+                if (V->alive && V->patron == c->carry_kind && d < bd) {
+                    bd = d;
+                    best = v;
+                }
+            }
+            if (best >= 0) {
+                tx = w->vil[best].cx;
+                ty = w->vil[best].cy;
+            } else {
+                tx = (int)((r >> 8) % (uint32_t)w->w);
+                ty = (int)((r >> 20) % (uint32_t)w->h);
+            }
+            goto walk;
+        }
         if (FW_IS_PERSON(c->kind)) {
             int patron = c->village ? w->vil[c->village - 1].patron : 0;
             /* a god's beacon calls its faithful to it (as Populous's magnet did) */
@@ -1529,7 +1567,7 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
                     in->act = ACT_FOUND;
                     continue;
                 }
-                if ((r >> 4) % 16 == 0 || (tx == c->x && ty == c->y)) {
+                if (!(c->flags & CF_CHIEF) && ((r >> 4) % 16 == 0 || (tx == c->x && ty == c->y))) {
                     tx = c->x + (int)((r >> 12) % 21) - 10;
                     ty = c->y + (int)((r >> 20) % 21) - 10;
                 }
@@ -1758,6 +1796,14 @@ static void things(FwWorld *w, FwCreature *c)
     }
 }
 
+static int strains_alive(const FwWorld *w)
+{
+    int n = 0;
+    for (int s = 0; s < FW_MAX_STRAINS; s++)
+        n += w->strain[s].alive;
+    return n;
+}
+
 /* the plague in one creature this tick: harm, spreading, mutation, recovery */
 static void sickness(FwWorld *w, FwCreature *c, int i)
 {
@@ -1809,7 +1855,7 @@ static void sickness(FwWorld *w, FwCreature *c, int i)
                     continue;
                 }
                 /* now and then a copy goes wrong: a new strain */
-                if ((q >> 12) % 600 == 0) {
+                if ((q >> 12) % 600 == 0 && strains_alive(w) < 12) {
                     int child = new_strain(w, s, -1, (uint32_t)fw_mix(q));
                     if (child) {
                         /* the chronicle keeps the changes that matter */
@@ -1917,7 +1963,33 @@ void fw_tick(FwWorld *w, int threads)
         switch (in->act) {
         case ACT_MOVE: {
             int nx = c->x + in->dx, ny = c->y + in->dy, moved = 1;
-            if (fw_walkable(w, nx, ny, c->kind)) {
+            /* walls keep out all but their own town's kingdom (and the great ones) */
+            if (fw_in(w, nx, ny) && fw_ctile(w, nx, ny)->building == BL_WALL && !FW_FLIES(c->kind) &&
+                !FW_IS_GREAT(c->kind) && c->kind != K_TROLL && c->kind != K_GOLEM) {
+                int tv = fw_ctile(w, nx, ny)->village;
+                if (!tv || kingdom_of(w, c) != w->vil[tv - 1].kingdom || (c->flags & CF_OUTLAW)) {
+                    if (FW_IS_MONSTER(c->kind) && fw_rand(w, c->id, 11, 0x51) % 40 == 0)
+                        fw_tile(w, nx, ny)->building = BL_RUIN;      /* battered down */
+                    nx = c->x;
+                    ny = c->y;
+                }
+            }
+            /* blocked straight ahead and to both sides: slip round, keeping to one hand */
+            if ((nx != c->x || ny != c->y) && !fw_walkable(w, nx, ny, c->kind) &&
+                !fw_walkable(w, nx, c->y, c->kind) && !fw_walkable(w, c->x, ny, c->kind)) {
+                int hand = (c->id & 1) ? 1 : -1, ddx = in->dx, ddy = in->dy;
+                for (int turn = 0; turn < 3; turn++) {
+                    int t2 = ddx;
+                    ddx = -ddy * hand;
+                    ddy = t2 * hand;
+                    if (fw_walkable(w, c->x + ddx, c->y + ddy, c->kind)) {
+                        nx = c->x + ddx;
+                        ny = c->y + ddy;
+                        break;
+                    }
+                }
+            }
+            if ((nx != c->x || ny != c->y) && fw_walkable(w, nx, ny, c->kind)) {
                 c->x = (int16_t)nx;
                 c->y = (int16_t)ny;
             } else if (fw_walkable(w, nx, c->y, c->kind)) {
@@ -1949,6 +2021,10 @@ void fw_tick(FwWorld *w, int threads)
             if (c->traits & TR_GIANT) dmg += 8;
             if (c->traits & TR_BLESSED) dmg += 4;
             if (c->traits & TR_CURSED) dmg -= 3;
+            if (c->weapon) dmg += 2 + FW_WEAPON_MAT(c->weapon) * 3 + (FW_WEAPON_TYPE(c->weapon) == WP_AXE ? 2 : 0);
+            if (c->item && c->item <= FW_MAX_ITEMS) dmg += 8;
+            if (o->armor) dmg -= 2 + (o->armor - 1) * 2;
+            if (dmg < 1) dmg = 1;
             if (o->x != c->x) c->dir = o->x > c->x;
             if (in->act == ACT_BREATH) {
                 /* fire along the line to the target */
@@ -1966,6 +2042,11 @@ void fw_tick(FwWorld *w, int threads)
                 int was = o->kind;
                 hurt(w, o, dmg);
                 if (!o->kind) {
+                    if (c->kind == K_FORSAKEN && c->carry_kind && FW_IS_PERSON(was)) {
+                        FwGod *G = &w->god[(c->carry_kind - 1) % FW_MAX_GODS];
+                        G->grace = G->grace > 4 ? G->grace - 4 : 0;   /* each of its faithful slain costs it */
+                        c->level = (uint8_t)(c->level < 20 ? c->level + (c->kills % 8 == 0) : 20);
+                    }
                     if (c->job == JOB_HUNTER && FW_IS_ANIMAL(was) && c->village)
                         w->vil[c->village - 1].res[RES_FOOD] += 15;
                     if (c->clan && FW_IS_PERSON(was))
@@ -2091,7 +2172,9 @@ void fw_tick(FwWorld *w, int threads)
                 kill(w, c);
                 continue;
             }
-            if ((c->kind == K_SHEEP || c->kind == K_DEER) && is_green(t->terrain) &&
+            if (!fw_law(w, LAW_ANIMALS) && FW_IS_ANIMAL(c->kind)) {
+                /* animals do not breed */
+            } else if ((c->kind == K_SHEEP || c->kind == K_DEER) && is_green(t->terrain) &&
                 nsheep < 200 + w->w * w->h / 400 && fw_rand(w, c->id, 3, 8) % 6 == 0) {
                 if (spawn(w, c->kind, c->x, c->y))
                     nsheep++;
