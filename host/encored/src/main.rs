@@ -23,6 +23,7 @@ mod report;
 mod power;
 mod linuxwin;
 mod netshares;
+mod wsd;
 mod services;
 mod wifi;
 

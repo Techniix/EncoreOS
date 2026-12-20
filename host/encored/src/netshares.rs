@@ -190,6 +190,11 @@ pub fn servers(state_dir: &Path) -> Vec<String> {
             }
         }
     }
+    // Windows 10/11 PCs answer WS-Discovery, not mDNS
+    for l in crate::wsd::discover() {
+        let addr = l.rsplit('\t').next().unwrap_or("").to_string();
+        if !out.iter().any(|o| o.ends_with(&format!("\t{addr}"))) { out.push(l); }
+    }
     for sh in load(state_dir) {
         let line = format!("{}\t{}", sh.server, sh.server);
         if !out.iter().any(|l| l.ends_with(&format!("\t{}", sh.server))) { out.push(line); }
