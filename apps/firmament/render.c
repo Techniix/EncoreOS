@@ -1634,6 +1634,32 @@ static int person_sprite(const FwWorld *w, const FwCreature *k, uint32_t frame, 
     return 1;
 }
 
+/* an animal, monster or great one from the sheets */
+static int creature_sprite(const FwCreature *k, uint32_t frame, int night, Stamp *st)
+{
+    static const char *const names[K_COUNT] = {
+        [K_SHEEP] = "sheep", [K_DEER] = "deer", [K_WOLF] = "wolf", [K_BEAR] = "bear", [K_RABBIT] = "rabbit",
+        [K_FOX] = "fox", [K_BOAR] = "boar", [K_COW] = "cow", [K_CHICKEN] = "chicken", [K_CAMEL] = "camel",
+        [K_PENGUIN] = "penguin", [K_MONKEY] = "monkey", [K_CRAB] = "crab", [K_FISH] = "fish", [K_EAGLE] = "eagle",
+        [K_FROG] = "frog", [K_SKELETON] = "skeleton", [K_ZOMBIE] = "zombie", [K_DEMON] = "demon", [K_RIME] = "rime",
+        [K_TROLL] = "troll", [K_GOLEM] = "golem", [K_WRAITH] = "wraith", [K_SLIME] = "slime", [K_TREANT] = "treant",
+        [K_HARPY] = "harpy", [K_SANDWORM] = "sandworm", [K_SERPENT] = "serpent", [K_DRAGON] = "dragon",
+        [K_VISITOR] = "visitor", [K_TITAN] = "titan", [K_PHOENIX] = "phoenix", [K_FORSAKEN] = "forsaken",
+        [K_CARAVAN] = "caravan",
+    };
+    char nm[40];
+    const FwSprite *sp;
+    int moving = k->tx != k->x || k->ty != k->y, f;
+    if (k->kind >= K_COUNT || !names[k->kind])
+        return 0;
+    f = FW_FLIES(k->kind) ? (int)((frame / 6 + k->id) & 1) : moving ? (k->step >> 1) & 1 : 0;
+    snprintf(nm, sizeof nm, "creature_%s%d", names[k->kind], f);
+    if (!(sp = fw_sprite(nm)))
+        return 0;
+    sprite_stamp(st, sp, 0xc03030, 0xffd040, night, frame);
+    return 1;
+}
+
 static const char *building_sprite(int b, int race)
 {
     static const char *const names[BL_COUNT] = { NULL, "hut", "house", "hall", "tower", "ruin", "tumor", "shrine", "temple",
@@ -1921,6 +1947,12 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
                 sprite_stamp(&gSt, fw_spritef("boat", (int)(frame / 12 + k->id) & 1), team, 0, night, frame);
                 u = z / 16;
                 lift = -(tri((int)frame * 20 + (int)k->id * 50) / 128);
+            } else if (z >= 16 && creature_sprite(k, frame, night, &gSt)) {
+                u = z / 16;
+                if (k->kind == K_TITAN || (k->traits & TR_GIANT)) u *= 2;
+                if (FW_FLIES(k->kind)) lift = 4 + tri((int)frame * 16 + (int)k->id * 40) / 64;
+                if (k->kind == K_WRAITH) alpha = 170;
+                if (k->kind == K_FISH || k->kind == K_SERPENT || k->kind == K_SANDWORM) alpha = 210;
             } else {
                 art_creature(&gSt, k, frame);
                 u = z >= 12 ? z / 12 : 1;

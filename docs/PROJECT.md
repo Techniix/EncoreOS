@@ -920,7 +920,7 @@ Design: [design/games-and-input.md](design/games-and-input.md).
   - [x] Terrain in the concept pictures' style and palette (2026-12-20, first pass): grass in tones with tufts and flowers, sandy paths between road tiles, farms in furrows, sand and dunes, snow and ice, swamps with reeds, rock; water in depth bands with surf, a second incoming wave line, drifting ripples and glints; terraces as curving cliffs with dark lips and layered faces
   - [x] Sheets, first pass (2026-12-20, `art/tools/make_sheets.py`): eighteen buildings and town props, trees for every biome, mountains, rocks, bushes, grass, crops
   - [x] People in the sheets (2026-12-20): every craft and station for the four peoples, three frames, with skin, hair, metal and kingdom colours filled in per person
-  - [ ] Creatures in the sheets (code-drawn stamps stand in, scaled)
+  - [x] Creatures in the sheets (2026-12-20, first pass): all 33 animals, monsters and great ones plus caravans, two frames each; birds and small animals want a second pass
   - [x] Rivers (2026-12-20): world generation runs rivers from high ground down a breadth-first distance to the water, so every river reaches the sea or joins another; river land is fertile; drawn at every zoom, with sandy banks, flowing ripples, plank bridges where roads cross and waterfalls where they drop off a plateau
   - [ ] Wider cliff faces; more building variety per people (Sylvan, Stoutkin, Grimling styles)
 - [ ] Firmament next: sounds, a floating palette window, player names and colours on commands, balance passes from real play (plague strength, faith rates, Ascension length), Inspect windows for a person, a town and a kingdom, the magnet and the Titan shown more clearly, a 16-bit-screen fallback check
