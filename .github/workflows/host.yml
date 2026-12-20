@@ -67,3 +67,16 @@ jobs:
           gcc -std=c99 -Wall -Wextra -Werror -O2 -o wificore_test os/wifi/tests/wificore_test.c os/wifi/core/wificore.c
           ./wificore_test
 
+
+  windowserver:
+    # wlroots 0.20 is newer than Ubuntu's; the server itself is built and
+    # smoke-tested in the Buildroot image. This checks the protocol.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Protocol library and tests
+        working-directory: host/windowserver
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends meson ninja-build
+          meson setup build -Dserver=disabled
+          meson test -C build --print-errorlogs

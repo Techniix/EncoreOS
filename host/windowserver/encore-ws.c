@@ -1,0 +1,1069 @@
+/*
+ * encore-ws — the EncoreOS window server for Linux apps.
+ *
+ * Copyright (c) 2026 Techniix. MIT licence (see LICENSE).
+ *
+ * Linux apps on EncoreOS appear as ordinary Mac OS 9 windows: the frame,
+ * title bar, close box, zoom box and grow box are drawn by Apple's own
+ * WDEF inside Mac OS, and only the app's content comes from Linux
+ * (docs/design/seamless-linux-apps.md, stage 1). This program is the
+ * Linux half of that. It is a Wayland compositor built on wlroots that
+ * never shows anything itself:
+ *
+ *   - every xdg toplevel and every popup is a separate "window" with its
+ *     own headless wlr_output, sized to the window's geometry (CSD
+ *     shadows are cropped away) and scaled by EncoreOS's "Size of items";
+ *     clients therefore render at the physical resolution the PC screen
+ *     will show, and the scene graph tells each surface which scale to
+ *     use (wl_surface.preferred_buffer_scale and fractional-scale-v1);
+ *   - each output's frames are copied into a shared-memory file
+ *     (/dev/shm/encore-ws.<id>, format below) that macrt composites
+ *     straight onto the PC screen inside the Mac proxy window's content
+ *     rectangle;
+ *   - a line-based control socket tells the Mac side about windows
+ *     (new, title, app id, size, damage, cursor, close) and takes input,
+ *     focus, resize and placement back.
+ *
+ * Server-side decorations are requested through both xdg-decoration and
+ * the KDE server-decoration protocol so toolkits that honour them (Qt,
+ * GTK 3, SDL, most others) draw no title bar of their own; the Mac WDEF
+ * is the only frame. Toolkits that insist on client-side decorations are
+ * cropped to their window geometry.
+ *
+ * Window frame file (all fields little-endian uint32):
+ *   0 magic 'EWS1'   4 width px   8 height px   12 stride bytes
+ *   16 sequence      20 scale*1000  24..31 reserved
+ *   32.. pixels, B G R A per pixel (DRM ARGB8888), premultiplied
+ * The sequence is bumped after the pixels are written; a reader copies
+ * the damage rectangle reported on the socket after it sees the bump.
+ *
+ * Control protocol: one command or event per line, fields separated by
+ * single spaces, text fields last and percent-encoded (%25, %0A, %20).
+ *
+ * Events (server -> Mac):
+ *   hello 1
+ *   new ID toplevel
+ *   new ID popup PARENT X Y          position in points relative to the
+ *                                    parent's content origin
+ *   title ID TEXT                    app ID TEXT
+ *   size ID WIDTH HEIGHT PXW PXH PATH
+ *   frame ID SEQ X Y W H             damaged pixel rectangle
+ *   cursor ID NAME                   a cursor-shape-v1 name, or "app"
+ *   wants ID minimise|maximise|fullscreen|move|resize
+ *   gone ID
+ *
+ * Commands (Mac -> server):
+ *   screen W H                       Mac screen size in points
+ *   scale S                          points -> pixels (e.g. 1.5)
+ *   place ID X Y                     content origin on the Mac screen
+ *   configure ID W H                 Mac resized the window
+ *   focus ID                         window became frontmost (0 = none)
+ *   close ID                         close box clicked
+ *   motion ID X Y                    pointer in points, content-relative
+ *   button CODE 0|1                  Linux button code (BTN_LEFT = 272)
+ *   axis DX DY                       scroll, in lines
+ *   key CODE 0|1                     Linux key code (KEY_A = 30)
+ *   leave                            pointer left all Linux windows
+ */
+#define _GNU_SOURCE
+#include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <getopt.h>
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <time.h>
+#include <unistd.h>
+
+#include <drm_fourcc.h>
+#include <wayland-server-core.h>
+#include <xkbcommon/xkbcommon.h>
+
+#include <wlr/backend.h>
+#include <wlr/backend/headless.h>
+#include <wlr/interfaces/wlr_keyboard.h>
+#include <wlr/render/allocator.h>
+#include <wlr/render/wlr_renderer.h>
+#include <wlr/types/wlr_buffer.h>
+#include <wlr/types/wlr_compositor.h>
+#include <wlr/types/wlr_cursor_shape_v1.h>
+#include <wlr/types/wlr_data_device.h>
+#include <wlr/types/wlr_fractional_scale_v1.h>
+#include <wlr/types/wlr_keyboard.h>
+#include <wlr/types/wlr_output.h>
+#include <wlr/types/wlr_pointer.h>
+#include <wlr/types/wlr_primary_selection.h>
+#include <wlr/types/wlr_primary_selection_v1.h>
+#include <wlr/types/wlr_scene.h>
+#include <wlr/types/wlr_seat.h>
+#include <wlr/types/wlr_server_decoration.h>
+#include <wlr/types/wlr_subcompositor.h>
+#include <wlr/types/wlr_viewporter.h>
+#include <wlr/types/wlr_xdg_decoration_v1.h>
+#include <wlr/types/wlr_xdg_shell.h>
+#include <wlr/util/log.h>
+
+#include "wsproto.h"
+
+/* Each window gets its own stretch of scene space so outputs never
+ * overlap; 1 << 15 points leaves room for any real window. */
+#define REGION 32768
+#define FRAME_HEADER 32
+
+struct server;
+
+struct win {
+	struct wl_list link;
+	struct server *srv;
+	unsigned id;
+	bool popup;
+	struct wlr_xdg_surface *xs;
+	struct win *parent;              /* popups only */
+	struct wlr_scene_tree *holder;   /* ours: places the window's region */
+	struct wlr_scene_tree *tree;     /* wlroots': origin = window geometry */
+	struct wlr_output *output;
+	struct wlr_scene_output *so;
+	int ox, oy;                      /* region origin, scene points */
+	struct wlr_box geo;              /* last reported window geometry */
+	int pw, ph;                      /* output size in pixels */
+	int place_x, place_y;            /* content origin on Mac screen */
+	bool mapped, announced;
+	bool full;                       /* next copy must be the whole frame */
+	int fd;
+	uint8_t *map;
+	size_t map_len;
+	uint32_t seq;
+	char path[64];
+
+	struct wl_listener map_l, unmap_l, commit_l, destroy_l;
+	struct wl_listener title_l, appid_l, frame_l;
+	struct wl_listener req_min_l, req_max_l, req_full_l, req_move_l,
+		req_resize_l;
+};
+
+struct server {
+	struct wl_display *display;
+	struct wl_event_loop *loop;
+	struct wlr_backend *backend;
+	struct wlr_renderer *renderer;
+	struct wlr_allocator *allocator;
+	struct wlr_scene *scene;
+	struct wlr_xdg_shell *xdg;
+	struct wlr_seat *seat;
+	struct wlr_keyboard kb;
+	struct wl_list wins;
+	unsigned next_id;
+	float scale;
+	int screen_w, screen_h;
+	struct win *pointer_win;
+	struct win *focus_win;
+
+	int listen_fd, client_fd;
+	struct wl_event_source *listen_src, *client_src;
+	char inbuf[4096];
+	size_t inlen;
+
+	struct wl_listener new_toplevel, new_popup, new_deco, kb_key, kb_mods,
+		set_cursor, set_shape, req_set_sel, req_set_psel;
+	struct wlr_cursor_shape_manager_v1 *shapes;
+	struct wlr_xdg_decoration_manager_v1 *deco;
+};
+
+static uint32_t now_ms(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint32_t)(ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+}
+
+/* ---------------------------------------------------------------- events */
+
+static void emit(struct server *s, const char *fmt, ...) {
+	char line[1024];
+	va_list ap;
+	va_start(ap, fmt);
+	int n = vsnprintf(line, sizeof line - 1, fmt, ap);
+	va_end(ap);
+	if (n < 0)
+		return;
+	if (n > (int)sizeof line - 2)
+		n = sizeof line - 2;
+	line[n++] = '\n';
+	if (getenv("ENCORE_WS_TRACE"))
+		fwrite(line, 1, n, stderr);
+	if (s->client_fd < 0)
+		return;
+	/* The Mac side reads continuously; a short or failed write means it
+	 * went away, which the read side notices and handles. */
+	ssize_t off = 0;
+	while (off < n) {
+		ssize_t w = write(s->client_fd, line + off, n - off);
+		if (w < 0 && errno == EINTR)
+			continue;
+		if (w <= 0)
+			break;
+		off += w;
+	}
+}
+
+static void emit_text(struct server *s, const char *ev, unsigned id,
+		const char *text) {
+	char enc[768];
+	ws_encode(text ? text : "", enc, sizeof enc);
+	emit(s, "%s %u %s", ev, id, enc);
+}
+
+/* --------------------------------------------------------- frame buffers */
+
+static void unmap_frames(struct win *w) {
+	if (w->map)
+		munmap(w->map, w->map_len);
+	if (w->fd >= 0)
+		close(w->fd);
+	w->map = NULL;
+	w->fd = -1;
+}
+
+static bool map_frames(struct win *w, int pw, int ph) {
+	size_t stride = (size_t)pw * 4;
+	size_t len = FRAME_HEADER + stride * ph;
+	if (w->fd < 0) {
+		snprintf(w->path, sizeof w->path, "/dev/shm/encore-ws.%d.%u",
+			(int)getpid(), w->id);
+		w->fd = open(w->path, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+		if (w->fd < 0)
+			return false;
+	}
+	if (w->map)
+		munmap(w->map, w->map_len);
+	w->map = NULL;
+	if (ftruncate(w->fd, len) < 0)
+		return false;
+	w->map = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, w->fd, 0);
+	if (w->map == MAP_FAILED) {
+		w->map = NULL;
+		return false;
+	}
+	w->map_len = len;
+	/* The scene's damage is relative to its own last frame; a new file
+	 * holds nothing yet, so the next copy must be complete. */
+	w->full = true;
+	uint32_t *h = (uint32_t *)w->map;
+	h[0] = 0x31535745; /* "EWS1" */
+	h[1] = pw;
+	h[2] = ph;
+	h[3] = stride;
+	h[4] = w->seq;
+	h[5] = (uint32_t)lroundf(w->srv->scale * 1000);
+	return true;
+}
+
+/* ---------------------------------------------------------------- sizing */
+
+/* The window's region in scene space. wlroots' xdg scene tree already
+ * puts the window geometry (not the CSD shadow) at the tree's origin, and
+ * moves a popup's tree to its position in the parent; our holder tree
+ * cancels that so every window's geometry starts exactly at its region
+ * origin, and the output covers only that geometry. */
+static void layout_window(struct win *w) {
+	struct wlr_box g = w->xs->geometry;
+	if (g.width <= 0 || g.height <= 0) {
+		g.width = w->xs->surface->current.width;
+		g.height = w->xs->surface->current.height;
+	}
+	if (g.width <= 0 || g.height <= 0)
+		return;
+	int hx = w->ox - w->tree->node.x, hy = w->oy - w->tree->node.y;
+	if (hx != w->holder->node.x || hy != w->holder->node.y) {
+		wlr_scene_node_set_position(&w->holder->node, hx, hy);
+		w->full = true;
+	}
+
+	int pw = (int)ceilf(g.width * w->srv->scale);
+	int ph = (int)ceilf(g.height * w->srv->scale);
+	bool resized = pw != w->pw || ph != w->ph ||
+		g.width != w->geo.width || g.height != w->geo.height;
+	w->geo = g;
+	if (!resized && w->announced)
+		return;
+
+	struct wlr_output_state st;
+	wlr_output_state_init(&st);
+	wlr_output_state_set_custom_mode(&st, pw, ph, 0);
+	wlr_output_state_set_scale(&st, w->srv->scale);
+	wlr_output_state_set_enabled(&st, true);
+	bool ok = wlr_output_commit_state(w->output, &st);
+	wlr_output_state_finish(&st);
+	if (!ok) {
+		wlr_log(WLR_ERROR, "window %u: cannot size output %dx%d", w->id,
+			pw, ph);
+		return;
+	}
+	w->pw = pw;
+	w->ph = ph;
+	if (!map_frames(w, pw, ph)) {
+		wlr_log(WLR_ERROR, "window %u: cannot map %s", w->id, w->path);
+		return;
+	}
+	emit(w->srv, "size %u %d %d %d %d %s", w->id, g.width, g.height, pw, ph,
+		w->path);
+	w->announced = true;
+	wlr_output_schedule_frame(w->output);
+}
+
+/* Popups may go anywhere on the Mac screen but not off it. */
+static void unconstrain_popup(struct win *w) {
+	struct win *top = w;
+	while (top->parent)
+		top = top->parent;
+	struct server *s = w->srv;
+	if (s->screen_w <= 0 || !w->xs->popup)
+		return;
+	struct wlr_box box = { -top->place_x, -top->place_y, s->screen_w,
+		s->screen_h };
+	wlr_xdg_popup_unconstrain_from_box(w->xs->popup, &box);
+}
+
+/* ------------------------------------------------------- output frames */
+
+static void on_frame(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, frame_l);
+	struct timespec now;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+
+	if (!w->mapped || !w->map || !wlr_scene_output_needs_frame(w->so)) {
+		wlr_scene_output_send_frame_done(w->so, &now);
+		return;
+	}
+	struct wlr_output_state st;
+	wlr_output_state_init(&st);
+	if (!wlr_scene_output_build_state(w->so, &st, NULL) || !st.buffer) {
+		wlr_output_state_finish(&st);
+		return;
+	}
+
+	pixman_box32_t ext = { 0, 0, w->pw, w->ph };
+	if ((st.committed & WLR_OUTPUT_STATE_DAMAGE) && !w->full)
+		ext = *pixman_region32_extents(&st.damage);
+	w->full = false;
+	if (ext.x1 < 0) ext.x1 = 0;
+	if (ext.y1 < 0) ext.y1 = 0;
+	if (ext.x2 > w->pw) ext.x2 = w->pw;
+	if (ext.y2 > w->ph) ext.y2 = w->ph;
+
+	void *src;
+	uint32_t fmt;
+	size_t sstride;
+	if (ext.x2 > ext.x1 && ext.y2 > ext.y1 &&
+			wlr_buffer_begin_data_ptr_access(st.buffer,
+				WLR_BUFFER_DATA_PTR_ACCESS_READ, &src, &fmt, &sstride)) {
+		int bw = st.buffer->width < w->pw ? st.buffer->width : w->pw;
+		int bh = st.buffer->height < w->ph ? st.buffer->height : w->ph;
+		if (ext.x2 > bw) ext.x2 = bw;
+		if (ext.y2 > bh) ext.y2 = bh;
+		size_t dstride = (size_t)w->pw * 4;
+		uint8_t *dst = w->map + FRAME_HEADER;
+		bool argb = fmt == DRM_FORMAT_ARGB8888 || fmt == DRM_FORMAT_XRGB8888;
+		for (int y = ext.y1; y < ext.y2; y++) {
+			const uint8_t *sr = (const uint8_t *)src + y * sstride + ext.x1 * 4;
+			uint8_t *dr = dst + y * dstride + ext.x1 * 4;
+			int n = ext.x2 - ext.x1;
+			if (argb) {
+				memcpy(dr, sr, (size_t)n * 4);
+				if (fmt == DRM_FORMAT_XRGB8888)
+					for (int x = 0; x < n; x++)
+						dr[x * 4 + 3] = 0xff;
+			} else { /* ABGR/XBGR: swap red and blue */
+				for (int x = 0; x < n; x++) {
+					dr[x * 4 + 0] = sr[x * 4 + 2];
+					dr[x * 4 + 1] = sr[x * 4 + 1];
+					dr[x * 4 + 2] = sr[x * 4 + 0];
+					dr[x * 4 + 3] = fmt == DRM_FORMAT_XBGR8888 ? 0xff
+						: sr[x * 4 + 3];
+				}
+			}
+		}
+		wlr_buffer_end_data_ptr_access(st.buffer);
+		__atomic_store_n(&((uint32_t *)w->map)[4], ++w->seq, __ATOMIC_RELEASE);
+		emit(w->srv, "frame %u %u %d %d %d %d", w->id, w->seq, ext.x1, ext.y1,
+			ext.x2 - ext.x1, ext.y2 - ext.y1);
+	}
+	wlr_output_commit_state(w->output, &st);
+	wlr_output_state_finish(&st);
+	wlr_scene_output_send_frame_done(w->so, &now);
+}
+
+/* ------------------------------------------------------------- windows */
+
+static struct win *find_win(struct server *s, unsigned id) {
+	struct win *w;
+	wl_list_for_each(w, &s->wins, link)
+		if (w->id == id)
+			return w;
+	return NULL;
+}
+
+static struct win *win_for_surface(struct server *s, struct wlr_surface *surf) {
+	struct wlr_xdg_surface *xs =
+		wlr_xdg_surface_try_from_wlr_surface(surf);
+	if (!xs) {
+		struct wlr_subsurface *sub;
+		while (surf && (sub = wlr_subsurface_try_from_wlr_surface(surf)))
+			surf = sub->parent;
+		xs = surf ? wlr_xdg_surface_try_from_wlr_surface(surf) : NULL;
+	}
+	if (!xs)
+		return NULL;
+	struct win *w;
+	wl_list_for_each(w, &s->wins, link)
+		if (w->xs == xs)
+			return w;
+	return NULL;
+}
+
+static void on_map(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, map_l);
+	w->mapped = true;
+	layout_window(w);
+}
+
+static void on_unmap(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, unmap_l);
+	w->mapped = false;
+	if (w->srv->pointer_win == w)
+		w->srv->pointer_win = NULL;
+}
+
+static void on_commit(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, commit_l);
+	if (w->xs->initial_commit) {
+		if (w->popup) {
+			unconstrain_popup(w);
+		} else {
+			/* Decorations are settled by deco_commit. No size: let the app choose, as on a Mac where the app
+			 * opens its window at the size it wants. */
+			wlr_xdg_toplevel_set_size(w->xs->toplevel, 0, 0);
+		}
+		return;
+	}
+	if (w->mapped)
+		layout_window(w);
+}
+
+static void on_title(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, title_l);
+	emit_text(w->srv, "title", w->id, w->xs->toplevel->title);
+}
+
+static void on_appid(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, appid_l);
+	emit_text(w->srv, "app", w->id, w->xs->toplevel->app_id);
+}
+
+#define WANTS(fn, field, word) \
+	static void fn(struct wl_listener *l, void *data) { \
+		(void)data; \
+		struct win *w = wl_container_of(l, w, field); \
+		emit(w->srv, "wants %u " word, w->id); \
+		/* xdg-shell needs a configure reply even when we decline. */ \
+		if (w->xs->initialized) \
+			wlr_xdg_surface_schedule_configure(w->xs); \
+	}
+WANTS(on_req_min, req_min_l, "minimise")
+WANTS(on_req_max, req_max_l, "maximise")
+WANTS(on_req_full, req_full_l, "fullscreen")
+WANTS(on_req_move, req_move_l, "move")
+WANTS(on_req_resize, req_resize_l, "resize")
+
+static void on_destroy(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, destroy_l);
+	struct server *s = w->srv;
+	emit(s, "gone %u", w->id);
+	if (s->pointer_win == w)
+		s->pointer_win = NULL;
+	if (s->focus_win == w)
+		s->focus_win = NULL;
+	struct win *o;
+	wl_list_for_each(o, &s->wins, link)
+		if (o->parent == w)
+			o->parent = NULL;
+	wl_list_remove(&w->map_l.link);
+	wl_list_remove(&w->unmap_l.link);
+	wl_list_remove(&w->commit_l.link);
+	wl_list_remove(&w->destroy_l.link);
+	wl_list_remove(&w->frame_l.link);
+	if (!w->popup) {
+		wl_list_remove(&w->title_l.link);
+		wl_list_remove(&w->appid_l.link);
+		wl_list_remove(&w->req_min_l.link);
+		wl_list_remove(&w->req_max_l.link);
+		wl_list_remove(&w->req_full_l.link);
+		wl_list_remove(&w->req_move_l.link);
+		wl_list_remove(&w->req_resize_l.link);
+	}
+	wl_list_remove(&w->link);
+	wlr_scene_node_destroy(&w->holder->node);
+	wlr_scene_output_destroy(w->so);
+	wlr_output_destroy(w->output);
+	unmap_frames(w);
+	unlink(w->path);
+	free(w);
+}
+
+static struct win *new_win(struct server *s, struct wlr_xdg_surface *xs,
+		bool popup) {
+	struct win *w = calloc(1, sizeof *w);
+	if (!w)
+		return NULL;
+	w->srv = s;
+	w->id = s->next_id++;
+	w->popup = popup;
+	w->xs = xs;
+	w->fd = -1;
+	w->ox = (int)(w->id % 60) * REGION;
+	w->oy = (int)(w->id / 60) * REGION;
+	xs->data = w;
+
+	w->holder = wlr_scene_tree_create(&s->scene->tree);
+	w->tree = wlr_scene_xdg_surface_create(w->holder, xs);
+	w->output = wlr_headless_add_output(s->backend, 64, 64);
+	wlr_output_init_render(w->output, s->allocator, s->renderer);
+	wlr_output_create_global(w->output, s->display);
+	w->so = wlr_scene_output_create(s->scene, w->output);
+	wlr_scene_output_set_position(w->so, w->ox, w->oy);
+
+	w->map_l.notify = on_map;
+	wl_signal_add(&xs->surface->events.map, &w->map_l);
+	w->unmap_l.notify = on_unmap;
+	wl_signal_add(&xs->surface->events.unmap, &w->unmap_l);
+	w->commit_l.notify = on_commit;
+	wl_signal_add(&xs->surface->events.commit, &w->commit_l);
+	w->destroy_l.notify = on_destroy;
+	wl_signal_add(&xs->events.destroy, &w->destroy_l);
+	w->frame_l.notify = on_frame;
+	wl_signal_add(&w->output->events.frame, &w->frame_l);
+	wl_list_insert(&s->wins, &w->link);
+	return w;
+}
+
+static void on_new_toplevel(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, new_toplevel);
+	struct wlr_xdg_toplevel *tl = data;
+	struct win *w = new_win(s, tl->base, false);
+	if (!w)
+		return;
+	w->title_l.notify = on_title;
+	wl_signal_add(&tl->events.set_title, &w->title_l);
+	w->appid_l.notify = on_appid;
+	wl_signal_add(&tl->events.set_app_id, &w->appid_l);
+	w->req_min_l.notify = on_req_min;
+	wl_signal_add(&tl->events.request_minimize, &w->req_min_l);
+	w->req_max_l.notify = on_req_max;
+	wl_signal_add(&tl->events.request_maximize, &w->req_max_l);
+	w->req_full_l.notify = on_req_full;
+	wl_signal_add(&tl->events.request_fullscreen, &w->req_full_l);
+	w->req_move_l.notify = on_req_move;
+	wl_signal_add(&tl->events.request_move, &w->req_move_l);
+	w->req_resize_l.notify = on_req_resize;
+	wl_signal_add(&tl->events.request_resize, &w->req_resize_l);
+	emit(s, "new %u toplevel", w->id);
+	if (tl->title)
+		emit_text(s, "title", w->id, tl->title);
+	if (tl->app_id)
+		emit_text(s, "app", w->id, tl->app_id);
+}
+
+static void on_new_popup(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, new_popup);
+	struct wlr_xdg_popup *p = data;
+	struct win *parent = p->parent ? win_for_surface(s, p->parent) : NULL;
+	struct win *w = new_win(s, p->base, true);
+	if (!w)
+		return;
+	w->parent = parent;
+	struct wlr_box g = p->scheduled.geometry;
+	emit(s, "new %u popup %u %d %d", w->id, parent ? parent->id : 0, g.x,
+		g.y);
+}
+
+/* ---------------------------------------------------------- decorations */
+
+struct deco {
+	struct wlr_xdg_toplevel_decoration_v1 *d;
+	struct wl_listener req, destroy, commit;
+};
+
+static void deco_apply(struct deco *dc) {
+	if (dc->d->toplevel->base->initialized)
+		wlr_xdg_toplevel_decoration_v1_set_mode(dc->d,
+			WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+}
+
+static void deco_req(struct wl_listener *l, void *data) {
+	(void)data;
+	struct deco *dc = wl_container_of(l, dc, req);
+	deco_apply(dc);
+}
+
+static void deco_commit(struct wl_listener *l, void *data) {
+	(void)data;
+	struct deco *dc = wl_container_of(l, dc, commit);
+	if (dc->d->toplevel->base->initial_commit)
+		deco_apply(dc);
+}
+
+static void deco_destroy(struct wl_listener *l, void *data) {
+	(void)data;
+	struct deco *dc = wl_container_of(l, dc, destroy);
+	wl_list_remove(&dc->req.link);
+	wl_list_remove(&dc->destroy.link);
+	wl_list_remove(&dc->commit.link);
+	free(dc);
+}
+
+static void on_new_deco(struct wl_listener *l, void *data) {
+	(void)l;
+	struct wlr_xdg_toplevel_decoration_v1 *d = data;
+	struct deco *dc = calloc(1, sizeof *dc);
+	if (!dc)
+		return;
+	dc->d = d;
+	dc->req.notify = deco_req;
+	wl_signal_add(&d->events.request_mode, &dc->req);
+	dc->destroy.notify = deco_destroy;
+	wl_signal_add(&d->events.destroy, &dc->destroy);
+	dc->commit.notify = deco_commit;
+	wl_signal_add(&d->toplevel->base->surface->events.commit, &dc->commit);
+	deco_apply(dc);
+}
+
+/* --------------------------------------------------------------- input */
+
+static void on_kb_key(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, kb_key);
+	struct wlr_keyboard_key_event *e = data;
+	wlr_seat_set_keyboard(s->seat, &s->kb);
+	wlr_seat_keyboard_notify_key(s->seat, e->time_msec, e->keycode, e->state);
+}
+
+static void on_kb_mods(struct wl_listener *l, void *data) {
+	(void)data;
+	struct server *s = wl_container_of(l, s, kb_mods);
+	wlr_seat_set_keyboard(s->seat, &s->kb);
+	wlr_seat_keyboard_notify_modifiers(s->seat, &s->kb.modifiers);
+}
+
+static void on_set_cursor(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, set_cursor);
+	struct wlr_seat_pointer_request_set_cursor_event *e = data;
+	if (e->seat_client != s->seat->pointer_state.focused_client ||
+			!s->pointer_win)
+		return;
+	/* A cursor image of the app's own: the Mac side shows the arrow
+	 * unless the image is empty (hidden cursor, e.g. games, video). */
+	emit(s, "cursor %u %s", s->pointer_win->id, e->surface ? "app" : "none");
+}
+
+static void on_set_shape(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, set_shape);
+	struct wlr_cursor_shape_manager_v1_request_set_shape_event *e = data;
+	if (!s->pointer_win)
+		return;
+	emit(s, "cursor %u %s", s->pointer_win->id,
+		wlr_cursor_shape_v1_name(e->shape));
+}
+
+static void on_req_sel(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, req_set_sel);
+	struct wlr_seat_request_set_selection_event *e = data;
+	wlr_seat_set_selection(s->seat, e->source, e->serial);
+}
+
+static void on_req_psel(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, req_set_psel);
+	struct wlr_seat_request_set_primary_selection_event *e = data;
+	wlr_seat_set_primary_selection(s->seat, e->source, e->serial);
+}
+
+static void pointer_to(struct server *s, struct win *w, double x, double y) {
+	double sx, sy;
+	struct wlr_scene_node *n = wlr_scene_node_at(&w->tree->node,
+		w->ox + x, w->oy + y, &sx, &sy);
+	struct wlr_surface *surf = NULL;
+	if (n && n->type == WLR_SCENE_NODE_BUFFER) {
+		struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(
+			wlr_scene_buffer_from_node(n));
+		if (ss)
+			surf = ss->surface;
+	}
+	s->pointer_win = w;
+	if (!surf) {
+		/* Over the cropped-away CSD margin: keep the last surface so a
+		 * drag that leaves the content still reaches the app. */
+		if (s->seat->pointer_state.button_count == 0)
+			wlr_seat_pointer_clear_focus(s->seat);
+		return;
+	}
+	wlr_seat_pointer_notify_enter(s->seat, surf, sx, sy);
+	wlr_seat_pointer_notify_motion(s->seat, now_ms(), sx, sy);
+}
+
+static void focus(struct server *s, struct win *w) {
+	if (s->focus_win == w)
+		return;
+	if (s->focus_win && !s->focus_win->popup)
+		wlr_xdg_toplevel_set_activated(s->focus_win->xs->toplevel, false);
+	s->focus_win = w;
+	if (!w) {
+		wlr_seat_keyboard_notify_clear_focus(s->seat);
+		return;
+	}
+	if (!w->popup)
+		wlr_xdg_toplevel_set_activated(w->xs->toplevel, true);
+	wlr_seat_set_keyboard(s->seat, &s->kb);
+	wlr_seat_keyboard_notify_enter(s->seat, w->xs->surface, s->kb.keycodes,
+		s->kb.num_keycodes, &s->kb.modifiers);
+}
+
+static void relayout_all(struct server *s) {
+	struct win *w;
+	wl_list_for_each(w, &s->wins, link) {
+		w->pw = w->ph = -1; /* force a new output size and scale */
+		if (w->mapped)
+			layout_window(w);
+	}
+}
+
+/* -------------------------------------------------------- control socket */
+
+static void command(struct server *s, char *line) {
+	struct ws_cmd c;
+	if (!ws_parse(line, &c)) {
+		wlr_log(WLR_INFO, "ignored command: %s", line);
+		return;
+	}
+	struct win *w = c.id ? find_win(s, c.id) : NULL;
+	switch (c.op) {
+	case WS_SCREEN:
+		s->screen_w = c.a;
+		s->screen_h = c.b;
+		break;
+	case WS_SCALE:
+		if (c.f > 0.5 && c.f <= 4 && fabs(c.f - s->scale) > 0.001) {
+			s->scale = (float)c.f;
+			relayout_all(s);
+		}
+		break;
+	case WS_PLACE:
+		if (w) {
+			w->place_x = c.a;
+			w->place_y = c.b;
+		}
+		break;
+	case WS_CONFIGURE:
+		if (w && !w->popup && c.a > 0 && c.b > 0)
+			wlr_xdg_toplevel_set_size(w->xs->toplevel, c.a, c.b);
+		break;
+	case WS_FOCUS:
+		focus(s, w);
+		break;
+	case WS_CLOSE:
+		if (w && !w->popup)
+			wlr_xdg_toplevel_send_close(w->xs->toplevel);
+		else if (w)
+			wlr_xdg_popup_destroy(w->xs->popup);
+		break;
+	case WS_MOTION:
+		if (w && w->mapped)
+			pointer_to(s, w, c.x, c.y);
+		break;
+	case WS_LEAVE:
+		if (s->seat->pointer_state.button_count == 0) {
+			wlr_seat_pointer_clear_focus(s->seat);
+			s->pointer_win = NULL;
+		}
+		break;
+	case WS_BUTTON:
+		wlr_seat_pointer_notify_button(s->seat, now_ms(), c.a,
+			c.b ? WL_POINTER_BUTTON_STATE_PRESSED
+			    : WL_POINTER_BUTTON_STATE_RELEASED);
+		wlr_seat_pointer_notify_frame(s->seat);
+		break;
+	case WS_AXIS: {
+		uint32_t t = now_ms();
+		if (c.y != 0)
+			wlr_seat_pointer_notify_axis(s->seat, t,
+				WL_POINTER_AXIS_VERTICAL_SCROLL, c.y * 15,
+				(int32_t)lround(c.y * 120), WL_POINTER_AXIS_SOURCE_WHEEL,
+				WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
+		if (c.x != 0)
+			wlr_seat_pointer_notify_axis(s->seat, t,
+				WL_POINTER_AXIS_HORIZONTAL_SCROLL, c.x * 15,
+				(int32_t)lround(c.x * 120), WL_POINTER_AXIS_SOURCE_WHEEL,
+				WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
+		wlr_seat_pointer_notify_frame(s->seat);
+		break;
+	}
+	case WS_KEY: {
+		struct wlr_keyboard_key_event e = {
+			.time_msec = now_ms(),
+			.keycode = (uint32_t)c.a,
+			.update_state = true,
+			.state = c.b ? WL_KEYBOARD_KEY_STATE_PRESSED
+			             : WL_KEYBOARD_KEY_STATE_RELEASED,
+		};
+		wlr_keyboard_notify_key(&s->kb, &e);
+		break;
+	}
+	}
+}
+
+static void drop_client(struct server *s) {
+	if (s->client_src)
+		wl_event_source_remove(s->client_src);
+	if (s->client_fd >= 0)
+		close(s->client_fd);
+	s->client_src = NULL;
+	s->client_fd = -1;
+	s->inlen = 0;
+}
+
+static int on_client(int fd, uint32_t mask, void *data) {
+	struct server *s = data;
+	if (mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) {
+		drop_client(s);
+		return 0;
+	}
+	ssize_t n = read(fd, s->inbuf + s->inlen, sizeof s->inbuf - 1 - s->inlen);
+	if (n <= 0) {
+		if (n < 0 && (errno == EINTR || errno == EAGAIN))
+			return 0;
+		drop_client(s);
+		return 0;
+	}
+	s->inlen += n;
+	s->inbuf[s->inlen] = 0;
+	char *start = s->inbuf, *nl;
+	while ((nl = strchr(start, '\n'))) {
+		*nl = 0;
+		command(s, start);
+		start = nl + 1;
+	}
+	s->inlen -= start - s->inbuf;
+	memmove(s->inbuf, start, s->inlen);
+	if (s->inlen == sizeof s->inbuf - 1)
+		s->inlen = 0; /* a line longer than the buffer: discard it */
+	return 0;
+}
+
+static int on_listen(int fd, uint32_t mask, void *data) {
+	(void)mask;
+	struct server *s = data;
+	int c = accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+	if (c < 0)
+		return 0;
+	drop_client(s); /* one Mac at a time; the newest wins */
+	s->client_fd = c;
+	s->client_src = wl_event_loop_add_fd(s->loop, c, WL_EVENT_READABLE,
+		on_client, s);
+	emit(s, "hello 1");
+	/* Bring the new client up to date. */
+	struct win *w;
+	wl_list_for_each_reverse(w, &s->wins, link) {
+		if (w->popup)
+			emit(s, "new %u popup %u %d %d", w->id,
+				w->parent ? w->parent->id : 0,
+				w->xs->popup->current.geometry.x,
+				w->xs->popup->current.geometry.y);
+		else {
+			emit(s, "new %u toplevel", w->id);
+			emit_text(s, "title", w->id, w->xs->toplevel->title);
+			emit_text(s, "app", w->id, w->xs->toplevel->app_id);
+		}
+		if (w->announced)
+			emit(s, "size %u %d %d %d %d %s", w->id, w->geo.width,
+				w->geo.height, w->pw, w->ph, w->path);
+	}
+	return 0;
+}
+
+static int open_control(struct server *s, const char *path) {
+	struct sockaddr_un a = { .sun_family = AF_UNIX };
+	if (strlen(path) >= sizeof a.sun_path)
+		return -1;
+	strcpy(a.sun_path, path);
+	unlink(path);
+	int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+	if (fd < 0)
+		return -1;
+	if (bind(fd, (struct sockaddr *)&a, sizeof a) < 0 || listen(fd, 2) < 0) {
+		close(fd);
+		return -1;
+	}
+	chmod(path, 0600);
+	s->listen_fd = fd;
+	s->listen_src = wl_event_loop_add_fd(s->loop, fd, WL_EVENT_READABLE,
+		on_listen, s);
+	return 0;
+}
+
+/* ---------------------------------------------------------------- main */
+
+static const struct wlr_keyboard_impl kb_impl = { .name = "encore-keyboard" };
+
+static void usage(void) {
+	fprintf(stderr,
+		"usage: encore-ws [-c control.sock] [-s scale] [-- command ...]\n"
+		"Runs the EncoreOS window server; with a command, starts it with\n"
+		"WAYLAND_DISPLAY set.\n");
+}
+
+int main(int argc, char **argv) {
+	struct server s = { .scale = 1, .client_fd = -1, .listen_fd = -1,
+		.next_id = 1 };
+	const char *ctl = getenv("ENCORE_WS_CONTROL");
+	char ctlbuf[256];
+	int opt;
+	while ((opt = getopt(argc, argv, "c:s:hv")) != -1) {
+		switch (opt) {
+		case 'c': ctl = optarg; break;
+		case 's': s.scale = strtof(optarg, NULL); break;
+		case 'v': wlr_log_init(WLR_DEBUG, NULL); break;
+		default: usage(); return opt == 'h' ? 0 : 2;
+		}
+	}
+	if (s.scale < 0.5f || s.scale > 4)
+		s.scale = 1;
+	if (!ctl) {
+		const char *rt = getenv("XDG_RUNTIME_DIR");
+		snprintf(ctlbuf, sizeof ctlbuf, "%s/encore-ws.sock", rt ? rt : "/tmp");
+		ctl = ctlbuf;
+	}
+	wlr_log_init(getenv("ENCORE_WS_DEBUG") ? WLR_DEBUG : WLR_ERROR, NULL);
+	wl_list_init(&s.wins);
+
+	s.display = wl_display_create();
+	s.loop = wl_display_get_event_loop(s.display);
+	s.backend = wlr_headless_backend_create(s.loop);
+	if (!s.backend) {
+		fprintf(stderr, "encore-ws: no headless backend\n");
+		return 1;
+	}
+	s.renderer = wlr_renderer_autocreate(s.backend);
+	if (!s.renderer) {
+		fprintf(stderr, "encore-ws: no renderer\n");
+		return 1;
+	}
+	wlr_renderer_init_wl_display(s.renderer, s.display);
+	s.allocator = wlr_allocator_autocreate(s.backend, s.renderer);
+	if (!s.allocator) {
+		fprintf(stderr, "encore-ws: no allocator\n");
+		return 1;
+	}
+
+	struct wlr_compositor *comp = wlr_compositor_create(s.display, 6,
+		s.renderer);
+	wlr_subcompositor_create(s.display);
+	wlr_data_device_manager_create(s.display);
+	wlr_primary_selection_v1_device_manager_create(s.display);
+	wlr_viewporter_create(s.display);
+	wlr_fractional_scale_manager_v1_create(s.display, 1);
+	(void)comp;
+
+	/* Direct scan-out would hand on_frame the client's own buffer, CSD
+	 * shadow and all, ignoring the crop; every frame is composed instead.
+	 * (Zero-copy for windows without CSD is a later speed step.) */
+	setenv("WLR_SCENE_DISABLE_DIRECT_SCANOUT", "1", true);
+	s.scene = wlr_scene_create(); /* reads the variable above */
+	s.xdg = wlr_xdg_shell_create(s.display, 6);
+	s.new_toplevel.notify = on_new_toplevel;
+	wl_signal_add(&s.xdg->events.new_toplevel, &s.new_toplevel);
+	s.new_popup.notify = on_new_popup;
+	wl_signal_add(&s.xdg->events.new_popup, &s.new_popup);
+
+	s.deco = wlr_xdg_decoration_manager_v1_create(s.display);
+	s.new_deco.notify = on_new_deco;
+	wl_signal_add(&s.deco->events.new_toplevel_decoration, &s.new_deco);
+	wlr_server_decoration_manager_set_default_mode(
+		wlr_server_decoration_manager_create(s.display),
+		WLR_SERVER_DECORATION_MANAGER_MODE_SERVER);
+
+	s.seat = wlr_seat_create(s.display, "seat0");
+	wlr_seat_set_capabilities(s.seat,
+		WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
+	s.set_cursor.notify = on_set_cursor;
+	wl_signal_add(&s.seat->events.request_set_cursor, &s.set_cursor);
+	s.req_set_sel.notify = on_req_sel;
+	wl_signal_add(&s.seat->events.request_set_selection, &s.req_set_sel);
+	s.req_set_psel.notify = on_req_psel;
+	wl_signal_add(&s.seat->events.request_set_primary_selection,
+		&s.req_set_psel);
+	s.shapes = wlr_cursor_shape_manager_v1_create(s.display, 1);
+	s.set_shape.notify = on_set_shape;
+	wl_signal_add(&s.shapes->events.request_set_shape, &s.set_shape);
+
+	wlr_keyboard_init(&s.kb, &kb_impl, "encore-keyboard");
+	struct xkb_context *xc = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	struct xkb_keymap *km = xkb_keymap_new_from_names(xc, NULL,
+		XKB_KEYMAP_COMPILE_NO_FLAGS);
+	wlr_keyboard_set_keymap(&s.kb, km);
+	xkb_keymap_unref(km);
+	xkb_context_unref(xc);
+	s.kb_key.notify = on_kb_key;
+	wl_signal_add(&s.kb.events.key, &s.kb_key);
+	s.kb_mods.notify = on_kb_mods;
+	wl_signal_add(&s.kb.events.modifiers, &s.kb_mods);
+	wlr_seat_set_keyboard(s.seat, &s.kb);
+
+	const char *sock = wl_display_add_socket_auto(s.display);
+	if (!sock) {
+		fprintf(stderr, "encore-ws: no Wayland socket\n");
+		return 1;
+	}
+	if (open_control(&s, ctl) < 0) {
+		fprintf(stderr, "encore-ws: cannot listen on %s: %s\n", ctl,
+			strerror(errno));
+		return 1;
+	}
+	if (!wlr_backend_start(s.backend)) {
+		fprintf(stderr, "encore-ws: backend did not start\n");
+		return 1;
+	}
+	setenv("WAYLAND_DISPLAY", sock, true);
+	/* Apps choose Wayland and server-side frames where they can. */
+	setenv("GDK_BACKEND", "wayland", true);
+	setenv("QT_QPA_PLATFORM", "wayland", true);
+	setenv("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1", true);
+	setenv("SDL_VIDEODRIVER", "wayland", true);
+	setenv("MOZ_ENABLE_WAYLAND", "1", true);
+	fprintf(stderr, "encore-ws: WAYLAND_DISPLAY=%s control=%s scale=%.2f\n",
+		sock, ctl, s.scale);
+
+	if (optind < argc) {
+		pid_t pid = fork();
+		if (pid == 0) {
+			execvp(argv[optind], argv + optind);
+			_exit(127);
+		}
+	}
+	wl_display_run(s.display);
+
+	wl_display_destroy_clients(s.display);
+	wlr_scene_node_destroy(&s.scene->tree.node);
+	wlr_keyboard_finish(&s.kb);
+	wl_display_destroy(s.display);
+	unlink(ctl);
+	return 0;
+}

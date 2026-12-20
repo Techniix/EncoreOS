@@ -1,0 +1,2 @@
+option('server', type : 'feature', value : 'auto',
+  description : 'Build encore-ws itself (needs wlroots 0.20); the protocol library and tests build without it')

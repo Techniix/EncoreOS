@@ -1,0 +1,66 @@
+/* Tests for the encore-ws control protocol parser and text encoding. */
+#include "../wsproto.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int fails;
+#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: %s\n", \
+	__FILE__, __LINE__, #c); fails++; } } while (0)
+
+int main(void) {
+	struct ws_cmd c;
+
+	CHECK(ws_parse("screen 1440 900", &c) && c.op == WS_SCREEN &&
+		c.a == 1440 && c.b == 900);
+	CHECK(ws_parse("scale 1.5", &c) && c.op == WS_SCALE && c.f == 1.5);
+	CHECK(ws_parse("place 3 -20 44", &c) && c.id == 3 && c.a == -20 &&
+		c.b == 44);
+	CHECK(ws_parse("configure 7 640 480", &c) && c.op == WS_CONFIGURE &&
+		c.id == 7 && c.a == 640 && c.b == 480);
+	CHECK(ws_parse("focus 0", &c) && c.op == WS_FOCUS && c.id == 0);
+	CHECK(ws_parse("close 2", &c) && c.op == WS_CLOSE && c.id == 2);
+	CHECK(ws_parse("motion 2 10.5 -3", &c) && c.x == 10.5 && c.y == -3);
+	CHECK(ws_parse("button 272 1", &c) && c.a == 272 && c.b == 1);
+	CHECK(ws_parse("axis 0 -1.5", &c) && c.op == WS_AXIS && c.y == -1.5);
+	CHECK(ws_parse("key 30 0", &c) && c.op == WS_KEY && c.a == 30);
+	CHECK(ws_parse("leave", &c) && c.op == WS_LEAVE);
+	CHECK(ws_parse("key 30 1  ", &c));
+
+	/* Rejected: unknown, malformed, trailing junk, out of range. */
+	CHECK(!ws_parse("", &c));
+	CHECK(!ws_parse("bogus 1", &c));
+	CHECK(!ws_parse("screens 1 1", &c));
+	CHECK(!ws_parse("screen 1440", &c));
+	CHECK(!ws_parse("screen 1440 900 1", &c));
+	CHECK(!ws_parse("screen 14x0 900", &c));
+	CHECK(!ws_parse("configure 7 0 480", &c));
+	CHECK(!ws_parse("configure 0 10 10", &c));
+	CHECK(!ws_parse("button 1 1", &c));
+	CHECK(!ws_parse("button 272 2", &c));
+	CHECK(!ws_parse("key 0 1", &c));
+	CHECK(!ws_parse("scale nan", &c));
+	CHECK(!ws_parse("scale 100", &c));
+	CHECK(!ws_parse("motion 2 inf 0", &c));
+	CHECK(!ws_parse("leave now", &c));
+
+	char buf[64];
+	ws_encode("Untitled Document 1 – gedit", buf, sizeof buf);
+	CHECK(!strcmp(buf, "Untitled%20Document%201%20–%20gedit"));
+	ws_decode(buf);
+	CHECK(!strcmp(buf, "Untitled Document 1 – gedit"));
+	ws_encode("50%\nx", buf, sizeof buf);
+	CHECK(!strcmp(buf, "50%25%0Ax"));
+	ws_decode(buf);
+	CHECK(!strcmp(buf, "50%\nx"));
+	char small[6];
+	ws_encode("a b c", small, sizeof small); /* "a%20b" fits, "%20" won't */
+	CHECK(!strcmp(small, "a%20b"));
+	ws_encode("", buf, sizeof buf);
+	CHECK(buf[0] == 0);
+
+	if (fails)
+		return 1;
+	puts("wsproto: all tests passed");
+	return 0;
+}

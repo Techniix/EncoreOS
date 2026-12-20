@@ -1,0 +1,163 @@
+/*
+ * wsproto — see wsproto.h.
+ *
+ * Copyright (c) 2026 Techniix. MIT licence (see LICENSE).
+ */
+#include "wsproto.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Strict number readers: the whole token must be a number. */
+static bool rd_int(const char **p, int *v, long lo, long hi) {
+	char *end;
+	while (**p == ' ')
+		(*p)++;
+	if (!**p)
+		return false;
+	long n = strtol(*p, &end, 10);
+	if (end == *p || (*end && *end != ' ') || n < lo || n > hi)
+		return false;
+	*v = (int)n;
+	*p = end;
+	return true;
+}
+
+static bool rd_num(const char **p, double *v, double lo, double hi) {
+	char *end;
+	while (**p == ' ')
+		(*p)++;
+	if (!**p)
+		return false;
+	double n = strtod(*p, &end);
+	if (end == *p || (*end && *end != ' ') || !isfinite(n) || n < lo || n > hi)
+		return false;
+	*v = n;
+	*p = end;
+	return true;
+}
+
+static bool at_end(const char *p) {
+	while (*p == ' ')
+		p++;
+	return *p == 0;
+}
+
+#define BIG 1000000
+
+bool ws_parse(const char *line, struct ws_cmd *c) {
+	static const struct { const char *word; enum ws_op op; } ops[] = {
+		{ "screen", WS_SCREEN }, { "scale", WS_SCALE },
+		{ "place", WS_PLACE }, { "configure", WS_CONFIGURE },
+		{ "focus", WS_FOCUS }, { "close", WS_CLOSE },
+		{ "motion", WS_MOTION }, { "button", WS_BUTTON },
+		{ "axis", WS_AXIS }, { "key", WS_KEY }, { "leave", WS_LEAVE },
+	};
+	memset(c, 0, sizeof *c);
+	size_t wl = strcspn(line, " ");
+	size_t i;
+	for (i = 0; i < sizeof ops / sizeof ops[0]; i++)
+		if (strlen(ops[i].word) == wl && !strncmp(line, ops[i].word, wl))
+			break;
+	if (i == sizeof ops / sizeof ops[0])
+		return false;
+	c->op = ops[i].op;
+	const char *p = line + wl;
+	int id;
+	switch (c->op) {
+	case WS_SCREEN:
+		if (!rd_int(&p, &c->a, 1, BIG) || !rd_int(&p, &c->b, 1, BIG))
+			return false;
+		break;
+	case WS_SCALE:
+		if (!rd_num(&p, &c->f, 0.25, 8))
+			return false;
+		break;
+	case WS_PLACE:
+		if (!rd_int(&p, &id, 1, BIG) || !rd_int(&p, &c->a, -BIG, BIG) ||
+				!rd_int(&p, &c->b, -BIG, BIG))
+			return false;
+		c->id = id;
+		break;
+	case WS_CONFIGURE:
+		if (!rd_int(&p, &id, 1, BIG) || !rd_int(&p, &c->a, 1, 32767) ||
+				!rd_int(&p, &c->b, 1, 32767))
+			return false;
+		c->id = id;
+		break;
+	case WS_FOCUS:
+		if (!rd_int(&p, &id, 0, BIG))
+			return false;
+		c->id = id;
+		break;
+	case WS_CLOSE:
+		if (!rd_int(&p, &id, 1, BIG))
+			return false;
+		c->id = id;
+		break;
+	case WS_MOTION:
+		if (!rd_int(&p, &id, 1, BIG) || !rd_num(&p, &c->x, -BIG, BIG) ||
+				!rd_num(&p, &c->y, -BIG, BIG))
+			return false;
+		c->id = id;
+		break;
+	case WS_BUTTON:
+		/* Linux pointer buttons are 0x110 (BTN_LEFT) .. 0x117. */
+		if (!rd_int(&p, &c->a, 0x110, 0x117) || !rd_int(&p, &c->b, 0, 1))
+			return false;
+		break;
+	case WS_AXIS:
+		if (!rd_num(&p, &c->x, -100, 100) || !rd_num(&p, &c->y, -100, 100))
+			return false;
+		break;
+	case WS_KEY:
+		if (!rd_int(&p, &c->a, 1, 767) || !rd_int(&p, &c->b, 0, 1))
+			return false;
+		break;
+	case WS_LEAVE:
+		break;
+	}
+	return at_end(p);
+}
+
+size_t ws_encode(const char *in, char *out, size_t cap) {
+	size_t o = 0;
+	if (!cap)
+		return 0;
+	for (; *in; in++) {
+		unsigned char ch = (unsigned char)*in;
+		bool esc = ch == '%' || ch <= ' ' || ch == 0x7f;
+		size_t need = esc ? 3 : 1;
+		if (o + need >= cap)
+			break;
+		if (esc)
+			o += (size_t)sprintf(out + o, "%%%02X", ch);
+		else
+			out[o++] = (char)ch;
+	}
+	out[o] = 0;
+	return o;
+}
+
+static int hex(char c) {
+	if (c >= '0' && c <= '9') return c - '0';
+	if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+	if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+	return -1;
+}
+
+void ws_decode(char *s) {
+	char *o = s;
+	for (; *s; s++) {
+		int h, l;
+		if (*s == '%' && (h = hex(s[1])) >= 0 && (l = hex(s[2])) >= 0) {
+			*o++ = (char)(h * 16 + l);
+			s += 2;
+		} else {
+			*o++ = *s;
+		}
+	}
+	*o = 0;
+}

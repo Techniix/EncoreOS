@@ -306,6 +306,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-18 | Rule 9: Linux apps behave exactly like Mac OS 9 apps; drag and drop and menu-bar menus are required, not later/stretch | Owner requirement: seamless, fluid, files and interoperation as if native |
 | 2026-12-18 | Linux programs carry a small penguin badge (bottom right) on their classic icons, switchable | Owner request: they appear in the Finder and Application menu like Mac programs but can be told apart; bottom left is taken by the alias arrow; an original penguin, not Tux, avoids copying a mascot |
 | 2026-12-18 | Linux and native x86-64 programs run as ordinary host processes with all cores, RAM, instruction set and GPU; only Mac OS 9 programs are translated | Owner requirement; the Mac look (rules 8, 9) must cost them no speed. Target: within 5% of plain Linux |
+| 2026-12-19 | Linux windows come from a separate window server, encore-ws (wlroots 0.20, headless, one output per window, frames in shared memory, line protocol), not a compositor compiled into `macrt` | Keeps the QEMU patch set small and rebases cheap; a crashing Linux app or compositor cannot take Mac OS down; wlroots does the protocol work (xdg-shell, decorations, fractional scale, popups) and is MIT-licensed; per-window outputs give every window its own scale, damage and frame pacing with no overlap handling |
 | 2026-12-18 | Rule 10: everything is configured inside EncoreOS; Mac OS machine settings (memory, processor, translation, MP, display, network, PC disks) live in the EncoreOS control panel, laid out like Mac OS 9's Sound panel, with Restart Now | Owner requirement; Apple's own panels keep the settings they already have, made real, so nothing is duplicated |
 | 2026-12-18 | Bridge schema in TOML, not YAML | serde_yaml is deprecated upstream; the toml crate is maintained and the schema needs no YAML features |
 | 2026-12-18 | Bridge transport: a modern-only virtio console instead of virtio-vsock | vsock needs the host's vhost-vsock module (absent in many setups, including this workspace); a console works in every QEMU and the Bridge needs only one stream, since messages carry ids. Modern-only, because classicvirtio's debug log writes to transitional consoles |
@@ -636,7 +637,13 @@ Rules for independent code: [clean-room.md](clean-room.md).
 
 ### M9 Linux app integration
 - [ ] Looking native (`seamless-linux-apps.md`, "Looking native", owner 2026-12-19): logical size = Mac size (font DPI 72, Mac font sizes), drawn at the monitor's resolution through the Wayland output scale = "Size of items", composited in macrt's output stage in physical pixels; libre fonts metric-matched to Charcoal/Geneva/Monaco, smoothing from Appearance; Platinum GTK 3/4 and Qt themes drawn to Mac OS 9's control metrics, colours from Appearance; Mac cursors and alert sound
-- [ ] Embedded Wayland compositor in `macrt` (+ Xwayland)
+- [ ] Wayland window server (`host/windowserver`, encore-ws; a separate process rather than inside `macrt`, see decision log):
+  - [x] wlroots 0.20 headless compositor: one output per toplevel and per popup, cropped to the window geometry (CSD shadows cut away), scaled by "Size of items"; frames copied to shared memory with damage rectangles; line protocol for windows, titles, app ids, sizes, cursors and requests; pointer, buttons, scroll, keys, focus, resize, close; server-side decorations requested (xdg-decoration and KDE); popup placement kept on the Mac screen. Checked with gtk3-demo at 100% and 150%: list clicks, arrow keys, focus (active title), the Run button opening a second app (SSD, menu bar) and its Application menu as a popup window (2026-12-19)
+  - [ ] Xwayland (X11 apps), with X11 window types mapped to Mac window kinds
+  - [ ] Buildroot package and session start (socket in /run/encoreos, started with Mac OS)
+  - [ ] Clipboard and drag and drop through the seat (see the clipboard task)
+  - [ ] Zero-copy frames: dmabuf to macrt's GPU output instead of a CPU copy; direct scan-out for windows without CSD
+  - [ ] Cursor shapes → Mac cursors; app cursor images
 - [ ] Proxy windows: Apple WDEF frames, visRgn clipping, focus, input
 - [ ] Stub applications in `Applications (Linux)`; Application menu presence
 - [ ] Clipboard bridge (text, styled text, pictures, file references, both ways); file-chooser portal → Navigation Services
