@@ -1581,7 +1581,7 @@ static void greet(struct server *s);
  * "keymap ch:fr"). Wayland clients and Xwayland get the new keymap from
  * the seat. A layout XKB does not know leaves the current one. */
 static void set_keymap(struct server *s, const char *spec) {
-	char layout[64], *variant;
+	char layout[sizeof ((struct ws_cmd *)0)->name], *variant;
 	snprintf(layout, sizeof layout, "%s", spec);
 	variant = strchr(layout, ':');
 	if (variant)
