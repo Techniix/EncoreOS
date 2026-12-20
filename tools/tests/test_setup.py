@@ -457,3 +457,22 @@ def test_live_region_rules():
     assert S.live_region({**tbl, "label": "dos"}, 16 * GIB) is None
     assert S.live_region({**tbl, "partitions": parts + [{"start": 300000, "size": 10, "name": "ENCOREOS-DATA"}]},
                          16 * GIB) is None
+
+
+@needs
+def test_live_format_only_the_empty_partition_left_for_it(tmp_path, monkeypatch):
+    img = make_disk(tmp_path, 2, [(1, 100, "EF00"), (101, 600, "0700"), (702, 1000, "8300")])
+    subprocess.run(["sgdisk", "-c3:ENCOREOS-DATA", img], check=True, capture_output=True)
+    rec = Recorder()
+    monkeypatch.setattr(S, "run", rec)
+    monkeypatch.setattr(S, "has_filesystem", lambda node: False)
+    node = S.live_format(img)
+    assert node.endswith("3") and ["mkfs.ext4", "-q", "-L", "ENCOREOS-DATA", node] in rec.calls
+    # anything in it already: left alone
+    monkeypatch.setattr(S, "has_filesystem", lambda node: True)
+    with pytest.raises(S.SetupError, match="left alone"):
+        S.live_format(img)
+    # no such partition (a plain image): nothing done
+    plain = make_disk(tmp_path / "x" if (tmp_path / "x").mkdir() is None else tmp_path, 1, [(1, 100, "EF00")])
+    with pytest.raises(S.SetupError, match="no partition"):
+        S.live_format(plain)

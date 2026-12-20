@@ -17,11 +17,21 @@ if [ -s /run/encoreos/data-partuuid ]; then
     what=/dev/disk/by-partuuid/$(tr -cd 'a-fA-F0-9-' < /run/encoreos/data-partuuid)
 else
     src=$(awk '$2 == "/media/encoreos-boot" { print $1; exit }' /proc/mounts)
-    case "$src" in /dev/sd*[0-9]|/dev/nvme*p[0-9]*|/dev/vd*[0-9]|/dev/mmcblk*p[0-9]*)
-        disk=$(basename "$(readlink -f "/sys/class/block/${src#/dev/}/..")")
+    # the disk a block device belongs to: its parent for a partition, itself
+    # for a whole disk (a stick written with the hybrid image is mounted
+    # whole: its ISO 9660 file system starts at sector 0)
+    disk_of() {
+        n=${1#/dev/}
+        if [ -e "/sys/class/block/$n/partition" ]; then
+            basename "$(readlink -f "/sys/class/block/$n/..")"
+        else
+            echo "$n"
+        fi
+    }
+    case "$src" in /dev/sd*|/dev/nvme*|/dev/vd*|/dev/mmcblk*)
+        disk=$(disk_of "$src")
         for dev in $(blkid -o device -t LABEL=ENCOREOS-DATA 2>/dev/null); do
-            parent=$(basename "$(readlink -f "/sys/class/block/${dev#/dev/}/..")")
-            [ "$parent" = "$disk" ] && { what=$dev; break; }
+            [ "$(disk_of "$dev")" = "$disk" ] && { what=$dev; break; }
         done ;;
     esac
 fi

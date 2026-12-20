@@ -183,8 +183,8 @@ void mc_body(const mc_state *s, char *out, int size)
                      "it back.\n\n"
                      "To install EncoreOS, put the stick in the PC and start it from the stick "
                      "(the PC's boot menu key is usually F12, F11, F8 or Esc). Hold down the "
-                     "Option (Alt) key while it starts to see the Startup Disk window.",
-                     d->name);
+                     "Option (Alt) key while it starts to see the Startup Disk window.%s%s",
+                     d->name, s->note[0] ? "\n\n" : "", s->note);
         else
             snprintf(out, size,
                      "The ISO image was saved as \"%s\" and checked.\n\n"

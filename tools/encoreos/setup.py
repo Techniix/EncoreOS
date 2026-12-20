@@ -22,6 +22,8 @@ live-session.md):
 
     python3 -m encoreos.setup live-space    (bytes free at the stick's end)
     python3 -m encoreos.setup live-data     ("done PARTITION" or "failed TEXT")
+    python3 -m encoreos.setup live-format   (formats the partition the Media
+                                             Creator left for it: "done PARTITION")
 
 `live-data` only ever adds one ENCOREOS-DATA partition in the empty space
 after the last partition of the disk EncoreOS started from, never touches
@@ -812,6 +814,35 @@ def live_data(dev: str | None = None) -> str:
         shutil.rmtree(work, ignore_errors=True)
 
 
+def has_filesystem(node: str) -> bool:
+    """Any signature at all (a file system, RAID, LUKS...): then it is not
+    the empty partition the Media Creator left."""
+    out = run(["blkid", "-p", "-o", "export", node], check=False)
+    return any(line.startswith(("TYPE=", "PTTYPE=")) for line in out.splitlines())
+
+
+def live_format(dev: str | None = None) -> str:
+    """The Media Creator adds an empty partition named ENCOREOS-DATA after
+    the image on a stick; at the first start it is formatted here. Only
+    that partition, only on the disk EncoreOS started from, only when it
+    holds no signature of any kind."""
+    dev = dev if dev is not None else boot_media_disk()
+    if not dev or os.path.basename(dev).startswith("sr"):
+        raise SetupError("EncoreOS is not running from a stick")
+    tbl = table(dev)
+    if tbl.get("label") != "gpt":
+        raise SetupError("the stick has no partition for EncoreOS's files")
+    found = [p for p in tbl.get("partitions", []) if p.get("name") == "ENCOREOS-DATA"
+             and str(p.get("type", "")).lower() == T_LINUX]
+    if len(found) != 1:
+        raise SetupError("the stick has no partition for EncoreOS's files")
+    node = found[0]["node"]
+    if has_filesystem(node):
+        raise SetupError("the stick's partition for EncoreOS already holds something; it was left alone")
+    run(["mkfs.ext4", "-q", "-L", "ENCOREOS-DATA", node])
+    return node
+
+
 def entries(dev: str) -> dict:
     """Partition entries by number, every field that matters."""
     out = {}
@@ -1266,6 +1297,8 @@ def main(argv=None) -> int:
             print(live_space())
         elif argv[0] == "live-data":
             print(f"done {live_data()}", flush=True)
+        elif argv[0] == "live-format":
+            print(f"done {live_format()}", flush=True)
         elif argv[0] == "apply" and len(argv) == 2:
             with open(argv[1]) as f:
                 p = json.load(f)

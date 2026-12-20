@@ -53,6 +53,13 @@ jobs:
           head -c 10000000 /dev/urandom > fake-disc.img
           ./mkmedia encoreos-base.img fake-disc.img with-disc.img
           iso/test-proto.sh with-disc.img
+          # a 12 GiB stick: the live system's partition goes in its empty
+          # space; the GPT must stay valid and the image's own entries alone
+          ./mkmedia encoreos-base.img fake-disc.img stick.img --stick 12 | tee stick.log
+          grep -q "live partition: added" stick.log
+          sudo sfdisk -J stick.img | python3 -c "import json,sys; p=json.load(sys.stdin)['partitiontable']['partitions']; assert p[-1]['name']=='ENCOREOS-DATA' and p[-1]['size']*512 > 10*2**30, p"
+          ! sgdisk -v stick.img | grep -qi "crc.*invalid\|corrupt\|damaged"
+          rm -f stick.img
           xz -T0 -6 -k encoreos-base.img
           sha256sum encoreos-base.img encoreos-base.img.xz > encoreos-base.sha256
           ls -la encoreos-base.img*

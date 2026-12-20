@@ -345,6 +345,12 @@ static void start_create(void)
     }
     job.disc_io = disc.io;
     job.dest_io = dest_io;
+    /* a stick keeps a live EncoreOS in its empty space (docs/design/live-session.md) */
+    if (d->is_device && d->size) {
+        job.live_size = d->size;
+        job.live_seed = (uint64_t)SDL_GetPerformanceCounter() ^ ((uint64_t)SDL_GetTicks() << 32) ^ (uint64_t)(uintptr_t)&job;
+    }
+    st.note[0] = 0;
     st.progress = 0;
     started_ms = SDL_GetTicks();
 }
@@ -365,10 +371,12 @@ static void step_create(void)
         else snprintf(left, sizeof left, " About %u minute%s left.", (secs + 30) / 60, (secs + 30) / 60 == 1 ? "" : "s");
     }
     snprintf(st.status, sizeof st.status,
+             job.phase == MC_JOB_LIVE ? "Preparing the stick's empty space...%s" :
              job.phase == MC_JOB_VERIFYING ? "Checking what was written...%s" : "Writing EncoreOS and \"%.60s\"...%s",
              job.phase == MC_JOB_VERIFYING ? left : st.disc.volume, left);
     if (job.phase == MC_JOB_FAILED) { fail(job.error); return; }
     if (job.phase == MC_JOB_DONE) {
+        snprintf(st.note, sizeof st.note, "%s", job.note);
         close_all();
         st.pane = MC_DONE;
     }

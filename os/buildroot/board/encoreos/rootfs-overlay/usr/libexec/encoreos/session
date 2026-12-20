@@ -153,7 +153,14 @@ data_on_disk() {
 # ... and is that partition on the stick EncoreOS started from (a live
 # system kept on the stick, docs/design/live-session.md) rather than an
 # installed EncoreOS?
-disk_of() { basename "$(readlink -f "/sys/class/block/$(basename "$1")/..")"; }
+disk_of() {
+    n=$(basename "$1")
+    if [ -e "/sys/class/block/$n/partition" ]; then
+        basename "$(readlink -f "/sys/class/block/$n/..")"
+    else
+        echo "$n"                       # a whole disk (the hybrid image is mounted whole)
+    fi
+}
 data_on_stick() {
     data_on_disk || return 1
     src=$(awk -v d="$data" '$2 == d { s = $1 } END { print s }' /proc/mounts)
@@ -553,6 +560,16 @@ offer_keep_on_stick() {
     data_on_disk && return 0
     [ -f /run/encoreos/keep-asked ] && return 0
     touch /run/encoreos/keep-asked
+    # the Media Creator already left a partition for it (its default for
+    # sticks): format it at this first start, no question needed
+    out=$(PYTHONPATH=/usr/lib/encoreos/python python3 -m encoreos.setup live-format 2>&1)
+    part=$(printf '%s\n' "$out" | sed -n 's/^done //p' | tail -n 1)
+    if [ -b "$part" ]; then
+        log "the stick's partition for EncoreOS is ready ($part)"
+        systemctl stop encoreos-afp.service encored.service 2>/dev/null
+        use_stick_partition "$part"
+        return 0
+    fi
     space=$(PYTHONPATH=/usr/lib/encoreos/python python3 -m encoreos.setup live-space 2>/dev/null)
     case $space in ''|*[!0-9]*) return 0 ;; esac
     [ "$space" -ge 8589934592 ] || return 0
@@ -564,6 +581,12 @@ offer_keep_on_stick() {
     systemctl stop encoreos-afp.service encored.service 2>/dev/null
     out=$(PYTHONPATH=/usr/lib/encoreos/python python3 -m encoreos.setup live-data 2>&1)
     part=$(printf '%s\n' "$out" | sed -n 's/^done //p' | tail -n 1)
+    use_stick_partition "$part" "$out"
+}
+
+# the stick's new partition takes the place of the memory-backed data
+use_stick_partition() {
+    part=$1 out=${2:-}
     new=/run/encoreos/stick-data
     mkdir -p "$new"
     if [ ! -b "$part" ] || ! mount -t ext4 -o noatime "$part" "$new"; then

@@ -52,6 +52,7 @@ typedef struct {
     char status[128];      /* line under the progress bar */
     int failed;
     char error[256];
+    char note[200];        /* a remark for the finished pane (the live system's space) */
 } mc_state;
 
 const char *mc_title(mc_pane p);       /* pane heading */
