@@ -156,6 +156,7 @@ static void Notify(const char *fields)
    person arranged them. */
 #define kStubFolder "\pApplications (Linux)"
 static short gStubNext = -1, gOwnRes;
+static Boolean gAppsKnown;   /* the last app list came from the PC */
 static uint8_t gIcns[32768];
 
 static OSErr StubFolder(short *vRef, long *dirID)
@@ -254,11 +255,54 @@ static void WriteStub(const char *id, const unsigned char *menuName)
 
 static void Out(const char *fmt, ...);
 
+/* Icons of apps that are no longer installed (removed with Get Linux
+   Apps) are deleted from "Applications (Linux)"; anything else there, and
+   stubs the person moved elsewhere, are left alone. Only when the app
+   list came from the PC (a PC that did not answer must not cost every
+   icon). */
+static void RemoveOldStubs(void)
+{
+    short vRef, i, idx;
+    long dir;
+    CInfoPBRec pb;
+    Str63 name;
+    if (!gAppsKnown || StubFolder(&vRef, &dir) != noErr) return;
+    for (idx = 1; ; ) {
+        FSSpec spec;
+        short res;
+        Handle h;
+        char id[128];
+        Boolean keep = true;
+        memset(&pb, 0, sizeof pb);
+        name[0] = 0;
+        pb.hFileInfo.ioNamePtr = name;
+        pb.hFileInfo.ioVRefNum = vRef;
+        pb.hFileInfo.ioDirID = dir;
+        pb.hFileInfo.ioFDirIndex = idx;
+        if (PBGetCatInfoSync(&pb) != noErr) break;
+        if ((pb.hFileInfo.ioFlAttrib & 0x10) || pb.hFileInfo.ioFlFndrInfo.fdCreator != 'EnLA' ||
+            FSMakeFSSpec(vRef, dir, name, &spec) != noErr) { idx++; continue; }
+        if ((res = FSpOpenResFile(&spec, fsRdPerm)) != -1) {
+            if ((h = Get1Resource('STR ', 128)) && **(unsigned char **)h < sizeof id) {
+                memcpy(id, *h + 1, **(unsigned char **)h);
+                id[**(unsigned char **)h] = 0;
+                keep = false;
+                for (i = 0; i < gAppCount; i++)
+                    if (!strcmp(gAppIds[i], id)) keep = true;
+            }
+            CloseResFile(res);
+            UseResFile(gOwnRes);
+        }
+        if (!keep && FSpDelete(&spec) == noErr) continue;   /* the next one moved up */
+        idx++;
+    }
+}
+
 static void MakeNextStub(void)
 {
     Str255 menuName;
     if (gStubNext < 0) return;
-    if (gStubNext >= gAppCount) { gStubNext = -1; return; }
+    if (gStubNext >= gAppCount) { gStubNext = -1; RemoveOldStubs(); return; }
     GetMenuItemText(gApps, (short)(gStubNext + 1), menuName);
     WriteStub(gAppIds[gStubNext], menuName);
     gStubNext++;
@@ -538,7 +582,7 @@ static void LoadApps(void)
     eb_conn *c;
     while (CountMItems(gApps)) DeleteMenuItem(gApps, 1);
     gAppCount = 0;
-    if ((c = wm_conn(&gBridge))) wm_done(&gBridge, eb_linux_apps(c, AddApp, NULL));
+    gAppsKnown = (c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_linux_apps(c, AddApp, NULL)) == EB_OK;
     if (!gAppCount) {
         AppendMenu(gApps, "\pNo Linux Applications");
         DisableItem(gApps, 1);
