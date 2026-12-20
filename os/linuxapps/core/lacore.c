@@ -93,6 +93,23 @@ int la_linux_key(int mac)
     return mac >= 0 && mac < 128 ? kMacToLinux[mac] : 0;
 }
 
+/* Apple numbers the layouts of its localised systems as the regions
+ * (Inside Macintosh: Text, region codes); Dvorak is 16300. */
+const char *la_xkb_layout(long kchr)
+{
+    static const struct { long id; const char *xkb; } m[] = {
+        { 0, "us" }, { 1, "fr" }, { 2, "gb" }, { 3, "de" }, { 4, "it" },
+        { 5, "nl" }, { 6, "be" }, { 7, "se" }, { 8, "es" }, { 9, "dk" },
+        { 10, "pt" }, { 11, "ca" }, { 12, "no" }, { 15, "us" }, { 17, "fi" },
+        { 18, "ch:fr" }, { 19, "ch" }, { 21, "is" }, { 24, "tr" }, { 25, "hr" },
+        { 50, "ie" }, { 16300, "us:dvorak" },
+    };
+    size_t i;
+    for (i = 0; i < sizeof m / sizeof m[0]; i++)
+        if (m[i].id == kchr) return m[i].xkb;
+    return "us";
+}
+
 int la_mod_changes(unsigned old, unsigned now, int keys[4], int down[4])
 {
     static const struct { unsigned bit; int key; } m[4] = {

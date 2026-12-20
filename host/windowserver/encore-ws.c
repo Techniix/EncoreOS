@@ -1470,6 +1470,31 @@ static void launch(struct server *s, const char *id) {
 static void greet(struct server *s);
 
 /* Wheel steps (positive: right, down) to the app under the pointer. */
+/* The keyboard layout Linux applications see: Mac OS sends key positions
+ * (Linux key codes), and this layout turns them into characters, so it
+ * must be the one chosen in Mac OS's Keyboard control panel ("keymap fr",
+ * "keymap ch:fr"). Wayland clients and Xwayland get the new keymap from
+ * the seat. A layout XKB does not know leaves the current one. */
+static void set_keymap(struct server *s, const char *spec) {
+	char layout[64], *variant;
+	snprintf(layout, sizeof layout, "%s", spec);
+	variant = strchr(layout, ':');
+	if (variant)
+		*variant++ = 0;
+	struct xkb_rule_names names = { .layout = layout, .variant = variant };
+	struct xkb_context *xc = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
+	struct xkb_keymap *km = xc ? xkb_keymap_new_from_names(xc, &names,
+		XKB_KEYMAP_COMPILE_NO_FLAGS) : NULL;
+	if (km) {
+		wlr_keyboard_set_keymap(&s->kb, km);
+		xkb_keymap_unref(km);
+	} else {
+		fprintf(stderr, "encore-ws: no keyboard layout %s\n", spec);
+	}
+	if (xc)
+		xkb_context_unref(xc);
+}
+
 static void scroll(struct server *s, double x, double y) {
 	uint32_t t = now_ms();
 	if (y != 0)
@@ -1574,6 +1599,9 @@ static void command(struct server *s, char *line) {
 		break;
 	case WS_HELLO:
 		greet(s);
+		break;
+	case WS_KEYMAP:
+		set_keymap(s, c.name);
 		break;
 	case WS_KEY: {
 		struct wlr_keyboard_key_event e = {

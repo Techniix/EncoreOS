@@ -64,6 +64,11 @@ int main(void)
         CHECK(la_clip_to_mac("", mac, sizeof mac) == 0 && !mac[0]);
     }
 
+    /* keyboard layouts */
+    CHECK(!strcmp(la_xkb_layout(0), "us") && !strcmp(la_xkb_layout(1), "fr"));
+    CHECK(!strcmp(la_xkb_layout(18), "ch:fr") && !strcmp(la_xkb_layout(16300), "us:dvorak"));
+    CHECK(!strcmp(la_xkb_layout(-2), "us") && !strcmp(la_xkb_layout(9999), "us"));
+
     if (fails) return 1;
     puts("lacore: all tests passed");
     return 0;

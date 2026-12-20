@@ -33,6 +33,13 @@ int main(void) {
 	CHECK(!ws_parse("launch foot --server", &c));
 	CHECK(!ws_parse("launch", &c));
 	CHECK(!ws_parse("launch .hidden", &c));
+	CHECK(ws_parse("keymap fr", &c) && c.op == WS_KEYMAP && !strcmp(c.name, "fr"));
+	CHECK(ws_parse("keymap ch:fr", &c) && !strcmp(c.name, "ch:fr"));
+	CHECK(!ws_parse("keymap", &c));
+	CHECK(!ws_parse("keymap fr:", &c));
+	CHECK(!ws_parse("keymap a:b:c", &c));
+	CHECK(!ws_parse("keymap ../x", &c));
+	CHECK(!ws_parse("keymap fr extra", &c));
 	CHECK(ws_parse("clip Hello%20world%0A", &c) && c.op == WS_CLIP &&
 		!strcmp(c.text, "Hello%20world%0A"));
 	CHECK(ws_parse("clip", &c) && c.op == WS_CLIP && !strcmp(c.text, ""));

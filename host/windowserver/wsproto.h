@@ -13,7 +13,7 @@
 
 enum ws_op {
 	WS_SCREEN, WS_SCALE, WS_PLACE, WS_CONFIGURE, WS_FOCUS, WS_CLOSE,
-	WS_MOTION, WS_BUTTON, WS_AXIS, WS_KEY, WS_LEAVE, WS_LAUNCH, WS_CLIP, WS_HELLO,
+	WS_MOTION, WS_BUTTON, WS_AXIS, WS_KEY, WS_LEAVE, WS_LAUNCH, WS_CLIP, WS_HELLO, WS_KEYMAP,
 };
 
 struct ws_cmd {
@@ -22,7 +22,8 @@ struct ws_cmd {
 	int a, b;      /* integers: sizes, positions, codes, states */
 	double x, y;   /* motion position, scroll amounts */
 	double f;      /* scale */
-	char name[128]; /* launch: a desktop file ID (letters, digits, . _ -) */
+	char name[128]; /* launch: a desktop file ID (letters, digits, . _ -);
+	                 * keymap: an XKB layout, ":variant" after it (a-z 0-9 _ -) */
 	const char *text; /* clip: the encoded text, pointing into the line
 	                   * (empty for an empty clipboard); at most
 	                   * WS_CLIP_MAX bytes once decoded */

@@ -55,6 +55,7 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		{ "motion", WS_MOTION }, { "button", WS_BUTTON },
 		{ "axis", WS_AXIS }, { "key", WS_KEY }, { "leave", WS_LEAVE },
 		{ "launch", WS_LAUNCH }, { "clip", WS_CLIP }, { "hello", WS_HELLO },
+		{ "keymap", WS_KEYMAP },
 	};
 	memset(c, 0, sizeof *c);
 	size_t wl = strcspn(line, " ");
@@ -156,6 +157,29 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		}
 		c->name[n] = 0;
 		if (!n || c->name[0] == '.')
+			return false;
+		break;
+	}
+	case WS_KEYMAP: {
+		/* "keymap fr" or "keymap ch:fr": the keyboard layout Linux
+		 * applications use, as Mac OS's Keyboard control panel has it */
+		size_t n = 0;
+		int colons = 0;
+		while (*p == ' ')
+			p++;
+		while (*p && *p != ' ') {
+			char ch = *p++;
+			if (ch == ':')
+				colons++;
+			else if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') ||
+					ch == '_' || ch == '-'))
+				return false;
+			if (n + 1 >= 64)
+				return false;
+			c->name[n++] = ch;
+		}
+		c->name[n] = 0;
+		if (!n || colons > 1 || c->name[0] == ':' || c->name[n - 1] == ':')
 			return false;
 		break;
 	}

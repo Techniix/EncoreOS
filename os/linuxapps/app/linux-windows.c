@@ -107,6 +107,13 @@ static char gClipU[kClipMax + 1], gClipM[kClipMax + 1];
 
 /* --- talking to the window server ------------------------------------------ */
 
+/* Script Manager (Inside Macintosh: Text); not in Retro68's interfaces,
+   declared from the documented API (InterfaceLib). */
+extern pascal long GetScriptVariable(short script, short selector);
+extern pascal long GetScriptManagerVariable(short selector);
+enum { kSmKeyScript = 22, kSmScriptKeys = 32 };
+static long gKchr = -99999;   /* the layout last given to Linux apps */
+
 static void Send(void)
 {
     const char *lines[kOutMax];
@@ -397,6 +404,7 @@ static void Event(void *user, const char *line)
         gLoadApps = true; /* after the poll: its reply is still being read from the shared buffer */
         Out("screen %d %d", qd.screenBits.bounds.right, qd.screenBits.bounds.bottom);
         gGiveClip = true; /* a new server has an empty clipboard */
+        gKchr = -99999;   /* and the default keyboard layout */
         gGiveTries = 0;
         gScrapSeen = -1;
         break;
@@ -814,6 +822,19 @@ static void MouseDown(EventRecord *ev)
     }
 }
 
+/* Linux apps type with the layout chosen in the Keyboard control panel
+   (or the keyboard menu): the Mac sends key positions, so the window
+   server must turn them into the same characters Mac OS would. */
+static void FollowKeyboard(void)
+{
+    long kchr;
+    if (!gUp) return;
+    kchr = GetScriptVariable((short)GetScriptManagerVariable(kSmKeyScript), kSmScriptKeys);
+    if (kchr == gKchr) return;
+    gKchr = kchr;
+    Out("keymap %s", la_xkb_layout(kchr));
+}
+
 int main(void)
 {
     EventRecord ev;
@@ -866,6 +887,7 @@ int main(void)
             LaunchAlert(msg, "It may have been removed. Choose it again from the Applications menu after reinstalling it.");
         }
         TakeLinuxClip();
+        FollowKeyboard();
         if (gGiveClip && gInFront && TickCount() >= gGiveAt) GiveMacClip();
         Send();
         {

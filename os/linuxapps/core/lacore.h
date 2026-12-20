@@ -46,6 +46,11 @@ size_t la_clip_to_linux(const char *mac, size_t len, char *out, size_t cap);
 /* The Linux (evdev) key code for a Mac virtual key code, 0 for none. */
 int la_linux_key(int mac);
 
+/* The XKB layout ("fr", "ch:fr") matching a Mac OS keyboard layout
+ * ('KCHR' resource ID, as the Keyboard control panel chose it), so Linux
+ * apps type what the keys say; "us" for layouts without a match. */
+const char *la_xkb_layout(long kchr);
+
 /* Mac modifier bits (EventRecord.modifiers) and the Linux keys they
  * stand for: Command is the app's Control (docs/design/
  * seamless-linux-apps.md, keyboard), Option is Alt, Control is the right
