@@ -11,10 +11,16 @@
  * programs can read command lines). Exit 0 on success, 2 when the name or
  * password is refused, 3 when the server can't be reached.
  */
+#include <poll.h>
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/types.h>
+#include <time.h>
 
+/* libsmb2's headers use these types without including them */
 #include <smb2/smb2.h>
 #include <smb2/libsmb2.h>
 #include <smb2/libsmb2-raw.h>
