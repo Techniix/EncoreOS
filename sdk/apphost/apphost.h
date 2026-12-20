@@ -98,6 +98,13 @@ static inline void *ah_out_space(AHOut *out, uint32_t n)
 void ah_event_hook(EventRecord *ev);
 extern Boolean gQuitRequested;
 
+/* callbacks: the generated trampolines (dispatch.c) and the pseudo calls */
+void ah_cb_begin(AHOut *o, uint32_t type, uint32_t id);
+void ah_cb_call(AHOut *o, AHIn *r);
+void ah_cb_end(void);
+void ah_cb_full(const char *type);
+void *ah_cb_upp(uint32_t type, uint32_t id);
+
 int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out);
 int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out);
 

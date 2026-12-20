@@ -85,7 +85,8 @@ typedef struct ColorSpec {
 } ColorSpec;
 typedef const uint8_t* ConstStringPtr;
 typedef ConstStringPtr ConstStr255Param;
-typedef struct EncoreUPP_ControlActionUPP *ControlActionUPP;
+typedef void (*ControlActionProcPtr)(ControlHandle a0, int16_t a1);
+typedef ControlActionProcPtr ControlActionUPP;
 typedef INTEGER Bits16[16];
 typedef struct Cursor {
     Bits16 data;
@@ -106,9 +107,10 @@ typedef struct DateTimeRec {
     INTEGER second;
     INTEGER dayOfWeek;
 } DateTimeRec;
-typedef struct EncoreUPP_DeviceLoopDrawingUPP *DeviceLoopDrawingUPP;
-typedef uint32_t DeviceLoopFlags;
 typedef int32_t LONGINT;
+typedef void (*DeviceLoopDrawingProcPtr)(INTEGER depth, INTEGER deviceFlags, GDHandle targetDevice, LONGINT userData);
+typedef DeviceLoopDrawingProcPtr DeviceLoopDrawingUPP;
+typedef uint32_t DeviceLoopFlags;
 typedef struct EventRecord {
     INTEGER what;
     LONGINT message;
@@ -194,7 +196,8 @@ typedef struct MCEntry {
     INTEGER mctReserved;
 } MCEntry;
 typedef MCEntry* MCTablePtr;
-typedef struct EncoreUPP_ModalFilterUPP *ModalFilterUPP;
+typedef Boolean (*ModalFilterProcPtr)(DialogPtr theDialog, EventRecord* theEvent, INTEGER* itemHit);
+typedef ModalFilterProcPtr ModalFilterUPP;
 typedef struct NumFormatStringRec {
     Byte fLength;
     Byte fVersion;
@@ -295,6 +298,8 @@ typedef struct TextStyle {
 typedef SignedByte TrapType;
 typedef INTEGER TruncCode;
 typedef uint32_t ULONGINT;
+typedef void (*UserItemProcPtr)(DialogPtr theDialog, INTEGER itemNo);
+typedef UserItemProcPtr UserItemUPP;
 
 enum {
     kSystemFolderType = 0x6D616373U,
@@ -2692,6 +2697,8 @@ INTEGER Alert(INTEGER id, ModalFilterUPP fp);
 INTEGER StopAlert(INTEGER id, ModalFilterUPP fp);
 INTEGER NoteAlert(INTEGER id, ModalFilterUPP fp);
 INTEGER CautionAlert(INTEGER id, ModalFilterUPP fp);
+DialogPtr NewDialog(void* dst, const Rect* r, ConstStringPtr tit, Boolean vis, INTEGER procid, WindowPtr behind, Boolean gaflag, LONGINT rc, Handle items);
+DialogPtr GetNewDialog(INTEGER id, void* dst, WindowPtr behind);
 void CloseDialog(DialogPtr dp);
 void DisposeDialog(DialogPtr dp);
 void ModalDialog(ModalFilterUPP fp, INTEGER* item);
@@ -2716,6 +2723,7 @@ INTEGER GetAlertStage(void);
 void ResetAlertStage(void);
 void HideDialogItem(DialogPtr dp, INTEGER item);
 void ShowDialogItem(DialogPtr dp, INTEGER item);
+DialogPtr NewColorDialog(void* a0, const Rect* a1, ConstStringPtr a2, Boolean a3, INTEGER a4, WindowPtr a5, Boolean a6, LONGINT a7, Handle a8);
 OSErr SetDialogDefaultItem(DialogPtr dialog, int16_t new_item);
 OSErr SetDialogCancelItem(DialogPtr dialog, int16_t new_item);
 OSErr SetDialogTracksCursor(DialogPtr dialog, Boolean tracks);
@@ -3408,6 +3416,23 @@ unsigned long long EncoreMacMicroseconds(void);
 short EncoreAlert(short alertType, ConstStr255Param error, ConstStr255Param explanation);
 void EncoreSetCursorID(short cursorID);
 Boolean EncoreQuitRequested(void);
+void EncoreSetUserItem(DialogPtr dialog, short item, UserItemUPP proc);
+
+/* Callbacks: pass a function of the ProcPtr type. NewXxxUPP and
+   DisposeXxxUPP exist so Mac code compiles unchanged; a function is
+   its own UPP here. */
+#define NewModalFilterUPP(p) ((ModalFilterUPP)(p))
+#define DisposeModalFilterUPP(u) ((void)(u))
+#define NewModalFilterProc(p) ((ModalFilterUPP)(p))
+#define NewControlActionUPP(p) ((ControlActionUPP)(p))
+#define DisposeControlActionUPP(u) ((void)(u))
+#define NewControlActionProc(p) ((ControlActionUPP)(p))
+#define NewUserItemUPP(p) ((UserItemUPP)(p))
+#define DisposeUserItemUPP(u) ((void)(u))
+#define NewUserItemProc(p) ((UserItemUPP)(p))
+#define NewDeviceLoopDrawingUPP(p) ((DeviceLoopDrawingUPP)(p))
+#define DisposeDeviceLoopDrawingUPP(u) ((void)(u))
+#define NewDeviceLoopDrawingProc(p) ((DeviceLoopDrawingUPP)(p))
 
 #ifdef __cplusplus
 }

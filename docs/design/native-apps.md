@@ -120,6 +120,19 @@ the PC side. Generated per function from the definitions:
   CALLBACK frame and runs a nested loop until the program answers, so a
   callback may itself call the Toolbox (this is the "reverse Mixed Mode
   thunk" of the checklist).
+  As built (2026-12-20): the callback types the program may pass are
+  listed in `annotations.yaml` (`callbacks`; their order is their number
+  in the frames). The program sends a function as a small ID (libencore
+  numbers its functions as they are first passed); the app host keeps 16
+  trampolines per type, each a routine descriptor made with the type's
+  `NewXxxUPP`, and binds one to each ID. A CALLBACK body is type, ID and
+  the arguments in the same encoding as a record's; CALLBACK_RESULT is a
+  status, the result and every non-const pointer argument again. Each
+  nesting level gets its own pair of frame buffers on the Mac side (the
+  call that caused the callback is still using the outer ones), up to
+  four levels. Calls that may run callbacks but answer nothing
+  (`callback_calls`) are sent unbatched, so callbacks run in program
+  order.
 
 A function the generator cannot marshal safely is left out of the headers
 (listed in the guide as not yet available) rather than half-working.

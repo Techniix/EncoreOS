@@ -528,6 +528,69 @@ static void get__SCSTATUS(_SCSTATUS *h, const uint8_t *m)
     (void)m; (void)h;
 }
 
+/* Callbacks (CALLBACK frames): ModalFilterUPP, ControlActionUPP, UserItemUPP, DeviceLoopDrawingUPP */
+int encore_cb_invoke(uint32_t type, void (*fn)(void), const uint8_t *a, const uint8_t *e,
+                     uint8_t *res, uint32_t cap, uint32_t *n)
+{
+    uint8_t *q = res;
+    (void)a; (void)e;
+    switch (type) {
+    case 1: { /* ModalFilterUPP */
+        if (cap < 24) return -2;
+        if (e - a < 4) return -2;
+        DialogPtr a0 = (DialogPtr)(uintptr_t)er32(a); a += 4;
+        if (e - a < 4) return -2;
+        EventRecord a1_v; int a1_p = (int)er32(a); a += 4;
+        if (a1_p) { if (e - a < 16) return -2; get_EventRecord(&a1_v, a); a += 16; }
+        if (e - a < 4) return -2;
+        int16_t a2_v = 0; int a2_p = (int)er32(a); a += 4;
+        if (a2_p) { if (e - a < 4) return -2; a2_v = (int16_t)er32(a); a += 4; }
+        ew32(q, (uint32_t)(int32_t)((ModalFilterProcPtr)fn)(a0, a1_p ? &a1_v : NULL, a2_p ? (INTEGER*)&a2_v : NULL)); q += 4;
+        if (a1_p) { put_EventRecord(q, &a1_v); q += 16; }
+        if (a2_p) { ew32(q, (uint32_t)(int32_t)a2_v); q += 4; }
+        break;
+    }
+    case 2: { /* ControlActionUPP */
+        if (cap < 4) return -2;
+        if (e - a < 4) return -2;
+        ControlHandle a0 = (ControlHandle)(uintptr_t)er32(a); a += 4;
+        if (e - a < 4) return -2;
+        int16_t a1 = (int16_t)(int32_t)er32(a); a += 4;
+        ((ControlActionProcPtr)fn)(a0, a1);
+        ew32(q, 0); q += 4;
+        break;
+    }
+    case 3: { /* UserItemUPP */
+        if (cap < 4) return -2;
+        if (e - a < 4) return -2;
+        DialogPtr a0 = (DialogPtr)(uintptr_t)er32(a); a += 4;
+        if (e - a < 4) return -2;
+        INTEGER a1 = (INTEGER)(int32_t)er32(a); a += 4;
+        ((UserItemProcPtr)fn)(a0, a1);
+        ew32(q, 0); q += 4;
+        break;
+    }
+    case 4: { /* DeviceLoopDrawingUPP */
+        if (cap < 4) return -2;
+        if (e - a < 4) return -2;
+        INTEGER a0 = (INTEGER)(int32_t)er32(a); a += 4;
+        if (e - a < 4) return -2;
+        INTEGER a1 = (INTEGER)(int32_t)er32(a); a += 4;
+        if (e - a < 4) return -2;
+        GDHandle a2 = (GDHandle)(uintptr_t)er32(a); a += 4;
+        if (e - a < 4) return -2;
+        LONGINT a3 = (LONGINT)(int32_t)er32(a); a += 4;
+        ((DeviceLoopDrawingProcPtr)fn)(a0, a1, a2, a3);
+        ew32(q, 0); q += 4;
+        break;
+    }
+    default:
+        return -1;
+    }
+    *n = (uint32_t)(q - res);
+    return 0;
+}
+
 void OpenCPort(CGrafPtr a0)
 {
     EncoreCall c_;
@@ -800,13 +863,13 @@ GDHandle GetNextDevice(GDHandle a0)
 void DeviceLoop(RgnHandle a0, DeviceLoopDrawingUPP a1, LONGINT a2, DeviceLoopFlags a3)
 {
     EncoreCall c_;
-    encore_begin(&c_, 1048, 0);
+    encore_begin(&c_, 1048, 1);
     encore_put32(&c_, (uint32_t)(uintptr_t)a0);
-    if (a1) encore_unsupported("DeviceLoop: callbacks (a1) are not available yet");
-    encore_put32(&c_, 0);
+    encore_put32(&c_, encore_cb_ref(4, (void (*)(void))a1));
     encore_put32(&c_, (uint32_t)(int32_t)a2);
     encore_put32(&c_, (uint32_t)(int32_t)a3);
-    encore_send(&c_);
+    encore_call(&c_);
+    encore_end(&c_);
 }
 
 Boolean TestDeviceAttribute(GDHandle a0, INTEGER a1)
@@ -1029,7 +1092,7 @@ void AddSearch(ProcPtr a0)
 {
     EncoreCall c_;
     encore_begin(&c_, 1042, 0);
-    if (a0) encore_unsupported("AddSearch: callbacks (a0) are not available yet");
+    if (a0) encore_unsupported("AddSearch: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     encore_send(&c_);
 }
@@ -1038,7 +1101,7 @@ void AddComp(ProcPtr a0)
 {
     EncoreCall c_;
     encore_begin(&c_, 1041, 0);
-    if (a0) encore_unsupported("AddComp: callbacks (a0) are not available yet");
+    if (a0) encore_unsupported("AddComp: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     encore_send(&c_);
 }
@@ -1047,7 +1110,7 @@ void DelSearch(ProcPtr a0)
 {
     EncoreCall c_;
     encore_begin(&c_, 1047, 0);
-    if (a0) encore_unsupported("DelSearch: callbacks (a0) are not available yet");
+    if (a0) encore_unsupported("DelSearch: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     encore_send(&c_);
 }
@@ -1056,7 +1119,7 @@ void DelComp(ProcPtr a0)
 {
     EncoreCall c_;
     encore_begin(&c_, 1046, 0);
-    if (a0) encore_unsupported("DelComp: callbacks (a0) are not available yet");
+    if (a0) encore_unsupported("DelComp: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     encore_send(&c_);
 }
@@ -1956,26 +2019,29 @@ void HiliteControl(ControlHandle c, INTEGER state)
 void DrawControls(WindowPtr w)
 {
     EncoreCall c_;
-    encore_begin(&c_, 371, 0);
+    encore_begin(&c_, 371, 1);
     encore_put32(&c_, (uint32_t)(uintptr_t)w);
-    encore_send(&c_);
+    encore_call(&c_);
+    encore_end(&c_);
 }
 
 void Draw1Control(ControlHandle c)
 {
     EncoreCall c_;
-    encore_begin(&c_, 369, 0);
+    encore_begin(&c_, 369, 1);
     encore_put32(&c_, (uint32_t)(uintptr_t)c);
-    encore_send(&c_);
+    encore_call(&c_);
+    encore_end(&c_);
 }
 
 void UpdateControls(WindowPtr wp, RgnHandle rh)
 {
     EncoreCall c_;
-    encore_begin(&c_, 1022, 0);
+    encore_begin(&c_, 1022, 1);
     encore_put32(&c_, (uint32_t)(uintptr_t)wp);
     encore_put32(&c_, (uint32_t)(uintptr_t)rh);
-    encore_send(&c_);
+    encore_call(&c_);
+    encore_end(&c_);
 }
 
 ControlHandle NewControl(WindowPtr wst, const Rect* r, ConstStringPtr title, Boolean vis, INTEGER value, INTEGER min, INTEGER max, INTEGER procid, LONGINT rc)
@@ -2049,11 +2115,11 @@ LONGINT GetControlReference(ControlHandle c)
 void SetControlAction(ControlHandle c, ControlActionUPP a)
 {
     EncoreCall c_;
-    encore_begin(&c_, 1078, 0);
+    encore_begin(&c_, 1078, 1);
     encore_put32(&c_, (uint32_t)(uintptr_t)c);
-    if (a) encore_unsupported("SetControlAction: callbacks (a) are not available yet");
-    encore_put32(&c_, 0);
-    encore_send(&c_);
+    encore_put32(&c_, encore_cb_ref(2, (void (*)(void))a));
+    encore_call(&c_);
+    encore_end(&c_);
 }
 
 INTEGER GetControlVariant(ControlHandle c)
@@ -2102,8 +2168,7 @@ INTEGER TrackControl(ControlHandle c, Point p, ControlActionUPP a)
     encore_begin(&c_, 1089, 1);
     encore_put32(&c_, (uint32_t)(uintptr_t)c);
     { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &p); }
-    if (a) encore_unsupported("TrackControl: callbacks (a) are not available yet");
-    encore_put32(&c_, 0);
+    encore_put32(&c_, encore_cb_ref(2, (void (*)(void))a));
     encore_call(&c_);
     INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
     encore_end(&c_);
@@ -2291,8 +2356,7 @@ INTEGER Alert(INTEGER id, ModalFilterUPP fp)
     EncoreCall c_;
     encore_begin(&c_, 1043, 1);
     encore_put32(&c_, (uint32_t)(int32_t)id);
-    if (fp) encore_unsupported("Alert: callbacks (fp) are not available yet");
-    encore_put32(&c_, 0);
+    encore_put32(&c_, encore_cb_ref(1, (void (*)(void))fp));
     encore_call(&c_);
     INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
     encore_end(&c_);
@@ -2304,8 +2368,7 @@ INTEGER StopAlert(INTEGER id, ModalFilterUPP fp)
     EncoreCall c_;
     encore_begin(&c_, 1085, 1);
     encore_put32(&c_, (uint32_t)(int32_t)id);
-    if (fp) encore_unsupported("StopAlert: callbacks (fp) are not available yet");
-    encore_put32(&c_, 0);
+    encore_put32(&c_, encore_cb_ref(1, (void (*)(void))fp));
     encore_call(&c_);
     INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
     encore_end(&c_);
@@ -2317,8 +2380,7 @@ INTEGER NoteAlert(INTEGER id, ModalFilterUPP fp)
     EncoreCall c_;
     encore_begin(&c_, 1074, 1);
     encore_put32(&c_, (uint32_t)(int32_t)id);
-    if (fp) encore_unsupported("NoteAlert: callbacks (fp) are not available yet");
-    encore_put32(&c_, 0);
+    encore_put32(&c_, encore_cb_ref(1, (void (*)(void))fp));
     encore_call(&c_);
     INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
     encore_end(&c_);
@@ -2330,10 +2392,44 @@ INTEGER CautionAlert(INTEGER id, ModalFilterUPP fp)
     EncoreCall c_;
     encore_begin(&c_, 1045, 1);
     encore_put32(&c_, (uint32_t)(int32_t)id);
-    if (fp) encore_unsupported("CautionAlert: callbacks (fp) are not available yet");
-    encore_put32(&c_, 0);
+    encore_put32(&c_, encore_cb_ref(1, (void (*)(void))fp));
     encore_call(&c_);
     INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
+    encore_end(&c_);
+    return r_;
+}
+
+DialogPtr NewDialog(void* dst, const Rect* r, ConstStringPtr tit, Boolean vis, INTEGER procid, WindowPtr behind, Boolean gaflag, LONGINT rc, Handle items)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1129, 1);
+    (void)dst;
+    encore_put32(&c_, 0);
+    encore_put32(&c_, r != NULL);
+    if (r) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, r); }
+    encore_put_pstr(&c_, tit);
+    encore_put32(&c_, (uint32_t)(int32_t)vis);
+    encore_put32(&c_, (uint32_t)(int32_t)procid);
+    encore_put32(&c_, (uint32_t)(uintptr_t)behind);
+    encore_put32(&c_, (uint32_t)(int32_t)gaflag);
+    encore_put32(&c_, (uint32_t)(int32_t)rc);
+    encore_put32(&c_, (uint32_t)(uintptr_t)items);
+    encore_call(&c_);
+    DialogPtr r_ = (DialogPtr)(uintptr_t)encore_get32(&c_);
+    encore_end(&c_);
+    return r_;
+}
+
+DialogPtr GetNewDialog(INTEGER id, void* dst, WindowPtr behind)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1127, 1);
+    encore_put32(&c_, (uint32_t)(int32_t)id);
+    (void)dst;
+    encore_put32(&c_, 0);
+    encore_put32(&c_, (uint32_t)(uintptr_t)behind);
+    encore_call(&c_);
+    DialogPtr r_ = (DialogPtr)(uintptr_t)encore_get32(&c_);
     encore_end(&c_);
     return r_;
 }
@@ -2358,8 +2454,7 @@ void ModalDialog(ModalFilterUPP fp, INTEGER* item)
 {
     EncoreCall c_;
     encore_begin(&c_, 1067, 1);
-    if (fp) encore_unsupported("ModalDialog: callbacks (fp) are not available yet");
-    encore_put32(&c_, 0);
+    encore_put32(&c_, encore_cb_ref(1, (void (*)(void))fp));
     encore_put32(&c_, item != NULL);
     if (item) encore_put32(&c_, (uint32_t)(int32_t)*item);
     encore_call(&c_);
@@ -2383,9 +2478,10 @@ Boolean IsDialogEvent(EventRecord* evt)
 void DrawDialog(DialogPtr dp)
 {
     EncoreCall c_;
-    encore_begin(&c_, 372, 0);
+    encore_begin(&c_, 372, 1);
     encore_put32(&c_, (uint32_t)(uintptr_t)dp);
-    encore_send(&c_);
+    encore_call(&c_);
+    encore_end(&c_);
 }
 
 INTEGER FindDialogItem(DialogPtr dp, Point pt)
@@ -2403,10 +2499,11 @@ INTEGER FindDialogItem(DialogPtr dp, Point pt)
 void UpdateDialog(DialogPtr dp, RgnHandle rgn)
 {
     EncoreCall c_;
-    encore_begin(&c_, 1023, 0);
+    encore_begin(&c_, 1023, 1);
     encore_put32(&c_, (uint32_t)(uintptr_t)dp);
     encore_put32(&c_, (uint32_t)(uintptr_t)rgn);
-    encore_send(&c_);
+    encore_call(&c_);
+    encore_end(&c_);
 }
 
 Boolean DialogSelect(EventRecord* evt, DialogPtr* dpp, INTEGER* item)
@@ -2464,7 +2561,7 @@ void ErrorSound(SoundUPP sp)
 {
     EncoreCall c_;
     encore_begin(&c_, 1052, 0);
-    if (sp) encore_unsupported("ErrorSound: callbacks (sp) are not available yet");
+    if (sp) encore_unsupported("ErrorSound: callbacks of type SoundUPP are not available");
     encore_put32(&c_, 0);
     encore_send(&c_);
 }
@@ -2585,6 +2682,27 @@ void ShowDialogItem(DialogPtr dp, INTEGER item)
     encore_put32(&c_, (uint32_t)(uintptr_t)dp);
     encore_put32(&c_, (uint32_t)(int32_t)item);
     encore_send(&c_);
+}
+
+DialogPtr NewColorDialog(void* a0, const Rect* a1, ConstStringPtr a2, Boolean a3, INTEGER a4, WindowPtr a5, Boolean a6, LONGINT a7, Handle a8)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1128, 1);
+    (void)a0;
+    encore_put32(&c_, 0);
+    encore_put32(&c_, a1 != NULL);
+    if (a1) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, a1); }
+    encore_put_pstr(&c_, a2);
+    encore_put32(&c_, (uint32_t)(int32_t)a3);
+    encore_put32(&c_, (uint32_t)(int32_t)a4);
+    encore_put32(&c_, (uint32_t)(uintptr_t)a5);
+    encore_put32(&c_, (uint32_t)(int32_t)a6);
+    encore_put32(&c_, (uint32_t)(int32_t)a7);
+    encore_put32(&c_, (uint32_t)(uintptr_t)a8);
+    encore_call(&c_);
+    DialogPtr r_ = (DialogPtr)(uintptr_t)encore_get32(&c_);
+    encore_end(&c_);
+    return r_;
 }
 
 OSErr SetDialogDefaultItem(DialogPtr dialog, int16_t new_item)
@@ -3578,7 +3696,7 @@ OSErr NewGestalt(OSType selector, SelectorFunctionUPP selFunc)
     EncoreCall c_;
     encore_begin(&c_, 1070, 1);
     encore_put32(&c_, (uint32_t)(int32_t)selector);
-    if (selFunc) encore_unsupported("NewGestalt: callbacks (selFunc) are not available yet");
+    if (selFunc) encore_unsupported("NewGestalt: callbacks of type SelectorFunctionUPP are not available");
     encore_put32(&c_, 0);
     encore_call(&c_);
     OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
@@ -3931,7 +4049,7 @@ OSErr SetIconCacheProc(Handle cache, IconGetterUPP proc)
     EncoreCall c_;
     encore_begin(&c_, 1080, 1);
     encore_put32(&c_, (uint32_t)(uintptr_t)cache);
-    if (proc) encore_unsupported("SetIconCacheProc: callbacks (proc) are not available yet");
+    if (proc) encore_unsupported("SetIconCacheProc: callbacks of type IconGetterUPP are not available");
     encore_put32(&c_, 0);
     encore_call(&c_);
     OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
@@ -4516,7 +4634,7 @@ void SetGrowZone(GrowZoneUPP newgz)
 {
     EncoreCall c_;
     encore_begin(&c_, 1079, 0);
-    if (newgz) encore_unsupported("SetGrowZone: callbacks (newgz) are not available yet");
+    if (newgz) encore_unsupported("SetGrowZone: callbacks of type GrowZoneUPP are not available");
     encore_put32(&c_, 0);
     encore_send(&c_);
 }
@@ -5148,7 +5266,7 @@ Boolean GetSpecificHighLevelEvent(GetSpecificFilterUPP fn, Ptr data, OSErr* err_
 {
     EncoreCall c_;
     encore_begin(&c_, 1064, 1);
-    if (fn) encore_unsupported("GetSpecificHighLevelEvent: callbacks (fn) are not available yet");
+    if (fn) encore_unsupported("GetSpecificHighLevelEvent: callbacks of type GetSpecificFilterUPP are not available");
     encore_put32(&c_, 0);
     encore_put32(&c_, (uint32_t)(uintptr_t)data);
     encore_put32(&c_, err_return != NULL);
@@ -5350,7 +5468,7 @@ void NSetTrapAddress(ProcPtr addr, uint16_t n, TrapType ttype)
 {
     EncoreCall c_;
     encore_begin(&c_, 1068, 0);
-    if (addr) encore_unsupported("NSetTrapAddress: callbacks (addr) are not available yet");
+    if (addr) encore_unsupported("NSetTrapAddress: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     encore_put32(&c_, (uint32_t)(int32_t)n);
     encore_put32(&c_, (uint32_t)(int32_t)ttype);
@@ -5361,7 +5479,7 @@ void SetOSTrapAddress(ProcPtr addr, uint16_t n)
 {
     EncoreCall c_;
     encore_begin(&c_, 1118, 0);
-    if (addr) encore_unsupported("SetOSTrapAddress: callbacks (addr) are not available yet");
+    if (addr) encore_unsupported("SetOSTrapAddress: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     encore_put32(&c_, (uint32_t)(int32_t)n);
     encore_send(&c_);
@@ -5371,7 +5489,7 @@ void SetToolTrapAddress(ProcPtr addr, uint16_t n)
 {
     EncoreCall c_;
     encore_begin(&c_, 1119, 0);
-    if (addr) encore_unsupported("SetToolTrapAddress: callbacks (addr) are not available yet");
+    if (addr) encore_unsupported("SetToolTrapAddress: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     encore_put32(&c_, (uint32_t)(int32_t)n);
     encore_send(&c_);
@@ -5381,7 +5499,7 @@ void SetToolboxTrapAddress(ProcPtr addr, uint16_t n)
 {
     EncoreCall c_;
     encore_begin(&c_, 1106, 0);
-    if (addr) encore_unsupported("SetToolboxTrapAddress: callbacks (addr) are not available yet");
+    if (addr) encore_unsupported("SetToolboxTrapAddress: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     encore_put32(&c_, (uint32_t)(int32_t)n);
     encore_send(&c_);
@@ -7095,7 +7213,7 @@ void SeedCFill(BitMap* srcbp, BitMap* dstbp, const Rect* srcrp, const Rect* dstr
     if (dstrp) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, dstrp); }
     encore_put32(&c_, (uint32_t)(int32_t)seedh);
     encore_put32(&c_, (uint32_t)(int32_t)seedv);
-    if (matchprocp) encore_unsupported("SeedCFill: callbacks (matchprocp) are not available yet");
+    if (matchprocp) encore_unsupported("SeedCFill: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     encore_put32(&c_, (uint32_t)(int32_t)matchdata);
     encore_call(&c_);
@@ -7118,7 +7236,7 @@ void CalcCMask(BitMap* srcbp, BitMap* dstbp, const Rect* srcrp, const Rect* dstr
     if (dstrp) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, dstrp); }
     encore_put32(&c_, seedrgbp != NULL);
     if (seedrgbp) { uint8_t *m_ = encore_space(&c_, 8); put_RGBColor(m_, seedrgbp); }
-    if (matchprocp) encore_unsupported("CalcCMask: callbacks (matchprocp) are not available yet");
+    if (matchprocp) encore_unsupported("CalcCMask: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     encore_put32(&c_, (uint32_t)(int32_t)matchdata);
     encore_call(&c_);
@@ -8406,7 +8524,7 @@ OSErr SndRecord(ProcPtr filterp, Point corner, OSType quality, Handle* sndhandle
 {
     EncoreCall c_;
     encore_begin(&c_, 1083, 1);
-    if (filterp) encore_unsupported("SndRecord: callbacks (filterp) are not available yet");
+    if (filterp) encore_unsupported("SndRecord: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &corner); }
     encore_put32(&c_, (uint32_t)(int32_t)quality);
@@ -8423,7 +8541,7 @@ OSErr SndRecordToFile(ProcPtr filterp, Point corner, OSType quality, INTEGER ref
 {
     EncoreCall c_;
     encore_begin(&c_, 1084, 1);
-    if (filterp) encore_unsupported("SndRecordToFile: callbacks (filterp) are not available yet");
+    if (filterp) encore_unsupported("SndRecordToFile: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &corner); }
     encore_put32(&c_, (uint32_t)(int32_t)quality);
@@ -8734,7 +8852,7 @@ OSErr SndNewChannel(SndChannelPtr* chanpp, INTEGER synth, LONGINT init, SndCallb
     if (chanpp) encore_put32(&c_, (uint32_t)(uintptr_t)*chanpp);
     encore_put32(&c_, (uint32_t)(int32_t)synth);
     encore_put32(&c_, (uint32_t)(int32_t)init);
-    if (userroutinep) encore_unsupported("SndNewChannel: callbacks (userroutinep) are not available yet");
+    if (userroutinep) encore_unsupported("SndNewChannel: callbacks of type SndCallbackUPP are not available");
     encore_put32(&c_, 0);
     encore_call(&c_);
     OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
@@ -8748,7 +8866,7 @@ OSErr SndAddModifier(SndChannelPtr chanp, ProcPtr mod, INTEGER id, LONGINT init)
     EncoreCall c_;
     encore_begin(&c_, 1081, 1);
     encore_put32(&c_, (uint32_t)(uintptr_t)chanp);
-    if (mod) encore_unsupported("SndAddModifier: callbacks (mod) are not available yet");
+    if (mod) encore_unsupported("SndAddModifier: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     encore_put32(&c_, (uint32_t)(int32_t)id);
     encore_put32(&c_, (uint32_t)(int32_t)init);
@@ -9162,7 +9280,7 @@ void TESetWordBreak(ProcPtr wb, TEHandle teh)
 {
     EncoreCall c_;
     encore_begin(&c_, 1088, 0);
-    if (wb) encore_unsupported("TESetWordBreak: callbacks (wb) are not available yet");
+    if (wb) encore_unsupported("TESetWordBreak: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     encore_put32(&c_, (uint32_t)(uintptr_t)teh);
     encore_send(&c_);
@@ -9172,7 +9290,7 @@ void TESetClickLoop(ProcPtr cp, TEHandle teh)
 {
     EncoreCall c_;
     encore_begin(&c_, 1087, 0);
-    if (cp) encore_unsupported("TESetClickLoop: callbacks (cp) are not available yet");
+    if (cp) encore_unsupported("TESetClickLoop: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     encore_put32(&c_, (uint32_t)(uintptr_t)teh);
     encore_send(&c_);
@@ -10039,7 +10157,7 @@ LONGINT DragTheRgn(RgnHandle rgn, Point startp, const Rect* limit, const Rect* s
     encore_put32(&c_, slop != NULL);
     if (slop) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, slop); }
     encore_put32(&c_, (uint32_t)(int32_t)axis);
-    if (proc) encore_unsupported("DragTheRgn: callbacks (proc) are not available yet");
+    if (proc) encore_unsupported("DragTheRgn: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     encore_call(&c_);
     LONGINT r_ = (LONGINT)(int32_t)encore_get32(&c_);
@@ -10058,7 +10176,7 @@ LONGINT DragGrayRgn(RgnHandle rgn, Point startp, const Rect* limit, const Rect* 
     encore_put32(&c_, slop != NULL);
     if (slop) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, slop); }
     encore_put32(&c_, (uint32_t)(int32_t)axis);
-    if (proc) encore_unsupported("DragGrayRgn: callbacks (proc) are not available yet");
+    if (proc) encore_unsupported("DragGrayRgn: callbacks of type ProcPtr are not available");
     encore_put32(&c_, 0);
     encore_call(&c_);
     LONGINT r_ = (LONGINT)(int32_t)encore_get32(&c_);

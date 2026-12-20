@@ -869,3 +869,6 @@
 1124 SystemEvent
 1125 SystemMenu
 1126 SystemTask
+1127 GetNewDialog
+1128 NewColorDialog
+1129 NewDialog

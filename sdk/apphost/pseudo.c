@@ -8,12 +8,14 @@
  * SPDX-License-Identifier: MIT
  */
 #include "apphost.h"
+#include "../generated/callbacks.h"
 
 enum {
     kGetWindowPort = 16, kSetPortWindowPort, kGetPortBounds, kGetWindowPortBounds,
     kEncoreGetScreenBounds, kEncoreSetArrowCursor, kEncoreGetHandleData, kEncoreSetHandleData,
     kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow, kEncoreDrawPixels,
-    kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested
+    kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested,
+    kEncoreSetUserItem
 };
 
 /* Appearance Manager (documented; not in Retro68's interfaces) */
@@ -199,6 +201,19 @@ int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out)
     case kEncoreQuitRequested:
         ah_put32(out, gQuitRequested ? 1 : 0);
         return 0;
+    case kEncoreSetUserItem: {
+        /* the documented way: a user item's "handle" is its drawing procedure */
+        DialogPtr d = (DialogPtr)ah_get32(in);
+        short item = (short)ah_get32(in);
+        uint32_t id = ah_get32(in);
+        short type;
+        Handle h;
+        Rect box;
+        if (in->bad) return -2;
+        GetDialogItem(d, item, &type, &h, &box);
+        SetDialogItem(d, item, type, (Handle)ah_cb_upp(ENCORE_CB_UserItemUPP, id), &box);
+        return 0;
+    }
     default:
         return -1;
     }

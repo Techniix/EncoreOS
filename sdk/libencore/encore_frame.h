@@ -25,7 +25,7 @@ enum {
     ENCORE_FRAME_CALLS = 1,         /* records, nothing answered */
     ENCORE_FRAME_CALLS_REPLY = 2,   /* records, the last one answered */
     ENCORE_FRAME_RESULT = 3,
-    ENCORE_FRAME_CALLBACK = 4,      /* not yet */
+    ENCORE_FRAME_CALLBACK = 4,      /* the Mac side runs one of our callbacks */
     ENCORE_FRAME_CALLBACK_RESULT = 5,
     ENCORE_FRAME_HELLO = 6,         /* ABI handshake, both ways */
 };
@@ -69,6 +69,12 @@ void encore_call(EncoreCall *c);
 uint32_t encore_get32(EncoreCall *c);
 const uint8_t *encore_take(EncoreCall *c, uint32_t n);
 void encore_end(EncoreCall *c);                       /* releases the lock */
+
+/* callbacks: a function's ID for the app host (0 for NULL, ~0 for -1) */
+uint32_t encore_cb_ref(uint32_t type, void (*fn)(void));
+/* generated: run fn for a CALLBACK frame's arguments, results into res */
+int encore_cb_invoke(uint32_t type, void (*fn)(void), const uint8_t *a, const uint8_t *e,
+                     uint8_t *res, uint32_t cap, uint32_t *n);
 
 /* a call the SDK cannot make yet: says so and stops the program */
 void encore_unsupported(const char *what) __attribute__((noreturn));

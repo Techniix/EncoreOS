@@ -74,10 +74,10 @@ args:
   NewCWindow.storage: nullptr
   NewWindow.storage: nullptr
   GetNewCWindow.a1: nullptr
+  NewDialog.dst: nullptr
+  GetNewDialog.dst: nullptr
+  NewColorDialog.a0: nullptr
   GetNewWindow.a1: nullptr
-  NewDialog.storage: nullptr
-  NewCDialog.storage: nullptr
-  GetNewDialog.a1: nullptr
   DrawText.tb: bufin:fb+bc
   TextWidth.tb: bufin:fb+bc
   GetIndString.s: pstr_out
@@ -88,6 +88,29 @@ args:
   FSRead.buffp: bufout:*count
   FSWrite.buffp: bufin:*count
   GetFNum.s: pstr_out
+
+# Callback types native code may pass (CALLBACK frames). The order gives
+# each its number in the frames: only ever append. Other callback types
+# must be NULL.
+callbacks:
+  - ModalFilterUPP
+  - ControlActionUPP
+  - UserItemUPP
+  - DeviceLoopDrawingUPP
+
+# Calls that may run the program's callbacks although they answer nothing:
+# sent at once and waited for, so the callbacks run in program order.
+callback_calls:
+  - DrawDialog
+  - UpdateDialog
+  - UpdtDialog
+  - DrawControls
+  - Draw1Control
+  - UpdateControls
+  - UpdtControl
+  - DrawOneControl
+  - DialogSelect
+  - IsDialogEvent
 
 # Event calls whose events go through the app host first, so Apple events
 # (open application, open documents, quit) reach its handlers.

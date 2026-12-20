@@ -7,6 +7,7 @@
  */
 #include "Encore/Encore.h"
 #include "encore_frame.h"
+#include "../generated/callbacks.h"
 
 #include <string.h>
 
@@ -14,7 +15,8 @@ enum {
     kGetWindowPort = 16, kSetPortWindowPort, kGetPortBounds, kGetWindowPortBounds,
     kEncoreGetScreenBounds, kEncoreSetArrowCursor, kEncoreGetHandleData, kEncoreSetHandleData,
     kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow, kEncoreDrawPixels,
-    kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested
+    kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested,
+    kEncoreSetUserItem
 };
 
 static void get_rect(Rect *r, const uint8_t *m)
@@ -234,4 +236,14 @@ Boolean EncoreQuitRequested(void)
     r = encore_get32(&c) != 0;
     encore_end(&c);
     return r;
+}
+
+void EncoreSetUserItem(DialogPtr dialog, short item, UserItemUPP proc)
+{
+    EncoreCall c;
+    encore_begin(&c, kEncoreSetUserItem, 0);
+    encore_put32(&c, (uint32_t)(uintptr_t)dialog);
+    encore_put32(&c, (uint32_t)(int32_t)item);
+    encore_put32(&c, encore_cb_ref(ENCORE_CB_UserItemUPP, (void (*)(void))proc));
+    encore_send(&c);
 }

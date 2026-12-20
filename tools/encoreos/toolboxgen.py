@@ -69,6 +69,7 @@ class Model:
         self.typedefs = {}
         self.structs = {}
         self.funptrs = set()
+        self.funptr_defs = {}
         self.enums = []
         self.functions = []
         self.notes = notes
@@ -82,6 +83,7 @@ class Model:
                     self.structs[s["name"]] = s
             elif "funptr" in e:
                 self.funptrs.add(e["funptr"]["name"])
+                self.funptr_defs[e["funptr"]["name"]] = e["funptr"]
             elif "enum" in e:
                 self.enums.append(e["enum"])
             elif "function" in e:
@@ -226,7 +228,10 @@ class Model:
         if self.is_opaque(t):
             return ("object", t)
         if t.endswith("UPP") or t in self.funptrs or t == "ProcPtr":
-            # callbacks: NULL only until the callback frames exist
+            # callbacks: the types listed in the annotations travel as an
+            # ID the app host turns into a trampoline; others must be NULL
+            if t in notes.get("callbacks", []):
+                return ("cb", t)
             return ("upp", t)
         if t.endswith("*") and self.is_opaque(t[:-1].strip()):
             return ("oref", t)
@@ -260,6 +265,28 @@ class Model:
         if t in self.structs and self.layout(t):
             return ("sval", t)
         return None
+
+    def callbacks(self):
+        """Callback types native code may pass (annotation "callbacks"),
+        with how each argument and the result move: [(name, ret, plan)]."""
+        out = []
+        for name in self.notes.get("callbacks", []):
+            d = self.funptr_defs.get(name)
+            if d is None:
+                raise SystemExit("callback type %s is not in the definitions" % name)
+            r = self.ret(d.get("return"))
+            plan = []
+            for i, a in enumerate(d.get("args") or []):
+                a = dict(a)
+                a.setdefault("name", "a%d" % i)
+                k = self.arg(name, a, {})
+                if r is None or k is None or k[0] not in ("scalar", "object", "sref", "iref", "sval"):
+                    raise SystemExit("callback type %s: argument %s cannot be moved" % (name, a["name"]))
+                plan.append((a["name"], k))
+            if r is None or r[0] not in ("void", "scalar", "object"):
+                raise SystemExit("callback type %s: its result cannot be moved" % name)
+            out.append((name, d, r, plan))
+        return out
 
     def callable(self, exports):
         """The functions that can be called remotely, with their plans."""
@@ -368,6 +395,7 @@ def gen_header(model, calls, reg, pseudo):
         w("typedef struct EncoreMac_%s *%s;" % (o, o))
     w("")
     emitted = set(model.opaque) | set(INT_TYPES) | {"void"}
+    cbdefs = {n: model.funptr_defs[n] for n in model.notes.get("callbacks", [])}
 
     def base_of(t):
         return re.sub(r"\[\d+\]$", "", t.replace("const ", "").replace("*", "").strip())
@@ -378,8 +406,23 @@ def gen_header(model, calls, reg, pseudo):
         if name in emitted or name in stack:
             return
         stack = stack + (name,)
+        if name in cbdefs:
+            # a callback native code may pass: a plain C function pointer
+            d = cbdefs[name]
+            deps = [d.get("return") or "void"] + [a["type"] for a in d.get("args") or []]
+            for t in deps:
+                emit_type(base_of(t), stack)
+            if any(base_of(t) not in emitted for t in deps):
+                return
+            emitted.add(name)
+            proc = name[:-3] + "ProcPtr" if name.endswith("UPP") else name + "Proc"
+            args = ", ".join("%s %s" % (a["type"].strip(), a.get("name") or "a%d" % i)
+                             for i, a in enumerate(d.get("args") or [])) or "void"
+            w("typedef %s (*%s)(%s);" % ((d.get("return") or "void").strip(), proc, args))
+            w("typedef %s %s;" % (proc, name))
+            return
         if name.endswith("UPP") or name.endswith("ProcPtr") or name in model.funptrs:
-            # callbacks: opaque until callback frames exist (NULL only)
+            # other callbacks: opaque, NULL only
             emitted.add(name)
             w("typedef struct EncoreUPP_%s *%s;" % (name, name))
             return
@@ -424,6 +467,7 @@ def gen_header(model, calls, reg, pseudo):
             needed.add(base_of(f["return"]))
         for a in f.get("args") or []:
             needed.add(base_of(a["type"]))
+    needed.update(cbdefs)
     for p in pseudo:
         for tok in re.findall(r"[A-Za-z_][A-Za-z0-9_]*", p["proto"]):
             if tok in model.typedefs or tok in model.structs:
@@ -463,6 +507,15 @@ def gen_header(model, calls, reg, pseudo):
     w("")
     for p in pseudo:
         w(p["proto"] + ";")
+    w("")
+    w("/* Callbacks: pass a function of the ProcPtr type. NewXxxUPP and")
+    w("   DisposeXxxUPP exist so Mac code compiles unchanged; a function is")
+    w("   its own UPP here. */")
+    for name in cbdefs:
+        stem = name[:-3] if name.endswith("UPP") else name
+        w("#define New%s(p) ((%s)(p))" % (name, name))
+        w("#define Dispose%s(u) ((void)(u))" % name)
+        w("#define New%sProc(p) ((%s)(p))" % (stem, name))
     w("")
     w("#ifdef __cplusplus")
     w("}")
@@ -569,14 +622,19 @@ def gen_native(model, calls, reg):
     w('#include "encore_frame.h"')
     w("#include <string.h>")
     w("")
-    o.extend(gen_struct_codecs(model, struct_names_used(model, calls)))
+    cbl = model.callbacks()
+    o.extend(gen_struct_codecs(model, struct_names_used(model, calls + [(d, r, pl) for _, d, r, pl in cbl])))
+    w("")
+    o.extend(gen_native_callbacks(model, cbl))
     w("")
     for f, r, plan in calls:
         name = f["name"]
         num = reg[name]
         outs = any(p[0] in ("bufout", "oref") for _, p in plan) or any(p[0] in ("sref", "iref", "pstr") and (len(p) < 4 or p[-1] != "in") and
                    not (p[0] == "pstr" and p[2] == "in") for _, p in plan)
-        reply = r[0] != "void" or outs
+        cbs = {n: i + 1 for i, n in enumerate(model.notes.get("callbacks", []))}
+        reply = (r[0] != "void" or outs or any(p[0] == "cb" for _, p in plan) or
+                 name in model.notes.get("callback_calls", []))
         w(prototype(model, f, plan))
         w("{")
         w("    EncoreCall c_;")
@@ -615,8 +673,10 @@ def gen_native(model, calls, reg):
                 w("    uint32_t %s_n_ = (uint32_t)(%s);" % (an, p[2]))
                 w("    encore_put32(&c_, %s_n_);" % an)
             elif k == "upp":
-                w("    if (%s) encore_unsupported(\"%s: callbacks (%s) are not available yet\");" % (an, name, an))
+                w("    if (%s) encore_unsupported(\"%s: callbacks of type %s are not available\");" % (an, name, p[1]))
                 w("    encore_put32(&c_, 0);")
+            elif k == "cb":
+                w("    encore_put32(&c_, encore_cb_ref(%d, (void (*)(void))%s));" % (cbs[p[1]], an))
             elif k == "oref":
                 w("    encore_put32(&c_, %s != NULL);" % an)
                 w("    if (%s) encore_put32(&c_, (uint32_t)(uintptr_t)*%s);" % (an, an))
@@ -657,6 +717,215 @@ def gen_native(model, calls, reg):
     return "\n".join(o) + "\n"
 
 
+CB_SLOTS = 16
+
+
+def cb_proc(name):
+    return name[:-3] + "ProcPtr" if name.endswith("UPP") else name + "Proc"
+
+
+def cb_arg_size(model, p):
+    """Bytes an argument takes in a CALLBACK frame, and its write-back."""
+    k = p[0]
+    if k in ("scalar", "object"):
+        return 4, 0
+    if k == "sval":
+        return pad4(model.layout(p[2])[1]), 0
+    if k == "sref":
+        n = pad4(model.layout(p[2])[1])
+        return 4 + n, (0 if p[3] == "in" else n)
+    if k == "iref":
+        return 8, 4
+    raise SystemExit("callback argument kind %s" % k)
+
+
+def gen_native_callbacks(model, cbl):
+    """encore_cb_invoke: run a native callback for a CALLBACK frame.
+
+    CALLBACK body:  type (32) | id (32) | arguments
+      scalar, object: 32 bits; struct by value: its Mac bytes (padded);
+      pointer to a struct or integer: present (32), then the value.
+    CALLBACK_RESULT body: status (32) | result (32) | for each pointer
+      argument that was present and is not const: its value again."""
+    o = []
+    w = o.append
+    w("/* Callbacks (CALLBACK frames): %s */" % ", ".join(n for n, _, _, _ in cbl))
+    w("int encore_cb_invoke(uint32_t type, void (*fn)(void), const uint8_t *a, const uint8_t *e,")
+    w("                     uint8_t *res, uint32_t cap, uint32_t *n)")
+    w("{")
+    w("    uint8_t *q = res;")
+    w("    (void)a; (void)e;")
+    w("    switch (type) {")
+    for i, (name, d, r, plan) in enumerate(cbl):
+        need = 4 + sum(cb_arg_size(model, p)[1] for _, p in plan)
+        w("    case %d: { /* %s */" % (i + 1, name))
+        w("        if (cap < %d) return -2;" % need)
+        args = []
+        post = []
+        for j, ((an, p), a) in enumerate(zip(plan, d.get("args") or [])):
+            v = "a%d" % j
+            t = a["type"].strip()
+            k = p[0]
+            if k == "scalar":
+                w("        if (e - a < 4) return -2;")
+                w("        %s %s = (%s)(int32_t)er32(a); a += 4;" % (t, v, t))
+                args.append(v)
+            elif k == "object":
+                w("        if (e - a < 4) return -2;")
+                w("        %s %s = (%s)(uintptr_t)er32(a); a += 4;" % (t, v, t))
+                args.append(v)
+            elif k == "sval":
+                n = pad4(model.layout(p[2])[1])
+                w("        if (e - a < %d) return -2;" % n)
+                w("        %s %s; get_%s(&%s, a); a += %d;" % (p[2], v, p[2], v, n))
+                args.append(v)
+            elif k == "sref":
+                n = pad4(model.layout(p[2])[1])
+                w("        if (e - a < 4) return -2;")
+                w("        %s %s_v; int %s_p = (int)er32(a); a += 4;" % (p[2], v, v))
+                w("        if (%s_p) { if (e - a < %d) return -2; get_%s(&%s_v, a); a += %d; }" % (v, n, p[2], v, n))
+                args.append("%s_p ? &%s_v : NULL" % (v, v))
+                if p[3] != "in":
+                    post.append("        if (%s_p) { put_%s(q, &%s_v); q += %d; }" % (v, p[2], v, n))
+            elif k == "iref":
+                size, signed = p[2]
+                ct = ("int%d_t" if signed else "uint%d_t") % (size * 8)
+                w("        if (e - a < 4) return -2;")
+                w("        %s %s_v = 0; int %s_p = (int)er32(a); a += 4;" % (ct, v, v))
+                w("        if (%s_p) { if (e - a < 4) return -2; %s_v = (%s)er32(a); a += 4; }" % (v, v, ct))
+                args.append("%s_p ? (%s)&%s_v : NULL" % (v, t, v))
+                post.append("        if (%s_p) { ew32(q, (uint32_t)(int32_t)%s_v); q += 4; }" % (v, v))
+        call = "((%s)fn)(%s)" % (cb_proc(name), ", ".join(args))
+        if r[0] == "void":
+            w("        %s;" % call)
+            w("        ew32(q, 0); q += 4;")
+        elif r[0] == "object":
+            w("        ew32(q, (uint32_t)(uintptr_t)%s); q += 4;" % call)
+        else:
+            w("        ew32(q, (uint32_t)(int32_t)%s); q += 4;" % call)
+        o.extend(post)
+        w("        break;")
+        w("    }")
+    w("    default:")
+    w("        return -1;")
+    w("    }")
+    w("    *n = (uint32_t)(q - res);")
+    w("    return 0;")
+    w("}")
+    return o
+
+
+def gen_host_callbacks(model, cbl):
+    """Trampolines: Mac code calls a routine descriptor made for a slot; the
+    slot's function sends a CALLBACK frame for the program's function and
+    serves the program's calls until the CALLBACK_RESULT comes back."""
+    o = []
+    w = o.append
+    for i, (name, d, r, plan) in enumerate(cbl):
+        proc = cb_proc(name)
+        rt = (d.get("return") or "void").strip()
+        params = []
+        names = []
+        for j, a in enumerate(d.get("args") or []):
+            params.append("%s a%d" % (a["type"].strip(), j))
+            names.append("a%d" % j)
+        plist = ", ".join(params) or "void"
+        w("/* %s */" % name)
+        w("static uint32_t ah_cbid_%s[%d];" % (name, CB_SLOTS))
+        w("static %s ah_cbupp_%s[%d];" % (name, name, CB_SLOTS))
+        w("static %s ah_cbr_%s(int slot%s)" % (rt, name, "".join(", " + x for x in params)))
+        w("{")
+        w("    AHOut o_;")
+        w("    AHIn r_;")
+        w("    ah_cb_begin(&o_, %d, ah_cbid_%s[slot]);" % (i + 1, name))
+        for j, (an, p) in enumerate(plan):
+            v = "a%d" % j
+            k = p[0]
+            if k == "scalar":
+                w("    ah_put32(&o_, (uint32_t)(int32_t)%s);" % v)
+            elif k == "object":
+                w("    ah_put32(&o_, (uint32_t)%s);" % v)
+            elif k == "sval":
+                w("    ah_put(&o_, &%s, %d);" % (v, model.layout(p[2])[1]))
+                n = model.layout(p[2])[1]
+                if pad4(n) != n:
+                    w("    ah_out_space(&o_, %d);" % (pad4(n) - n))
+            elif k == "sref":
+                n = model.layout(p[2])[1]
+                w("    ah_put32(&o_, %s != NULL);" % v)
+                w("    if (%s) { ah_put(&o_, %s, %d); ah_out_space(&o_, %d); }" % (v, v, n, pad4(n) - n))
+            elif k == "iref":
+                w("    ah_put32(&o_, %s != NULL);" % v)
+                w("    if (%s) ah_put32(&o_, (uint32_t)(int32_t)*%s);" % (v, v))
+        w("    ah_cb_call(&o_, &r_);")
+        if r[0] == "void":
+            w("    (void)ah_get32(&r_);")
+        elif r[0] == "object":
+            w("    %s v_ = (%s)ah_get32(&r_);" % (rt, rt))
+        else:
+            w("    %s v_ = (%s)(int32_t)ah_get32(&r_);" % (rt, rt))
+        for j, (an, p) in enumerate(plan):
+            v = "a%d" % j
+            if p[0] == "sref" and p[3] != "in":
+                n = model.layout(p[2])[1]
+                w("    if (%s) memcpy((void *)%s, ah_take(&r_, %d), %d);" % (v, v, pad4(n), n))
+            elif p[0] == "iref":
+                size, signed = p[2]
+                ct = ("int%d_t" if signed else "uint%d_t") % (size * 8)
+                w("    if (%s) *%s = (%s)ah_get32(&r_);" % (v, v, ct))
+        w("    ah_cb_end();")
+        if r[0] != "void":
+            w("    return v_;")
+        w("}")
+        for k in range(CB_SLOTS):
+            w("static pascal %s ah_cbt_%s_%d(%s) { %sah_cbr_%s(%d%s); }" % (
+                rt, name, k, plist, "" if rt == "void" else "return ", name, k,
+                "".join(", " + x for x in names)))
+        w("static %s const ah_cbp_%s[%d] = {" % (proc, name, CB_SLOTS))
+        w("    " + ", ".join("ah_cbt_%s_%d" % (name, k) for k in range(CB_SLOTS)))
+        w("};")
+        w("static %s ah_cb_%s(uint32_t id)" % (name, name))
+        w("{")
+        w("    int k;")
+        w("    if (id == 0) return NULL;")
+        w("    if (id == 0xFFFFFFFFu) return (%s)-1L;" % name)
+        w("    for (k = 0; k < %d; k++)" % CB_SLOTS)
+        w("        if (ah_cbid_%s[k] == id) return ah_cbupp_%s[k];" % (name, name))
+        w("    for (k = 0; k < %d; k++)" % CB_SLOTS)
+        w("        if (ah_cbid_%s[k] == 0) {" % name)
+        w("            ah_cbupp_%s[k] = New%s(ah_cbp_%s[k]);" % (name, name, name))
+        w("            ah_cbid_%s[k] = id;" % name)
+        w("            return ah_cbupp_%s[k];" % name)
+        w("        }")
+        w('    ah_cb_full("%s");' % name)
+        w("    return NULL;")
+        w("}")
+        w("")
+    # the pseudo calls reach the trampolines through this
+    w("void *ah_cb_upp(uint32_t type, uint32_t id)")
+    w("{")
+    w("    switch (type) {")
+    for i, (name, _, _, _) in enumerate(cbl):
+        w("    case %d: return (void *)ah_cb_%s(id);" % (i + 1, name))
+    w("    }")
+    w("    return NULL;")
+    w("}")
+    w("")
+    return o
+
+
+def gen_callback_numbers(model):
+    """The callback type numbers, shared by both sides' hand-written code."""
+    o = ["/* Generated by tools/encoreos/toolboxgen.py. Do not edit. */",
+         "/* Callback types (annotations.yaml \"callbacks\"): CALLBACK frame numbers. */",
+         "#ifndef ENCORE_CALLBACKS_GEN_H", "#define ENCORE_CALLBACKS_GEN_H"]
+    for i, n in enumerate(model.notes.get("callbacks", [])):
+        o.append("#define ENCORE_CB_%s %d" % (n, i + 1))
+    o.append("#define ENCORE_CB_SLOTS %d" % CB_SLOTS)
+    o.append("#endif")
+    return "\n".join(o) + "\n"
+
+
 def gen_dispatch(model, calls, reg):
     """The app host's side (PowerPC, Retro68 headers): unpack, call, pack."""
     o = []
@@ -664,6 +933,7 @@ def gen_dispatch(model, calls, reg):
     w("/* Generated by tools/encoreos/toolboxgen.py. Do not edit. */")
     w('#include "apphost.h"')
     w("")
+    o.extend(gen_host_callbacks(model, model.callbacks()))
     w("int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)")
     w("{")
     w("    switch (fn) {")
@@ -720,6 +990,9 @@ def gen_dispatch(model, calls, reg):
             elif k == "upp":
                 w("        (void)ah_get32(in);")
                 callargs.append("(%s)NULL" % t)
+            elif k == "cb":
+                w("        uint32_t %s = ah_get32(in);" % v)
+                callargs.append("ah_cb_%s(%s)" % (p[1], v))
             elif k == "oref":
                 w("        uint32_t %s_v; int %s_p = (int)ah_get32(in);" % (v, v))
                 w("        if (%s_p) %s_v = ah_get32(in);" % (v, v))
@@ -790,6 +1063,8 @@ def main(argv=None):
         fh.write(gen_native(model, calls, reg))
     with open(os.path.join(a.out, "dispatch.c"), "w") as fh:
         fh.write(gen_dispatch(model, calls, reg))
+    with open(os.path.join(a.out, "callbacks.h"), "w") as fh:
+        fh.write(gen_callback_numbers(model))
     with open(os.path.join(a.toolbox, "numbers.txt"), "w") as fh:
         for n, num in sorted(reg.items(), key=lambda x: x[1]):
             if not any(p["name"] == n for p in pseudo):

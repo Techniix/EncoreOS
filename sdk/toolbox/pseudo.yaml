@@ -51,3 +51,6 @@
 - name: EncoreQuitRequested
   number: 31
   proto: "Boolean EncoreQuitRequested(void)"
+- name: EncoreSetUserItem
+  number: 32
+  proto: "void EncoreSetUserItem(DialogPtr dialog, short item, UserItemUPP proc)"

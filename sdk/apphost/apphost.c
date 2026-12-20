@@ -19,7 +19,10 @@
    interfaces) */
 extern pascal OSErr HoldMemory(void *address, unsigned long count);
 
-enum { kHeader = 12, kCalls = 1, kCallsReply = 2, kResult = 3, kHello = 6, kABI = 1 };
+enum {
+    kHeader = 12, kCalls = 1, kCallsReply = 2, kResult = 3, kCallback = 4, kCallbackResult = 5,
+    kHello = 6, kABI = 1
+};
 
 static long gStart, gRecv, gSend, gClose;
 static uint32_t gChannel;
@@ -27,6 +30,16 @@ static uint8_t *gIn, *gOut;
 static uint32_t gInCap = 160 * 1024;     /* frames are at most 128 KB (libencore) */
 static const uint32_t gOutCap = 160 * 1024;
 static uint32_t gSeq;
+
+/*
+ * Callbacks nest: while the program's callback runs, the Toolbox call that
+ * caused it (ModalDialog, say) is still in progress here, with its record
+ * and its result in gIn and gOut. So each level of callback gets its own
+ * pair of buffers, made the first time that depth is reached and kept.
+ */
+enum { kMaxDepth = 4 };
+static struct { uint8_t *in, *out; uint32_t inCap; } gLevel[kMaxDepth + 1];
+static int gDepth;
 
 /* Appearance Manager (Mac OS 8+, documented; not in Retro68's interfaces) */
 extern pascal OSErr StandardAlert(short alertType, ConstStr255Param error, ConstStr255Param explanation,
@@ -116,6 +129,138 @@ static void Serve(uint32_t len, int reply)
     }
 }
 
+/*
+ * Take frames from the program and serve them. At the top level this runs
+ * until the program ends; inside a callback (forCallback) it returns the
+ * body length of the CALLBACK_RESULT that ends the callback.
+ */
+static uint32_t Pump(int forCallback)
+{
+    uint32_t res0, res1;
+    int32_t st;
+    int idle = 0, spin = 0;
+    EventRecord ev;
+
+    for (;;) {
+        st = EncoreHCall((uint32_t)gRecv, gChannel, (uint32_t)gIn, gInCap, 0, &res0, &res1);
+        if (st == -4) {                     /* the program ended */
+            if (!forCallback)
+                return 0;
+            /* in the middle of a Toolbox call that needs it: nothing sane
+               is left to return to that call */
+            EncoreHCall((uint32_t)gClose, gChannel, 0, 0, 0, NULL, NULL);
+            ExitToShell();
+        }
+        if (st == -5) {                     /* a frame larger than the buffer */
+            uint8_t *bigger = (uint8_t *)NewPtr(res1 + 1024);
+            if (!bigger)
+                Fail("There is not enough memory for this application. Give it more in Get Info.");
+            DisposePtr((Ptr)gIn);
+            gIn = bigger;
+            gInCap = res1 + 1024;
+            HoldMemory(gIn, gInCap);
+            continue;
+        }
+        if (st)
+            Fail("The connection to this application's program failed.");
+        if (res0 == 0) {
+            /*
+             * Nothing from the program yet. Right after a call it is usually
+             * about to send the next one, so look again a few hundred times
+             * (each look is a hypercall, about a microsecond) before giving
+             * time to other programs; those yields take no event (mask 0),
+             * quickly at first, then a tick at a time while the program
+             * computes for longer. Inside a callback the Toolbox is in the
+             * middle of a call, so no time is given away there.
+             */
+            if (forCallback || spin++ < 400)
+                continue;
+            spin = 0;
+            WaitNextEvent(0, &ev, idle > 200 ? 1 : 0, NULL);
+            idle++;
+            continue;
+        }
+        spin = 0;
+        idle = 0;
+        if (res0 < kHeader || gIn[0] != 'E' || gIn[1] != 'N')
+            continue;
+        switch (gIn[2]) {
+        case kHello:
+            Put32(gOut + kHeader, kABI);
+            SendFrame(kHello, 4);
+            break;
+        case kCalls:
+        case kCallsReply:
+            Serve(Get32(gIn + 8), gIn[2] == kCallsReply);
+            break;
+        case kCallbackResult:
+            if (forCallback)
+                return Get32(gIn + 8);
+            break;
+        }
+    }
+}
+
+/* --- callbacks (the generated trampolines in dispatch.c call these) --- */
+
+void ah_cb_begin(AHOut *o, uint32_t type, uint32_t id)
+{
+    if (gDepth >= kMaxDepth)
+        Fail("This application's callbacks are nested too deeply.");
+    gLevel[gDepth].in = gIn;
+    gLevel[gDepth].out = gOut;
+    gLevel[gDepth].inCap = gInCap;
+    gDepth++;
+    if (!gLevel[gDepth].in) {
+        gLevel[gDepth].in = (uint8_t *)NewPtr(gOutCap);
+        gLevel[gDepth].out = (uint8_t *)NewPtr(gOutCap);
+        gLevel[gDepth].inCap = gOutCap;
+        if (!gLevel[gDepth].in || !gLevel[gDepth].out)
+            Fail("There is not enough memory for this application. Give it more in Get Info.");
+        HoldMemory(gLevel[gDepth].in, gOutCap);
+        HoldMemory(gLevel[gDepth].out, gOutCap);
+    }
+    gIn = gLevel[gDepth].in;
+    gOut = gLevel[gDepth].out;
+    gInCap = gLevel[gDepth].inCap;
+    o->p = gOut + kHeader;
+    o->end = gOut + gOutCap;
+    o->bad = 0;
+    ah_put32(o, type);
+    ah_put32(o, id);
+}
+
+void ah_cb_call(AHOut *o, AHIn *r)
+{
+    uint32_t len;
+    if (o->bad)
+        Fail("A callback's arguments did not fit.");
+    SendFrame(kCallback, (uint32_t)(o->p - (gOut + kHeader)));
+    len = Pump(1);
+    if (len < 4 || (int32_t)Get32(gIn + kHeader) != 0)
+        Fail("This application's program could not run one of its callbacks.");
+    r->p = gIn + kHeader + 4;
+    r->end = gIn + kHeader + len;
+    r->bad = 0;
+}
+
+void ah_cb_end(void)
+{
+    /* a level's input buffer may have grown: keep the bigger one */
+    gLevel[gDepth].in = gIn;
+    gLevel[gDepth].inCap = gInCap;
+    gDepth--;
+    gIn = gLevel[gDepth].in;
+    gOut = gLevel[gDepth].out;
+    gInCap = gLevel[gDepth].inCap;
+}
+
+void ah_cb_full(const char *type)
+{
+    (void)type;
+    Fail("This application uses more different callbacks than EncoreOS supports.");
+}
+
 static void ProgramName(char *name, size_t cap)
 {
     ProcessSerialNumber psn = { 0, kCurrentProcess };
@@ -138,8 +283,6 @@ int main(void)
     char name[32];
     uint32_t res0, res1;
     int32_t st;
-    int idle = 0, spin = 0;
-    EventRecord ev;
 
     MaxApplZone();
     MoreMasters();
@@ -183,53 +326,7 @@ int main(void)
     HUnlock(elf);
     ReleaseResource(elf);
 
-    for (;;) {
-        st = EncoreHCall((uint32_t)gRecv, gChannel, (uint32_t)gIn, gInCap, 0, &res0, &res1);
-        if (st == -4)
-            break;                          /* the program ended */
-        if (st == -5) {                     /* a frame larger than the buffer */
-            uint8_t *bigger = (uint8_t *)NewPtr(res1 + 1024);
-            if (!bigger)
-                Fail("There is not enough memory for this application. Give it more in Get Info.");
-            DisposePtr((Ptr)gIn);
-            gIn = bigger;
-            gInCap = res1 + 1024;
-            HoldMemory(gIn, gInCap);
-            continue;
-        }
-        if (st)
-            Fail("The connection to this application's program failed.");
-        if (res0 == 0) {
-            /*
-             * Nothing from the program yet. Right after a call it is usually
-             * about to send the next one, so look again a few hundred times
-             * (each look is a hypercall, about a microsecond) before giving
-             * time to other programs; those yields take no event (mask 0),
-             * quickly at first, then a tick at a time while the program
-             * computes for longer.
-             */
-            if (spin++ < 400)
-                continue;
-            spin = 0;
-            WaitNextEvent(0, &ev, idle > 200 ? 1 : 0, NULL);
-            idle++;
-            continue;
-        }
-        spin = 0;
-        idle = 0;
-        if (res0 < kHeader || gIn[0] != 'E' || gIn[1] != 'N')
-            continue;
-        switch (gIn[2]) {
-        case kHello:
-            Put32(gOut + kHeader, kABI);
-            SendFrame(kHello, 4);
-            break;
-        case kCalls:
-        case kCallsReply:
-            Serve(Get32(gIn + 8), gIn[2] == kCallsReply);
-            break;
-        }
-    }
+    Pump(0);
     EncoreHCall((uint32_t)gClose, gChannel, 0, 0, 0, NULL, NULL);
     return 0;
 }

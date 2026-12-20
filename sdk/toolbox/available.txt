@@ -179,9 +179,12 @@ DialogMgr FindDialogItem
 DialogMgr GetAlertStage
 DialogMgr GetDialogItem
 DialogMgr GetDialogItemText
+DialogMgr GetNewDialog
 DialogMgr HideDialogItem
 DialogMgr IsDialogEvent
 DialogMgr ModalDialog
+DialogMgr NewColorDialog
+DialogMgr NewDialog
 DialogMgr NoteAlert
 DialogMgr ParamText
 DialogMgr ResetAlertStage
@@ -881,3 +884,4 @@ Encore EncoreMacMicroseconds
 Encore EncoreAlert
 Encore EncoreSetCursorID
 Encore EncoreQuitRequested
+Encore EncoreSetUserItem

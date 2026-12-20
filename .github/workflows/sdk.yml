@@ -42,7 +42,7 @@ jobs:
       - name: Generated Toolbox is current
         run: |
           PYTHONPATH=tools python3 -m encoreos.toolboxgen sdk/third_party/multiversal/defs sdk/toolbox /tmp/gen
-          for f in Toolbox.h toolbox_calls.c dispatch.c; do diff -u sdk/generated/$f /tmp/gen/$f; done
+          for f in Toolbox.h toolbox_calls.c dispatch.c callbacks.h; do diff -u sdk/generated/$f /tmp/gen/$f; done
           diff -u sdk/generated/Toolbox.h sdk/include/Encore/Toolbox.h
           git diff --exit-code sdk/toolbox/numbers.txt sdk/toolbox/available.txt
       - name: Build the samples
@@ -60,6 +60,12 @@ jobs:
           for p in build/*/*.program; do
             (cd /tmp && timeout 60 python3 $GITHUB_WORKSPACE/sdk/tests/fakehost.py --max-calls 2000 "$GITHUB_WORKSPACE/$p")
           done
+          # callbacks: Color Mixer's dialog filter answers Return with OK
+          out=$(cd /tmp && timeout 60 python3 $GITHUB_WORKSPACE/sdk/tests/fakehost.py --press-return \
+                "$GITHUB_WORKSPACE/build/colormixer/ColorMixer.program")
+          echo "$out"
+          echo "$out" | grep -q "Color Mixer: OK"
+          echo "$out" | grep -q " 1 callbacks"
       - uses: actions/upload-artifact@v4
         with:
           name: encoreos-sdk

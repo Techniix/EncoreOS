@@ -40,7 +40,17 @@ def test_argument_rules(model):
     assert plan("NewCWindow") == ["null", "sref", "pstr", "scalar", "scalar", "object", "scalar", "scalar"]
     assert plan("FindWindow") == ["sval", "oref"]
     assert plan("DrawText") == ["bufin", "scalar", "scalar"]
-    assert plan("ModalDialog") == ["upp", "iref"]
+    assert plan("ModalDialog") == ["cb", "iref"]
+    assert plan("ErrorSound") == ["upp"]          # not a listed callback type: NULL only
+
+
+def test_callback_types(model):
+    cbl = {n: plan for n, _, _, plan in model.callbacks()}
+    assert [k[0] for _, k in cbl["ModalFilterUPP"]] == ["object", "sref", "iref"]
+    assert [k[0] for _, k in cbl["ControlActionUPP"]] == ["object", "scalar"]
+    # numbers are append-only: the frames carry them
+    assert model.notes["callbacks"][:4] == ["ModalFilterUPP", "ControlActionUPP", "UserItemUPP",
+                                            "DeviceLoopDrawingUPP"]
 
 
 def test_trap_bit_variants(model):
@@ -57,7 +67,7 @@ def test_generated_files_are_current(tmp_path):
         (toolbox / f).write_bytes(open(os.path.join(SDK, "toolbox", f), "rb").read())
     out = tmp_path / "gen"
     assert toolboxgen.main([DEFS, str(toolbox), str(out)]) == 0
-    for f in ("Toolbox.h", "toolbox_calls.c", "dispatch.c"):
+    for f in ("Toolbox.h", "toolbox_calls.c", "dispatch.c", "callbacks.h"):
         assert (out / f).read_text() == open(os.path.join(SDK, "generated", f)).read(), f
     assert (toolbox / "numbers.txt").read_text() == open(os.path.join(SDK, "toolbox", "numbers.txt")).read()
 

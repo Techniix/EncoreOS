@@ -254,17 +254,92 @@ void encore_send(EncoreCall *c)
     pthread_mutex_unlock(&lock);
 }
 
+/* --- callbacks --- */
+
+/*
+ * The program's callback functions, numbered from 1 in the order they are
+ * first passed. The app host keeps one trampoline per (type, number) and
+ * sends a CALLBACK frame when Mac code calls it.
+ */
+#define CB_MAX 4096
+static struct { uint32_t type; void (*fn)(void); } cbs[CB_MAX];
+static uint32_t ncbs;
+
+uint32_t encore_cb_ref(uint32_t type, void (*fn)(void))
+{
+    uint32_t i;
+    if (!fn)
+        return 0;
+    if (fn == (void (*)(void))(intptr_t)-1)
+        return 0xFFFFFFFFu;         /* TrackControl's "the control's own action" */
+    for (i = 0; i < ncbs; i++)
+        if (cbs[i].fn == fn && cbs[i].type == type)
+            return i + 1;
+    if (ncbs == CB_MAX)
+        die("too many different callback functions");
+    cbs[ncbs].type = type;
+    cbs[ncbs].fn = fn;
+    return ++ncbs;
+}
+
+/*
+ * A CALLBACK frame arrived while we waited for a result: run the function.
+ * Its own Toolbox calls use the frame buffers, so the arguments are copied
+ * out first; what it leaves queued goes out before its answer, so the Mac
+ * side sees them inside the callback, where they were made.
+ */
+static void run_callback(ssize_t r)
+{
+    uint8_t res[1024];
+    uint32_t n = 0, type, id;
+    size_t len = (size_t)r - ENCORE_FRAME_HEADER;
+    uint8_t *args;
+    int st = -1;
+
+    if (len < 8)
+        die("short callback frame from the app host");
+    args = malloc(len);
+    if (!args)
+        die("out of memory for a callback");
+    memcpy(args, in + ENCORE_FRAME_HEADER, len);
+    type = er32(args);
+    id = er32(args + 4);
+    if (id >= 1 && id <= ncbs && cbs[id - 1].type == type)
+        st = encore_cb_invoke(type, cbs[id - 1].fn, args + 8, args + len, res + 4, sizeof res - 4, &n);
+    free(args);
+    if (st != 0) {
+        fprintf(stderr, "libencore: the app host asked for callback %u of type %u, which this program "
+                "did not pass (status %d)\n", id, type, st);
+        n = 0;
+    }
+    if (records)
+        send_frame(ENCORE_FRAME_CALLS);
+    ew32(res, (uint32_t)st);
+    memcpy(out + used, res, n + 4);
+    used += n + 4;
+    send_frame(ENCORE_FRAME_CALLBACK_RESULT);
+}
+
 void encore_call(EncoreCall *c)
 {
     ssize_t r;
+    uint32_t fn;
     close_record(c);
+    fn = er32(out + c->record);
     send_frame(ENCORE_FRAME_CALLS_REPLY);
-    r = recv_frame();
+    for (;;) {
+        r = recv_frame();
+        if (in[2] == ENCORE_FRAME_CALLBACK) {
+            run_callback(r);
+            continue;
+        }
+        break;
+    }
     if (in[2] != ENCORE_FRAME_RESULT)
         die("expected a result from the app host");
     if ((int32_t)er32(in + ENCORE_FRAME_HEADER) != 0) {
         fprintf(stderr, "libencore: the app host could not make call %u (status %d)\n",
-                er32(out + c->record), (int)(int32_t)er32(in + ENCORE_FRAME_HEADER));
+                fn, (int)(int32_t)er32(in + ENCORE_FRAME_HEADER));
         abort();
     }
     c->res = in + ENCORE_FRAME_HEADER + 4;

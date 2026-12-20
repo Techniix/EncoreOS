@@ -133,6 +133,54 @@ it computes: between Toolbox calls Mac OS keeps running other programs,
 and you can create POSIX threads that run on all cores. Only one thread
 may call the Toolbox at a time (the SDK enforces it).
 
+### Callbacks
+
+Toolbox calls that take a procedure pointer take an ordinary C function
+of your program. Write it with the classic signature and pass it as you
+would on a Mac; `NewXxxUPP` and `DisposeXxxUPP` exist so existing code
+compiles, and do nothing:
+
+```c
+static Boolean filter(DialogPtr d, EventRecord *ev, short *item)
+{
+    if (ev->what == keyDown && (ev->message & charCodeMask) == '\r') {
+        *item = ok;
+        return true;
+    }
+    return false;
+}
+...
+ModalDialog(NewModalFilterUPP(filter), &item);
+```
+
+When Mac OS calls the procedure, the app host sends your program a
+CALLBACK frame; libencore runs your function on the thread that made
+the Toolbox call that caused it (that thread is waiting for the call's
+result) and sends back its result and anything it changed through its
+pointer arguments. Your function may call the Toolbox, and callbacks may
+nest: Color Mixer's dialog filter calls `TrackControl`, which calls the
+scroll bar's action procedure, all in x86-64 code.
+
+Available callback types: `ModalFilterUPP` (ModalDialog, Alert and its
+variants), `ControlActionUPP` (TrackControl, SetControlAction),
+`UserItemUPP` (a dialog's user items, set with `EncoreSetUserItem`, which
+replaces the classic `SetDialogItem` with a procedure cast to `Handle`),
+and `DeviceLoopDrawingUPP` (DeviceLoop). Others must be `NULL`; the SDK
+stops with a message if one is not. `(ControlActionUPP)-1` keeps its
+classic meaning (the control's own action).
+
+Things to know:
+
+- A callback costs a round trip, about as much as a call that answers.
+- Calls that may run your callbacks (DrawDialog, UpdateDialog,
+  DialogSelect, IsDialogEvent, DrawControls, Draw1Control,
+  UpdateControls) are not batched, so your callbacks run in program
+  order.
+- An application can use 16 different functions of each callback type,
+  and callbacks can nest four deep.
+- A dialog that draws in colour needs a colour port: use
+  `NewColorDialog`, not `NewDialog`, as on a real Mac.
+
 ## 6. Memory, handles and Mac objects
 
 Your own memory is the PC's: `malloc`, as much as you need, 64-bit.
@@ -172,11 +220,11 @@ it carries your program inside and starts it on the PC.
 ## 10. Reference: what is available
 
 The generated list of available calls is `sdk/toolbox/available.txt`
-(867 Toolbox calls from 24 managers, and EncoreOS's own). Calls not yet
+(870 Toolbox calls from 24 managers, and EncoreOS's own). Calls not yet
 available are left out of the headers, so a missing one is a compile
-error, never a crash. Procedure pointers (filters, action procedures,
-Apple event handlers) must be `NULL` for now; the SDK stops with a message
-if one is not.
+error, never a crash. Procedure pointers work for the callback types in
+section 5; others must be `NULL` (the SDK stops with a message if one is
+not).
 
 EncoreOS's own calls, beside the Toolbox:
 
@@ -194,6 +242,7 @@ EncoreOS's own calls, beside the Toolbox:
 | `EncoreSetCursorID(id)` | A `'CURS'` cursor by ID (4 is the watch), 0 for the arrow |
 | `EncoreQuitRequested()` | Mac OS has asked the application to quit |
 | `EncoreMacMicroseconds()` | Mac OS's microsecond clock |
+| `EncoreSetUserItem(dialog, item, proc)` | A dialog user item's drawing procedure (section 5) |
 
 Measured costs (2026-12-20, macrt on a 2-core build machine, Mac OS 9.2.2,
 `sdk/samples/callbench`):
@@ -230,3 +279,8 @@ Mac objects with accessors; replace `**handle` with
 - **Testing without Mac OS.** `sdk/tests/fakehost.py PROGRAM` answers
   every call with zeros, so a program's start-up can be tested on any
   Linux machine (and in CI).
+  With `--press-return`, a `ModalDialog` that passes a filter runs the
+  filter once with a Return key-down event, as Mac OS would.
+- **"...more different callbacks than EncoreOS supports".** Each callback
+  type has 16 trampolines; pass the same function again rather than a new
+  one for each dialog or control.

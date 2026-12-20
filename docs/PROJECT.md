@@ -868,7 +868,11 @@ Design: [design/native-apps.md](design/native-apps.md); guide: [native-sdk.md](n
 - [x] Measured costs of a call (2026-12-20, guide section 10): answered 19 us (spin-polling in the app host; 128 us before), batched 1.7 us including Mac drawing, EncoreDrawPixels 640x360 35 ms
 - [ ] macrt: the emulated Radeon draws nothing for CopyBits srcCopy from a 32-bit source in system memory (found with EncoreDrawPixels); the app host uses QuickDraw's own blitter (ditherCopy) until it is fixed
 - [x] Debug mode (2026-12-20): ENCORE_SYNC=1 or `.encore-sync` answers every call so a failing one stops the program with its number; `sdk/tests/fakehost.py` runs programs without Mac OS (CI smoke test)
-- [ ] Callbacks: CALLBACK frames so procedure pointers (ModalDialog filters, control actions, Apple event handlers) work; until then they must be NULL (the SDK stops with a message otherwise)
+- [x] Callbacks (2026-12-20): CALLBACK frames; ModalFilterUPP, ControlActionUPP, UserItemUPP (EncoreSetUserItem) and DeviceLoopDrawingUPP from plain C functions; nested callbacks (four levels, own buffers per level); calls that may run callbacks are sent unbatched. Checked under macrt on 9.2.2 with the Color Mixer sample (filter keys and clicks, TrackControl action procedures inside the filter, the user item swatch); CI runs a filter through the stand-in host
+- [ ] More callback types as programs need them: Apple event handlers (needs the AppleEvents manager in the generated calls), TextEdit click loops, List definitions, Sound Manager completions (these run at interrupt time and need a queue instead of a round trip)
+- [ ] Hello carries the number of generated calls, so an app host older than the SDK says so instead of answering "unknown call" (found when an app host built before NewDialog was added refused it)
+- [ ] Pointer arguments the Toolbox only reads but declares non-const (RGBForeColor, RGBBackColor...) annotated as input, so these calls batch instead of waiting for an answer
+- [ ] A default menu bar from the app host (Apple menu with About, File with Quit) while the program installs none, so a native app never shows an empty menu bar
 - [ ] Native surfaces: GPU drawing (Vulkan/OpenGL) over a window's content through the Linux-window compositing path
 - [ ] Large buffers: FSRead/FSWrite over 96 KB split into several records by libencore (frames are at most 128 KB: a SOCK_SEQPACKET message cannot exceed the socket buffer)
 - [ ] Smaller programs: libencore built with function sections so only the calls used are linked (Hello is 225 KB)

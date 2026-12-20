@@ -109,7 +109,23 @@ def fractals():
     save(img, "fractals")
 
 
+def colormixer():
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    platinum_window(d, (36, 56, 476, 400))
+    # three scroll bars, each tinted by its channel, and the mixed swatch
+    for i, col in enumerate(((210, 40, 40), (40, 170, 60), (50, 80, 210))):
+        y = 140 + i * 72
+        d.rectangle([64, y, 300, y + 34], fill=(225, 225, 225), outline=(40, 40, 40), width=4)
+        x = 64 + [150, 90, 200][i]
+        d.rectangle([x, y + 3, x + 36, y + 31], fill=col, outline=(30, 30, 30), width=3)
+    d.rectangle([328, 132, 452, 318], fill=(120, 90, 200), outline=(30, 30, 30), width=6)
+    chip(d, 300, 380, 180, 100, "x64")
+    save(img, "colormixer")
+
+
 if __name__ == "__main__":
+    colormixer()
     hello()
     callbench()
     fractals()
