@@ -1,0 +1,99 @@
+From ce13ed32348db22b531b5f22f775ddf7140330d1 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 19:55:29 -0500
+Subject: [PATCH] hw/display/ati: CNTL_PAINT mono brushes with a fourth dword
+
+ATI's Mac OS 9 driver draws the Finder's window-drag outline with
+CNTL_PAINT (0x91) packets whose brush is 8x8 mono foreground/leave-alone
+(type 1) and carries four dwords: the foreground colour, two pattern
+dwords and a zero. The packet decoder took three, so the zero became the
+first corner of every rectangle: each outline segment was painted from
+the screen's top-left corner with ROP 0x50 (pattern AND NOT dest), and the
+second, erasing pass did not cancel it. On screen: large patterned blocks
+left behind while dragging windows (seen on a real PC, Acer Nitro 5,
+2026-12-19, and reproduced in Mac OS 9.2.2 here).
+
+When the dwords left after a type-1 brush do not divide into whole
+rectangles (pairs for CNTL_PAINT and CNTL_PAINT_MULTI, triples for
+CNTL_BITBLT_MULTI) but would with one more dword, that dword belongs to
+the brush. Packets that already divide evenly are read as before.
+
+Checked: dragging a Finder window in Mac OS 9.2.2 on the R100 now shows
+the dotted outline and leaves the desktop clean.
+---
+ hw/display/ati_2d.c | 24 +++++++++++++++++++-----
+ 1 file changed, 19 insertions(+), 5 deletions(-)
+
+diff --git a/hw/display/ati_2d.c b/hw/display/ati_2d.c
+index ab6a9e8..13fe850 100644
+--- a/hw/display/ati_2d.c
++++ b/hw/display/ati_2d.c
+@@ -890,7 +890,7 @@ void ati_host_data_finish(ATIVGAState *s)
+  * data.  Each field is applied as the corresponding register write.
+  */
+ static unsigned ati_2d_packet_header(ATIVGAState *s, const uint32_t *d,
+-                                     unsigned n)
++                                     unsigned n, unsigned unit)
+ {
+     uint32_t gmc = d[0];
+     unsigned i = 1, brush = (gmc >> 4) & 15;
+@@ -923,6 +923,20 @@ static unsigned ati_2d_packet_header(ATIVGAState *s, const uint32_t *d,
+             ati_reg_write(s, DP_BRUSH_FRGD_CLR, d[i++]);
+             ati_reg_write(s, BRUSH_DATA0, d[i++]);
+             ati_reg_write(s, BRUSH_DATA0 + 4, d[i++]);
++            /*
++             * ATI's Mac OS 9 driver sends a fourth brush dword here (zero)
++             * in the CNTL_PAINT packets it draws the Finder's window-drag
++             * outline with: fg, pattern, pattern, 0, then the rectangles.
++             * Taking the zero as the first corner turned every outline
++             * segment into a rectangle from the screen's corner, which the
++             * XOR ROP then left on screen as large patterned blocks (owner's
++             * test on real hardware, 2026-12-19). When the dwords left
++             * after the pattern do not divide into whole rectangles but
++             * would without one more, that one is part of the brush.
++             */
++            if (unit && (n - i) % unit && (n - i - 1) % unit == 0) {
++                i++;
++            }
+         }
+         break;
+     case 10:    /* 8x8 colour: the pattern's pixels */
+@@ -982,7 +996,7 @@ void ati_2d_packet(ATIVGAState *s, uint8_t op, const uint32_t *d, unsigned n)
+     switch (op) {
+     case 0x91:  /* CNTL_PAINT: corners (top<<16|left), (bottom<<16|right),
+                    right/bottom exclusive (unlike the _MULTI forms) */
+-        i = ati_2d_packet_header(s, d, n);
++        i = ati_2d_packet_header(s, d, n, 2);
+         for (; i + 1 < n; i += 2) {
+             uint32_t y1 = d[i] >> 16, x1 = d[i] & 0xffff;
+             uint32_t y2 = d[i + 1] >> 16, x2 = d[i + 1] & 0xffff;
+@@ -994,7 +1008,7 @@ void ati_2d_packet(ATIVGAState *s, uint8_t op, const uint32_t *d, unsigned n)
+         }
+         break;
+     case 0x9a:  /* CNTL_PAINT_MULTI: rects (x<<16|y), (w<<16|h) */
+-        i = ati_2d_packet_header(s, d, n);
++        i = ati_2d_packet_header(s, d, n, 2);
+         for (; i + 1 < n; i += 2) {
+             ati_reg_write(s, DST_X_Y, d[i]);
+             ati_reg_write(s, DST_WIDTH_HEIGHT, d[i + 1]);
+@@ -1003,7 +1017,7 @@ void ati_2d_packet(ATIVGAState *s, uint8_t op, const uint32_t *d, unsigned n)
+     case 0x92:  /* CNTL_BITBLT */
+     case 0x9b:  /* CNTL_BITBLT_MULTI: src (x<<16|y), dst, (w<<16|h) */
+     case 0x9c:  /* CNTL_TRANS_BITBLT: + CLR_CMP_CNTL, CLR_CMP_CLR, mask */
+-        i = ati_2d_packet_header(s, d, n);
++        i = ati_2d_packet_header(s, d, n, op == 0x9c ? 0 : 3);
+         if (op == 0x9c && i + 2 < n) {
+             ati_reg_write(s, CLR_CMP_CNTL, d[i++]);
+             ati_reg_write(s, CLR_CMP_CLR_SRC, d[i++]);
+@@ -1021,7 +1035,7 @@ void ati_2d_packet(ATIVGAState *s, uint8_t op, const uint32_t *d, unsigned n)
+          * DST_Y_X (y<<16|x), DST_HEIGHT_WIDTH (h<<16|w), the number of data
+          * dwords, the data.
+          */
+-        i = ati_2d_packet_header(s, d, n);
++        i = ati_2d_packet_header(s, d, n, 0);
+         if (i + 4 < n) {
+             uint32_t ndw;
+             ati_reg_write(s, DP_SRC_FRGD_CLR, d[i++]);
+-- 
+2.43.0
+

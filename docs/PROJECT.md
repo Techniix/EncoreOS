@@ -615,7 +615,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] "Save a Report to a USB Stick" (EncoreOS panel, Startup): encored writes hardware, drivers, logs and settings to a new text file on the first free FAT/exFAT/NTFS USB stick, so problems on real PCs can be diagnosed without a shell (2026-12-19)
   - [ ] PC disks on the desktop: the "Show the PC's disks" setting has no backend yet (needs the 9P or block route to Mac OS and a File System Manager plug-in); make the panel say so until then
   - [ ] Persistent NVRAM (PRAM): EncoreOS's firmware gives the NVRAM node read/seek/size but no write, and macrt formats the NVRAM afresh at every start, so nothing Mac OS keeps in PRAM survives. Tried 2026-12-19: a macrt "nvram=FILE" machine option (backing file, formatted once); Mac OS 9.2.2 wrote nothing to it through a volume change and Shut Down, as the firmware has no write path, so the option was not kept. Needs: firmware NVRAM write, then the macrt option, then check whether the ATI driver keeps its mode across starts
-  - [ ] ATI Radeon: start Mac OS at the target size instead of 640x480 (ATI's driver ignores the EDID until EncoreOS Display switches it); window-drag outline trails on the emulated R100 (XOR outline / 2D engine)
+  - [x] Window-drag outline trails on the emulated R100: ATI's driver sends a fourth brush dword in CNTL_PAINT packets, which the decoder took for the first corner; macrt patch 0018. Reproduced and fixed in Mac OS 9.2.2 here (2026-12-19)
+  - [ ] ATI Radeon: start Mac OS at the target size instead of 640x480 (ATI's driver ignores the EDID until EncoreOS Display switches it; see persistent NVRAM)
   - [ ] Touchpad helper: check on real touchpads (not testable in the build workspace: no uinput, no touchpad)
 - [ ] Wi-Fi: hidden-network and preferred-order settings; captive portals (open the sign-in page in the browser)
 - [ ] **Gate:** Classilla browses; an OpenGL game runs accelerated
