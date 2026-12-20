@@ -27,6 +27,75 @@ the "known limits" list is a bug to close, not a feature to skip.
 | Alerts and notifications | Desktop notifications become Notification Manager alerts / a Platinum floating notice with the Mac alert sound; Linux apps' own dialogs use the Platinum GTK/Qt theme. |
 | Sound | Linux apps' sound mixes with Mac OS sound and follows the Sound control panel's output device and volume; the alert sound and Mute apply to both. |
 
+## Looking native: size, sharpness, type and theme
+
+*Owner, 2026-12-19: "we're going for seamless … matching DPI and things
+like that".* A Linux window must be indistinguishable from a Mac window
+next to it: same size of text and controls, same sharpness, same fonts,
+same colours and control shapes.
+
+**Size (DPI).** Mac OS 9 lays out in 72 points per inch, 1 point = 1 Mac
+pixel; its system font is 12 pixels, menus 12, small text 9-10. EncoreOS
+already magnifies the whole Mac screen by "Size of items" (Automatic from
+the monitor's EDID: 150% on a 15.6" 1080p panel). Linux apps get the same
+two numbers:
+
+- **Logical size = Mac size.** A Linux toolkit draws with one logical
+  pixel = one Mac pixel: GTK and Qt font DPI 72, so "12 pt" text is 12
+  Mac pixels like Charcoal, and their default font sizes are set to the
+  Mac's (system 12, small 10, monospace 9-10 like Monaco). A Linux window
+  of 400x300 logical pixels covers exactly the 400x300 Mac pixels of its
+  proxy window.
+- **Drawn at the monitor's resolution, not stretched.** The compositor
+  advertises the Mac's scale to Linux clients as the Wayland output scale
+  (`wp_fractional_scale_v1`: 1.5 at 150%, integer `wl_output.scale` for
+  older clients), so they render at 600x450 real pixels and the result is
+  placed unscaled on the physical screen. Mac content is upscaled by SDL;
+  Linux content is drawn natively at the final size. Text and icons in
+  Linux apps are therefore at least as sharp as the Mac's, never blurrier.
+  Clients that cannot scale (X11 through Xwayland) render at 1x and are
+  scaled with the same filter as the Mac screen ("Scaling" setting) so
+  they match the Mac pixels exactly.
+- **Compositing in the output stage.** Because of that, Linux surfaces
+  are composited where macrt presents the Mac screen (SDL/KMS output, in
+  physical pixels), not into Mac video memory. The guest supplies each
+  proxy window's content rectangle and visible region in Mac pixels; the
+  compositor multiplies by the scale. Clipping against Mac windows, menus
+  and the Control Strip stays exact because it uses the Mac's own regions.
+- **Changing "Size of items"** takes effect at the next Mac OS start for
+  both, together.
+
+**Type.** Charcoal, Chicago, Geneva and Monaco are Apple's and cannot
+ship. EncoreOS maps the Mac roles to libre fonts drawn to the same metrics
+where they exist (reuse check: Chicago/Charcoal/Geneva/Monaco look-alikes
+under OFL), hinted for the target sizes, with antialiasing matching the
+Mac's "smooth fonts" setting (Appearance control panel: off below the
+chosen size, as Mac OS 9 does). The Linux font configuration is generated
+from the Mac's Appearance settings at start (system font, size, smoothing
+threshold), so changing them in Appearance changes both.
+
+**Theme.** A Platinum GTK 3/4 and Qt (Kvantum or a QStyle) theme drawn
+to Mac OS 9's control metrics: push buttons 20 px high with the rounded
+Platinum bevel, 12 px checkboxes and radio buttons, 16 px scroll bars with
+the Platinum arrows and thumb, pop-up menus with the double arrow, list
+headers, tabs, sliders, progress bars and focus rings as Appearance draws
+them; colours from the Mac's Appearance accent and highlight colours
+(read over the Bridge, so changing Highlight Color in Appearance changes
+Linux apps too). Reuse first: B00merang's Mac-OS-9-Classic and
+grassmunk's Platinum9 (both GTK, licences to check) as a starting point,
+corrected against screenshots of the real controls at 1x and 2x. libadwaita
+apps that force their own style get the Platinum colours and fonts at
+least, and are listed as a known limit until a libadwaita stylesheet is
+done.
+
+**Cursor and pointer.** The Mac's arrow, I-beam, watch and resize
+cursors are used over Linux windows too (cursor-shape protocol → the
+matching Mac cursor; custom cursors converted), at the same size; pointer
+speed is the Mac's Mouse control panel's.
+
+**Sounds.** Alert sounds from Linux apps play the Mac's chosen alert
+sound.
+
 ## Files: one set of files, not two
 
 The user must never see two worlds of files.

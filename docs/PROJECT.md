@@ -630,6 +630,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] **Gate:** overlays pass their probes and speed up benchmark apps
 
 ### M9 Linux app integration
+- [ ] Looking native (`seamless-linux-apps.md`, "Looking native", owner 2026-12-19): logical size = Mac size (font DPI 72, Mac font sizes), drawn at the monitor's resolution through the Wayland output scale = "Size of items", composited in macrt's output stage in physical pixels; libre fonts metric-matched to Charcoal/Geneva/Monaco, smoothing from Appearance; Platinum GTK 3/4 and Qt themes drawn to Mac OS 9's control metrics, colours from Appearance; Mac cursors and alert sound
 - [ ] Embedded Wayland compositor in `macrt` (+ Xwayland)
 - [ ] Proxy windows: Apple WDEF frames, visRgn clipping, focus, input
 - [ ] Stub applications in `Applications (Linux)`; Application menu presence
