@@ -94,6 +94,10 @@ static inline void *ah_out_space(AHOut *out, uint32_t n)
     return q;
 }
 
+/* an event the program is about to see: Apple events are handled first */
+void ah_event_hook(EventRecord *ev);
+extern Boolean gQuitRequested;
+
 int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out);
 int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out);
 

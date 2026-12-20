@@ -12,8 +12,22 @@
 enum {
     kGetWindowPort = 16, kSetPortWindowPort, kGetPortBounds, kGetWindowPortBounds,
     kEncoreGetScreenBounds, kEncoreSetArrowCursor, kEncoreGetHandleData, kEncoreSetHandleData,
-    kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow
+    kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow, kEncoreDrawPixels,
+    kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested
 };
+
+/* Appearance Manager (documented; not in Retro68's interfaces) */
+extern pascal OSErr StandardAlert(short alertType, ConstStr255Param error, ConstStr255Param explanation,
+                                  const void *param, short *outItemHit);
+
+/* Time Manager's microsecond clock (documented; not in Retro68's
+   interfaces) */
+typedef struct { uint32_t hi, lo; } EnWide;
+extern pascal void Microseconds(EnWide *t);
+
+/* EncoreDrawPixels' offscreen */
+static GWorldPtr gWorld;
+static short gWorldW, gWorldH;
 
 static void PutRect(AHOut *out, const Rect *r)
 {
@@ -96,6 +110,95 @@ int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out)
         ah_put(out, &p, 4);
         return 0;
     }
+    case kEncoreDrawPixels: {
+        /*
+         * Through a 32-bit GWorld kept between calls (recreated when a
+         * strip is wider or taller), the way classic games put pixels on
+         * screen: Mac OS converts to the screen's depth and clips to the
+         * window.
+         */
+        GrafPtr w = (GrafPtr)ah_get32(in), old;
+        uint32_t lt = ah_get32(in), wh = ah_get32(in);
+        short left = (short)(lt >> 16), top = (short)(lt & 0xFFFF);
+        short width = (short)(wh >> 16), height = (short)(wh & 0xFFFF);
+        const uint8_t *px;
+        PixMapHandle pm;
+        Ptr base;
+        long rb;
+        Rect src, dst;
+        CGrafPtr savePort;
+        GDHandle saveDev;
+        RGBColor black = { 0, 0, 0 }, white = { 0xFFFF, 0xFFFF, 0xFFFF };
+        if (in->bad || !w || width <= 0 || height <= 0) return -2;
+        px = ah_take(in, (uint32_t)width * height * 4);
+        if (in->bad) return -2;
+        if (!gWorld || width != gWorldW || height > gWorldH) {
+            Rect b;
+            if (gWorld) DisposeGWorld(gWorld);
+            gWorld = NULL;
+            SetRect(&b, 0, 0, width, height);
+            if (NewGWorld(&gWorld, 32, &b, NULL, NULL, 0) != noErr || !gWorld) return -3;
+            gWorldW = width;
+            gWorldH = height;
+        }
+        pm = GetGWorldPixMap(gWorld);
+        if (!LockPixels(pm)) return -3;
+        base = GetPixBaseAddr(pm);
+        rb = (**pm).rowBytes & 0x3FFF;
+        for (short y = 0; y < height; y++)
+            BlockMoveData(px + (long)y * width * 4, base + y * rb, (long)width * 4);
+        SetRect(&src, 0, 0, width, height);
+        SetRect(&dst, left, top, (short)(left + width), (short)(top + height));
+        GetGWorld(&savePort, &saveDev);
+        GetPort(&old);
+        SetPort(w);
+        RGBForeColor(&black);
+        RGBBackColor(&white);
+        /*
+         * srcCopy plus ditherCopy: QuickDraw's own blitter. With plain
+         * srcCopy, Mac OS's ATI driver hands the copy to the graphics
+         * card, and macrt's emulated Radeon draws nothing for a 32-bit
+         * source in system memory (PROJECT.md M11, to fix in macrt).
+         * Dithering changes nothing on a thousands- or millions-of-colours
+         * screen.
+         */
+        CopyBits((BitMap *)*pm, &w->portBits, &src, &dst, srcCopy + 64 /* ditherCopy */, NULL);
+        {
+            OSErr e = QDError();
+            UnlockPixels(pm);
+            SetPort(old);
+            if (e) return e < 0 ? e : -9;
+        }
+        return 0;
+    }
+    case kEncoreMacMicroseconds: {
+        EnWide t;
+        Microseconds(&t);
+        ah_put32(out, t.hi);
+        ah_put32(out, t.lo);
+        return 0;
+    }
+    case kEncoreAlert: {
+        short type = (short)ah_get32(in), hit = 1;
+        const unsigned char *err = ah_take_pstr(in), *expl = ah_take_pstr(in);
+        if (in->bad) return -2;
+        if (type < 0 || type > 3) type = 1;
+        InitCursor();
+        StandardAlert(type, err, expl[0] ? expl : NULL, NULL, &hit);
+        ah_put32(out, (uint32_t)(int32_t)hit);
+        return 0;
+    }
+    case kEncoreSetCursorID: {
+        short id = (short)ah_get32(in);
+        CursHandle h;
+        if (in->bad) return -2;
+        if (id && (h = GetCursor(id)) != NULL) SetCursor(*h);
+        else SetCursor(&qd.arrow);
+        return 0;
+    }
+    case kEncoreQuitRequested:
+        ah_put32(out, gQuitRequested ? 1 : 0);
+        return 0;
     default:
         return -1;
     }

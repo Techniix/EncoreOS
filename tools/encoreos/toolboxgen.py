@@ -727,6 +727,17 @@ def gen_dispatch(model, calls, reg):
                 post.append("        if (%s_p) ah_put32(out, %s_v);" % (v, v))
         w("        if (in->bad || out->bad) return -2;")
         call = "%s(%s)" % (name, ", ".join(callargs))
+        if name in model.notes.get("event_hook", []):
+            # Apple events reach the app host's handlers before the program
+            # sees the event (sdk/apphost/apphost.c, ah_event_hook)
+            ev = [i for i, (an, p) in enumerate(plan) if p[0] == "sref" and p[2] == "EventRecord"]
+            if r[0] == "scalar" and ev:
+                w("        { int32_t r_ = (int32_t)%s; if (a%d_p) ah_event_hook((EventRecord *)(void *)a%d_b);"
+                  " ah_put32(out, (uint32_t)r_); }" % (call, ev[0], ev[0]))
+                o.extend(post)
+                w("        return 0;")
+                w("    }")
+                continue
         if r[0] == "void":
             w("        %s;" % call)
         elif r[0] in ("scalar",):

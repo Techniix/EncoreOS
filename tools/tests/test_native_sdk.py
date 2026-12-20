@@ -95,3 +95,20 @@ def test_pack_refuses():
     with pytest.raises(ValueError):
         nativepack.pack(host, _elf(), build_resource_fork([("cfrg", 0, None, b"y")]), "X", b"XXXX")
     assert struct.calcsize(">I") == 4
+
+
+def test_pack_icon(tmp_path):
+    pytest.importorskip("PIL")
+    from PIL import Image
+    png = tmp_path / "icon.png"
+    Image.new("RGBA", (256, 256), (40, 80, 200, 255)).save(png)
+    host = macbinary.encode("H", b"APPL", b"EnNA", b"pef", b"")
+    out = macbinary.decode(nativepack.pack(host, _elf(), b"", "Demo", b"DeMo", icon=str(png)))
+    fork = ResourceFork(out.rsrc)
+    for t in ("icns", "ICN#", "ics#", "icl8", "ics8", "FREF", "BNDL"):
+        assert fork.get(t, 128) is not None, t
+    assert fork.get("DeMo", 0).data == b"\x04Demo"          # the signature resource
+    bndl = fork.get("BNDL", 128).data
+    assert bndl[:4] == b"DeMo" and b"ICN#" in bndl and b"FREF" in bndl
+    assert fork.get("FREF", 128).data[:4] == b"APPL"
+    assert out.finder_flags & nativepack.HAS_BUNDLE

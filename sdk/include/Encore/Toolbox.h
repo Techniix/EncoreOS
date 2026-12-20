@@ -84,6 +84,7 @@ typedef struct ColorSpec {
     RGBColor rgb;
 } ColorSpec;
 typedef const uint8_t* ConstStringPtr;
+typedef ConstStringPtr ConstStr255Param;
 typedef struct EncoreUPP_ControlActionUPP *ControlActionUPP;
 typedef INTEGER Bits16[16];
 typedef struct Cursor {
@@ -2680,6 +2681,13 @@ INTEGER GetControlMaximum(ControlHandle c);
 void MoveControl(ControlHandle c, INTEGER h, INTEGER v);
 void DragControl(ControlHandle c, Point p, const Rect* limit, const Rect* slop, INTEGER axis);
 void SizeControl(ControlHandle c, INTEGER width, INTEGER height);
+INTEGER OpenDeskAcc(ConstStringPtr acc);
+void CloseDeskAcc(INTEGER rn);
+void SystemClick(EventRecord* evp, WindowPtr wp);
+Boolean SystemEdit(INTEGER editcmd);
+void SystemTask(void);
+Boolean SystemEvent(EventRecord* evp);
+void SystemMenu(LONGINT menu);
 INTEGER Alert(INTEGER id, ModalFilterUPP fp);
 INTEGER StopAlert(INTEGER id, ModalFilterUPP fp);
 INTEGER NoteAlert(INTEGER id, ModalFilterUPP fp);
@@ -3395,6 +3403,11 @@ OSErr EncoreSetHandleData(Handle h, long offset, const void *buf, long len);
 short GetWindowKind(WindowPtr window);
 WindowPtr GetDialogWindow(DialogPtr dialog);
 void EncoreGetMouseInWindow(WindowPtr window, Point *where);
+void EncoreDrawPixels(WindowPtr window, short left, short top, short width, short height, const uint32_t *pixels, long rowPixels);
+unsigned long long EncoreMacMicroseconds(void);
+short EncoreAlert(short alertType, ConstStr255Param error, ConstStr255Param explanation);
+void EncoreSetCursorID(short cursorID);
+Boolean EncoreQuitRequested(void);
 
 #ifdef __cplusplus
 }

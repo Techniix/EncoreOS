@@ -60,6 +60,19 @@ typedef struct {
 
 static Channel channels[MAX_CHANNELS];
 
+/* ENCOREOS_APP_DEBUG=1: one line per frame on macrt's standard error */
+static int debug = -1;
+
+static void trace(const char *dir, uint32_t ch, const uint8_t *f, ssize_t n)
+{
+    if (debug < 0)
+        debug = getenv("ENCOREOS_APP_DEBUG") && atoi(getenv("ENCOREOS_APP_DEBUG"));
+    if (!debug || n < 12)
+        return;
+    fprintf(stderr, "encore.app %u %s kind %u len %zd first %02x%02x%02x%02x\n", ch, dir, f[2], n,
+            n >= 16 ? f[12] : 0, n >= 16 ? f[13] : 0, n >= 16 ? f[14] : 0, n >= 16 ? f[15] : 0);
+}
+
 /* --- SHA-256 (FIPS 180-4), for the cache name --- */
 
 typedef struct { uint32_t h[8]; uint64_t n; uint8_t buf[64]; uint32_t used; } Sha256;
@@ -326,12 +339,15 @@ static int32_t app_recv(EncoreNativeCtx *ctx, const uint32_t args[7], uint32_t r
         return -4;
     }
     if ((size_t)r > args[2] || (size_t)r > sizeof buf) {
+        if (debug > 0)
+            fprintf(stderr, "encore.app %u frame %zd larger than the Mac's buffer %u\n", args[0], r, args[2]);
         results[1] = (uint32_t)r;
         return -5;
     }
     r = recv(c->fd, buf, sizeof buf, MSG_DONTWAIT);
     if (r <= 0)
         return -2;
+    trace("to Mac", args[0], buf, r);
     if (ctx->write(ctx->opaque, args[1], buf, (uint32_t)r))
         return -3;
     results[0] = (uint32_t)r;
@@ -347,6 +363,7 @@ static int32_t app_send(EncoreNativeCtx *ctx, const uint32_t args[7], uint32_t r
         return -2;
     if (ctx->read(ctx->opaque, args[1], buf, args[2]))
         return -3;
+    trace("to PC", args[0], buf, args[2]);
     if (send(c->fd, buf, args[2], MSG_NOSIGNAL) != (ssize_t)args[2]) {
         reap(c);
         return c->ended ? -4 : -2;

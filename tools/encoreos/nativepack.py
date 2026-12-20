@@ -11,12 +11,18 @@ MacBinary, which Mac OS file tools and EncoreOS's copying keep intact.
       [--resources hello.rsrc] --name Hello --creator HeLo [--type APPL] \\
       -o Hello.bin
 
+--icon PNG gives the application its Finder icon: the whole classic icon
+family (32-bit 'icns' sizes, 8-bit and 1-bit with masks; made by
+encoreos.icons, as for Linux applications), and the Finder's bundle
+('BNDL', 'FREF' and the signature resource) so the Finder shows it.
+
 --resources is a raw resource fork (Retro68's Rez writes one with -o).
 The application's resources win over the app host's (its own 'SIZE',
 'BNDL', icons); the app host's code resources ('cfrg') always stay.
 """
 
 import argparse
+import struct
 import sys
 
 from encoreos.mac import macbinary
@@ -26,8 +32,33 @@ from encoreos.mac.rsrc import ResourceFork, build_resource_fork
 HAS_BUNDLE = 0x2000
 
 
+def pstr(s: str) -> bytes:
+    b = s.encode("mac_roman")[:255]
+    return bytes([len(b)]) + b
+
+
+def icon_resources(png_path: str, creator: bytes, ftype: bytes, credit: str) -> list:
+    """The icon family and the Finder bundle for an application icon."""
+    from pathlib import Path
+
+    from encoreos.icons import convert
+    fam = convert.convert(convert.load_source(Path(png_path))).elements
+    res = [("icns", 128, None, convert.encode_icns(fam))]
+    for t in ("ICN#", "ics#", "icl8", "ics8"):
+        res.append((t, 128, None, fam[t]))
+    # FREF 128: the application's own file type, local icon 0
+    res.append(("FREF", 128, None, ftype + struct.pack(">h", 0) + pstr("")))
+    # BNDL 128: signature, then ICN# 0 -> 128 and FREF 0 -> 128
+    bndl = creator + struct.pack(">hh", 0, 1)
+    bndl += b"ICN#" + struct.pack(">hhh", 0, 0, 128)
+    bndl += b"FREF" + struct.pack(">hhh", 0, 0, 128)
+    res.append(("BNDL", 128, None, bndl))
+    res.append((creator.decode("mac_roman"), 0, None, pstr(credit)))
+    return res
+
+
 def pack(host_bin: bytes, program: bytes, resources: bytes, name: str, creator: bytes,
-         ftype: bytes = b"APPL") -> bytes:
+         ftype: bytes = b"APPL", icon: str | None = None) -> bytes:
     if program[:4] != b"\x7fELF" or program[4:6] != b"\x02\x01":
         raise ValueError("the program must be a 64-bit little-endian ELF (x86-64)")
     host = macbinary.decode(host_bin)
@@ -41,6 +72,9 @@ def pack(host_bin: bytes, program: bytes, resources: bytes, name: str, creator: 
             if r.type == "cfrg" or (r.type, r.id) == ("ELF ", 128):
                 raise ValueError("resource %r %d is reserved by the SDK" % (r.type, r.id))
             merged[(r.type, r.id)] = (r.type, r.id, r.name, r.data)
+    if icon:
+        for r in icon_resources(icon, creator, ftype, name):
+            merged.setdefault((r[0], r[1]), r)     # the app's own resources win
     merged[("ELF ", 128)] = ("ELF ", 128, None, program)
     fork = build_resource_fork(sorted(merged.values(), key=lambda x: (x[0], x[1])))
     flags = HAS_BUNDLE if ("BNDL", 128) in merged else 0
@@ -55,6 +89,7 @@ def main(argv=None):
     ap.add_argument("--name", required=True)
     ap.add_argument("--creator", required=True)
     ap.add_argument("--type", default="APPL")
+    ap.add_argument("--icon", help="PNG artwork for the Finder icon (square, 256 px or more)")
     ap.add_argument("-o", "--output", required=True)
     a = ap.parse_args(argv)
     creator = a.creator.encode("mac_roman")
@@ -69,7 +104,7 @@ def main(argv=None):
     if a.resources:
         with open(a.resources, "rb") as f:
             res = f.read()
-    out = pack(host, program, res, a.name, creator, ftype)
+    out = pack(host, program, res, a.name, creator, ftype, a.icon)
     with open(a.output, "wb") as f:
         f.write(out)
     return 0

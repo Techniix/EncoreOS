@@ -25,7 +25,13 @@
 #include <time.h>
 #include <unistd.h>
 
-#define FRAME_MAX (1u << 20)
+/*
+ * Frames stay below the socket's default send buffer (net.core.wmem_max,
+ * usually 208 KB): a SOCK_SEQPACKET message larger than that cannot be
+ * sent at all. A record is at most RECORD_MAX.
+ */
+#define FRAME_MAX (128u << 10)
+#define RECORD_MAX (96u << 10)
 #define FLUSH_AT (64u << 10)
 
 static pthread_mutex_t lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
@@ -37,6 +43,13 @@ static uint32_t seq;
 static uint8_t in[FRAME_MAX];
 static int64_t last_queued;                 /* ns, when async records wait */
 static int ready;
+/*
+ * Debug mode: every call is answered, so a call that the app host cannot
+ * make stops the program with its number instead of failing unseen in a
+ * batch. ENCORE_SYNC=1 in the environment, or a file named .encore-sync in
+ * the program's home folder (its data folder under EncoreOS), turns it on.
+ */
+static int sync_mode;
 
 static void die(const char *what)
 {
@@ -71,8 +84,10 @@ static void send_frame(int kind)
 {
     header(out, kind, (uint32_t)(used - ENCORE_FRAME_HEADER));
     if (send(fd, out, used, MSG_NOSIGNAL) != (ssize_t)used) {
-        /* the Mac side has gone: the application was quit there */
-        _exit(0);
+        if (errno == EPIPE || errno == ECONNRESET)
+            _exit(0);       /* the Mac side has gone: the application was quit there */
+        fprintf(stderr, "libencore: sending a frame of %zu bytes failed: %s\n", used, strerror(errno));
+        _exit(70);
     }
     used = ENCORE_FRAME_HEADER;
     records = 0;
@@ -121,6 +136,15 @@ static void start(void)
         exit(1);
     }
     ready = 1;
+    {
+        const char *h = getenv("HOME");
+        char path[512];
+        sync_mode = getenv("ENCORE_SYNC") && atoi(getenv("ENCORE_SYNC"));
+        if (!sync_mode && h) {
+            snprintf(path, sizeof path, "%s/.encore-sync", h);
+            sync_mode = access(path, F_OK) == 0;
+        }
+    }
     /* hello: our ABI and the number of functions we may call */
     p = out + used;
     ew32(p, ENCORE_FRAME_ABI);
@@ -154,7 +178,7 @@ void encore_begin(EncoreCall *c, uint32_t fn, int reply)
     (void)reply;
     pthread_mutex_lock(&lock);
     start();
-    if (used + 64 * 1024 > FRAME_MAX)
+    if (used + RECORD_MAX + 64 > FRAME_MAX)
         send_frame(ENCORE_FRAME_CALLS);
     c->record = used;
     ew32(out + used, fn);
@@ -165,8 +189,8 @@ void encore_begin(EncoreCall *c, uint32_t fn, int reply)
 
 static void room(uint32_t n)
 {
-    if (used + n > FRAME_MAX)
-        die("a single call's arguments are larger than a frame (1 MiB)");
+    if (used + n > FRAME_MAX || n > RECORD_MAX)
+        die("a single call's arguments are larger than a record (96 KB): split the data");
 }
 
 void encore_put32(EncoreCall *c, uint32_t v)
@@ -217,6 +241,11 @@ static void close_record(EncoreCall *c)
 
 void encore_send(EncoreCall *c)
 {
+    if (sync_mode) {
+        encore_call(c);
+        encore_end(c);
+        return;
+    }
     close_record(c);
     if (!last_queued)
         last_queued = now_ns();

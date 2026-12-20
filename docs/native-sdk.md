@@ -1,9 +1,10 @@
 # Writing native x86-64 applications for EncoreOS
 
 *Developer guide, kept up to date as the SDK is built (roadmap M11). It
-will become part of EncoreOS's documentation. Status: first preview;
-everything marked "not yet" is planned, with its milestone in
-`docs/PROJECT.md`.*
+will become part of EncoreOS's documentation. Status: first preview
+(2026-12-20); everything marked "not yet" is planned, with its milestone
+in `docs/PROJECT.md`. Samples: `sdk/samples/hello`, `callbench`, and
+`fractals` (EncoreOS's bundled native demo).*
 
 EncoreOS runs Mac OS 9 on PCs. A **native application** is a Mac
 application whose own code is x86-64: it runs on the PC's processor at
@@ -66,7 +67,7 @@ int main(void)
 ```cmake
 cmake_minimum_required(VERSION 3.13)
 project(Hello C)
-add_application(Hello hello.c CREATOR "HeLo")
+add_application(Hello hello.c CREATOR "HeLo" ICON icon.png)
 ```
 
 ```sh
@@ -76,7 +77,13 @@ cmake --build build        # -> build/Hello.bin (MacBinary)
 
 Copy `Hello.bin` to the Mac (any way you copy files there; EncoreOS's PC
 Disks or Network Shares are easiest) and open it. The Finder sees an
-ordinary application.
+ordinary application, with its own icon.
+
+`ICON` takes square PNG artwork (256 pixels or more). The SDK makes the
+whole classic icon family from it (32-bit for Mac OS 8.5 and later, 8-bit
+and 1-bit with masks, large and small) and the Finder's bundle
+(`'BNDL'`, `'FREF'` and the signature resource), so the Finder shows it.
+Draw something that reads at 16 and 32 pixels.
 
 ## 3. The Toolbox from native code
 
@@ -94,8 +101,12 @@ consequences worth knowing from the start:
   `GetControlValue`, `GetHandleSize`, `EncoreGetHandleData`.
 - **A call is not free.** A call that answers something (`GetMouse`,
   `NewHandle`) waits for Mac OS; a call that answers nothing (`MoveTo`,
-  `LineTo`, `DrawString`) is batched and costs almost nothing. Draw in
-  bursts, compute natively. Measured costs are in section 10.
+  `LineTo`, `DrawString`) is batched and costs almost nothing on your
+  side. Draw in bursts, compute natively. Measured costs are in section
+  10.
+- **Mac addresses are 32-bit.** Convert an event's `message` to a window
+  with `EncoreEventWindow(&event)`, not a plain cast, or windows above
+  2 GB in Mac memory will not compare equal.
 
 ## 4. Resources
 
@@ -110,7 +121,14 @@ Retro68's `Rez` understands the classic templates (`Types.r`, `Menus.r`,
 
 Your `main` is the application. Write the classic event loop with
 `WaitNextEvent`; Mac OS schedules you exactly as it schedules a PowerPC
-program. Unlike a PowerPC program, your code does not stop the Mac while
+program.
+
+Apple events are handled for you: when `WaitNextEvent` (or
+`GetNextEvent`) returns a `kHighLevelEvent`, EncoreOS has already run it
+through its handlers (open application, open documents, quit). Check
+`EncoreQuitRequested()` then: it is true when the Finder (Shut Down,
+Restart) or another program asked you to quit. Not yet: the documents of
+an open-documents event. Unlike a PowerPC program, your code does not stop the Mac while
 it computes: between Toolbox calls Mac OS keeps running other programs,
 and you can create POSIX threads that run on all cores. Only one thread
 may call the Toolbox at a time (the SDK enforces it).
@@ -129,24 +147,65 @@ Use the File Manager as usual (`FSpOpenDF`, `FSRead`...), or Navigation
 Services for Open and Save dialogs. Not yet: Apple events (open
 documents, quit), arriving through `AEInstallEventHandler`.
 
-## 8. Fast graphics (not yet)
+## 8. Pixels and fast graphics
 
-Planned: a native surface over a window's content that you draw with
-Vulkan or OpenGL at the GPU's speed, and an SDL3 backend.
+`EncoreDrawPixels(window, left, top, width, height, pixels, rowPixels)`
+puts 32-bit `0xAARRGGBB` pixels from your own memory into a window (alpha
+is ignored). Mac OS converts them to the screen's depth and clips them to
+the window as usual; the data travels in strips, so any size works. This
+is how `fractals` shows its pictures. It costs about 35 ms for 640 x 360
+today (section 10), dominated by Mac OS's copy in the emulated machine;
+fine for pictures and modest animation.
+
+Not yet: a native surface over a window's content that you draw with
+Vulkan or OpenGL at the GPU's own speed, shown without passing through
+Mac OS at all, and an SDL3 backend built on it.
 
 ## 9. Building, packaging and installing
 
 `add_application(Name sources... [RESOURCES files.r] [CREATOR "xxxx"]
-[TYPE "APPL"])` builds the x86-64 program, compiles the resources, and
+[TYPE "APPL"] [ICON icon.png])` builds the x86-64 program, compiles the resources, and
 packs both with the SDK's app host into `Name.bin` (MacBinary). The app
 host is a small PowerPC program that is the same for every native app;
 it carries your program inside and starts it on the PC.
 
 ## 10. Reference: what is available
 
-The generated list of available calls is `sdk/toolbox/available.txt`.
-Calls not yet available are left out of the headers, so a missing one is
-a compile error, never a crash.
+The generated list of available calls is `sdk/toolbox/available.txt`
+(867 Toolbox calls from 24 managers, and EncoreOS's own). Calls not yet
+available are left out of the headers, so a missing one is a compile
+error, never a crash. Procedure pointers (filters, action procedures,
+Apple event handlers) must be `NULL` for now; the SDK stops with a message
+if one is not.
+
+EncoreOS's own calls, beside the Toolbox:
+
+| Call | Does |
+|---|---|
+| `EncoreInitToolbox()` | Connects; replaces InitGraf ... InitCursor |
+| `EncoreFlush()` | Sends queued drawing now |
+| `EncoreEventWindow(&ev)` | The window of an update or activate event |
+| `GetWindowPort`, `SetPortWindowPort`, `GetPortBounds`, `GetWindowPortBounds`, `GetWindowKind`, `GetDialogWindow` | Carbon's accessors |
+| `EncoreGetScreenBounds(&r)` | The main screen's rectangle |
+| `EncoreGetMouseInWindow(w, &pt)` | The mouse in a window's coordinates |
+| `EncoreGetHandleData`, `EncoreSetHandleData` | Copy a handle's contents (64 KB per call) |
+| `EncoreDrawPixels(...)` | 32-bit pixels into a window |
+| `EncoreAlert(type, text, explanation)` | A Mac OS alert without resources (0 stop, 1 note, 2 caution) |
+| `EncoreSetCursorID(id)` | A `'CURS'` cursor by ID (4 is the watch), 0 for the arrow |
+| `EncoreQuitRequested()` | Mac OS has asked the application to quit |
+| `EncoreMacMicroseconds()` | Mac OS's microsecond clock |
+
+Measured costs (2026-12-20, macrt on a 2-core build machine, Mac OS 9.2.2,
+`sdk/samples/callbench`):
+
+| | Cost |
+|---|---|
+| A call that answers (`TickCount`) | 19 us |
+| A call that answers nothing (`MoveTo`, `LineTo`), drawing included | 1.7 us |
+| `EncoreDrawPixels` 640 x 360 | 35 ms |
+
+Your own code runs at the PC's full speed meanwhile; these costs are only
+paid at the Toolbox.
 
 ## 11. Porting an existing Mac program
 
@@ -156,4 +215,18 @@ Mac objects with accessors; replace `**handle` with
 
 ## 12. Troubleshooting
 
-Not yet written.
+- **The application opens and closes at once.** Your program ended:
+  look at its standard error (on EncoreOS: the session log). A program
+  that returns from `main` quits the application, like a classic one.
+- **A call seems to do nothing.** Calls that answer nothing are sent in
+  batches, so their errors are not reported. Debug mode answers every
+  call and stops the program with the call's number when Mac OS cannot
+  make it: set `ENCORE_SYNC=1`, or create a file `.encore-sync` in the
+  application's data folder (`/var/lib/encoreos/native-data/<Name>` on
+  the PC). It is slow; take it out afterwards.
+- **"This application runs only on EncoreOS".** The application file was
+  opened on a Mac or in another emulator; its program is for the PC's
+  processor.
+- **Testing without Mac OS.** `sdk/tests/fakehost.py PROGRAM` answers
+  every call with zeros, so a program's start-up can be tested on any
+  Linux machine (and in CI).

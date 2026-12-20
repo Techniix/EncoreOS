@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.13)
+project(Fractals C)
+add_application(Fractals fractals.c CREATOR "EnFr" ICON icon.png)
+target_compile_options(Fractals.program PRIVATE -O3 -march=x86-64-v2)
+target_link_libraries(Fractals.program PRIVATE m)

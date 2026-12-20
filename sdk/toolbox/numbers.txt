@@ -862,3 +862,10 @@
 1117 ReserveMemSys
 1118 SetOSTrapAddress
 1119 SetToolTrapAddress
+1120 CloseDeskAcc
+1121 OpenDeskAcc
+1122 SystemClick
+1123 SystemEdit
+1124 SystemEvent
+1125 SystemMenu
+1126 SystemTask

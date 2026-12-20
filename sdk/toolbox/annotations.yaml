@@ -27,6 +27,7 @@ managers:
   - FileMgr
   - ListMgr
   - ScriptMgr
+  - DeskMgr
 
 # Mac objects: the native side only holds them and passes them back.
 opaque:
@@ -87,6 +88,12 @@ args:
   FSRead.buffp: bufout:*count
   FSWrite.buffp: bufin:*count
   GetFNum.s: pstr_out
+
+# Event calls whose events go through the app host first, so Apple events
+# (open application, open documents, quit) reach its handlers.
+event_hook:
+  - WaitNextEvent
+  - GetNextEvent
 
 # Calls kept out even though their types look movable (they take or
 # return Mac memory the native side cannot use, or change the app host's

@@ -38,7 +38,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q clang cmake python3-yaml
+          sudo apt-get install -y -q clang cmake python3-yaml python3-pil
       - name: Generated Toolbox is current
         run: |
           PYTHONPATH=tools python3 -m encoreos.toolboxgen sdk/third_party/multiversal/defs sdk/toolbox /tmp/gen
@@ -53,6 +53,13 @@ jobs:
             cmake --build "build/$n"
           done
           ls -la build/*/*.bin
+      - name: Samples against a stand-in app host
+        run: |
+          # each sample connects, makes its first calls and ends when the
+          # stand-in closes the channel (sdk/tests/fakehost.py)
+          for p in build/*/*.program; do
+            (cd /tmp && timeout 60 python3 $GITHUB_WORKSPACE/sdk/tests/fakehost.py --max-calls 2000 "$GITHUB_WORKSPACE/$p")
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: encoreos-sdk

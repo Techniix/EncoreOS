@@ -24,8 +24,8 @@ enum { kHeader = 12, kCalls = 1, kCallsReply = 2, kResult = 3, kHello = 6, kABI 
 static long gStart, gRecv, gSend, gClose;
 static uint32_t gChannel;
 static uint8_t *gIn, *gOut;
-static uint32_t gInCap = 256 * 1024;
-static const uint32_t gOutCap = 1024 * 1024 + 64;
+static uint32_t gInCap = 160 * 1024;     /* frames are at most 128 KB (libencore) */
+static const uint32_t gOutCap = 160 * 1024;
 static uint32_t gSeq;
 
 /* Appearance Manager (Mac OS 8+, documented; not in Retro68's interfaces) */
@@ -42,6 +42,36 @@ static void Fail(const char *msg)
     memcpy(s + 1, msg, n);
     StandardAlert(0 /* stop */, s, NULL, NULL, &hit);
     ExitToShell();
+}
+
+/* --- Apple events (the program asks with EncoreQuitRequested) --- */
+
+Boolean gQuitRequested;
+
+static pascal OSErr OnOpenApp(const AppleEvent *e, AppleEvent *r, long ref)
+{
+    (void)e; (void)r; (void)ref;
+    return noErr;
+}
+
+static pascal OSErr OnQuit(const AppleEvent *e, AppleEvent *r, long ref)
+{
+    (void)e; (void)r; (void)ref;
+    gQuitRequested = true;
+    return noErr;
+}
+
+static pascal OSErr OnDocs(const AppleEvent *e, AppleEvent *r, long ref)
+{
+    /* documents: not yet passed to the program (PROJECT.md M11) */
+    (void)e; (void)r; (void)ref;
+    return noErr;
+}
+
+void ah_event_hook(EventRecord *ev)
+{
+    if (ev->what == kHighLevelEvent)
+        AEProcessAppleEvent(ev);
 }
 
 static void Put32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
@@ -108,7 +138,7 @@ int main(void)
     char name[32];
     uint32_t res0, res1;
     int32_t st;
-    int idle = 0;
+    int idle = 0, spin = 0;
     EventRecord ev;
 
     MaxApplZone();
@@ -122,6 +152,11 @@ int main(void)
     InitDialogs(NULL);
     InitCursor();
     FlushEvents(everyEvent, 0);
+    AEInstallEventHandler(kCoreEventClass, kAEOpenApplication, NewAEEventHandlerUPP(OnOpenApp), 0, false);
+    AEInstallEventHandler(kCoreEventClass, 'rapp' /* reopen */, NewAEEventHandlerUPP(OnOpenApp), 0, false);
+    AEInstallEventHandler(kCoreEventClass, kAEOpenDocuments, NewAEEventHandlerUPP(OnDocs), 0, false);
+    AEInstallEventHandler(kCoreEventClass, kAEPrintDocuments, NewAEEventHandlerUPP(OnDocs), 0, false);
+    AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, NewAEEventHandlerUPP(OnQuit), 0, false);
 
     if (!EncoreHCallAvailable() || (gStart = EncoreHCallLookup("app.start")) < 0 ||
         (gRecv = EncoreHCallLookup("app.recv")) < 0 || (gSend = EncoreHCallLookup("app.send")) < 0 ||
@@ -166,14 +201,21 @@ int main(void)
             Fail("The connection to this application's program failed.");
         if (res0 == 0) {
             /*
-             * Nothing from the program: it is computing. Give time to other
-             * programs without taking any event (mask 0), quickly at first
-             * so a busy exchange stays fast, then a tick at a time.
+             * Nothing from the program yet. Right after a call it is usually
+             * about to send the next one, so look again a few hundred times
+             * (each look is a hypercall, about a microsecond) before giving
+             * time to other programs; those yields take no event (mask 0),
+             * quickly at first, then a tick at a time while the program
+             * computes for longer.
              */
+            if (spin++ < 400)
+                continue;
+            spin = 0;
             WaitNextEvent(0, &ev, idle > 200 ? 1 : 0, NULL);
             idle++;
             continue;
         }
+        spin = 0;
         idle = 0;
         if (res0 < kHeader || gIn[0] != 'E' || gIn[1] != 'N')
             continue;

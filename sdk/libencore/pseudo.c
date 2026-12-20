@@ -13,7 +13,8 @@
 enum {
     kGetWindowPort = 16, kSetPortWindowPort, kGetPortBounds, kGetWindowPortBounds,
     kEncoreGetScreenBounds, kEncoreSetArrowCursor, kEncoreGetHandleData, kEncoreSetHandleData,
-    kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow
+    kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow, kEncoreDrawPixels,
+    kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested
 };
 
 static void get_rect(Rect *r, const uint8_t *m)
@@ -88,8 +89,8 @@ long EncoreGetHandleData(Handle h, long offset, void *buf, long len)
     uint32_t n;
     if (len < 0 || offset < 0)
         return 0;
-    if (len > (1 << 19))
-        len = 1 << 19;          /* one frame: callers loop for more */
+    if (len > (64 << 10))
+        len = 64 << 10;         /* one record: callers loop for more */
     encore_begin(&c, kEncoreGetHandleData, 1);
     encore_put32(&c, (uint32_t)(uintptr_t)h);
     encore_put32(&c, (uint32_t)offset);
@@ -106,7 +107,7 @@ OSErr EncoreSetHandleData(Handle h, long offset, const void *buf, long len)
 {
     EncoreCall c;
     OSErr e;
-    if (len < 0 || offset < 0 || len > (1 << 19))
+    if (len < 0 || offset < 0 || len > (64 << 10))
         return -50;             /* paramErr */
     encore_begin(&c, kEncoreSetHandleData, 1);
     encore_put32(&c, (uint32_t)(uintptr_t)h);
@@ -139,4 +140,98 @@ void EncoreGetMouseInWindow(WindowPtr window, Point *where)
     where->v = (short)er16(m);
     where->h = (short)er16(m + 2);
     encore_end(&c);
+}
+
+/*
+ * Pixels from native memory into a window, as 32-bit 0xAARRGGBB values
+ * (alpha ignored), rowPixels apart. Sent in strips of at most 88 KB, each
+ * drawn by the app host with CopyBits from a direct PixMap, so Mac OS
+ * converts to the screen's depth and clips to the window as usual. The
+ * window's port must be the current port's window or not: it is set for
+ * the copy and put back.
+ */
+void EncoreDrawPixels(WindowPtr window, short left, short top, short width, short height,
+                      const uint32_t *pixels, long rowPixels)
+{
+    int rows_per;
+    if (width <= 0 || height <= 0)
+        return;
+    rows_per = (88 * 1024) / (width * 4);
+    if (rows_per < 1)
+        rows_per = 1;
+    for (int y = 0; y < height; y += rows_per) {
+        int n = height - y < rows_per ? height - y : rows_per;
+        EncoreCall c;
+        uint8_t *m;
+        encore_begin(&c, kEncoreDrawPixels, 0);
+        encore_put32(&c, (uint32_t)(uintptr_t)window);
+        encore_put32(&c, (uint32_t)(uint16_t)left << 16 | (uint16_t)(top + y));
+        encore_put32(&c, (uint32_t)(uint16_t)width << 16 | (uint16_t)n);
+        m = encore_space(&c, (uint32_t)width * n * 4);
+        for (int r = 0; r < n; r++) {
+            const uint32_t *src = pixels + (size_t)(y + r) * rowPixels;
+            uint8_t *d = m + (size_t)r * width * 4;
+            for (int x = 0; x < width; x++)
+                ew32(d + 4 * x, src[x] & 0x00FFFFFF);
+        }
+        encore_send(&c);
+    }
+}
+
+/* Mac OS's microsecond clock (Microseconds), for timing against the Mac */
+unsigned long long EncoreMacMicroseconds(void)
+{
+    EncoreCall c;
+    unsigned long long v;
+    encore_begin(&c, kEncoreMacMicroseconds, 1);
+    encore_call(&c);
+    v = (unsigned long long)encore_get32(&c) << 32;
+    v |= encore_get32(&c);
+    encore_end(&c);
+    return v;
+}
+
+/*
+ * A Mac OS alert without resources (the Appearance Manager's StandardAlert):
+ * alertType 0 stop, 1 note, 2 caution; explanation may be NULL. Returns the
+ * item hit (1, OK).
+ */
+short EncoreAlert(short alertType, ConstStr255Param error, ConstStr255Param explanation)
+{
+    EncoreCall c;
+    short r;
+    encore_begin(&c, kEncoreAlert, 1);
+    encore_put32(&c, (uint32_t)(int32_t)alertType);
+    encore_put_pstr(&c, error);
+    encore_put_pstr(&c, explanation);
+    encore_call(&c);
+    r = (short)(int32_t)encore_get32(&c);
+    encore_end(&c);
+    return r;
+}
+
+/* The cursor with this 'CURS' ID (watchCursor is 4); 0 for the arrow. */
+void EncoreSetCursorID(short cursorID)
+{
+    EncoreCall c;
+    encore_begin(&c, kEncoreSetCursorID, 0);
+    encore_put32(&c, (uint32_t)(int32_t)cursorID);
+    encore_send(&c);
+}
+
+/*
+ * True once Mac OS has asked the application to quit (the Finder's Shut
+ * Down or Restart, or another program's quit Apple event). Apple events are
+ * handled by the app host when WaitNextEvent (or GetNextEvent, EventAvail)
+ * returns kHighLevelEvent; check this then, and at least every event loop.
+ */
+Boolean EncoreQuitRequested(void)
+{
+    EncoreCall c;
+    Boolean r;
+    encore_begin(&c, kEncoreQuitRequested, 1);
+    encore_call(&c);
+    r = encore_get32(&c) != 0;
+    encore_end(&c);
+    return r;
 }

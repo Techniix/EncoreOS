@@ -155,6 +155,13 @@ ControlMgr SizeControl
 ControlMgr TestControl
 ControlMgr TrackControl
 ControlMgr UpdateControls
+DeskMgr CloseDeskAcc
+DeskMgr OpenDeskAcc
+DeskMgr SystemClick
+DeskMgr SystemEdit
+DeskMgr SystemEvent
+DeskMgr SystemMenu
+DeskMgr SystemTask
 DialogMgr Alert
 DialogMgr AppendDITL
 DialogMgr CautionAlert
@@ -869,3 +876,8 @@ Encore EncoreSetHandleData
 Encore GetWindowKind
 Encore GetDialogWindow
 Encore EncoreGetMouseInWindow
+Encore EncoreDrawPixels
+Encore EncoreMacMicroseconds
+Encore EncoreAlert
+Encore EncoreSetCursorID
+Encore EncoreQuitRequested

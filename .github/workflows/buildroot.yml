@@ -135,6 +135,22 @@ jobs:
           fi
           sudo chown -R "$(id -u)" out/guest
           find out/guest/mac -type f | sort
+      - name: Native demo application (Fractals)
+        run: |
+          # EncoreOS's bundled native x86-64 demo (docs/native-sdk.md): the
+          # app host with Retro68, the program with Clang and the SDK's
+          # toolchain file, packed with its icon.
+          docker run --rm -v "$PWD":/src -w /src ghcr.io/autc04/retro68:latest sh -c '
+            cmake -S sdk/apphost -B /tmp/ah \
+              -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
+            cmake --build /tmp/ah >/dev/null && cp /tmp/ah/EncoreAppHost.bin out/EncoreAppHost.bin'
+          sudo chown "$(id -u)" out/EncoreAppHost.bin
+          sudo apt-get install -y -q clang python3-pil python3-yaml >/dev/null
+          cmake -S sdk/samples/fractals -B build/fractals \
+            -DCMAKE_TOOLCHAIN_FILE=$PWD/sdk/cmake/encore.toolchain.cmake -DENCORE_APPHOST=$PWD/out/EncoreAppHost.bin
+          cmake --build build/fractals
+          mkdir -p "out/guest/mac/Applications (Mac OS 9)"
+          cp build/fractals/Fractals.bin "out/guest/mac/Applications (Mac OS 9)/Fractals.bin"
       - name: Prebuilt guest drivers (Universal Interfaces build)
         env:
           INTERFACESFILE: ${{ secrets.INTERFACESFILE }}

@@ -8,10 +8,12 @@
 # Pascal string literals, as classic Mac compilers had them) and defines
 #
 #   add_application(Name source... [RESOURCES file.r...] [CREATOR "xxxx"]
-#                   [TYPE "APPL"])
+#                   [TYPE "APPL"] [ICON icon.png])
 #
 # which builds the program, compiles the resources with Retro68's Rez and
-# packs both with the app host into Name.bin (MacBinary).
+# packs both with the app host into Name.bin (MacBinary). ICON makes the
+# Finder icon (all classic sizes and depths) and the Finder bundle from a
+# square PNG (needs Python's Pillow).
 #
 # Settings (cache variables or environment):
 #   ENCORE_APPHOST   the app host, MacBinary (built from sdk/apphost with
@@ -72,7 +74,7 @@ function(encore_library)
 endfunction()
 
 function(add_application name)
-    cmake_parse_arguments(A "" "CREATOR;TYPE" "RESOURCES" ${ARGN})
+    cmake_parse_arguments(A "" "CREATOR;TYPE;ICON" "RESOURCES" ${ARGN})
     if(NOT A_CREATOR)
         set(A_CREATOR "????")
     endif()
@@ -108,6 +110,11 @@ function(add_application name)
             DEPENDS ${srcs} VERBATIM)
         set(res_args --resources "${rsrc}")
         set(res_deps "${rsrc}")
+    endif()
+    if(A_ICON)
+        get_filename_component(A_ICON "${A_ICON}" ABSOLUTE)
+        list(APPEND res_args --icon "${A_ICON}")
+        list(APPEND res_deps "${A_ICON}")
     endif()
     add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${name}.bin"
         COMMAND ${CMAKE_COMMAND} -E env "PYTHONPATH=${ENCORE_SDK}/../tools"

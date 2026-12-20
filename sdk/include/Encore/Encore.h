@@ -20,6 +20,12 @@ extern "C" {
    Toolbox call also connects on its own. */
 void EncoreInitToolbox(void);
 
+/* The window an update or activate event is for. Mac addresses are 32-bit
+   and Mac objects are pointer-sized here, so convert through this macro
+   (or the same uint32_t cast): a plain (WindowPtr)ev.message would sign-
+   extend addresses above 2 GB and no longer compare equal. */
+#define EncoreEventWindow(ev) ((WindowPtr)(uintptr_t)(uint32_t)(ev)->message)
+
 /* Send drawing queued so far now (it is sent within a few milliseconds
    anyway, and with the next call that returns something). */
 void EncoreFlush(void);

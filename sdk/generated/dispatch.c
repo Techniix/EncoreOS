@@ -1183,6 +1183,52 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         SizeControl((ControlHandle)(uintptr_t)a0, (INTEGER)a1, (INTEGER)a2);
         return 0;
     }
+    case 1121: { /* OpenDeskAcc */
+        const unsigned char *a0 = ah_take_pstr(in);
+        if (in->bad || out->bad) return -2;
+        ah_put32(out, (uint32_t)(int32_t)OpenDeskAcc((ConstStringPtr)a0));
+        return 0;
+    }
+    case 1120: { /* CloseDeskAcc */
+        uint32_t a0 = ah_get32(in);
+        if (in->bad || out->bad) return -2;
+        CloseDeskAcc((INTEGER)a0);
+        return 0;
+    }
+    case 1122: { /* SystemClick */
+        uint8_t a0_b[16]; int a0_p = (int)ah_get32(in);
+        if (a0_p) memcpy(a0_b, ah_take(in, 16), 16);
+        uint32_t a1 = ah_get32(in);
+        if (in->bad || out->bad) return -2;
+        SystemClick(a0_p ? (EventRecord*)(void *)a0_b : NULL, (WindowPtr)(uintptr_t)a1);
+        if (a0_p) ah_put(out, a0_b, 16);
+        return 0;
+    }
+    case 1123: { /* SystemEdit */
+        uint32_t a0 = ah_get32(in);
+        if (in->bad || out->bad) return -2;
+        ah_put32(out, (uint32_t)(int32_t)SystemEdit((INTEGER)a0));
+        return 0;
+    }
+    case 1126: { /* SystemTask */
+        if (in->bad || out->bad) return -2;
+        SystemTask();
+        return 0;
+    }
+    case 1124: { /* SystemEvent */
+        uint8_t a0_b[16]; int a0_p = (int)ah_get32(in);
+        if (a0_p) memcpy(a0_b, ah_take(in, 16), 16);
+        if (in->bad || out->bad) return -2;
+        ah_put32(out, (uint32_t)(int32_t)SystemEvent(a0_p ? (EventRecord*)(void *)a0_b : NULL));
+        if (a0_p) ah_put(out, a0_b, 16);
+        return 0;
+    }
+    case 1125: { /* SystemMenu */
+        uint32_t a0 = ah_get32(in);
+        if (in->bad || out->bad) return -2;
+        SystemMenu((LONGINT)a0);
+        return 0;
+    }
     case 1043: { /* Alert */
         uint32_t a0 = ah_get32(in);
         (void)ah_get32(in);
@@ -6006,7 +6052,7 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         uint8_t a1_b[16]; int a1_p = (int)ah_get32(in);
         if (a1_p) memcpy(a1_b, ah_take(in, 16), 16);
         if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)GetNextEvent((INTEGER)a0, a1_p ? (EventRecord*)(void *)a1_b : NULL));
+        { int32_t r_ = (int32_t)GetNextEvent((INTEGER)a0, a1_p ? (EventRecord*)(void *)a1_b : NULL); if (a1_p) ah_event_hook((EventRecord *)(void *)a1_b); ah_put32(out, (uint32_t)r_); }
         if (a1_p) ah_put(out, a1_b, 16);
         return 0;
     }
@@ -6017,7 +6063,7 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         uint32_t a2 = ah_get32(in);
         uint32_t a3 = ah_get32(in);
         if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)WaitNextEvent((INTEGER)a0, a1_p ? (EventRecord*)(void *)a1_b : NULL, (LONGINT)a2, (RgnHandle)(uintptr_t)a3));
+        { int32_t r_ = (int32_t)WaitNextEvent((INTEGER)a0, a1_p ? (EventRecord*)(void *)a1_b : NULL, (LONGINT)a2, (RgnHandle)(uintptr_t)a3); if (a1_p) ah_event_hook((EventRecord *)(void *)a1_b); ah_put32(out, (uint32_t)r_); }
         if (a1_p) ah_put(out, a1_b, 16);
         return 0;
     }

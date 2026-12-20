@@ -2216,6 +2216,76 @@ void SizeControl(ControlHandle c, INTEGER width, INTEGER height)
     encore_send(&c_);
 }
 
+INTEGER OpenDeskAcc(ConstStringPtr acc)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1121, 1);
+    encore_put_pstr(&c_, acc);
+    encore_call(&c_);
+    INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
+    encore_end(&c_);
+    return r_;
+}
+
+void CloseDeskAcc(INTEGER rn)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1120, 0);
+    encore_put32(&c_, (uint32_t)(int32_t)rn);
+    encore_send(&c_);
+}
+
+void SystemClick(EventRecord* evp, WindowPtr wp)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1122, 1);
+    encore_put32(&c_, evp != NULL);
+    if (evp) { uint8_t *m_ = encore_space(&c_, 16); put_EventRecord(m_, evp); }
+    encore_put32(&c_, (uint32_t)(uintptr_t)wp);
+    encore_call(&c_);
+    if (evp) get_EventRecord(evp, encore_take(&c_, 16));
+    encore_end(&c_);
+}
+
+Boolean SystemEdit(INTEGER editcmd)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1123, 1);
+    encore_put32(&c_, (uint32_t)(int32_t)editcmd);
+    encore_call(&c_);
+    Boolean r_ = (Boolean)(int32_t)encore_get32(&c_);
+    encore_end(&c_);
+    return r_;
+}
+
+void SystemTask(void)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1126, 0);
+    encore_send(&c_);
+}
+
+Boolean SystemEvent(EventRecord* evp)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1124, 1);
+    encore_put32(&c_, evp != NULL);
+    if (evp) { uint8_t *m_ = encore_space(&c_, 16); put_EventRecord(m_, evp); }
+    encore_call(&c_);
+    Boolean r_ = (Boolean)(int32_t)encore_get32(&c_);
+    if (evp) get_EventRecord(evp, encore_take(&c_, 16));
+    encore_end(&c_);
+    return r_;
+}
+
+void SystemMenu(LONGINT menu)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1125, 0);
+    encore_put32(&c_, (uint32_t)(int32_t)menu);
+    encore_send(&c_);
+}
+
 INTEGER Alert(INTEGER id, ModalFilterUPP fp)
 {
     EncoreCall c_;

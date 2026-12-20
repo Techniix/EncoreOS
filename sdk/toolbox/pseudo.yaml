@@ -36,3 +36,18 @@
 - name: EncoreGetMouseInWindow
   number: 26
   proto: "void EncoreGetMouseInWindow(WindowPtr window, Point *where)"
+- name: EncoreDrawPixels
+  number: 27
+  proto: "void EncoreDrawPixels(WindowPtr window, short left, short top, short width, short height, const uint32_t *pixels, long rowPixels)"
+- name: EncoreMacMicroseconds
+  number: 28
+  proto: "unsigned long long EncoreMacMicroseconds(void)"
+- name: EncoreAlert
+  number: 29
+  proto: "short EncoreAlert(short alertType, ConstStr255Param error, ConstStr255Param explanation)"
+- name: EncoreSetCursorID
+  number: 30
+  proto: "void EncoreSetCursorID(short cursorID)"
+- name: EncoreQuitRequested
+  number: 31
+  proto: "Boolean EncoreQuitRequested(void)"
