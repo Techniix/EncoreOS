@@ -55,7 +55,7 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		{ "motion", WS_MOTION }, { "button", WS_BUTTON },
 		{ "axis", WS_AXIS }, { "key", WS_KEY }, { "leave", WS_LEAVE },
 		{ "launch", WS_LAUNCH }, { "clip", WS_CLIP }, { "hello", WS_HELLO },
-		{ "keymap", WS_KEYMAP },
+		{ "keymap", WS_KEYMAP }, { "repeat", WS_REPEAT },
 	};
 	memset(c, 0, sizeof *c);
 	size_t wl = strcspn(line, " ");
@@ -116,6 +116,11 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		break;
 	case WS_KEY:
 		if (!rd_int(&p, &c->a, 1, 767) || !rd_int(&p, &c->b, 0, 1))
+			return false;
+		break;
+	case WS_REPEAT:
+		/* "repeat RATE DELAY": keys a second (0: no repeat), ms first */
+		if (!rd_int(&p, &c->a, 0, 100) || !rd_int(&p, &c->b, 0, 5000))
 			return false;
 		break;
 	case WS_LEAVE:

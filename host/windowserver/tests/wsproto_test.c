@@ -40,6 +40,9 @@ int main(void) {
 	CHECK(!ws_parse("keymap a:b:c", &c));
 	CHECK(!ws_parse("keymap ../x", &c));
 	CHECK(!ws_parse("keymap fr extra", &c));
+	CHECK(ws_parse("repeat 15 500", &c) && c.op == WS_REPEAT && c.a == 15 && c.b == 500);
+	CHECK(ws_parse("repeat 0 0", &c));
+	CHECK(!ws_parse("repeat 101 500", &c) && !ws_parse("repeat 10", &c));
 	CHECK(ws_parse("clip Hello%20world%0A", &c) && c.op == WS_CLIP &&
 		!strcmp(c.text, "Hello%20world%0A"));
 	CHECK(ws_parse("clip", &c) && c.op == WS_CLIP && !strcmp(c.text, ""));

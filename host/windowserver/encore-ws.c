@@ -1603,6 +1603,11 @@ static void command(struct server *s, char *line) {
 	case WS_KEYMAP:
 		set_keymap(s, c.name);
 		break;
+	case WS_REPEAT:
+		/* the Keyboard control panel's Key Repeat Rate and Delay Until
+		 * Repeat; clients repeat keys themselves from these */
+		wlr_keyboard_set_repeat_info(&s->kb, c.a, c.b);
+		break;
 	case WS_KEY: {
 		struct wlr_keyboard_key_event e = {
 			.time_msec = now_ms(),

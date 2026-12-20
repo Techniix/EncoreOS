@@ -113,6 +113,7 @@ extern pascal long GetScriptVariable(short script, short selector);
 extern pascal long GetScriptManagerVariable(short selector);
 enum { kSmKeyScript = 22, kSmScriptKeys = 32 };
 static long gKchr = -99999;   /* the layout last given to Linux apps */
+static short gRepThresh = -1, gKeyThresh = -1;   /* and the key repeat */
 
 static void Send(void)
 {
@@ -404,7 +405,8 @@ static void Event(void *user, const char *line)
         gLoadApps = true; /* after the poll: its reply is still being read from the shared buffer */
         Out("screen %d %d", qd.screenBits.bounds.right, qd.screenBits.bounds.bottom);
         gGiveClip = true; /* a new server has an empty clipboard */
-        gKchr = -99999;   /* and the default keyboard layout */
+        gKchr = -99999;   /* and the default keyboard layout and repeat */
+        gRepThresh = gKeyThresh = -1;
         gGiveTries = 0;
         gScrapSeen = -1;
         break;
@@ -828,11 +830,30 @@ static void MouseDown(EventRecord *ev)
 static void FollowKeyboard(void)
 {
     long kchr;
+    short keyThresh, repThresh;
     if (!gUp) return;
     kchr = GetScriptVariable((short)GetScriptManagerVariable(kSmKeyScript), kSmScriptKeys);
-    if (kchr == gKchr) return;
-    gKchr = kchr;
-    Out("keymap %s", la_xkb_layout(kchr));
+    if (kchr != gKchr) {
+        gKchr = kchr;
+        Out("keymap %s", la_xkb_layout(kchr));
+    }
+    /* Key Repeat Rate and Delay Until Repeat: the low-memory globals
+       KeyRepThresh (ticks between repeats) and KeyThresh (ticks before the
+       first; "Off" is a very long delay) */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Warray-bounds"
+    keyThresh = *(volatile short *)0x18E;
+    repThresh = *(volatile short *)0x190;
+#pragma GCC diagnostic pop
+    if (keyThresh != gKeyThresh || repThresh != gRepThresh) {
+        int rate = repThresh > 0 ? 60 / repThresh : 0;
+        long delay = (long)keyThresh * 1000 / 60;
+        gKeyThresh = keyThresh;
+        gRepThresh = repThresh;
+        if (keyThresh <= 0 || delay > 5000) rate = 0, delay = 0;
+        if (rate > 100) rate = 100;
+        Out("repeat %d %ld", rate, delay);
+    }
 }
 
 int main(void)
