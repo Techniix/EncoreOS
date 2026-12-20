@@ -117,7 +117,7 @@ def test_windows_disk_with_free_space(tmp_path):
     assert set(info["options"]) == {"free"}           # never erase a Windows disk
     assert "Windows is kept" in info["options"]["free"]["text"]
     assert info["free"] >= 39 * GIB
-    assert any("will not erase" in n for n in info["notes"])
+    assert any("not touched" in n for n in info["notes"])
 
 
 @needs
@@ -142,7 +142,7 @@ def test_mbr_disk_with_data_can_be_erased_not_added_to(tmp_path):
     d = lsblk_disk(img, 64, [child(img + "1", 30, "ntfs", "0x7", "Backup")])
     info = S.describe(d, "", True, lambda p, f: "")
     assert set(info["options"]) == {"erase"}
-    assert any("MBR" in n for n in info["notes"])
+    assert any("must be erased" in n for n in info["notes"])
     assert "Backup" in info["options"]["erase"]["losing"][0]
 
 
@@ -293,3 +293,66 @@ def test_free_regions_alignment():
     for a, b in regs:
         assert a % S.ALIGN == 0 and b % S.ALIGN == 0 and b > a
     assert regs[0][0] == 2 * S.MIB
+
+
+# --- Advanced -------------------------------------------------------------------------
+
+def linux_and_data_layout(tmp_path):
+    """Windows-like disk with an old Linux partition (30 GB) after it."""
+    img = make_disk(tmp_path, 120, [(1, 100, "EF00"), (101, 16, "0C01"),
+                                    (117, 60 * 1024, "0700"), (61 * 1024, 30 * 1024, "8300")])
+    kids = [child(img + "1", 0.1, "vfat", S.T_ESP), child(img + "2", 0.016, "", S.T_MSR),
+            child(img + "3", 60, "ntfs", "ebd0a0a2-b9e5-4433-87c0-68b6b72699c7", "Windows"),
+            child(img + "4", 30, "ext4", S.T_LINUX, "oldlinux")]
+    return img, lsblk_disk(img, 120, kids)
+
+
+def inside_all(path, fstype):
+    return {"vfat": "windows-boot", "ntfs": "windows", "ext4": "linux"}.get(fstype, "")
+
+
+@needs
+def test_advanced_replaces_a_chosen_partition(tmp_path, monkeypatch):
+    img, d = linux_and_data_layout(tmp_path)
+    info = S.describe(d, "", True, inside_all)
+    assert info["advanced"]["allowed"]
+    p = S.plan_advanced(info, [], "part:4")
+    assert p["delete"] == [4] and p["deleting_systems"] == ["Linux"]
+    before = S.entries(img)
+    monkeypatch.setattr(S, "run", Recorder())
+    monkeypatch.setattr(S, "wait_node", lambda path, timeout=15: None)
+    boot, data = S.partition(p, str(tmp_path), open(tmp_path / "log", "w"))
+    after = S.entries(img)
+    for n in ("1", "2", "3"):
+        assert after[n] == before[n]
+    assert after["4"]["type"].lower() == S.T_ESP          # number 4 reused for EncoreOS boot
+    assert after["5"]["type"].lower() == S.T_LINUX
+    old = before["4"]
+    assert after["4"]["start"] >= old["start"]
+    assert after["5"]["start"] + after["5"]["size"] <= old["start"] + old["size"]
+
+
+@needs
+def test_advanced_size_and_limits(tmp_path):
+    img, d = linux_and_data_layout(tmp_path)
+    info = S.describe(d, "", True, inside_all)
+    region = info["regions"][-1]
+    p = S.plan_advanced(info, [], f"free:{region[0]}:{region[1]}", size_gb=20)
+    total = p["new"][-1]["end"] - p["new"][0]["start"]
+    assert total == 20 * GIB
+    with pytest.raises(S.SetupError):
+        S.plan_advanced(info, [], f"free:{region[0]}:{region[1]}", size_gb=8)
+    with pytest.raises(S.SetupError):        # not free: Windows is there
+        q = next(x for x in info["partitions"] if x["number"] == 3)
+        S.plan_advanced(info, [], f"free:{q['start']}:{q['start'] + q['size']}")
+    with pytest.raises(S.SetupError):
+        S.plan_advanced(info, [9], "part:4")
+
+
+def test_advanced_refuses_mounted_and_mbr():
+    d = lsblk_disk("/nonexistent", 64, [dict(child("/nonexistent1", 30, "ext4"), mountpoints=["/mnt"])])
+    info = S.describe(d, "", True, lambda p, f: "")
+    info["partitions"][0]["number"] = 1
+    info["advanced"] = {"allowed": True}
+    with pytest.raises(S.SetupError, match="in use"):
+        S.plan_advanced(info, [1], "part:1")

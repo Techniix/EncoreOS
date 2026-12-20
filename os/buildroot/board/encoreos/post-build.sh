@@ -14,10 +14,11 @@ ln -sf /dev/null "$TARGET/etc/systemd/system/getty@.service"
 # partition labelled ENCOREOS-DATA when the PC has one (internal-disk
 # installs); without it (live media) /var/lib/encoreos stays in the RAM
 # overlay. nofail and a short device timeout keep a live start quick.
+# (the EncoreOS data partition is mounted by encoreos-data-generator, by
+# PARTUUID; an older LABEL= line is removed)
 fstab="$TARGET/etc/fstab"
 touch "$fstab"
-grep -q ENCOREOS-DATA "$fstab" || echo \
-  "LABEL=ENCOREOS-DATA /var/lib/encoreos ext4 noatime,nofail,x-systemd.device-timeout=5s 0 2" >> "$fstab"
+sed -i '/ENCOREOS-DATA/d' "$fstab"
 # NVIDIA firmware for nouveau, which Buildroot's linux-firmware package has
 # no option for: the GSP and signed firmware of Turing and later (GTX 16,
 # RTX 20/30/40/50, e.g. an Acer Nitro 5's GTX 1650 and the owner's RTX

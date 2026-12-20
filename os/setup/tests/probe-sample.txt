@@ -1,15 +1,19 @@
-disk	/dev/nvme0n1	Samsung SSD 990 PRO 1TB	932 GB	1000204886016	0	Windows	537000000000	1000204000000
-part	1048576	104857600	windows-boot	EFI system (Windows boot)
-part	105906176	16777216	windows-reserved	Microsoft reserved
-part	122683392	536000000000	windows	Windows
-part	536122683392	700000000	windows-recovery	Windows recovery
+disk	/dev/nvme0n1	Samsung SSD 990 PRO 1TB	932 GB	1000204886016	0	Windows	537000000000	1000204000000		S6Z1NF0W812345	nvme	0
+part	1048576	104857600	windows-boot	EFI system (Windows boot)	1	vfat	0
+part	105906176	16777216	windows-reserved	Microsoft reserved	2		0
+part	122683392	536000000000	windows	Windows	3	ntfs	0
+part	536122683392	700000000	windows-recovery	Windows recovery	4	ntfs	0
+free	537000000000	1000204000000
+advanced	1	
 option	free	Install in the free space (431 GB); Windows is kept
-note	This disk holds EFI system (Windows boot), Windows, Windows recovery, so EncoreOS Setup will not erase it.
-disk	/dev/sda	WDC WD10EZEX	932 GB	1000204886016	0		0	0
-part	1048576	1000203000000	data	Backup
+note	Windows and its files on this disk are not touched.
+disk	/dev/sda	WDC WD10EZEX	932 GB	1000204886016	0		0	0	Backup (NTFS, 931 GB)	WD-WCC6Y0ABCDEF	sata	0
+part	1048576	1000203000000	data	Backup	1	ntfs	0
+advanced	0	Advanced options need a GPT disk; this disk uses MBR.
 option	erase	Erase this disk and install
 losing	erase	Backup (ntfs, 931 GB)
-note	This disk uses the older MBR partition scheme, which EncoreOS does not add to; it can only be installed on it by erasing it.
-disk	/dev/sdb	Kingston DataTraveler	58 GB	62000000000	1	Linux	0	0
-part	1048576	61000000000	linux	Linux
-note	This disk holds Linux, so EncoreOS Setup will not erase it.
+note	To install EncoreOS on this disk, it must be erased.
+disk	/dev/sdb	Kingston DataTraveler	58 GB	62000000000	1	Linux	0	0		50E549C6930A	usb	0
+part	1048576	61000000000	linux	Linux	1	ext4	0
+advanced	1	
+note	Linux and its files on this disk are not touched.

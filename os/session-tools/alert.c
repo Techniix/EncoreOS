@@ -9,7 +9,10 @@
  * (wrapped), and the default button with its thick ring. Text uses the
  * EncoreOS firmware's UI font (guest/firmware/font_sys.c).
  *
- *   alert [-b BUTTON] MESSAGE [EXPLANATION]
+ *   alert [-b BUTTON] [-c CANCEL] MESSAGE [EXPLANATION]
+ *
+ * With -c, a second button to the left of the default one: Esc or a click
+ * on it exits 3.
  *
  * Waits for Return or Enter (the default button) or a click on the
  * button (with a mouse, a tablet or a touchscreen; the button darkens
@@ -141,9 +144,8 @@ static void draw_button(const struct button *b)
 
 /* Mac behaviour: the button darkens when pressed inside it, and the click
  * counts only when released inside it */
-static int button_hit(int x, int y, int down, void *arg)
+static int button_hit1(struct button *b, int x, int y, int down)
 {
-    struct button *b = arg;
     int inside = (uint32_t)x >= b->x && (uint32_t)x < b->x + b->w &&
                  (uint32_t)y >= b->y && (uint32_t)y < b->y + b->h;
     int was = b->down;
@@ -152,13 +154,30 @@ static int button_hit(int x, int y, int down, void *arg)
     return !down && inside && was;
 }
 
+/* the default button and, with -c, the cancel button */
+struct buttons { struct button b[2]; int n, which; };
+
+static int button_hit(int x, int y, int down, void *arg)
+{
+    struct buttons *bs = arg;
+    for (int i = 0; i < bs->n; i++)
+        if (button_hit1(&bs->b[i], x, y, down)) { bs->which = i; flush_display(); return 1; }
+    flush_display();
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
-    const char *button = "OK";
+    const char *button = "OK", *cancel = NULL;
     int a = 1;
-    if (argc > 2 && !strcmp(argv[1], "-b")) { button = argv[2]; a = 3; }
+    while (argc - a > 2 && argv[a][0] == '-') {
+        if (!strcmp(argv[a], "-b")) button = argv[a + 1];
+        else if (!strcmp(argv[a], "-c")) cancel = argv[a + 1];
+        else break;
+        a += 2;
+    }
     if (argc - a < 1 || argc - a > 2) {
-        fprintf(stderr, "usage: alert [-b BUTTON] MESSAGE [EXPLANATION]\n");
+        fprintf(stderr, "usage: alert [-b BUTTON] [-c CANCEL] MESSAGE [EXPLANATION]\n");
         return 2;
     }
     const char *msg = argv[a], *more = argc - a == 2 ? argv[a + 1] : "";
@@ -191,8 +210,17 @@ int main(int argc, char **argv)
          button, strlen(button), R);
     flush_display();
 
-    static const int keys[] = { KEY_ENTER, KEY_KPENTER };
-    struct button b = { bx, by, bw, bh, button, 0 };
-    wait_input(keys, 2, button_hit, &b);
+    struct buttons bs = { { { bx, by, bw, bh, button, 0 } }, 1, 0 };
+    if (cancel) {
+        uint32_t cw = width_of(cancel, strlen(cancel), R) + 36;
+        if (cw < 70) cw = 70;
+        bs.b[1] = (struct button){ bx - 16 - cw, by, cw, bh, cancel, 0 };
+        bs.n = 2;
+        draw_button(&bs.b[1]);
+        flush_display();
+    }
+    static const int keys[] = { KEY_ENTER, KEY_KPENTER, KEY_ESC };
+    int k = wait_input(keys, cancel ? 3 : 2, button_hit, &bs);
+    if (k == KEY_ESC || (k == DRMFB_CLICK && bs.which == 1)) return 3;
     return 0;
 }

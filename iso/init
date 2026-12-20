@@ -39,6 +39,20 @@ for a in $(cat /proc/cmdline); do
     case "$a" in encoreos.chime=*) chime_vol=${a#encoreos.chime=} ;; esac
 done
 /bin/chime "$chime_vol" 2>/dev/ttyS0 &
+# encoreos.bootnext=windows (the Startup Disk chooser's Windows entry on
+# UEFI PCs): ask the firmware to start Windows Boot Manager next, and
+# restart. BitLocker-safe, unlike chainloading it from GRUB.
+for a in $(cat /proc/cmdline); do
+    case "$a" in encoreos.bootnext=windows)
+        mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null
+        entry=$(/bin/efiboot list | grep -i "windows boot manager" | head -n 1 | cut -f 1)
+        if [ -n "$entry" ] && /bin/efiboot next "$entry"; then
+            echo "EncoreOS: restarting into Windows (Boot$entry)" > /dev/ttyS0
+            reboot -f
+        fi
+        echo "EncoreOS: no Windows boot entry; starting EncoreOS" > /dev/ttyS0 ;;
+    esac
+done
 # keys held at power-on (from the boot loader), for macrt's
 # -fw_cfg name=opt/encoreos/startup-keys,string=...
 keys=""
@@ -110,7 +124,7 @@ find_system() {
     mkdir -p /media
     if [ -n "$bootuuid" ]; then
         dev=$(findfs UUID="$bootuuid" 2>/dev/null) || dev=""
-        if [ -n "$dev" ] && mount -o ro "$dev" /media 2>/dev/null; then
+        if [ -n "$dev" ] && mount -t iso9660,vfat -o ro "$dev" /media 2>/dev/null; then
             [ -f /media/encoreos/rootfs.squashfs ] && { echo "$dev"; return 0; }
             umount /media
         fi
@@ -124,7 +138,7 @@ find_system() {
     if [ -n "$bootuuid" ]; then
         for dev in /dev/sr[0-9] /dev/sd[a-z] /dev/sd[a-z][0-9] /dev/nvme[0-9]n[0-9]p[0-9] /dev/vd[a-z] /dev/vd[a-z][0-9]; do
             [ -b "$dev" ] || continue
-            mount -o ro "$dev" /media 2>/dev/null || continue
+            mount -t iso9660,vfat -o ro "$dev" /media 2>/dev/null || continue
             if [ -f /media/encoreos/rootfs.squashfs ] && [ ! -f /media/encoreos/installed ]; then
                 echo "$dev"; return 0
             fi
@@ -133,7 +147,7 @@ find_system() {
     fi
     for dev in /dev/sr[0-9] /dev/sd[a-z] /dev/sd[a-z][0-9] /dev/nvme[0-9]n[0-9]p[0-9] /dev/vd[a-z] /dev/vd[a-z][0-9]; do
         [ -b "$dev" ] || continue
-        mount -o ro "$dev" /media 2>/dev/null || continue
+        mount -t iso9660,vfat -o ro "$dev" /media 2>/dev/null || continue
         if [ -f /media/encoreos/rootfs.squashfs ]; then
             echo "$dev"; return 0
         fi
@@ -163,6 +177,9 @@ if [ -n "$sysdev" ]; then
     [ -n "$keys" ] && echo "$keys" > /run/encoreos/startup-keys
     [ -n "$disc" ] && echo "$disc" > /run/encoreos/macdisc
     echo "$splash_pid" > /run/encoreos/splash.pid
+    # the EncoreOS data partition that belongs to this installed system
+    # (EncoreOS Setup; encoreos-data-generator mounts it by PARTUUID)
+    [ -f /media/encoreos/data-partuuid ] && cp /media/encoreos/data-partuuid /run/encoreos/data-partuuid
     mkdir -p /newroot/run /newroot/media/encoreos-boot
     mount --move /run /newroot/run
     mount --move /media /newroot/media/encoreos-boot

@@ -459,6 +459,15 @@ install_from_disc() {
         # straight on into the new Mac OS (Setup Assistant), as a Mac
         # restarts after installing; not a power-off
         [ "$reason" = guest-shutdown ] && reason=guest-reset
+    elif [ "$reason" = guest-shutdown ]; then
+        # Apple's licence declined or the installer quit: say what that
+        # means instead of switching off (installer review, 2026-12-20)
+        log "Mac OS was not installed"
+        stop_splash
+        if alert -b "Install Mac OS" -c "Shut Down" "Mac OS was not installed." \
+            "EncoreOS is ready, but Mac OS 9 still needs to be installed from the copy of your Mac OS disc. Click Install Mac OS to open Apple's installer again."; then
+            reason=guest-reset        # back round the loop: the installer again
+        fi
     fi
     echo "$reason"
 }
@@ -477,8 +486,15 @@ offer_setup() {
     [ -f /run/encoreos/setup-done ] && return 0       # once per start
     touch /run/encoreos/setup-done
     stop_splash
+    # PC Disks (encored) mounts the PC's partitions and shares them with Mac
+    # OS; nothing may hold a partition while Setup works on the disks
+    systemctl stop encoreos-afp.service encored.service 2>/dev/null
+    for m in $(awk '$2 ~ "^/run/encoreos-pc/" { print $2 }' /proc/mounts | sort -r); do
+        umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null
+    done
     out=$(PYTHONPATH=/usr/lib/encoreos/python encoreos-setup)
     status=$?
+    systemctl start encored.service 2>/dev/null
     case $status in
         3) log "Setup: trying EncoreOS without installing"; return 0 ;;
         4) log "Setup: shut down"; exec systemctl poweroff ;;
@@ -491,6 +507,7 @@ offer_setup() {
     # the new partition replaces the memory-backed /var/lib/encoreos;
     # encored keeps its files there, so it restarts on top of it
     systemctl stop encored.service 2>/dev/null
+    echo "$part" > /run/encoreos/setup-partition
     keep=/run/encoreos/live-data
     mkdir -p "$keep"
     cp -a "$data/." "$keep/" 2>/dev/null
