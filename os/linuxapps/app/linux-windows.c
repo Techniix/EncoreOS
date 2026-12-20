@@ -450,6 +450,26 @@ static void PollEvents(void)
 
 /* The key colour the compositor lets Linux pixels through (macrt,
  * ui/sdl2-ws.c, WS_KEY): Mac RGB 0x0202 0xFDFD 0x0303. */
+/* The size box in the content's bottom-right corner, as Mac document
+ * windows have it, drawn over the Linux pixels so people can see where to
+ * resize (FindWindow already answers inGrow there). Only the box: the
+ * scroll-bar lines DrawGrowIcon also draws would cross the app. */
+static void PaintGrow(WindowPtr w)
+{
+    RgnHandle save = NewRgn();
+    Rect box = w->portRect;
+    Win *x = ForWindow(w);
+    if (!save || !x || x->popup) { if (save) DisposeRgn(save); return; }
+    SetPort(w);
+    box.left = (short)(box.right - 15);
+    box.top = (short)(box.bottom - 15);
+    GetClip(save);
+    ClipRect(&box);
+    DrawGrowIcon(w);
+    SetClip(save);
+    DisposeRgn(save);
+}
+
 static void PaintKey(WindowPtr w)
 {
     RGBColor key = { 0x0202, 0xFDFD, 0x0303 }, black = { 0, 0, 0 };
@@ -457,6 +477,7 @@ static void PaintKey(WindowPtr w)
     RGBForeColor(&key);
     PaintRect(&w->portRect);
     RGBForeColor(&black);
+    PaintGrow(w);
 }
 
 /* --- input --------------------------------------------------------------- */
@@ -840,6 +861,7 @@ int main(void)
             break;
         }
         case activateEvt:
+            if (ForWindow((WindowPtr)ev.message)) PaintGrow((WindowPtr)ev.message);
             Focus();
             break;
         case mouseDown:
