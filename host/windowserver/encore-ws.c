@@ -175,6 +175,9 @@ struct win {
 #endif
 
 struct server {
+#ifdef ENCORE_WS_XWAYLAND
+	struct wlr_output *screen_output; /* the Mac screen's size, for X's root */
+#endif
 	struct wl_display *display;
 	struct wl_event_loop *loop;
 	struct wlr_backend *backend;
@@ -761,6 +764,31 @@ static void on_new_popup(struct wl_listener *l, void *data) {
  * normal window is moved there to where the Mac shows its content; a
  * popup's absolute position then gives its offset from its window. */
 #ifdef ENCORE_WS_XWAYLAND
+
+/* Xwayland makes X's root window as large as the outputs it is told
+ * about, and every Linux window here has its own output of its own size:
+ * the root came out as wide as the widest window and as tall as the
+ * tallest, so X menus (laid out to fit the root) became one row of
+ * columns, and windows lower on the Mac screen were outside the root. An
+ * output of the Mac screen's size, never drawn, makes the root the Mac
+ * screen. */
+static void x_screen_output(struct server *s) {
+	if (s->screen_w <= 0 || s->screen_h <= 0)
+		return;
+	if (!s->screen_output) {
+		s->screen_output = wlr_headless_add_output(s->backend, s->screen_w, s->screen_h);
+		if (!s->screen_output)
+			return;
+		wlr_output_init_render(s->screen_output, s->allocator, s->renderer);
+		wlr_output_create_global(s->screen_output, s->display);
+	}
+	struct wlr_output_state st;
+	wlr_output_state_init(&st);
+	wlr_output_state_set_enabled(&st, true);
+	wlr_output_state_set_custom_mode(&st, s->screen_w, s->screen_h, 0);
+	wlr_output_commit_state(s->screen_output, &st);
+	wlr_output_state_finish(&st);
+}
 
 static struct win *x_parent_for(struct win *w) {
 	struct server *s = w->srv;
@@ -1521,6 +1549,9 @@ static void command(struct server *s, char *line) {
 	case WS_SCREEN:
 		s->screen_w = c.a;
 		s->screen_h = c.b;
+#ifdef ENCORE_WS_XWAYLAND
+		x_screen_output(s);
+#endif
 		break;
 	case WS_SCALE:
 		if (c.f > 0.5 && c.f <= 4 && fabs(c.f - s->scale) > 0.001) {
