@@ -1,0 +1,10 @@
+config BR2_PACKAGE_SOF_FIRMWARE
+	bool "sof-firmware"
+	help
+	  Sound Open Firmware for the audio DSPs of Intel laptops (Sky
+	  Lake and later, all Meteor/Lunar Lake) and some AMD ones:
+	  without it these laptops have no sound. From thesofproject's
+	  sof-bin releases (BSD-3-Clause and Intel's redistribution
+	  licence).
+
+	  https://github.com/thesofproject/sof-bin
