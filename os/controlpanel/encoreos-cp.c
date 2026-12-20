@@ -56,10 +56,10 @@ struct Setting {
     Boolean advanced;        /* shown only with "Show advanced options" */
 };
 
-enum { kSecMacOS, kSecDisplay, kSecGraphics, kSecNetwork, kSecDisks, kSecLinux, kSecTrackpad, kSecStartup, kSectionCount };
+enum { kSecMacOS, kSecDisplay, kSecGraphics, kSecNetwork, kSecDisks, kSecLinux, kSecTrackpad, kSecPower, kSecStartup, kSectionCount };
 
 static const char *const kSections[kSectionCount] = {
-    "Mac OS", "Display", "Graphics", "Network", "PC Disks", "Linux Apps", "Trackpad", "Startup",
+    "Mac OS", "Display", "Graphics", "Network", "PC Disks", "Linux Apps", "Trackpad", "Power", "Startup",
 };
 static const char *const kNotes[kSectionCount] = {
     "Changes here take effect when Mac OS restarts.",
@@ -69,6 +69,7 @@ static const char *const kNotes[kSectionCount] = {
     "Infinite HD comes from infinitemac.org by Mihai Parparita (1.3 GB).",
     "When classic icons are off, Linux applications show their own icons.",
     "For laptop touchpads; changes take effect at once.",
+    "A charge limit helps a battery that is mostly plugged in.",
     "Hold Option while the computer starts to see the chooser once.",
 };
 
@@ -138,6 +139,19 @@ static struct Setting gSettings[] = {
       NULL, NULL, 0, false, NULL },
     { kSecTrackpad, kKindPopup, "trackpad-speed", "Tracking speed:",
       "Slow;Medium;Fast", "slow;medium;fast", 2, false, NULL },
+    /* the PC's power (encored power.rs: logind for the lid and the power
+       key, power-profiles or the CPU governor, the battery's charge
+       threshold); applied at once */
+    { kSecPower, kKindPopup, "power-lid", "Closing the lid:",
+      "Puts the computer to sleep;Does nothing;Shuts the computer down", "sleep;nothing;shut-down", 1, false, NULL },
+    /* the power key goes to Mac OS, which asks whether to shut down, as
+       on a Mac; or the PC sleeps */
+    { kSecPower, kKindPopup, "power-button", "Power button:",
+      "Asks whether to shut down;Puts the computer to sleep", "shut-down;sleep", 1, false, NULL },
+    { kSecPower, kKindPopup, "power-profile", "Performance:",
+      "Quiet;Balanced;Highest", "quiet;balanced;performance", 2, false, NULL },
+    { kSecPower, kKindPopup, "power-charge-limit", "Charge battery to:",
+      "100%;90%;80%;60%", "0;90;80;60", 1, false, NULL },
     { kSecStartup, kKindCheck, "always-show-chooser", "Show the Startup Disk chooser at every start",
       NULL, NULL, 0, false, NULL },
     { kSecStartup, kKindCheck, "startup-sound", "Play the startup sound",

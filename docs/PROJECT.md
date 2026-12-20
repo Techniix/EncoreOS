@@ -661,7 +661,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] ATI Radeon: start Mac OS at the target size instead of 640x480 (ATI's driver ignores the EDID until EncoreOS Display switches it; see persistent NVRAM)
   - [ ] Touchpad helper: check on real touchpads (not testable in the build workspace: no uinput, no touchpad)
   - [x] Trackpad settings in the EncoreOS control panel (2026-12-20): new Trackpad section with tap to click (on), scrolling in the direction the fingers move (off, classic Mac behaviour) and tracking speed (slow, medium, fast); stored as trackpad-tap, trackpad-natural, trackpad-speed; encored applies them at once by restarting the touchpad helpers, which read them through libinput's tap, natural-scroll and acceleration settings
-- [ ] Wi-Fi: hidden-network and preferred-order settings; captive portals (open the sign-in page in the browser)
+- [ ] Wi-Fi: preferred-order settings; captive portals (open the sign-in page in the browser). Hidden networks: Other Network… in the panel and the strip
 - [ ] **Gate:** Classilla browses; an OpenGL game runs accelerated
 
 ### M8 Native Toolbox overlay
@@ -794,14 +794,15 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Everything reachable from Mac OS 9 (`docs/design/host-settings-map.md`, owner 2026-12-19), one task per row:
   - [ ] Energy Saver made real: display sleep, system sleep (suspend), scheduled start/shut down; Special > Sleep suspends the PC
   - [x] encored `power` service: battery status from the kernel's power_supply class (no UPower; several batteries; energy or charge figures; mice and gamepads left out), health, cycles, time to empty or full, charge limit, profile; `power.sleep`; settings `power-lid`, `power-button`, `power-profile`, `power-charge-limit` checked and applied at once and at start (logind drop-in in /run, ACPI platform_profile and EPP, charge_control_end_threshold). The power key is left to Mac OS by default ("shut down" = Mac OS's own shut-down alert) so Mac OS never loses power under it (2026-12-19)
-  - [ ] Power panel (or Energy Saver companion) for lid, power button, profile and charge limit; "Power Settings…" in the battery menu
+  - [x] Power section in the EncoreOS control panel (2026-12-20): Closing the lid (sleep, nothing, shut down), Power button (asks whether to shut down, as on a Mac; or sleep), Performance (quiet, balanced, highest), Charge battery to (100, 90, 80, 60 %), applied at once by encored's power service. Checked on 9.2.2: section shown, Performance set to Quiet reached the PC's settings
+  - [ ] "Power Settings…" in the battery Control Strip module's menu, opening that section
   - [ ] Check that the PC's power key reaches Mac OS as the Mac power key through macrt (SDL → QEMU → paravirt input) and brings up the shut-down alert
   - [x] Battery Control Strip module, EncoreOS's own drawing in the PowerBook spirit: fill, plug on mains, bolt when charging, red when low; percentage or time beside it (kept in `power-strip-show`); menu with charge, time, condition, display choice and Sleep; low-battery notices at 10 % and 5 %; left out on PCs without a battery. Checked on 9.2.2 with a stand-in laptop battery (ENCORED_SYSFS): 60 %, time 3:00, charging 2:00, 9 % red with the notice (2026-12-19)
   - [x] Mac OS's clock follows the PC's (2026-12-20): EncoreOS Disks (always running) compares it with `system.time` (local seconds since 1904) every 20 s and sets it when they differ by more than 5 s, so Mac OS is right again after the PC sleeps. Checked on 9.2.2: the Mac paused for 150 s showed 3:32, and 3:35 (the PC's time) within 30 s
   - [ ] Brightness: Control Strip module and the brightness keys (backlight, DDC/CI)
   - [ ] Monitors made real for several displays (arrangement, mirroring, rotation)
   - [ ] Sound panel made real: output/input devices and levels from PipeWire; volume and mute keys
-  - [x] Wi-Fi strip and panel (2026-12-19); [ ] hidden networks, preferred order, captive portals
+  - [x] Wi-Fi strip and panel (2026-12-19), hidden networks through Other Network… in both; [ ] preferred order, captive portals
   - [ ] Network (PC side): wired status, DHCP/static, DNS, VPN; airplane mode and its key
   - [x] Linux apps type with the Mac's keyboard layout (2026-12-20): Linux Windows reads the current layout ('KCHR' ID, Script Manager smScriptKeys of the key script) and sends "keymap LAYOUT[:VARIANT]" to encore-ws (Apple's IDs follow the region codes: French fr, British gb, German de, Swiss French ch:fr, Dvorak us:dvorak, ...), which compiles that XKB keymap for the seat, so Wayland and X11 apps both follow; again after a window-server restart. Checked on 9.2.2 with an xterm through Xwayland: U.S. typed "yw", Swiss French from the keyboard menu "zw", back to U.S. "yw"; tests/keymap-smoke.sh
   - [x] The Keyboard control panel's Key Repeat Rate and Delay Until Repeat apply to Linux apps (2026-12-20): Linux Windows reads KeyRepThresh/KeyThresh and sends "repeat RATE DELAY" (encore-ws: wlr_keyboard_set_repeat_info). Checked on 9.2.2 with an xterm: K held 1.5 s gave 12 characters with the default settings (400 ms, 10/s; wlroots' own default would give 23), 1 with Delay Until Repeat Off
