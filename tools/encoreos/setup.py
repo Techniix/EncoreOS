@@ -17,6 +17,16 @@ Commands (run as root in the live system; JSON on stdout):
 MODE is free, erase or replace. `apply` prints "progress PCT TEXT" lines
 and finally "done DATA-PARTITION" or "failed TEXT".
 
+Keeping a live system on the EncoreOS stick itself (docs/design/
+live-session.md):
+
+    python3 -m encoreos.setup live-space    (bytes free at the stick's end)
+    python3 -m encoreos.setup live-data     ("done PARTITION" or "failed TEXT")
+
+`live-data` only ever adds one ENCOREOS-DATA partition in the empty space
+after the last partition of the disk EncoreOS started from, never touches
+an existing entry, and restores the saved table on any failure.
+
 Everything that touches a disk goes through `run()`, so the tests replace
 it and use disk image files; nothing here is ever tried on a real disk by
 the test suite.
@@ -719,6 +729,89 @@ def say(pct: int, text: str) -> None:
     print(f"progress {pct} {text}", flush=True)
 
 
+# ------------------------------------------------- a live system on the stick
+
+LIVE_MIN = 8 * GIB            # a Mac OS disk, room for files, EncoreOS's own
+
+
+def live_region(tbl: dict, size: int, entries_n: int = 128) -> tuple[int, int] | None:
+    """Where a data partition for the live system may go on the stick
+    EncoreOS started from: the empty space after its last partition, up to
+    the end of the disk (the stick is larger than the image written to it,
+    so the GPT's backup header first moves to the disk's real end). None
+    when the table is not GPT, already holds a data partition, has no free
+    entry, or the space is under LIVE_MIN."""
+    if tbl.get("label") != "gpt":
+        return None
+    parts = tbl.get("partitions", [])
+    if len(parts) >= entries_n:
+        return None
+    if any(p.get("name") == "ENCOREOS-DATA" for p in parts):
+        return None
+    ss = int(tbl.get("sectorsize", 512))
+    end_used = max([(int(p["start"]) + int(p["size"])) * ss for p in parts] + [ss * 34])
+    start = -(-end_used // ALIGN) * ALIGN
+    end = ((size - 33 * ss) // ALIGN) * ALIGN      # the backup entries and header at the end
+    if end - start < LIVE_MIN:
+        return None
+    return (start, end)
+
+
+def disk_size(dev: str) -> int:
+    out = run(["blockdev", "--getsize64", dev], check=False).strip()
+    return int(out) if out.isdigit() else os.path.getsize(dev) if os.path.isfile(dev) else 0
+
+
+def live_space(dev: str | None = None) -> int:
+    dev = dev if dev is not None else boot_media_disk()
+    if not dev or os.path.basename(dev).startswith("sr"):
+        return 0                                    # a CD or DVD: nothing to write
+    r = live_region(table(dev), disk_size(dev))
+    return r[1] - r[0] if r else 0
+
+
+def live_data(dev: str | None = None) -> str:
+    """Add the live system's data partition at the end of the stick and
+    format it. Returns its node."""
+    dev = dev if dev is not None else boot_media_disk()
+    if not dev or os.path.basename(dev).startswith("sr"):
+        raise SetupError("EncoreOS is not running from a stick it can keep files on")
+    size = disk_size(dev)
+    before = entries(dev)
+    r = live_region(table(dev), size)
+    if not r:
+        raise SetupError("there is not enough free space on this stick (8 GB or more is needed)")
+    work = tempfile.mkdtemp(prefix="encoreos-live-")
+    backup = os.path.join(work, "table.bak")
+    run(["sgdisk", f"--backup={backup}", dev])
+    try:
+        # the image's backup GPT sits where the image ended: move it to the
+        # disk's end, then add the one new partition in the space after
+        run(["sgdisk", "-e", dev])
+        start, end = r
+        ss = int(table(dev).get("sectorsize", 512))
+        run(["sgdisk", "-n", f"0:{start // ss}:{end // ss - 1}", "-t", "0:8300", "-c", "0:ENCOREOS-DATA", dev])
+        run(["partx", "-a", dev], check=False)
+        after = entries(dev)
+        for num, e in before.items():
+            if after.get(num) != e:
+                raise SetupError("the stick's partitions changed unexpectedly; the table was restored")
+        new = [n for n in after if n not in before]
+        if len(new) != 1:
+            raise SetupError("the new partition was not found; the table was restored")
+        node = part_node(dev, int(new[0]))
+        wait_node(node)
+        check_node(node, start, end)
+        run(["mkfs.ext4", "-q", "-F", "-L", "ENCOREOS-DATA", node])
+        return node
+    except (SetupError, subprocess.CalledProcessError) as e:
+        run(["sgdisk", f"--load-backup={backup}", dev], check=False)
+        run(["partx", "-u", dev], check=False)
+        raise e if isinstance(e, SetupError) else SetupError(plain(e))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def entries(dev: str) -> dict:
     """Partition entries by number, every field that matters."""
     out = {}
@@ -1169,6 +1262,10 @@ def main(argv=None) -> int:
                     print("\t".join(["new", str(n["start"]), str(n["end"] - n["start"]), n["role"]]))
             else:
                 print(json.dumps(out, indent=1))
+        elif argv[0] == "live-space":
+            print(live_space())
+        elif argv[0] == "live-data":
+            print(f"done {live_data()}", flush=True)
         elif argv[0] == "apply" and len(argv) == 2:
             with open(argv[1]) as f:
                 p = json.load(f)

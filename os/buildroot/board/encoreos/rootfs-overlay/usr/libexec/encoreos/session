@@ -150,6 +150,17 @@ data_on_disk() {
     [ "$(awk -v d="$data" '$2 == d { t = $3 } END { print t }' /proc/mounts)" = ext4 ]
 }
 
+# ... and is that partition on the stick EncoreOS started from (a live
+# system kept on the stick, docs/design/live-session.md) rather than an
+# installed EncoreOS?
+disk_of() { basename "$(readlink -f "/sys/class/block/$(basename "$1")/..")"; }
+data_on_stick() {
+    data_on_disk || return 1
+    src=$(awk -v d="$data" '$2 == d { s = $1 } END { print s }' /proc/mounts)
+    boot=$(awk '$2 == "/media/encoreos-boot" { print $1; exit }' /proc/mounts)
+    [ -n "$src" ] && [ -n "$boot" ] && [ "$(disk_of "$src")" = "$(disk_of "$boot")" ]
+}
+
 # The size of a new Mac OS disk, in MB ($1: hfsplus or hfs). On the data
 # partition: mac-disk-size
 # if set, otherwise the free space on the data partition less 4 GB kept for
@@ -170,6 +181,9 @@ mac_disk_mb() {
     case $want in
         ''|auto|*[!0-9]*) want=$((free - 4096)); [ "$want" -gt 131072 ] && want=131072 ;;
     esac
+    # a live system on a stick: a Mac OS disk of 16 GB at most, so the
+    # stick keeps room for files and the copy onto a PC stays quick
+    data_on_stick && [ "$want" -gt 16384 ] && want=16384
     [ "$want" -lt 2048 ] && want=2048
     [ "$1" = hfs ] && [ "$want" -gt 2047 ] && want=2047
     if [ $((want + 1024)) -gt "$free" ]; then
@@ -529,10 +543,51 @@ install_from_disc() {
 # partition then becomes /var/lib/encoreos, so the Mac OS install that
 # follows (install_from_disc, Apple's installer) puts Macintosh HD on the
 # PC's disk: one installer with two steps, one Mac OS install.
+# Trying EncoreOS from a stick with room to spare: offer to keep the live
+# system on the stick, in a new partition after EncoreOS's own (Setup's
+# live-data: the empty space only, nothing else changes). Mac OS is then
+# installed once, onto the stick, and every later start from it goes
+# straight to the desktop with the person's files and settings, and
+# installing on a PC copies that Mac OS instead of installing it again.
+offer_keep_on_stick() {
+    data_on_disk && return 0
+    [ -f /run/encoreos/keep-asked ] && return 0
+    touch /run/encoreos/keep-asked
+    space=$(PYTHONPATH=/usr/lib/encoreos/python python3 -m encoreos.setup live-space 2>/dev/null)
+    case $space in ''|*[!0-9]*) return 0 ;; esac
+    [ "$space" -ge 8589934592 ] || return 0
+    gb=$((space / 1073741824))
+    stop_splash
+    alert -b "Keep on Stick" -c "Memory Only" "Keep EncoreOS on this stick?" \
+        "This stick has $gb GB of empty space. EncoreOS can keep a full system there: Mac OS is installed once (about 10 minutes), and every later start from the stick goes straight to the desktop, with your files and settings. Nothing already on the stick changes. With Memory Only, nothing is kept and Mac OS is installed into memory at each start."
+    [ $? -eq 0 ] || { log "live system kept in memory, as asked"; return 0; }
+    systemctl stop encoreos-afp.service encored.service 2>/dev/null
+    out=$(PYTHONPATH=/usr/lib/encoreos/python python3 -m encoreos.setup live-data 2>&1)
+    part=$(printf '%s\n' "$out" | sed -n 's/^done //p' | tail -n 1)
+    new=/run/encoreos/stick-data
+    mkdir -p "$new"
+    if [ ! -b "$part" ] || ! mount -t ext4 -o noatime "$part" "$new"; then
+        log "could not keep EncoreOS on the stick: $out"
+        systemctl start encored.service 2>/dev/null
+        alert -b "Continue" "EncoreOS could not use the stick's empty space." \
+            "$(printf '%s\n' "$out" | sed -n 's/^failed //p' | tail -n 1) EncoreOS starts from memory instead."
+        return 0
+    fi
+    # what this start already set moves onto the stick, then the stick's
+    # partition takes the place of the memory-backed one
+    cp -a "$data/." "$new/" 2>/dev/null
+    umount "$new"
+    mount -t ext4 -o noatime "$part" "$data"
+    touch "$data/live-stick"
+    log "live system kept on the stick ($part)"
+    systemctl start encored.service 2>/dev/null
+}
+
 offer_setup() {
     [ -x /usr/bin/encoreos-setup ] || return 0
     [ -f /run/encoreos/macdisc ] || return 0          # no disc: nothing to install
-    data_on_disk && return 0                          # EncoreOS already installed
+    # EncoreOS already installed (a live system kept on the stick is not)
+    data_on_disk && ! data_on_stick && return 0
     [ -f /run/encoreos/setup-done ] && return 0       # once per start
     touch /run/encoreos/setup-done
     stop_splash
@@ -546,10 +601,10 @@ offer_setup() {
     status=$?
     systemctl start encored.service 2>/dev/null
     case $status in
-        3) log "Setup: trying EncoreOS without installing"; return 0 ;;
+        3) log "Setup: trying EncoreOS without installing"; offer_keep_on_stick; return 0 ;;
         4) log "Setup: shut down"; exec systemctl poweroff ;;
         0) ;;
-        *) log "Setup did not run ($status): starting live"; return 0 ;;
+        *) log "Setup did not run ($status): starting live"; offer_keep_on_stick; return 0 ;;
     esac
     part=$(printf '%s\n' "$out" | sed -n 's/^install //p' | tail -n 1)
     [ -b "$part" ] || { log "Setup gave no partition: starting live"; return 0; }
@@ -560,22 +615,47 @@ offer_setup() {
     echo "$part" > /run/encoreos/setup-partition
     keep=/run/encoreos/live-data
     mkdir -p "$keep"
-    cp -a "$data/." "$keep/" 2>/dev/null
+    if data_on_stick; then
+        # the live system on the stick: its Mac OS disk is copied onto the
+        # PC below, not into memory
+        mount --move "$data" "$keep"
+    else
+        cp -a "$data/." "$keep/" 2>/dev/null
+    fi
     if ! mount -t ext4 "$part" "$data"; then
         log "could not mount $part"
         systemctl start encored.service 2>/dev/null
         return 0
     fi
     # what the live start already set (Wi-Fi, settings) comes along
-    for f in settings.conf; do
+    for f in settings.conf gamepads.conf; do
         [ -f "$keep/$f" ] && [ ! -f "$data/$f" ] && cp "$keep/$f" "$data/$f"
     done
+    # a Mac OS already installed on the stick is copied, not installed
+    # again: the PC starts the same Mac OS the person tried
+    if [ -f "$keep/live-stick" ] && [ -f "$keep/macos.img" ] && [ -f "$keep/$(basename "$rom")" ] &&
+        macdisc --installed "$keep/macos.img" >/dev/null 2>&1; then
+        log "copying the Mac OS tried on the stick onto the PC"
+        if cp --sparse=always "$keep/macos.img" "$data/macos.img.part" &&
+            cp "$keep/$(basename "$rom")" "$data/" && mv "$data/macos.img.part" "$data/macos.img"; then
+            for f in maclocale linux-home; do
+                [ -e "$keep/$f" ] && [ ! -e "$data/$f" ] && cp -a "$keep/$f" "$data/$f"
+            done
+            log "Mac OS copied from the stick"
+        else
+            rm -f "$data/macos.img.part"
+            log "copying from the stick failed: Mac OS is installed from the disc instead"
+        fi
+    fi
+    if mountpoint -q "$keep" 2>/dev/null; then umount "$keep" 2>/dev/null; fi
     systemctl start encored.service 2>/dev/null
     echo 1 > /run/encoreos/setup-installed
 }
 
 while :; do
-    if [ ! -f "$disk" ] || [ ! -f "$rom" ]; then
+    # Setup comes first on a start with no Mac OS yet, and on every start
+    # of a live system kept on the stick (Install, or Try to go on trying)
+    if [ ! -f "$disk" ] || [ ! -f "$rom" ] || data_on_stick; then
         offer_setup
     fi
     if [ -f "$disk" ] && [ -f "$rom" ]; then

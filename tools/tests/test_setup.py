@@ -399,3 +399,61 @@ def test_truly_empty(tmp_path, monkeypatch):
         g.seek(32768 * 1024 + 56)
         g.write(b"\x53\xef")
     assert not S.truly_empty(str(f))
+
+
+# --- a live system kept on the stick ------------------------------------------------
+
+def stick_image(tmp_path, stick_gib):
+    """The EncoreOS image as the Media Creator writes it (its GPT made for
+    the image's own size), on a larger stick."""
+    img = make_disk(tmp_path, 1, [(1, 100, "EF00"), (101, 600, "0700")])
+    with open(img, "r+b") as f:
+        f.truncate(stick_gib * GIB)
+    return img
+
+
+@needs
+def test_live_data_partition_added_after_the_image(tmp_path, monkeypatch):
+    img = stick_image(tmp_path, 12)
+    before = S.entries(img)
+    assert S.live_space(img) > 10 * GIB
+    rec = Recorder()
+    monkeypatch.setattr(S, "run", rec)
+    monkeypatch.setattr(S, "wait_node", lambda path, timeout=15: None)
+    node = S.live_data(img)
+    after = S.entries(img)
+    for n, e in before.items():
+        assert after[n] == e                         # the image's own entries are untouched
+    new = [e for n, e in after.items() if n not in before]
+    assert len(new) == 1 and new[0]["name"] == "ENCOREOS-DATA"
+    assert new[0]["start"] * 512 >= 701 * S.MIB
+    assert node.endswith("3")
+    assert ["mkfs.ext4", "-q", "-F", "-L", "ENCOREOS-DATA", node] in rec.calls
+    # once there, no second one is offered
+    monkeypatch.undo()
+    assert S.live_space(img) == 0
+
+
+@needs
+def test_live_data_needs_room(tmp_path, monkeypatch):
+    img = stick_image(tmp_path, 6)
+    assert S.live_space(img) == 0
+    monkeypatch.setattr(S, "run", Recorder())
+    with pytest.raises(S.SetupError, match="not enough free space"):
+        S.live_data(img)
+
+
+def test_live_data_never_on_a_cd():
+    assert S.live_space("/dev/sr0") == 0
+    with pytest.raises(S.SetupError):
+        S.live_data("/dev/sr0")
+
+
+def test_live_region_rules():
+    parts = [{"start": 2048, "size": 204800, "name": "ESP"}]
+    tbl = {"label": "gpt", "sectorsize": 512, "partitions": parts}
+    r = S.live_region(tbl, 16 * GIB)
+    assert r and r[0] % S.ALIGN == 0 and r[1] - r[0] > 15 * GIB
+    assert S.live_region({**tbl, "label": "dos"}, 16 * GIB) is None
+    assert S.live_region({**tbl, "partitions": parts + [{"start": 300000, "size": 10, "name": "ENCOREOS-DATA"}]},
+                         16 * GIB) is None
