@@ -18,6 +18,12 @@
  *
  * Mounting waits until TCP/IP is up; failures are retried with a pause so
  * a missing network costs nothing.
+ *
+ * It also keeps Mac OS's clock and the PC's in step: the time every 20
+ * seconds (FollowPCClock), and the time zone both ways (FollowZone):
+ * Mac OS learns the PC's zone at start (WriteLocation: its city's place
+ * and offset, so Date & Time shows it), and a city chosen in Date & Time
+ * ("Set Time Zone...") becomes the PC's zone (system.set_location).
  */
 #include <Multiverse.h>
 #include <string.h>
@@ -190,6 +196,55 @@ static void CheckInfiniteHD(void)
 /* Mac OS keeps its own clock from the PC's at start; while the PC sleeps
  * it stops, so afterwards Mac OS is behind. Follow the PC's clock (local
  * time, system.time) when they differ by more than a few seconds. */
+/* Location Manager (Inside Macintosh: Operating System Utilities); not in
+   Retro68's interfaces, declared from the documented API (InterfaceLib).
+   gmtDelta's high byte is dlsDelta. */
+typedef struct { long latitude, longitude, gmtDelta; } EnMachineLocation;
+extern pascal void ReadLocation(EnMachineLocation *loc);
+extern pascal void WriteLocation(const EnMachineLocation *loc);
+
+static EnMachineLocation gLoc;     /* what Mac OS had at the last look */
+static Boolean gLocKnown;
+
+static void FollowPCClock(void);
+
+static void FollowZone(void)
+{
+    eb_conn *c;
+    EnMachineLocation now;
+    char zone[64];
+    if (!gLocKnown) {
+        uint32_t lat, lon, gmt;
+        if (!(c = wm_conn(&gBridge)) ||
+            wm_done(&gBridge, eb_system_location(c, zone, sizeof zone, &lat, &lon, &gmt)) != EB_OK)
+            return;
+        gLoc.latitude = (long)lat;
+        gLoc.longitude = (long)lon;
+        gLoc.gmtDelta = (long)gmt;
+        WriteLocation(&gLoc);
+        ReadLocation(&gLoc);       /* as Mac OS keeps it */
+        gLocKnown = true;
+        return;
+    }
+    ReadLocation(&now);
+    if (!memcmp(&now, &gLoc, sizeof now)) return;
+    gLoc = now;                    /* Date & Time changed it */
+    {
+        uint32_t real;
+        if ((c = wm_conn(&gBridge)) &&
+            wm_done(&gBridge, eb_system_set_location(c, (uint32_t)now.latitude, (uint32_t)now.longitude,
+                                                     (uint32_t)now.gmtDelta, zone, sizeof zone, &real)) == EB_OK) {
+            /* the zone's offset today (Mac OS 9's city list is from 2001) */
+            if ((long)real != now.gmtDelta) {
+                gLoc.gmtDelta = (long)real;
+                WriteLocation(&gLoc);
+                ReadLocation(&gLoc);
+            }
+            FollowPCClock();       /* the PC's local time in the new zone */
+        }
+    }
+}
+
 static void FollowPCClock(void)
 {
     eb_conn *c;
@@ -217,6 +272,7 @@ int main(void)
             next = TickCount() + kEvery;
         }
         if (TickCount() >= nextClock) {
+            FollowZone();
             FollowPCClock();
             nextClock = TickCount() + 20 * 60;      /* every 20 seconds */
         }

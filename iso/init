@@ -186,6 +186,16 @@ if [ -n "$sysdev" ]; then
     # the EncoreOS data partition that belongs to this installed system
     # (EncoreOS Setup; encoreos-data-generator mounts it by PARTUUID)
     [ -f /media/encoreos/data-partuuid ] && cp /media/encoreos/data-partuuid /run/encoreos/data-partuuid
+    # the time zone chosen in Mac OS (Date & Time; encored keeps it as
+    # time-zone), before systemd starts: it reads the PC's clock, which
+    # keeps local time as Windows and classic Mac OS do (/etc/adjtime)
+    tz=$(setting time-zone)
+    case "$tz" in
+        ''|/*|*..*) ;;
+        *) [ -f "/newroot/usr/share/zoneinfo/$tz" ] &&
+               ln -sfn "/usr/share/zoneinfo/$tz" /newroot/etc/localtime &&
+               echo "$tz" > /newroot/etc/timezone ;;
+    esac
     mkdir -p /newroot/run /newroot/media/encoreos-boot
     mount --move /run /newroot/run
     mount --move /media /newroot/media/encoreos-boot

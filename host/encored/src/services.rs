@@ -18,7 +18,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("icons", 1, &["for_app"]),
     ("disks", 1, &["list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
-    ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "about", "monitor", "update_check", "update_install", "update_job"]),
+    ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep"]),
     ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "storage", "remove_system"]),
@@ -30,7 +30,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
 const APPLY_NOW: &[&str] = &["classic-linux-icons", "linux-badge", "disks-pc", "disks-home", "display-double",
     "net-protoweb", "net-protoweb-server",
     "power-lid", "power-button", "power-profile", "power-charge-limit", "disks-infinite-hd",
-    "trackpad-tap", "trackpad-natural", "trackpad-speed"];
+    "trackpad-tap", "trackpad-natural", "trackpad-speed", "time-zone", "time-network"];
 
 /// Keys the guest may set: the EncoreOS control panel's settings. A key
 /// outside this list is refused rather than stored.
@@ -44,6 +44,7 @@ const KNOWN_KEYS: &[&str] = &[
     "power-lid", "power-button", "power-profile", "power-charge-limit", "power-strip-show",
     "disks-infinite-hd",
     "trackpad-tap", "trackpad-natural", "trackpad-speed",
+    "time-zone", "time-network",
 ];
 
 pub struct State {
@@ -102,6 +103,26 @@ impl State {
     }
 
     /// The Power settings, at start and whenever one changes.
+    /// The time zone (/etc/localtime) and network time (systemd-timesyncd)
+    /// as the settings say; at start and when they change. The root file
+    /// system is rebuilt at every start, so nothing here is "enabled".
+    pub fn apply_time(&self) {
+        let (zi, lt) = crate::timezone::paths();
+        if let Some(z) = self.settings.get("time-zone") {
+            if crate::timezone::current(&lt) != *z {
+                if let Err(e) = crate::timezone::apply(&lt, &zi, z) {
+                    eprintln!("encored: time zone {z}: {e}");
+                }
+            }
+        }
+        if std::env::var_os("ENCORED_STATE").is_none() {
+            let on = self.settings.get("time-network").map(String::as_str) != Some("0");
+            let _ = std::process::Command::new("systemctl")
+                .args([if on { "start" } else { "stop" }, "systemd-timesyncd.service"])
+                .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+        }
+    }
+
     pub fn apply_power(&self, reload: bool) {
         crate::power::apply(&self.settings, &self.sysfs, &self.logind, reload);
     }
@@ -260,6 +281,40 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             Err((code, message)) => reply_err(&id, &code, &message),
         },
         "system.time" => reply_ok(&id, map(vec![("mac_seconds", Value::Integer(mac_now().into()))])),
+        "system.location" => {
+            // the PC's zone as a Mac OS MachineLocation
+            let (zi, lt) = crate::timezone::paths();
+            let zone = crate::timezone::current(&lt);
+            let place = crate::timezone::zones(&zi).into_iter().find(|z| z.name == zone);
+            let off = crate::timezone::offset_now(&zi, &zone).unwrap_or(0);
+            let std_off = crate::timezone::std_offset(&zi, &zone).unwrap_or(off);
+            let (lat, lon) = place.map(|p| (p.lat, p.lon)).unwrap_or((0.0, 0.0));
+            reply_ok(&id, map(vec![
+                ("zone", text(&zone)),
+                ("latitude", Value::Integer((crate::timezone::degrees_to_fract(lat) as u32).into())),
+                ("longitude", Value::Integer((crate::timezone::degrees_to_fract(lon) as u32).into())),
+                ("gmt_delta", Value::Integer(crate::timezone::gmt_delta_raw(off, off != std_off).into())),
+            ]))
+        }
+        "system.set_location" => {
+            let (zi, _) = crate::timezone::paths();
+            let lat = crate::timezone::fract_to_degrees(uint_arg(&args, "latitude") as u32 as i32);
+            let lon = crate::timezone::fract_to_degrees(uint_arg(&args, "longitude") as u32 as i32);
+            let gmt = crate::timezone::gmt_delta_seconds(uint_arg(&args, "gmt_delta") as u32);
+            let zones = crate::timezone::zones(&zi);
+            let Some(zone) = crate::timezone::pick(&zones, lat, lon, gmt, &|z| crate::timezone::offset_now(&zi, z)) else {
+                return reply_err(&id, "unavailable", "no time zone information on this system");
+            };
+            st.settings.insert("time-zone".into(), zone.clone());
+            if let Err(e) = st.save() {
+                return reply_err(&id, "io", &e.to_string());
+            }
+            st.apply_time();
+            let off = crate::timezone::offset_now(&zi, &zone).unwrap_or(gmt);
+            let std_off = crate::timezone::std_offset(&zi, &zone).unwrap_or(off);
+            reply_ok(&id, map(vec![("zone", text(&zone)),
+                ("gmt_delta_now", Value::Integer(crate::timezone::gmt_delta_raw(off, off != std_off).into()))]))
+        }
         "system.about" => {
             let lines = crate::hardware::about(&st.sysfs);
             reply_ok(&id, map(vec![("lines", Value::Array(lines.iter().map(|l| text(l)).collect()))]))
@@ -445,7 +500,7 @@ fn prefs_set(st: &mut State, id: &Value, args: &Value) -> Value {
     for (k, v) in entries {
         match (k, v) {
             (Value::Text(k), Value::Text(v)) if KNOWN_KEYS.contains(&k.as_str()) && v.len() <= 64 => {
-                if !crate::power::valid(k, v) {
+                if !crate::power::valid(k, v) || (k == "time-zone" && !crate::timezone::valid_name(v)) {
                     return reply_err(id, "bad-args", &format!("not a value for {k}: {v}"));
                 }
                 new.push((k.clone(), v.clone()))
@@ -464,6 +519,9 @@ fn prefs_set(st: &mut State, id: &Value, args: &Value) -> Value {
     }
     if now.iter().any(|k| matches!(k, Value::Text(k) if k.starts_with("power-"))) {
         st.apply_power(true);
+    }
+    if now.iter().any(|k| matches!(k, Value::Text(k) if k.starts_with("time-"))) {
+        st.apply_time();
     }
     if now.iter().any(|k| matches!(k, Value::Text(k) if k.starts_with("trackpad-"))) {
         // the touchpad helpers read the settings when they start

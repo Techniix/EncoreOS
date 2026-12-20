@@ -80,6 +80,12 @@ int eb_system_save_report(eb_conn *c, char *device, size_t device_size, char *fi
 /* The PC's local time as Mac OS counts it (seconds since 1 January 1904, local time), so Mac OS can follow the PC's clock (after the PC sleeps, Mac OS's own clock is behind) */
 int eb_system_time(eb_conn *c, uint32_t *mac_seconds);
 
+/* The PC's time zone as a Mac OS MachineLocation: its principal city's latitude and longitude (Fract bit patterns, fractions of 90 degrees, north and east positive), gmtDelta (seconds in the low 24 bits, top bit while daylight saving is in effect) and the zone's name */
+int eb_system_location(eb_conn *c, char *zone, size_t zone_size, uint32_t *latitude, uint32_t *longitude, uint32_t *gmt_delta);
+
+/* Mac OS's location changed (Date & Time, Set Time Zone): the PC takes that city's time zone (or the nearest with that offset); returns its name and its real gmtDelta now, for Mac OS to keep */
+int eb_system_set_location(eb_conn *c, uint32_t latitude, uint32_t longitude, uint32_t gmt_delta, char *zone, size_t zone_size, uint32_t *gmt_delta_now);
+
 /* The PC's real hardware for About EncoreOS: "Label TAB Value" lines (Computer, Processor, Memory, Graphics, Display, Storage, Network, Battery, Firmware, EncoreOS, Linux kernel) */
 int eb_system_about(eb_conn *c, void (*lines_each)(void *user, const char *item), void *lines_user);
 

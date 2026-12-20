@@ -625,6 +625,76 @@ int eb_system_time(eb_conn *c, uint32_t *mac_seconds)
     return EB_OK;
 }
 
+int eb_system_location(eb_conn *c, char *zone, size_t zone_size, uint32_t *latitude, uint32_t *longitude, uint32_t *gmt_delta)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "system.location", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "zone", &v) == CborNoError) {
+        size_t l = zone_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (zone && cbor_value_copy_text_string(&v, zone, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "latitude", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (latitude) *latitude = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "longitude", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (longitude) *longitude = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "gmt_delta", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (gmt_delta) *gmt_delta = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
+struct eb_system_set_location_args {
+    uint32_t latitude;
+    uint32_t longitude;
+    uint32_t gmt_delta;
+};
+static CborError eb_system_set_location_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_system_set_location_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "latitude");
+    e |= cbor_encode_uint(m, a->latitude);
+    e |= cbor_encode_text_stringz(m, "longitude");
+    e |= cbor_encode_uint(m, a->longitude);
+    e |= cbor_encode_text_stringz(m, "gmt_delta");
+    e |= cbor_encode_uint(m, a->gmt_delta);
+    return e;
+}
+int eb_system_set_location(eb_conn *c, uint32_t latitude, uint32_t longitude, uint32_t gmt_delta, char *zone, size_t zone_size, uint32_t *gmt_delta_now)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_system_set_location_args a = { latitude, longitude, gmt_delta };
+    int r = eb_call(c, "system.set_location", eb_system_set_location_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "zone", &v) == CborNoError) {
+        size_t l = zone_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (zone && cbor_value_copy_text_string(&v, zone, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "gmt_delta_now", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (gmt_delta_now) *gmt_delta_now = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
 int eb_system_about(eb_conn *c, void (*lines_each)(void *user, const char *item), void *lines_user)
 {
     CborParser p;

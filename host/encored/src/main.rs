@@ -25,6 +25,7 @@ mod linuxwin;
 mod netshares;
 mod wsd;
 mod services;
+mod timezone;
 mod wifi;
 
 use std::io::{Read, Write};
@@ -67,6 +68,7 @@ fn main() {
     let state = Arc::new(Mutex::new(services::State::load(state_dir())));
     // Lid, power button, profile and charge limit as last saved.
     state.lock().unwrap().apply_power(true);
+    state.lock().unwrap().apply_time();
     // Infinite HD: carry on with a download that a restart interrupted
     {
         let st = state.lock().unwrap();
