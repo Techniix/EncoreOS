@@ -1,0 +1,26 @@
+/* EncoreOS additions to B00merang Project's Mac OS 9 theme (appended
+ * to its gtk.css at install; GPL-3.0 like the theme).
+ *
+ * A Linux app's window already sits in a real Mac OS 9 frame with its
+ * pinstriped title bar, so an app's header bar must not draw a second
+ * one: it becomes a plain Platinum toolbar. */
+headerbar, headerbar:backdrop,
+headerbar:not(.titlebar), headerbar:not(.titlebar):backdrop,
+.titlebar:not(headerbar), .titlebar:not(headerbar):backdrop {
+  background-image: none;
+  background-color: #dddddd;
+  border-radius: 0;
+  border-bottom: 1px solid #888888;
+  box-shadow: inset 0 1px #ffffff;
+}
+headerbar .title, headerbar:not(.titlebar) .title {
+  font-weight: normal;
+}
+/* The Mac frame has the close and zoom boxes; an app's own title
+ * buttons would be a second set. */
+headerbar .titlebutton, headerbar:not(.titlebar) .titlebutton,
+headerbar windowcontrols {
+  min-width: 0; min-height: 0; margin: 0; padding: 0;
+  border: none; background: none; box-shadow: none;
+  opacity: 0;
+}

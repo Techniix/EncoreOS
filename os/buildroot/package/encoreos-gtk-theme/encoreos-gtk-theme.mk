@@ -20,9 +20,13 @@ define ENCOREOS_GTK_THEME_INSTALL_TARGET_CMDS
 	rm -rf $(ENCOREOS_GTK_THEME_DEST)
 	mkdir -p $(ENCOREOS_GTK_THEME_DEST)
 	cp -a $(@D)/gtk-3.0 $(@D)/gtk-4.0 $(@D)/LICENSE $(ENCOREOS_GTK_THEME_DEST)/
+	for v in gtk-3.0 gtk-4.0; do \
+		cat $(ENCOREOS_GTK_THEME_PKGDIR)/encoreos.css >> $(ENCOREOS_GTK_THEME_DEST)/$$v/gtk.css || exit 1; \
+	done
 	sed -e 's/^Name=.*/Name=EncoreOS-Platinum/' -e 's/^GtkTheme=.*/GtkTheme=EncoreOS-Platinum/' $(@D)/index.theme > $(ENCOREOS_GTK_THEME_DEST)/index.theme
 	printf '%s\n' "EncoreOS-Platinum is B00merang Project's \"Mac OS 9\" GTK theme" \
-		"(https://github.com/B00merang-Project/Mac-OS-9-Classic, commit $(ENCOREOS_GTK_THEME_VERSION)), GPL-3.0, unchanged." \
+		"(https://github.com/B00merang-Project/Mac-OS-9-Classic, commit $(ENCOREOS_GTK_THEME_VERSION)), GPL-3.0," \
+		"with EncoreOS's additions (encoreos.css, appended to gtk.css): plain header bars, no title buttons." \
 		> $(ENCOREOS_GTK_THEME_DEST)/README
 endef
 
