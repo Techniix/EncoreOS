@@ -27,7 +27,7 @@ enum { iDone = 1, iConnect, iServersLabel, iServers, iAddrLabel, iAddr, iConnLab
 static ListHandle gServers, gConn;
 static char gServerHost[32][128];
 static int gNServers;
-static char gConnServer[32][128], gConnShare[32][128];
+static char gConnServer[32][128], gConnShare[32][128], gConnMac[32][64];
 static int gNConn;
 
 static void ModalApp(ModalFilterUPP f, short *item) { ModalDialog(f, item); }
@@ -74,9 +74,29 @@ static void ConnEach(void *u, const char *line)
     if (sscanf(line, "%127[^\t]\t%127[^\t]\t%127[^\t]", name, server, share) < 3) return;
     snprintf(gConnServer[gNConn], sizeof gConnServer[0], "%s", server);
     snprintf(gConnShare[gNConn], sizeof gConnShare[0], "%s", share);
-    gNConn++;
     wc_utf8_to_mac(name, mac, sizeof mac);
+    snprintf(gConnMac[gNConn], sizeof gConnMac[0], "%.63s", mac);   /* names are at most 27 characters */
+    gNConn++;
     AddRow(gConn, mac);
+}
+
+/* Eject the share's volume from the desktop (its name, in Mac OS Roman),
+ * as dragging it to the Trash would. noErr when it is not mounted;
+ * fBsyErr when files on it are open. */
+static OSErr EjectVolume(const char *mac)
+{
+    HParamBlockRec pb;
+    Str255 name;
+    short i;
+    for (i = 1; ; i++) {
+        memset(&pb, 0, sizeof pb);
+        name[0] = 0;
+        pb.volumeParam.ioNamePtr = name;
+        pb.volumeParam.ioVolIndex = i;
+        if (PBHGetVInfoSync(&pb) != noErr) return noErr;
+        if (name[0] == strlen(mac) && !memcmp(name + 1, mac, name[0]))
+            return UnmountVol(NULL, pb.volumeParam.ioVRefNum);
+    }
 }
 
 static void Refresh(DialogPtr d)
@@ -451,8 +471,14 @@ int main(void)
             Cell c = { 0, 0 };
             eb_conn *conn;
             if (LGetSelect(true, &c, gConn) && c.v < gNConn && (conn = wm_conn(&gBridge))) {
+                /* the volume leaves the desktop first, so Mac OS is never
+                   left with a server that has gone away */
+                if (EjectVolume(gConnMac[c.v]) == fBsyErr) {
+                    ShowStatus(d, "Close the documents and windows open on this share, then disconnect it.");
+                    continue;
+                }
                 wm_done(&gBridge, eb_disks_disconnect(conn, gConnServer[c.v], gConnShare[c.v]));
-                ShowStatus(d, "Disconnected. Drag its icon on the desktop to the Trash if it is still there.");
+                ShowStatus(d, "Disconnected.");
                 Refresh(d);
             } else SysBeep(1);
         }
