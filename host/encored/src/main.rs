@@ -13,6 +13,7 @@
 //!                               (default $XDG_STATE_HOME/encoreos)
 
 mod boot;
+mod brightkeys;
 mod bridge;
 mod disks;
 mod hardware;
@@ -69,6 +70,8 @@ fn main() {
     // Lid, power button, profile and charge limit as last saved.
     state.lock().unwrap().apply_power(true);
     state.lock().unwrap().apply_time();
+    // a laptop's brightness keys move the backlight
+    brightkeys::spawn(state.lock().unwrap().sysfs.clone());
     // Infinite HD: carry on with a download that a restart interrupted
     {
         let st = state.lock().unwrap();
