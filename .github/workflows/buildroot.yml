@@ -101,7 +101,8 @@ jobs:
             cp /tmp/sya/NetworkShares.bin "out/guest/mac/System Folder/Apple Menu Items/Network Shares.bin" &&
             cp /tmp/sya/SoftwareLibrary.bin "out/guest/mac/System Folder/Apple Menu Items/Software Library.bin" &&
             cp /tmp/sya/EncoreOSUpdate.bin "out/guest/mac/System Folder/Apple Menu Items/EncoreOS Update.bin" &&
-            cp /tmp/sya/WebBrowser.bin "out/guest/mac/System Folder/Apple Menu Items/Web Browser.bin"'
+            cp /tmp/sya/WebBrowser.bin "out/guest/mac/System Folder/Apple Menu Items/Web Browser.bin" &&
+            cp /tmp/sya/StartupSystem.bin "out/guest/mac/System Folder/Control Panels/Startup System.bin"'
           # EncoreOS Web: Archaic (WRP's own browser) built for PowerPC, with
           # its options file pointing at the PC's WRP (encoreos-web.socket)
           docker run --rm -v "$PWD":/src -w /src ghcr.io/autc04/retro68:latest sh -c '
