@@ -77,6 +77,9 @@ int eb_system_shutdown_pc(eb_conn *c);
 /* Save a text report (hardware, drivers, system log, EncoreOS settings; nothing of the person's) as a new file on the first free USB stick with FAT, exFAT or NTFS; returns the stick and the file name, or error no-stick */
 int eb_system_save_report(eb_conn *c, char *device, size_t device_size, char *file, size_t file_size);
 
+/* The PC's local time as Mac OS counts it (seconds since 1 January 1904, local time), so Mac OS can follow the PC's clock (after the PC sleeps, Mac OS's own clock is behind) */
+int eb_system_time(eb_conn *c, uint32_t *mac_seconds);
+
 /* The PC's real hardware for About EncoreOS: "Label TAB Value" lines (Computer, Processor, Memory, Graphics, Display, Storage, Network, Battery, Firmware, EncoreOS, Linux kernel) */
 int eb_system_about(eb_conn *c, void (*lines_each)(void *user, const char *item), void *lines_user);
 

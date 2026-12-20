@@ -18,7 +18,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("icons", 1, &["for_app"]),
     ("disks", 1, &["list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
-    ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "about", "monitor", "update_check", "update_install", "update_job"]),
+    ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep"]),
     ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "storage", "remove_system"]),
@@ -257,6 +257,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             Ok((device, file)) => reply_ok(&id, map(vec![("device", text(&device)), ("file", text(&file))])),
             Err((code, message)) => reply_err(&id, &code, &message),
         },
+        "system.time" => reply_ok(&id, map(vec![("mac_seconds", Value::Integer(mac_now().into()))])),
         "system.about" => {
             let lines = crate::hardware::about(&st.sysfs);
             reply_ok(&id, map(vec![("lines", Value::Array(lines.iter().map(|l| text(l)).collect()))]))
@@ -502,8 +503,26 @@ fn icons_for_app(st: &mut State, id: &Value, args: &Value) -> Value {
     }
 }
 
+/// The PC's local time in Mac OS's count: seconds since 1904-01-01 local
+/// (Mac OS keeps local time; 2,082,844,800 s from 1904 to 1970).
+pub fn mac_now() -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let t = now as libc::time_t;
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    // SAFETY: localtime_r only writes the tm we pass
+    let off = if unsafe { !libc::localtime_r(&t, &mut tm).is_null() } { tm.tm_gmtoff as i64 } else { 0 };
+    (now as i64 + 2_082_844_800 + off).max(0) as u64
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn mac_time_is_local_seconds_since_1904() {
+        let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+        let d = super::mac_now() as i64 - (unix + 2_082_844_800);
+        assert!(d.abs() <= 14 * 3600, "offset {d} is not a time zone");
+    }
+
     use super::*;
 
     fn call(st: &mut State, method: &str, args: Value) -> Value {

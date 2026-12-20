@@ -786,7 +786,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Power panel (or Energy Saver companion) for lid, power button, profile and charge limit; "Power Settings…" in the battery menu
   - [ ] Check that the PC's power key reaches Mac OS as the Mac power key through macrt (SDL → QEMU → paravirt input) and brings up the shut-down alert
   - [x] Battery Control Strip module, EncoreOS's own drawing in the PowerBook spirit: fill, plug on mains, bolt when charging, red when low; percentage or time beside it (kept in `power-strip-show`); menu with charge, time, condition, display choice and Sleep; low-battery notices at 10 % and 5 %; left out on PCs without a battery. Checked on 9.2.2 with a stand-in laptop battery (ENCORED_SYSFS): 60 %, time 3:00, charging 2:00, 9 % red with the notice (2026-12-19)
-  - [ ] Mac OS's clock after the PC wakes (guest time resync on resume)
+  - [x] Mac OS's clock follows the PC's (2026-12-20): EncoreOS Disks (always running) compares it with `system.time` (local seconds since 1904) every 20 s and sets it when they differ by more than 5 s, so Mac OS is right again after the PC sleeps. Checked on 9.2.2: the Mac paused for 150 s showed 3:32, and 3:35 (the PC's time) within 30 s
   - [ ] Brightness: Control Strip module and the brightness keys (backlight, DDC/CI)
   - [ ] Monitors made real for several displays (arrangement, mirroring, rotation)
   - [ ] Sound panel made real: output/input devices and levels from PipeWire; volume and mute keys

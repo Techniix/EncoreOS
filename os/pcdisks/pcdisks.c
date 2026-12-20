@@ -187,16 +187,38 @@ static void CheckInfiniteHD(void)
     }
 }
 
+/* Mac OS keeps its own clock from the PC's at start; while the PC sleeps
+ * it stops, so afterwards Mac OS is behind. Follow the PC's clock (local
+ * time, system.time) when they differ by more than a few seconds. */
+static void FollowPCClock(void)
+{
+    eb_conn *c;
+    uint32_t pc = 0;
+    unsigned long mac;
+    if (!(c = wm_conn(&gBridge)) || wm_done(&gBridge, eb_system_time(c, &pc)) != EB_OK || !pc) return;
+    /* GetDateTime reads the Time low-memory global; GCC takes the fixed
+       address for an empty array */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Warray-bounds"
+    GetDateTime(&mac);
+#pragma GCC diagnostic pop
+    if ((mac > pc ? mac - pc : pc - mac) > 5) SetDateTime(pc);
+}
+
 int main(void)
 {
     EventRecord ev;
-    unsigned long next = 0;
+    unsigned long next = 0, nextClock = 0;
     wm_bridge_init(&gBridge, gBuf, sizeof gBuf);
     for (;;) {
         if (TickCount() >= next) {
             Check();
             CheckInfiniteHD();
             next = TickCount() + kEvery;
+        }
+        if (TickCount() >= nextClock) {
+            FollowPCClock();
+            nextClock = TickCount() + 20 * 60;      /* every 20 seconds */
         }
         if (WaitNextEvent(everyEvent, &ev, kEvery, NULL) && ev.what == kHighLevelEvent)
             AEProcessAppleEvent(&ev);

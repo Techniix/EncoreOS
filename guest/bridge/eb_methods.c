@@ -610,6 +610,21 @@ int eb_system_save_report(eb_conn *c, char *device, size_t device_size, char *fi
     return EB_OK;
 }
 
+int eb_system_time(eb_conn *c, uint32_t *mac_seconds)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "system.time", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "mac_seconds", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (mac_seconds) *mac_seconds = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
 int eb_system_about(eb_conn *c, void (*lines_each)(void *user, const char *item), void *lines_user)
 {
     CborParser p;
