@@ -1,0 +1,9 @@
+#!/bin/sh
+# The Terminal's shell: bash in the Linux system (Debian) once it is set up,
+# EncoreOS's own small shell before that.
+if [ -f /var/lib/encoreos/linux-system/etc/encoreos-linux-system ]; then
+    exec /usr/libexec/encoreos/linux-run /bin/bash -l
+fi
+echo "This is EncoreOS's own small shell. Install a Linux app with Get Linux Apps"
+echo "(in Linux Windows) and the Terminal opens a full Debian system instead."
+exec /bin/sh -l

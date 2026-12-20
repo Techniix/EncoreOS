@@ -144,3 +144,9 @@ BR2_PACKAGE_FOOT=y
 # The PC's own disks on the Mac desktop: netatalk serves them over AFP on
 # loopback (host/encored/src/pcdisks.rs); ntfs3, exfat and vfat in the kernel
 BR2_PACKAGE_NETATALK=y
+# Downloads by EncoreOS's Python tools (Infinite HD, the Linux system for
+# Linux apps) need TLS; the Linux system arrives as a .tar.xz unpacked
+# with GNU tar (bubblewrap, above, runs it)
+BR2_PACKAGE_PYTHON3_SSL=y
+BR2_PACKAGE_TAR=y
+BR2_PACKAGE_XZ=y

@@ -38,3 +38,7 @@ if [ -n "$fw" ]; then
 else
     echo "post-build: linux-firmware source not found; no NVIDIA firmware" >&2
 fi
+
+# The Linux apps menu offers "Terminal" (encoreos-terminal.desktop); foot's
+# own entries (the terminal itself, its server and client) are not shown
+rm -f "$TARGET"/usr/share/applications/*foot*.desktop

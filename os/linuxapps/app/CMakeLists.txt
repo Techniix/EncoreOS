@@ -7,7 +7,7 @@ project(EncoreOSLinuxWindows C)
 set(B ${CMAKE_CURRENT_SOURCE_DIR}/../../../guest/bridge)
 set(TC ${B}/vendor/tinycbor)
 set(W ${CMAKE_CURRENT_SOURCE_DIR}/../../wifi/core)
-add_application(LinuxWindows linux-windows.c ../core/lacore.c ${W}/wificore.c ${W}/wifimac.c
+add_application(LinuxWindows linux-windows.c getapps.c ../core/lacore.c ${W}/wificore.c ${W}/wifimac.c
     ${B}/eb.c ${B}/eb_methods.c
     ${TC}/cborencoder.c ${TC}/cborencoder_close_container_checked.c
     ${TC}/cborparser.c ${TC}/cborparser_dup_string.c ${TC}/cborerrorstrings.c

@@ -168,7 +168,111 @@ pub fn app_dirs() -> Vec<PathBuf> {
     let xdg = std::env::var("ENCORED_XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
     v.extend(xdg.split(':').filter(|s| !s.is_empty()).map(PathBuf::from));
     v.push(PathBuf::from("/var/lib/flatpak/exports/share"));
+    // apps installed in the Linux system (Debian with Flatpak)
+    let sys = system_root();
+    v.push(sys.join("var/lib/flatpak/exports/share"));
+    v.push(sys.join("usr/local/share"));
     v
+}
+
+pub fn system_root() -> PathBuf {
+    std::env::var_os("ENCOREOS_LINUX_SYSTEM")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/var/lib/encoreos/linux-system"))
+}
+
+/// Getting Linux apps: tools/encoreos/linuxsystem.py does the work (Debian
+/// set up on first use, Flatpak and Flathub inside it); one job at a time
+/// runs in the background and reports through its status file.
+pub struct Jobs {
+    child: Mutex<Option<std::process::Child>>,
+}
+
+fn tool(args: &[&str]) -> std::process::Command {
+    let mut c = std::process::Command::new(std::env::var("ENCORED_PYTHON").unwrap_or_else(|_| "python3".into()));
+    c.env("PYTHONPATH", std::env::var("ENCORED_PYTHONPATH").unwrap_or_else(|_| "/usr/lib/encoreos/python".into()));
+    c.arg("-m").arg("encoreos.linuxsystem").args(args);
+    c
+}
+
+impl Jobs {
+    pub fn new() -> Jobs {
+        Jobs { child: Mutex::new(None) }
+    }
+
+    fn busy(&self) -> bool {
+        let mut g = self.child.lock().unwrap();
+        match g.as_mut() {
+            Some(c) => match c.try_wait() {
+                Ok(Some(_)) | Err(_) => {
+                    *g = None;
+                    false
+                }
+                Ok(None) => true,
+            },
+            None => false,
+        }
+    }
+
+    /// Install or remove a Flathub app (by its app ID) in the background.
+    pub fn start(&self, what: &str, app: &str) -> Result<(), (String, String)> {
+        let valid = app.split('.').count() >= 3
+            && !app.starts_with('-')
+            && app.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+        if !valid || !matches!(what, "install" | "remove") {
+            return Err(("bad-args".into(), "That is not a Flathub application.".into()));
+        }
+        if self.busy() {
+            return Err(("busy".into(), "Another Linux application is being installed; wait for it to finish.".into()));
+        }
+        let child = tool(&[what, app])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|e| ("failed".to_string(), e.to_string()))?;
+        *self.child.lock().unwrap() = Some(child);
+        Ok(())
+    }
+}
+
+/// Flathub apps for some words: "ID TAB name TAB summary".
+pub fn search(words: &str) -> Result<Vec<String>, (String, String)> {
+    if words.trim().is_empty() || words.len() > 100 {
+        return Err(("bad-args".into(), "Type a few words to search for.".into()));
+    }
+    let out = tool(&["search", words])
+        .output()
+        .map_err(|e| ("failed".to_string(), e.to_string()))?;
+    if !out.status.success() {
+        return Err(("offline".into(),
+            "Flathub could not be reached. Check that the computer is connected to the Internet.".into()));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).lines().filter(|l| !l.is_empty()).map(String::from).collect())
+}
+
+/// The last job's progress (linuxsystem.py's status file).
+pub fn job_status() -> (String, u64, String, String) {
+    let path = std::env::var_os("ENCOREOS_LINUX_STATE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/var/lib/encoreos/linux-system.status.json"));
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    if text.is_empty() {
+        return ("none".into(), 0, String::new(), String::new());
+    }
+    let field = |k: &str| -> String {
+        let key = format!("\"{k}\": ");
+        text.find(&key)
+            .map(|i| {
+                let rest = &text[i + key.len()..];
+                match rest.strip_prefix('"') {
+                    Some(r) => r.split('"').next().unwrap_or("").to_string(),
+                    None => rest.split([',', '}']).next().unwrap_or("").trim().to_string(),
+                }
+            })
+            .unwrap_or_default()
+    };
+    (field("state"), field("percent").parse().unwrap_or(0), field("message"), field("app"))
 }
 
 #[cfg(test)]

@@ -131,6 +131,22 @@ returns = { events = "array<text>" }
 doc = "Installed Linux applications that can be started: ID TAB Name, sorted by name (start one with linux.send \"launch ID\")"
 args = {}
 returns = { apps = "array<text>" }
+[services.linux.methods.search]
+doc = "Flathub applications for some words: ID TAB name TAB summary"
+args = { words = "text" }
+returns = { apps = "array<text>" }
+[services.linux.methods.install]
+doc = "Install a Flathub application in the background (the Linux system, Debian with Flatpak, is set up first if needed); progress in linux.job"
+args = { app = "text" }
+returns = {}
+[services.linux.methods.remove]
+doc = "Remove an installed Flathub application in the background"
+args = { app = "text" }
+returns = {}
+[services.linux.methods.job]
+doc = "The last install or remove: state (none, setting-up, installing, installed, removing, removed, ready, failed), percent, message, app ID"
+args = {}
+returns = { state = "text", percent = "uint", message = "text", app = "text" }
 [services.linux.methods.send]
 doc = "Commands for the window server, one per line (screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch)"
 args = { lines = "array<text>" }

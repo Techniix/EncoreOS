@@ -1,0 +1,24 @@
+#!/bin/sh
+# Runs a command inside the Linux system (Debian with Flatpak; set up by
+# tools/encoreos/linuxsystem.py) as the linux user, the way encore-ws starts
+# Linux apps and the Terminal starts its shell. Wayland and PipeWire are
+# shared under the names apps expect; each app gets its own D-Bus session.
+ROOT=${ENCOREOS_LINUX_SYSTEM:-/var/lib/encoreos/linux-system}
+HOMEDIR=${ENCOREOS_LINUX_HOME:-/var/lib/encoreos/linux-home}
+if [ ! -f "$ROOT/etc/encoreos-linux-system" ]; then
+    echo "The Linux system is not set up yet: install a Linux app with Get Linux Apps first." >&2
+    exit 1
+fi
+uid=$(id -u)
+set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev --proc /proc --ro-bind /sys /sys \
+    --tmpfs /tmp --ro-bind /etc/resolv.conf /etc/resolv.conf --bind "$HOMEDIR" /home/linux \
+    --tmpfs /run/user --dir "/run/user/$uid" \
+    $( [ -S /run/encoreos-linux/wayland-0 ] && echo "--bind /run/encoreos-linux/wayland-0 /run/user/$uid/wayland-0" ) \
+    $( [ -S /run/pipewire/pipewire-0 ] && echo "--bind /run/pipewire/pipewire-0 /run/user/$uid/pipewire-0" ) \
+    --setenv HOME /home/linux --setenv USER linux --setenv XDG_RUNTIME_DIR "/run/user/$uid" \
+    --setenv WAYLAND_DISPLAY wayland-0 --setenv LANG C.UTF-8 \
+    --setenv XDG_DATA_DIRS /var/lib/flatpak/exports/share:/usr/local/share:/usr/share \
+    --setenv PATH /usr/local/bin:/usr/bin:/bin \
+    --chdir /home/linux -- \
+    /usr/bin/dbus-run-session -- "$@"
+exec "$@"

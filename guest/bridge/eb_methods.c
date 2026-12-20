@@ -579,6 +579,115 @@ int eb_linux_apps(eb_conn *c, void (*apps_each)(void *user, const char *item), v
     return EB_OK;
 }
 
+struct eb_linux_search_args {
+    const char *words;
+};
+static CborError eb_linux_search_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_search_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "words");
+    e |= cbor_encode_text_stringz(m, a->words);
+    return e;
+}
+int eb_linux_search(eb_conn *c, const char *words, void (*apps_each)(void *user, const char *item), void *apps_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_search_args a = { words };
+    int r = eb_call(c, "linux.search", eb_linux_search_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "apps", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[128];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (apps_each) apps_each(apps_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_linux_install_args {
+    const char *app;
+};
+static CborError eb_linux_install_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_install_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "app");
+    e |= cbor_encode_text_stringz(m, a->app);
+    return e;
+}
+int eb_linux_install(eb_conn *c, const char *app)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_install_args a = { app };
+    int r = eb_call(c, "linux.install", eb_linux_install_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+struct eb_linux_remove_args {
+    const char *app;
+};
+static CborError eb_linux_remove_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_remove_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "app");
+    e |= cbor_encode_text_stringz(m, a->app);
+    return e;
+}
+int eb_linux_remove(eb_conn *c, const char *app)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_remove_args a = { app };
+    int r = eb_call(c, "linux.remove", eb_linux_remove_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+int eb_linux_job(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size, char *app, size_t app_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "linux.job", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "state", &v) == CborNoError) {
+        size_t l = state_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (state && cbor_value_copy_text_string(&v, state, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "percent", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (percent) *percent = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "message", &v) == CborNoError) {
+        size_t l = message_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (message && cbor_value_copy_text_string(&v, message, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "app", &v) == CborNoError) {
+        size_t l = app_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (app && cbor_value_copy_text_string(&v, app, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
 struct eb_linux_send_args {
     const char *const *lines;
     int lines_count;

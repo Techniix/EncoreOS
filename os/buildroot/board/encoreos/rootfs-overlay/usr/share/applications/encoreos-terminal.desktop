@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=A Linux shell
+Exec=foot --title=Terminal --app-id=encoreos-terminal /usr/libexec/encoreos/linux-shell
+Icon=utilities-terminal

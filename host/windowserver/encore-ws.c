@@ -796,12 +796,23 @@ static void relayout_all(struct server *s) {
 /* The Exec= line of an installed app's desktop file, found by ID in the
  * XDG data directories (Flatpak's exports included). Only installed apps
  * can be started this way: the Mac side names an ID, never a command. */
-static bool desktop_exec(const char *id, char *out, size_t cap) {
+static bool desktop_exec(const char *id, char *out, size_t cap, bool *in_sysroot) {
 	char dirs[2048], path[1024], line[1024];
 	const char *home = getenv("HOME"), *xdg = getenv("XDG_DATA_DIRS");
-	snprintf(dirs, sizeof dirs, "%s/.local/share:%s:/var/lib/flatpak/exports/share",
+	/* ENCORE_WS_SYSROOT: the Linux system apps are installed into
+	 * (EncoreOS: Debian with Flatpak); its apps are run through
+	 * ENCORE_WS_SYSRUN, which enters it */
+	const char *sys = getenv("ENCORE_WS_SYSROOT");
+	*in_sysroot = false;
+	snprintf(dirs, sizeof dirs, "%s/.local/share:%s:/var/lib/flatpak/exports/share%s%s%s%s",
 		home ? home : "/nonexistent",
-		xdg && *xdg ? xdg : "/usr/local/share:/usr/share");
+		xdg && *xdg ? xdg : "/usr/local/share:/usr/share",
+		sys ? ":" : "", sys ? sys : "", sys ? "/var/lib/flatpak/exports/share:" : "",
+		sys ? sys : "");
+	if (sys) {
+		size_t n = strlen(dirs);
+		snprintf(dirs + n, sizeof dirs - n, "/usr/local/share");
+	}
 	for (char *save = NULL, *d = strtok_r(dirs, ":", &save); d;
 			d = strtok_r(NULL, ":", &save)) {
 		snprintf(path, sizeof path, "%s/applications/%s.desktop", d, id);
@@ -820,8 +831,10 @@ static bool desktop_exec(const char *id, char *out, size_t cap) {
 			}
 		}
 		fclose(f);
-		if (found)
+		if (found) {
+			*in_sysroot = sys && !strncmp(d, sys, strlen(sys));
 			return true;
+		}
 	}
 	return false;
 }
@@ -842,6 +855,13 @@ static int split_exec(char *s, char **argv, int max) {
 		while (*s && (quoted || *s != ' ')) {
 			if (*s == '"') { quoted = !quoted; s++; continue; }
 			if (*s == '\\' && s[1]) { s++; *o++ = *s++; continue; }
+			if (*s == '@' && s[1] == '@') {
+				/* Flatpak's file-forwarding markers (@@ @@u @@f) */
+				s += 2;
+				while (*s && *s != ' ')
+					s++;
+				continue;
+			}
 			if (*s == '%' && s[1]) {
 				if (s[1] == '%')
 					*o++ = '%';
@@ -869,14 +889,23 @@ static int reap(int sig, void *data) {
 }
 
 static void launch(struct server *s, const char *id) {
-	char exec[1024], *argv[64];
-	if (!desktop_exec(id, exec, sizeof exec)) {
+	char exec[1024], *argv[64], *full[66];
+	bool in_sys;
+	if (!desktop_exec(id, exec, sizeof exec, &in_sys)) {
 		emit(s, "failed %s not-installed", id);
 		return;
 	}
-	if (split_exec(exec, argv, 64) == 0) {
+	int argc = split_exec(exec, argv, 64);
+	if (argc == 0) {
 		emit(s, "failed %s bad-entry", id);
 		return;
+	}
+	char **run = argv;
+	const char *wrap = getenv("ENCORE_WS_SYSRUN");
+	if (in_sys && wrap) {
+		full[0] = (char *)wrap;
+		memcpy(full + 1, argv, (argc + 1) * sizeof *argv);
+		run = full;
 	}
 	pid_t pid = fork();
 	if (pid == 0) {
@@ -884,7 +913,7 @@ static void launch(struct server *s, const char *id) {
 		sigset_t none;
 		sigemptyset(&none);
 		sigprocmask(SIG_SETMASK, &none, NULL);
-		execvp(argv[0], argv);
+		execvp(run[0], run);
 		_exit(127);
 	}
 	if (pid < 0)

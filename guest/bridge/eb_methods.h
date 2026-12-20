@@ -76,6 +76,18 @@ int eb_linux_poll(eb_conn *c, void (*events_each)(void *user, const char *item),
 /* Installed Linux applications that can be started: ID TAB Name, sorted by name (start one with linux.send "launch ID") */
 int eb_linux_apps(eb_conn *c, void (*apps_each)(void *user, const char *item), void *apps_user);
 
+/* Flathub applications for some words: ID TAB name TAB summary */
+int eb_linux_search(eb_conn *c, const char *words, void (*apps_each)(void *user, const char *item), void *apps_user);
+
+/* Install a Flathub application in the background (the Linux system, Debian with Flatpak, is set up first if needed); progress in linux.job */
+int eb_linux_install(eb_conn *c, const char *app);
+
+/* Remove an installed Flathub application in the background */
+int eb_linux_remove(eb_conn *c, const char *app);
+
+/* The last install or remove: state (none, setting-up, installing, installed, removing, removed, ready, failed), percent, message, app ID */
+int eb_linux_job(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size, char *app, size_t app_size);
+
 /* Commands for the window server, one per line (screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch) */
 int eb_linux_send(eb_conn *c, const char *const *lines, int lines_count, uint32_t *sent);
 #define EB_BOOT_VERSION 1

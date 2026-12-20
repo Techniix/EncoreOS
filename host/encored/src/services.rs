@@ -20,7 +20,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report"]),
     ("power", 1, &["status", "sleep"]),
-    ("linux", 1, &["poll", "send", "apps"]),
+    ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
 ];
 
@@ -57,6 +57,8 @@ pub struct State {
     pub logind: PathBuf,
     /// the window server for Linux apps
     pub linux: crate::linuxwin::LinuxWin,
+    /// installing Linux apps
+    pub jobs: crate::linuxwin::Jobs,
 }
 
 impl State {
@@ -79,7 +81,8 @@ impl State {
                 run: std::env::var_os("ENCORED_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/encoreos")),
                 logind: std::env::var_os("ENCORED_LOGIND_DIR").map(PathBuf::from)
                     .unwrap_or_else(|| PathBuf::from("/run/systemd/logind.conf.d")),
-                linux: crate::linuxwin::LinuxWin::new() }
+                linux: crate::linuxwin::LinuxWin::new(),
+                jobs: crate::linuxwin::Jobs::new() }
     }
 
     pub fn dir_path(&self) -> PathBuf {
@@ -198,6 +201,25 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         "linux.apps" => reply_ok(&id, map(vec![
             ("apps", Value::Array(crate::linuxwin::apps(&crate::linuxwin::app_dirs()).iter().map(|l| text(l)).collect())),
         ])),
+        "linux.search" => match get(args, "words") {
+            Some(Value::Text(w)) => match crate::linuxwin::search(w) {
+                Ok(l) => reply_ok(&id, map(vec![("apps", Value::Array(l.iter().map(|x| text(x)).collect()))])),
+                Err((c, m)) => reply_err(&id, &c, &m),
+            },
+            _ => reply_err(&id, "bad-args", "words must be text"),
+        },
+        "linux.install" | "linux.remove" => match get(args, "app") {
+            Some(Value::Text(a)) => match st.jobs.start(if method == "linux.install" { "install" } else { "remove" }, a) {
+                Ok(()) => reply_ok(&id, map(vec![])),
+                Err((c, m)) => reply_err(&id, &c, &m),
+            },
+            _ => reply_err(&id, "bad-args", "app must be text"),
+        },
+        "linux.job" => {
+            let (state, percent, message, app) = crate::linuxwin::job_status();
+            reply_ok(&id, map(vec![("state", text(&state)), ("percent", Value::Integer(percent.into())),
+                                   ("message", text(&message)), ("app", text(&app))]))
+        }
         "linux.send" => {
             let Some(Value::Array(items)) = get(args, "lines") else {
                 return reply_err(&id, "bad-args", "lines must be an array");

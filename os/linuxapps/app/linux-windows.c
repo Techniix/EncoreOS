@@ -45,6 +45,7 @@ pascal OSErr GetFrontProcess(ProcessSerialNumber *psn);
 #define resumeFlag 1
 #endif
 #include "../core/lacore.h"
+#include "getapps.h"
 
 #define kMaxWins     64
 #define kBufSize     16384
@@ -251,6 +252,26 @@ static void SelfToFront(void)
     if (GetCurrentProcess(&me) == noErr) SetFrontProcess(&me);
 }
 
+static NMRec gNm;
+static Str255 gNmText;
+static Boolean gNmUp;
+
+static void InstallNotice(const char *utf8)
+{
+    char mac[256];
+    size_t n;
+    wc_utf8_to_mac(utf8, mac, sizeof mac);
+    n = strlen(mac);
+    if (gNmUp) NMRemove(&gNm);
+    gNmText[0] = (unsigned char)n;
+    memcpy(gNmText + 1, mac, n);
+    memset(&gNm, 0, sizeof gNm);
+    gNm.qType = 8;
+    gNm.nmStr = gNmText;
+    gNm.nmResp = (ProcPtr)-1;
+    gNmUp = NMInstall(&gNm) == noErr;
+}
+
 /* --- the Applications menu: installed Linux apps -------------------------- */
 
 static void AddApp(void *user, const char *line)
@@ -276,6 +297,8 @@ static void LoadApps(void)
         AppendMenu(gApps, "\pNo Linux Applications");
         DisableItem(gApps, 1);
     }
+    AppendMenu(gApps, "\p(-");
+    AppendMenu(gApps, "\pGet Linux Apps\311");
 }
 
 static void LaunchAlert(const char *title, const char *text)
@@ -509,9 +532,16 @@ static void Menu(long m)
         }
     } else if (menu == kAppsMenu) {
         if (item >= 1 && item <= gAppCount) Out("launch %s", gAppIds[item - 1]);
+        else if (item == CountMItems(gApps)) {
+            GetLinuxApps(&gBridge);
+            LoadApps();
+        }
     } else if (menu == kFileMenu) {
-        if (item == 1) CloseFront();
-        else gQuit = true;
+        if (item == 1) {
+            GetLinuxApps(&gBridge);
+            LoadApps();
+        } else if (item == 3) CloseFront();
+        else if (item == 4) gQuit = true;
     }
     HiliteMenu(0);
 }
@@ -597,7 +627,7 @@ int main(void)
     AppendMenu(gApple, "\pAbout Linux Windows\311");
     AppendResMenu(gApple, 'DRVR');
     file = NewMenu(kFileMenu, "\pFile");
-    AppendMenu(file, "\pClose/W;Quit/Q");
+    AppendMenu(file, "\pGet Linux Apps\311;(-;Close/W;Quit/Q");
     gApps = NewMenu(kAppsMenu, "\pApplications");
     InsertMenu(gApple, 0);
     InsertMenu(file, 0);
@@ -673,6 +703,15 @@ int main(void)
         case kHighLevelEvent:
             AEProcessAppleEvent(&ev);
             break;
+        }
+        /* an install from Get Linux Apps that is still going on */
+        if (GetAppsWatching()) {
+            char line[220];
+            line[0] = 0;
+            if (GetAppsPoll(line, sizeof line)) {
+                LoadApps();
+                InstallNotice(line);
+            }
         }
         /* coming to the front or leaving it (Application menu,
            Command-Tab, a click in another program) */

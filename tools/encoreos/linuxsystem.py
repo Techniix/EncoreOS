@@ -1,0 +1,255 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""The Linux system for Linux apps: Debian with Flatpak and Flathub.
+
+EncoreOS's own system is small and fixed (Buildroot). Linux apps come from
+Flathub, and a shell in the Terminal should be a full Linux system with
+apt, so EncoreOS sets up Debian 13 (the linuxcontainers.org image, checked
+against its SHA256SUMS) the first time the person asks for a Linux app,
+under /var/lib/encoreos/linux-system, and runs everything there with
+bubblewrap: as root to install, as the `linux` user to run apps. Wayland
+(encore-ws), sound (PipeWire) and the GPU are shared with it, and the
+Linux user's home is /var/lib/encoreos/linux-home.
+
+    python3 -m encoreos.linuxsystem setup          # once; idempotent
+    python3 -m encoreos.linuxsystem install APP_ID # Flathub app (sets up first)
+    python3 -m encoreos.linuxsystem remove APP_ID
+    python3 -m encoreos.linuxsystem search WORDS   # Flathub, one line per app
+    python3 -m encoreos.linuxsystem status
+
+Progress goes to status.json for encored (linux.install_status).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.request
+
+ROOT = os.environ.get("ENCOREOS_LINUX_SYSTEM", "/var/lib/encoreos/linux-system")
+HOME = os.environ.get("ENCOREOS_LINUX_HOME", "/var/lib/encoreos/linux-home")
+STATE = os.environ.get("ENCOREOS_LINUX_STATE", "/var/lib/encoreos/linux-system.status.json")
+IMAGES = "https://images.linuxcontainers.org"
+RELEASE = ("debian", "trixie")
+FLATHUB_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+FLATHUB_SEARCH = "https://flathub.org/api/v2/search"
+APP_ID = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+){2,}$")
+UA = "EncoreOS (https://github.com/Techniix/EncoreOS)"
+
+
+def status(state: str, percent: int = 0, message: str = "", app: str = "") -> None:
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump({"state": state, "percent": percent, "message": message, "app": app,
+                   "time": int(time.time())}, f)
+    os.replace(tmp, STATE)
+
+
+def read_status() -> dict:
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {"state": "none", "percent": 0, "message": "", "app": ""}
+
+
+def _get(url: str, data: bytes | None = None, timeout: float = 120) -> bytes:
+    headers = {"User-Agent": UA}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def linux_ids() -> tuple[int, int]:
+    with open("/etc/passwd") as f:
+        for line in f:
+            p = line.split(":")
+            if p[0] == "linux":
+                return int(p[2]), int(p[3])
+    return 1000, 1000
+
+
+def latest_image(index: str, distro: str = RELEASE[0], release: str = RELEASE[1]) -> str:
+    """The newest default amd64 image's directory in the image server's
+    index (lines: distro;release;arch;variant;build;path)."""
+    best = None
+    for line in index.splitlines():
+        f = line.split(";")
+        if len(f) >= 6 and f[:4] == [distro, release, "amd64", "default"]:
+            if best is None or f[4] > best[4]:
+                best = f
+    if not best:
+        raise ValueError(f"no {distro} {release} image on {IMAGES}")
+    return best[5]
+
+
+def bwrap(args: list[str], as_root: bool, env: dict | None = None) -> list[str]:
+    """A command line running args inside the Linux system. As root it can
+    install; as the linux user it runs apps (bubblewrap makes a user
+    namespace for it, and Flatpak nests its own sandbox inside)."""
+    cmd = ["bwrap", "--bind", ROOT, "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc",
+           "--ro-bind", "/sys", "/sys", "--tmpfs", "/tmp",
+           "--ro-bind", "/etc/resolv.conf", "/etc/resolv.conf",
+           "--bind", HOME, "/home/linux"]
+    for shared in ("/run/encoreos-linux", "/run/pipewire", "/run/dbus"):
+        if os.path.exists(shared):
+            cmd += ["--bind", shared, shared]
+    if not as_root:
+        cmd += ["--tmpfs", "/run/user", "--dir", "/run/user/%d" % linux_ids()[0]]
+    for k, v in (env or {}).items():
+        cmd += ["--setenv", k, v]
+    return cmd + ["--"] + args
+
+
+def _run(args: list[str], as_root: bool = True, progress=None) -> None:
+    env = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+           "DEBIAN_FRONTEND": "noninteractive", "LANG": "C.UTF-8", "HOME": "/root"}
+    p = subprocess.Popen(bwrap(args, as_root, env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, errors="replace")
+    tail = []
+    for line in p.stdout:
+        tail = (tail + [line.rstrip()])[-20:]
+        if progress:
+            progress(line)
+    if p.wait() != 0:
+        raise RuntimeError("; ".join(t for t in tail if t)[-300:] or f"{args[0]} failed")
+
+
+def is_set_up() -> bool:
+    return os.path.exists(os.path.join(ROOT, "etc/encoreos-linux-system"))
+
+
+def free_bytes(path: str) -> int:
+    st = os.statvfs(path)
+    return st.f_bavail * st.f_frsize
+
+
+def setup() -> None:
+    if is_set_up():
+        return
+    os.makedirs(os.path.dirname(ROOT), exist_ok=True)
+    # Debian, Flatpak and a first app's runtime need about 3 GB; on a live
+    # start without EncoreOS installed this is the PC's memory
+    if free_bytes(os.path.dirname(ROOT)) < 3 * 1024 ** 3:
+        raise RuntimeError("there is not enough free space for the Linux system (about 3 GB)")
+    os.makedirs(HOME, exist_ok=True)
+    uid, gid = linux_ids()
+    os.chown(HOME, uid, gid)
+    status("setting-up", 2, "Getting the Linux system (Debian 13, about 120 MB)")
+    path = latest_image(_get(f"{IMAGES}/meta/1.0/index-system").decode())
+    sums = _get(f"{IMAGES}{path}SHA256SUMS").decode()
+    want = next((ln.split()[0] for ln in sums.splitlines() if ln.endswith("rootfs.tar.xz")), None)
+    if not want:
+        raise ValueError("the image has no checksum")
+    tarball = ROOT + ".tar.xz"
+    os.makedirs(os.path.dirname(ROOT), exist_ok=True)
+    req = urllib.request.Request(f"{IMAGES}{path}rootfs.tar.xz", headers={"User-Agent": UA})
+    h = hashlib.sha256()
+    with urllib.request.urlopen(req, timeout=120) as r, open(tarball, "wb") as out:
+        while chunk := r.read(1 << 20):
+            h.update(chunk)
+            out.write(chunk)
+    if h.hexdigest() != want:
+        os.remove(tarball)
+        raise ValueError("the Linux system download was damaged; try again")
+    status("setting-up", 20, "Unpacking the Linux system")
+    tmp = ROOT + ".new"
+    subprocess.run(["rm", "-rf", tmp], check=True)
+    os.makedirs(tmp)
+    subprocess.run(["tar", "-xJf", tarball, "-C", tmp, "--numeric-owner"], check=True)
+    os.remove(tarball)
+    subprocess.run(["rm", "-rf", ROOT], check=True)
+    os.rename(tmp, ROOT)
+    # what Debian's tools expect and the container image leaves out
+    with open(os.path.join(ROOT, "etc/machine-id"), "w") as f:
+        f.write(hashlib.md5(os.urandom(16)).hexdigest() + "\n")
+    status("setting-up", 30, "Installing Flatpak in the Linux system")
+    _run(["apt-get", "update"])
+    _run(["apt-get", "install", "-y", "--no-install-recommends", "flatpak", "ca-certificates",
+          "fonts-dejavu-core", "xdg-desktop-portal", "xdg-desktop-portal-gtk", "dbus-user-session",
+          "bash-completion", "less", "nano", "sudo"],
+         progress=lambda ln: None)
+    # the Linux user, with the same number as on the PC, so the window
+    # server's socket and the home folder are its own
+    _run(["sh", "-c", f"getent group linux >/dev/null || groupadd -g {gid} linux; "
+                      f"id linux >/dev/null 2>&1 || useradd -u {uid} -g {gid} -d /home/linux -s /bin/bash linux; "
+                      "echo 'linux ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/linux; chmod 440 /etc/sudoers.d/linux"])
+    _run(["flatpak", "remote-add", "--if-not-exists", "flathub", FLATHUB_REPO])
+    with open(os.path.join(ROOT, "etc/encoreos-linux-system"), "w") as f:
+        f.write("Set up by EncoreOS: Debian 13 with Flatpak and Flathub.\n")
+    status("ready", 100, "The Linux system is ready.")
+
+
+def install(app: str) -> None:
+    if not APP_ID.match(app):
+        raise ValueError(f"not a Flathub app: {app}")
+    setup()
+    status("installing", 40, f"Installing {app}", app)
+
+    def progress(line: str) -> None:
+        m = re.search(r"(\d{1,3})%", line)
+        if m:
+            status("installing", 40 + int(m.group(1)) * 59 // 100, f"Installing {app}", app)
+
+    _run(["flatpak", "install", "-y", "--noninteractive", "--system", "flathub", app], progress=progress)
+    status("installed", 100, f"{app} is installed.", app)
+
+
+def remove(app: str) -> None:
+    if not APP_ID.match(app):
+        raise ValueError(f"not a Flathub app: {app}")
+    status("removing", 50, f"Removing {app}", app)
+    _run(["flatpak", "uninstall", "-y", "--noninteractive", "--system", app])
+    status("removed", 100, f"{app} is removed.", app)
+
+
+def search(words: str, limit: int = 30) -> list[str]:
+    """Flathub apps for these words: ID TAB name TAB summary."""
+    d = json.loads(_get(FLATHUB_SEARCH, json.dumps({"query": words}).encode(), timeout=20))
+    out = []
+    for hit in d.get("hits", [])[:limit]:
+        app, name = hit.get("app_id", ""), hit.get("name", "")
+        if hit.get("type") not in (None, "desktop-application", "console-application") or not APP_ID.match(app):
+            continue
+        clean = lambda s: " ".join(str(s or "").split())  # noqa: E731 - tabs and newlines out
+        out.append(f"{app}\t{clean(name)}\t{clean(hit.get('summary'))}")
+    return out
+
+
+def main(argv: list[str]) -> int:
+    if not argv or argv[0] not in ("setup", "install", "remove", "search", "status"):
+        sys.stderr.write(__doc__)
+        return 2
+    cmd = argv[0]
+    try:
+        if cmd == "setup":
+            setup()
+        elif cmd == "install" and len(argv) == 2:
+            install(argv[1])
+        elif cmd == "remove" and len(argv) == 2:
+            remove(argv[1])
+        elif cmd == "search":
+            print("\n".join(search(" ".join(argv[1:]))))
+        elif cmd == "status":
+            print(json.dumps(read_status()))
+        else:
+            sys.stderr.write(__doc__)
+            return 2
+    except Exception as e:  # reported to Mac OS through status.json
+        if cmd in ("setup", "install", "remove"):
+            app = argv[1] if len(argv) > 1 else ""
+            status("failed", 0, f"{e}", app)
+        sys.stderr.write(f"linuxsystem: {e}\n")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
