@@ -79,7 +79,21 @@ def test_output_buffers_come_first():
     src = open(os.path.join(SDK, "generated", "toolbox_calls.c")).read()
     body = src[src.index("OSErr encore_whole_FSRead("):]
     body = body[:body.index("\n}\n")]
-    assert body.index("memcpy(buffp") < body.index("OSErr r_ =")
+    assert body.index("buffp_src_ = encore_take") < body.index("OSErr r_ =")
+    # and only what was read is copied back
+    assert "*count < buffp_n_" in body
+
+
+def test_unsafe_pointers_are_left_out(model):
+    """Arrays and Mac memory never travel as one value or a raw address."""
+    plan = {f["name"]: [p[0] for _, p in pl] for f, _, pl in model.callable(toolboxgen.load_exports(EXPORTS))}
+    assert plan["GetKeys"] == ["bufout"]           # 16 bytes, not one
+    assert plan["TESetText"][0] == "bufin"
+    assert "Munger" not in plan and "OutlineMetrics" not in plan
+    for name, kinds in plan.items():
+        f = next(x for x in model.functions if x["name"] == name)
+        for a, k in zip(f.get("args") or [], kinds):
+            assert not (a["type"].strip() == "Ptr" and k == "object"), name
 
 
 def test_trap_bit_variants(model):

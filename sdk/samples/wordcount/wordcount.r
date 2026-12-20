@@ -11,6 +11,6 @@ resource 'STR#' (128, "Texts") {
     {
         "Drop text files on Word Count's icon,",
         "or choose Word Count to open them with.",
-        "Could not read it (error %d)."
+        "Could not read it: error "
     }
 };

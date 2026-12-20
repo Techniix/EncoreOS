@@ -86,12 +86,12 @@ static void open_document(const FSSpec *spec)
 
 static void line(short v, const char *label, long value)
 {
-    unsigned char s[64];
+    unsigned char s[256];
     MoveTo(20, v);
-    s[0] = (unsigned char)snprintf((char *)s + 1, 63, "%s", label);
+    EncoreCToPStr(s, label);
     DrawString(s);
     MoveTo(140, v);
-    s[0] = (unsigned char)snprintf((char *)s + 1, 63, "%ld", value);
+    NumToString(value, s);
     DrawString(s);
 }
 
@@ -115,15 +115,13 @@ static void draw(WindowPtr w)
     for (d = gDocs; d; d = d->next)
         if (d->window == w) {
             if (d->err) {
-                Str255 fmt;
-                char cfmt[256];
-                unsigned char s[64];
-                GetIndString(fmt, kTexts, 3);
-                memcpy(cfmt, fmt + 1, fmt[0]);
-                cfmt[fmt[0]] = 0;
+                /* the text from the resource, then the error number */
+                Str255 msg, num;
+                GetIndString(msg, kTexts, 3);
+                NumToString(d->err, num);
                 MoveTo(20, 40);
-                s[0] = (unsigned char)snprintf((char *)s + 1, 63, cfmt, d->err);
-                DrawString(s);
+                DrawString(msg);
+                DrawString(num);
                 return;
             }
             line(36, "Bytes", d->bytes);
@@ -155,13 +153,12 @@ int main(void)
     WindowPtr w;
     FSSpec spec;
     Boolean print;
-    long waited = 0;
 
     EncoreInitToolbox();
     while (!EncoreQuitRequested()) {
         if (!WaitNextEvent(everyEvent, &ev, 30, NULL)) {
-            /* opened without documents: say how to use it, once */
-            if (!gDocs && !gHelp && ++waited == 4) {
+            /* opened on its own (not with documents): say how to use it */
+            if (!gDocs && !gHelp && EncoreStartupKind() == 1) {
                 Rect r;
                 SetRect(&r, 60, 80, 400, 170);
                 gHelp = NewCWindow(NULL, &r, "\pWord Count", true, noGrowDocProc, (WindowPtr)-1, true, 0);

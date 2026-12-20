@@ -3,6 +3,8 @@
 """A stand-in app host for testing native programs without Mac OS.
 
 Runs PROGRAM with a SOCK_SEQPACKET channel as fd 3 and answers its frames:
+(an event loop sees only null events, so give --max-calls N to end a
+program that runs until it is quit)
 HELLO with the ABI, each answered call with status 0 and zero-filled
 results (enough bytes for any reply), so a program runs its Toolbox calls
 to the end. Prints a count of the calls by function number.
@@ -125,7 +127,19 @@ def main():
     h.serve()
     a.close()
     rc = p.wait()
-    print("exit %d, %d calls, %d callbacks: %s" % (rc, h.total, h.callbacks, dict(h.counts.most_common(8))))
+    names = {}
+    try:
+        with open(os.path.join(HERE, "..", "toolbox", "numbers.txt")) as fh:
+            for line in fh:
+                n, f = line.split()
+                names[int(n)] = f
+        import yaml  # optional: the SDK's own calls' names
+        for p in yaml.safe_load(open(os.path.join(HERE, "..", "toolbox", "pseudo.yaml"))) or []:
+            names[p["number"]] = p["name"]
+    except Exception:
+        pass
+    common = ", ".join("%s %d" % (names.get(fn, str(fn)), k) for fn, k in h.counts.most_common(8))
+    print("exit %d, %d calls, %d callbacks: %s" % (rc, h.total, h.callbacks, common))
     return rc
 
 

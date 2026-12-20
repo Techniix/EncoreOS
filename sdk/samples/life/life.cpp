@@ -80,9 +80,8 @@ private:
 
 void set_title(WindowPtr w, double rate)
 {
-    unsigned char t[64];
-    t[0] = (unsigned char)std::snprintf(reinterpret_cast<char *>(t) + 1, 63,
-                                        "Life - %.0f generations a second", rate);
+    Str255 t;
+    EncorePStrPrintf(t, "Life - %.0f generations a second", rate);
     SetWTitle(w, t);
 }
 

@@ -25,8 +25,7 @@ enum {
     kHello = 6, kABI = 1
 };
 
-static long gStart, gRecv, gSend, gClose;
-static uint32_t gChannel;
+static long gStart, gRecv, gSend;
 static uint8_t *gIn, *gOut;
 static uint32_t gInCap = 160 * 1024;     /* frames are at most 128 KB (libencore) */
 static const uint32_t gOutCap = 160 * 1024;
@@ -46,6 +45,19 @@ static int gDepth;
 extern pascal OSErr StandardAlert(short alertType, ConstStr255Param error, ConstStr255Param explanation,
                                   const void *param, short *outItemHit);
 
+static long gClose;
+static uint32_t gChannel;
+
+/* ending the application: its program ends with it (macrt frees the
+   channel and stops the process), whichever way the app host goes */
+static void CloseProgram(void)
+{
+    if (gChannel && gClose > 0) {
+        EncoreHCall((uint32_t)gClose, gChannel, 0, 0, 0, NULL, NULL);
+        gChannel = 0;
+    }
+}
+
 static void Fail(const char *msg)
 {
     Str255 s;
@@ -55,6 +67,7 @@ static void Fail(const char *msg)
     s[0] = (unsigned char)n;
     memcpy(s + 1, msg, n);
     StandardAlert(0 /* stop */, s, NULL, NULL, &hit);
+    CloseProgram();
     ExitToShell();
 }
 
@@ -62,9 +75,13 @@ static void Fail(const char *msg)
 
 Boolean gQuitRequested;
 
+short gStartupKind;              /* EncoreStartupKind: 0, 1 open, 2 documents */
+
 static pascal OSErr OnOpenApp(const AppleEvent *e, AppleEvent *r, long ref)
 {
     (void)e; (void)r; (void)ref;
+    if (!gStartupKind)
+        gStartupKind = 1;
     return noErr;
 }
 
@@ -100,6 +117,8 @@ static pascal OSErr OnDocs(const AppleEvent *e, AppleEvent *r, long ref)
                             sizeof(FSSpec), &size) == noErr) {
                 gDocs[gDocCount].print = ref != 0;
                 gDocCount++;
+                if (!gStartupKind)
+                    gStartupKind = 2;
             }
         }
     AEDisposeDesc(&list);
@@ -214,8 +233,10 @@ static void SendFrame(int kind, uint32_t len)
     gOut[3] = kABI;
     Put32(gOut + 4, ++gSeq);
     Put32(gOut + 8, len);
-    if (EncoreHCall((uint32_t)gSend, gChannel, (uint32_t)gOut, kHeader + len, 0, NULL, NULL) == -4)
+    if (EncoreHCall((uint32_t)gSend, gChannel, (uint32_t)gOut, kHeader + len, 0, NULL, NULL) == -4) {
+        CloseProgram();
         ExitToShell();
+    }
 }
 
 /* Run every record of a CALLS frame; answer the last one if asked. */
@@ -266,7 +287,7 @@ static uint32_t Pump(int forCallback)
                 return 0;
             /* in the middle of a Toolbox call that needs it: nothing sane
                is left to return to that call */
-            EncoreHCall((uint32_t)gClose, gChannel, 0, 0, 0, NULL, NULL);
+            CloseProgram();
             ExitToShell();
         }
         if (st == -5) {                     /* a frame larger than the buffer */
@@ -300,7 +321,8 @@ static uint32_t Pump(int forCallback)
         }
         spin = 0;
         idle = 0;
-        if (res0 < kHeader || gIn[0] != 'E' || gIn[1] != 'N')
+        /* a frame must hold what its header says: never serve old bytes */
+        if (res0 < kHeader || gIn[0] != 'E' || gIn[1] != 'N' || Get32(gIn + 8) > res0 - kHeader)
             continue;
         switch (gIn[2]) {
         case kHello:
@@ -390,7 +412,7 @@ void ah_cb_full(const char *type)
 static void QuitNow(void)
 {
     gQuitRequested = true;
-    EncoreHCall((uint32_t)gClose, gChannel, 0, 0, 0, NULL, NULL);
+    CloseProgram();
     ExitToShell();
 }
 
@@ -462,6 +484,6 @@ int main(void)
     ReleaseResource(elf);
 
     Pump(0);
-    EncoreHCall((uint32_t)gClose, gChannel, 0, 0, 0, NULL, NULL);
+    CloseProgram();
     return 0;
 }

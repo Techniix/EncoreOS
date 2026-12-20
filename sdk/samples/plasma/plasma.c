@@ -57,7 +57,7 @@ static void status(WindowPtr w, const char *text)
     SetRect(&r, 0, kH, kW, kH + kStatus);
     EraseRect(&r);
     MoveTo(8, kH + 15);
-    s[0] = (unsigned char)snprintf((char *)s + 1, 127, "%s", text);
+    EncoreCToPStr(s, text);
     DrawString(s);
 }
 

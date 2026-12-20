@@ -1321,15 +1321,13 @@ Boolean GetColor(Point a0, Str255 a1, RGBColor* a2, RGBColor* a3)
     EncoreCall c_;
     encore_begin(&c_, 481, 1);
     { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &a0); }
-    encore_put32(&c_, a1 != NULL);
-    if (a1) encore_put_bytes(&c_, a1, 256);
+    encore_put_pstr(&c_, a1);
     encore_put32(&c_, a2 != NULL);
     if (a2) { uint8_t *m_ = encore_space(&c_, 8); put_RGBColor(m_, a2); }
     encore_put32(&c_, a3 != NULL);
     if (a3) { uint8_t *m_ = encore_space(&c_, 8); put_RGBColor(m_, a3); }
     encore_call(&c_);
     Boolean r_ = (Boolean)(int32_t)encore_get32(&c_);
-    if (a1) memcpy(a1, encore_take(&c_, 256), 256);
     if (a2) get_RGBColor(a2, encore_take(&c_, 8));
     if (a3) get_RGBColor(a3, encore_take(&c_, 8));
     encore_end(&c_);
@@ -2025,9 +2023,8 @@ void GetControlTitle(ControlHandle c, StringPtr t)
     encore_begin(&c_, 485, 1);
     encore_put32(&c_, (uint32_t)(uintptr_t)c);
     encore_put32(&c_, t != NULL);
-    if (t) encore_put_bytes(&c_, t, 256);
     encore_call(&c_);
-    if (t) memcpy(t, encore_take(&c_, 256), 256);
+    if (t) { const uint8_t *s_ = encore_take(&c_, 1); memcpy(t, s_, (size_t)s_[0] + 1); encore_take(&c_, encore_pad4((uint32_t)s_[0] + 1) - 1); }
     encore_end(&c_);
 }
 
@@ -2664,7 +2661,7 @@ void GetDialogItemText(Handle item, StringPtr text)
     encore_put32(&c_, (uint32_t)(uintptr_t)item);
     encore_put32(&c_, text != NULL);
     encore_call(&c_);
-    if (text) memcpy(text, encore_take(&c_, 256), 256);
+    if (text) { const uint8_t *s_ = encore_take(&c_, 1); memcpy(text, s_, (size_t)s_[0] + 1); encore_take(&c_, encore_pad4((uint32_t)s_[0] + 1) - 1); }
     encore_end(&c_);
 }
 
@@ -2865,9 +2862,10 @@ OSErr encore_whole_FSRead(INTEGER rn, LONGINT* count, void* buffp)
     uint32_t buffp_n_ = (uint32_t)(*count);
     encore_put32(&c_, buffp_n_);
     encore_call(&c_);
-    memcpy(buffp, encore_take(&c_, encore_pad4(buffp_n_)), buffp_n_);
+    const uint8_t *buffp_src_ = encore_take(&c_, encore_pad4(buffp_n_));
     OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
     if (count) *count = (int32_t)encore_get32(&c_);
+    memcpy(buffp, buffp_src_, (count && (uint32_t)*count < buffp_n_ ? (uint32_t)*count : buffp_n_));
     encore_end(&c_);
     return r_;
 }
@@ -3101,14 +3099,13 @@ OSErr GetVInfo(INTEGER drv, StringPtr voln, INTEGER* vrn, LONGINT* freeb)
     encore_begin(&c_, 561, 1);
     encore_put32(&c_, (uint32_t)(int32_t)drv);
     encore_put32(&c_, voln != NULL);
-    if (voln) encore_put_bytes(&c_, voln, 256);
     encore_put32(&c_, vrn != NULL);
     if (vrn) encore_put32(&c_, (uint32_t)(int32_t)*vrn);
     encore_put32(&c_, freeb != NULL);
     if (freeb) encore_put32(&c_, (uint32_t)(int32_t)*freeb);
     encore_call(&c_);
     OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
-    if (voln) memcpy(voln, encore_take(&c_, 256), 256);
+    if (voln) { const uint8_t *s_ = encore_take(&c_, 1); memcpy(voln, s_, (size_t)s_[0] + 1); encore_take(&c_, encore_pad4((uint32_t)s_[0] + 1) - 1); }
     if (vrn) *vrn = (int16_t)encore_get32(&c_);
     if (freeb) *freeb = (int32_t)encore_get32(&c_);
     encore_end(&c_);
@@ -3134,12 +3131,11 @@ OSErr GetVol(StringPtr voln, INTEGER* vrn)
     EncoreCall c_;
     encore_begin(&c_, 563, 1);
     encore_put32(&c_, voln != NULL);
-    if (voln) encore_put_bytes(&c_, voln, 256);
     encore_put32(&c_, vrn != NULL);
     if (vrn) encore_put32(&c_, (uint32_t)(int32_t)*vrn);
     encore_call(&c_);
     OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
-    if (voln) memcpy(voln, encore_take(&c_, 256), 256);
+    if (voln) { const uint8_t *s_ = encore_take(&c_, 1); memcpy(voln, s_, (size_t)s_[0] + 1); encore_take(&c_, encore_pad4((uint32_t)s_[0] + 1) - 1); }
     if (vrn) *vrn = (int16_t)encore_get32(&c_);
     encore_end(&c_);
     return r_;
@@ -3564,9 +3560,8 @@ void GetFontName(INTEGER fnum, StringPtr fnam)
     encore_begin(&c_, 500, 1);
     encore_put32(&c_, (uint32_t)(int32_t)fnum);
     encore_put32(&c_, fnam != NULL);
-    if (fnam) encore_put_bytes(&c_, fnam, 256);
     encore_call(&c_);
-    if (fnam) memcpy(fnam, encore_take(&c_, 256), 256);
+    if (fnam) { const uint8_t *s_ = encore_take(&c_, 1); memcpy(fnam, s_, (size_t)s_[0] + 1); encore_take(&c_, encore_pad4((uint32_t)s_[0] + 1) - 1); }
     encore_end(&c_);
 }
 
@@ -3655,35 +3650,6 @@ Boolean IsOutline(Point numer, Point denom)
     { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &denom); }
     encore_call(&c_);
     Boolean r_ = (Boolean)(int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-OSErr OutlineMetrics(int16_t byte_count, Ptr text, Point numer, Point denom, int16_t* y_max, int16_t* y_min, Fixed* aw_array, Fixed* lsb_array, Rect* bounds_array)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 716, 1);
-    encore_put32(&c_, (uint32_t)(int32_t)byte_count);
-    encore_put32(&c_, (uint32_t)(uintptr_t)text);
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &numer); }
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &denom); }
-    encore_put32(&c_, y_max != NULL);
-    if (y_max) encore_put32(&c_, (uint32_t)(int32_t)*y_max);
-    encore_put32(&c_, y_min != NULL);
-    if (y_min) encore_put32(&c_, (uint32_t)(int32_t)*y_min);
-    encore_put32(&c_, aw_array != NULL);
-    if (aw_array) encore_put32(&c_, (uint32_t)(int32_t)*aw_array);
-    encore_put32(&c_, lsb_array != NULL);
-    if (lsb_array) encore_put32(&c_, (uint32_t)(int32_t)*lsb_array);
-    encore_put32(&c_, bounds_array != NULL);
-    if (bounds_array) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, bounds_array); }
-    encore_call(&c_);
-    OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
-    if (y_max) *y_max = (int16_t)encore_get32(&c_);
-    if (y_min) *y_min = (int16_t)encore_get32(&c_);
-    if (aw_array) *aw_array = (int32_t)encore_get32(&c_);
-    if (lsb_array) *lsb_array = (int32_t)encore_get32(&c_);
-    if (bounds_array) get_Rect(bounds_array, encore_take(&c_, 8));
     encore_end(&c_);
     return r_;
 }
@@ -3955,11 +3921,10 @@ OSErr GetLabel(int16_t label, RGBColor* label_color, Str255 label_string)
     encore_put32(&c_, label_color != NULL);
     if (label_color) { uint8_t *m_ = encore_space(&c_, 8); put_RGBColor(m_, label_color); }
     encore_put32(&c_, label_string != NULL);
-    if (label_string) encore_put_bytes(&c_, label_string, 256);
     encore_call(&c_);
     OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
     if (label_color) get_RGBColor(label_color, encore_take(&c_, 8));
-    if (label_string) memcpy(label_string, encore_take(&c_, 256), 256);
+    if (label_string) { const uint8_t *s_ = encore_take(&c_, 1); memcpy(label_string, s_, (size_t)s_[0] + 1); encore_take(&c_, encore_pad4((uint32_t)s_[0] + 1) - 1); }
     encore_end(&c_);
     return r_;
 }
@@ -4102,23 +4067,6 @@ Boolean LNextCell(Boolean hnext, Boolean vnext, Cell* cellp, ListHandle list)
     encore_begin(&c_, 648, 1);
     encore_put32(&c_, (uint32_t)(int32_t)hnext);
     encore_put32(&c_, (uint32_t)(int32_t)vnext);
-    encore_put32(&c_, cellp != NULL);
-    if (cellp) { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, cellp); }
-    encore_put32(&c_, (uint32_t)(uintptr_t)list);
-    encore_call(&c_);
-    Boolean r_ = (Boolean)(int32_t)encore_get32(&c_);
-    if (cellp) get_Point(cellp, encore_take(&c_, 4));
-    encore_end(&c_);
-    return r_;
-}
-
-Boolean LSearch(Ptr dp, INTEGER dl, Ptr proc, Cell* cellp, ListHandle list)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 650, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)dp);
-    encore_put32(&c_, (uint32_t)(int32_t)dl);
-    encore_put32(&c_, (uint32_t)(uintptr_t)proc);
     encore_put32(&c_, cellp != NULL);
     if (cellp) { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, cellp); }
     encore_put32(&c_, (uint32_t)(uintptr_t)list);
@@ -4371,28 +4319,6 @@ Handle NewHandleSysClear(Size size)
     return r_;
 }
 
-Handle RecoverHandle(Ptr p)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 780, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)p);
-    encore_call(&c_);
-    Handle r_ = (Handle)(uintptr_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-Handle RecoverHandleSys(Ptr p)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 1116, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)p);
-    encore_call(&c_);
-    Handle r_ = (Handle)(uintptr_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
 int32_t FreeMem(void)
 {
     EncoreCall c_;
@@ -4596,14 +4522,6 @@ void InitApplZone(void)
     encore_send(&c_);
 }
 
-void SetApplBase(Ptr newbase)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 830, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)newbase);
-    encore_send(&c_);
-}
-
 void DisposeHandle(Handle h)
 {
     EncoreCall c_;
@@ -4638,26 +4556,6 @@ void ReallocateHandle(Handle h, Size size)
     encore_begin(&c_, 777, 0);
     encore_put32(&c_, (uint32_t)(uintptr_t)h);
     encore_put32(&c_, (uint32_t)(int32_t)size);
-    encore_send(&c_);
-}
-
-Size GetPtrSize(Ptr p)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 545, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)p);
-    encore_call(&c_);
-    Size r_ = (Size)(int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-void SetPtrSize(Ptr p, Size newsize)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 886, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)p);
-    encore_put32(&c_, (uint32_t)(int32_t)newsize);
     encore_send(&c_);
 }
 
@@ -5019,7 +4917,7 @@ void GetMenuItemText(MenuHandle mh, INTEGER item, StringPtr str)
     encore_put32(&c_, (uint32_t)(int32_t)item);
     encore_put32(&c_, str != NULL);
     encore_call(&c_);
-    if (str) memcpy(str, encore_take(&c_, 256), 256);
+    if (str) { const uint8_t *s_ = encore_take(&c_, 1); memcpy(str, s_, (size_t)s_[0] + 1); encore_take(&c_, encore_pad4((uint32_t)s_[0] + 1) - 1); }
     encore_end(&c_);
 }
 
@@ -5300,40 +5198,6 @@ void SetEventMask(INTEGER evmask)
     encore_send(&c_);
 }
 
-Boolean GetSpecificHighLevelEvent(GetSpecificFilterUPP fn, Ptr data, OSErr* err_return)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 1064, 1);
-    if (fn) encore_unsupported("GetSpecificHighLevelEvent: callbacks of type GetSpecificFilterUPP are not available");
-    encore_put32(&c_, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)data);
-    encore_put32(&c_, err_return != NULL);
-    if (err_return) encore_put32(&c_, (uint32_t)(int32_t)*err_return);
-    encore_call(&c_);
-    Boolean r_ = (Boolean)(int32_t)encore_get32(&c_);
-    if (err_return) *err_return = (int16_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-OSErr PostHighLevelEvent(EventRecord* evt, Ptr receiver_id, int32_t refcon, Ptr msg_buf, int32_t msg_length, int32_t post_options)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 753, 1);
-    encore_put32(&c_, evt != NULL);
-    if (evt) { uint8_t *m_ = encore_space(&c_, 16); put_EventRecord(m_, evt); }
-    encore_put32(&c_, (uint32_t)(uintptr_t)receiver_id);
-    encore_put32(&c_, (uint32_t)(int32_t)refcon);
-    encore_put32(&c_, (uint32_t)(uintptr_t)msg_buf);
-    encore_put32(&c_, (uint32_t)(int32_t)msg_length);
-    encore_put32(&c_, (uint32_t)(int32_t)post_options);
-    encore_call(&c_);
-    OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
-    if (evt) get_EventRecord(evt, encore_take(&c_, 16));
-    encore_end(&c_);
-    return r_;
-}
-
 OSErr HandToHand(Handle* h)
 {
     EncoreCall c_;
@@ -5392,10 +5256,10 @@ void UpperString(StringPtr s, Boolean diac)
     EncoreCall c_;
     encore_begin(&c_, 1025, 1);
     encore_put32(&c_, s != NULL);
-    if (s) encore_put_bytes(&c_, s, 256);
+    if (s) encore_put_pstr(&c_, s);
     encore_put32(&c_, (uint32_t)(int32_t)diac);
     encore_call(&c_);
-    if (s) memcpy(s, encore_take(&c_, 256), 256);
+    if (s) { const uint8_t *s_ = encore_take(&c_, 1); memcpy(s, s_, (size_t)s_[0] + 1); encore_take(&c_, encore_pad4((uint32_t)s_[0] + 1) - 1); }
     encore_end(&c_);
 }
 
@@ -5635,25 +5499,6 @@ OSErr GetNextProcess(ProcessSerialNumber* serial_number)
     encore_call(&c_);
     OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
     if (serial_number) get_ProcessSerialNumber(serial_number, encore_take(&c_, 8));
-    encore_end(&c_);
-    return r_;
-}
-
-OSErr SameProcess(ProcessSerialNumber* serial_number0, ProcessSerialNumber* serial_number1, Boolean* same_out)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 814, 1);
-    encore_put32(&c_, serial_number0 != NULL);
-    if (serial_number0) { uint8_t *m_ = encore_space(&c_, 8); put_ProcessSerialNumber(m_, serial_number0); }
-    encore_put32(&c_, serial_number1 != NULL);
-    if (serial_number1) { uint8_t *m_ = encore_space(&c_, 8); put_ProcessSerialNumber(m_, serial_number1); }
-    encore_put32(&c_, same_out != NULL);
-    if (same_out) encore_put32(&c_, (uint32_t)(int32_t)*same_out);
-    encore_call(&c_);
-    OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
-    if (serial_number0) get_ProcessSerialNumber(serial_number0, encore_take(&c_, 8));
-    if (serial_number1) get_ProcessSerialNumber(serial_number1, encore_take(&c_, 8));
-    if (same_out) *same_out = (int8_t)encore_get32(&c_);
     encore_end(&c_);
     return r_;
 }
@@ -5907,34 +5752,6 @@ void BackPat(const Pattern* pp)
     encore_send(&c_);
 }
 
-void SeedFill(Ptr srcp, Ptr dstp, INTEGER srcr, INTEGER dstr, INTEGER height, INTEGER width, INTEGER seedh, INTEGER seedv)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 825, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)srcp);
-    encore_put32(&c_, (uint32_t)(uintptr_t)dstp);
-    encore_put32(&c_, (uint32_t)(int32_t)srcr);
-    encore_put32(&c_, (uint32_t)(int32_t)dstr);
-    encore_put32(&c_, (uint32_t)(int32_t)height);
-    encore_put32(&c_, (uint32_t)(int32_t)width);
-    encore_put32(&c_, (uint32_t)(int32_t)seedh);
-    encore_put32(&c_, (uint32_t)(int32_t)seedv);
-    encore_send(&c_);
-}
-
-void CalcMask(Ptr srcp, Ptr dstp, INTEGER srcr, INTEGER dstr, INTEGER height, INTEGER width)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 288, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)srcp);
-    encore_put32(&c_, (uint32_t)(uintptr_t)dstp);
-    encore_put32(&c_, (uint32_t)(int32_t)srcr);
-    encore_put32(&c_, (uint32_t)(int32_t)dstr);
-    encore_put32(&c_, (uint32_t)(int32_t)height);
-    encore_put32(&c_, (uint32_t)(int32_t)width);
-    encore_send(&c_);
-}
-
 void CopyMask(BitMap* srcbp, BitMap* mskbp, BitMap* dstbp, const Rect* srcrp, const Rect* mskrp, const Rect* dstrp)
 {
     EncoreCall c_;
@@ -5998,15 +5815,6 @@ Boolean GetPixel(INTEGER h, INTEGER v)
     Boolean r_ = (Boolean)(int32_t)encore_get32(&c_);
     encore_end(&c_);
     return r_;
-}
-
-void StuffHex(Ptr p, ConstStringPtr s)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 950, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)p);
-    encore_put_pstr(&c_, s);
-    encore_send(&c_);
 }
 
 void ScalePt(Point* pt, const Rect* srcr, const Rect* dstr)
@@ -6892,48 +6700,6 @@ void StdRgn(GrafVerb verb, RgnHandle rgn)
     encore_send(&c_);
 }
 
-void StdText(INTEGER n, Ptr textbufp, Point num, Point den)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 943, 0);
-    encore_put32(&c_, (uint32_t)(int32_t)n);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textbufp);
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &num); }
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &den); }
-    encore_send(&c_);
-}
-
-INTEGER StdTxMeas(INTEGER n, Ptr p, Point* nump, Point* denp, FontInfo* finfop)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 944, 1);
-    encore_put32(&c_, (uint32_t)(int32_t)n);
-    encore_put32(&c_, (uint32_t)(uintptr_t)p);
-    encore_put32(&c_, nump != NULL);
-    if (nump) { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, nump); }
-    encore_put32(&c_, denp != NULL);
-    if (denp) { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, denp); }
-    encore_put32(&c_, finfop != NULL);
-    if (finfop) { uint8_t *m_ = encore_space(&c_, 8); put_FontInfo(m_, finfop); }
-    encore_call(&c_);
-    INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
-    if (nump) get_Point(nump, encore_take(&c_, 4));
-    if (denp) get_Point(denp, encore_take(&c_, 4));
-    if (finfop) get_FontInfo(finfop, encore_take(&c_, 8));
-    encore_end(&c_);
-    return r_;
-}
-
-void MeasureText(INTEGER n, Ptr text, Ptr chars)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 675, 0);
-    encore_put32(&c_, (uint32_t)(int32_t)n);
-    encore_put32(&c_, (uint32_t)(uintptr_t)text);
-    encore_put32(&c_, (uint32_t)(uintptr_t)chars);
-    encore_send(&c_);
-}
-
 void TextFont(INTEGER f)
 {
     EncoreCall c_;
@@ -7300,11 +7066,10 @@ void GetResInfo(Handle res, INTEGER* id1, ResType* typ, StringPtr name)
     encore_put32(&c_, typ != NULL);
     if (typ) encore_put32(&c_, (uint32_t)(int32_t)*typ);
     encore_put32(&c_, name != NULL);
-    if (name) encore_put_bytes(&c_, name, 256);
     encore_call(&c_);
     if (id1) *id1 = (int16_t)encore_get32(&c_);
     if (typ) *typ = (int32_t)encore_get32(&c_);
-    if (name) memcpy(name, encore_take(&c_, 256), 256);
+    if (name) { const uint8_t *s_ = encore_take(&c_, 1); memcpy(name, s_, (size_t)s_[0] + 1); encore_take(&c_, encore_pad4((uint32_t)s_[0] + 1) - 1); }
     encore_end(&c_);
 }
 
@@ -7594,28 +7359,6 @@ void UseResFile(INTEGER rn)
     encore_send(&c_);
 }
 
-void ReadPartialResource(Handle resource, int32_t offset, Ptr buffer, int32_t count)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 774, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)resource);
-    encore_put32(&c_, (uint32_t)(int32_t)offset);
-    encore_put32(&c_, (uint32_t)(uintptr_t)buffer);
-    encore_put32(&c_, (uint32_t)(int32_t)count);
-    encore_send(&c_);
-}
-
-void WritePartialResource(Handle resource, int32_t offset, Ptr buffer, int32_t count)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 1036, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)resource);
-    encore_put32(&c_, (uint32_t)(int32_t)offset);
-    encore_put32(&c_, (uint32_t)(uintptr_t)buffer);
-    encore_put32(&c_, (uint32_t)(int32_t)count);
-    encore_send(&c_);
-}
-
 void SetResourceSize(Handle resource, int32_t size)
 {
     EncoreCall c_;
@@ -7672,7 +7415,7 @@ LONGINT PutScrap(LONGINT len, ResType rest, Ptr p)
     encore_begin(&c_, 763, 1);
     encore_put32(&c_, (uint32_t)(int32_t)len);
     encore_put32(&c_, (uint32_t)(int32_t)rest);
-    encore_put32(&c_, (uint32_t)(uintptr_t)p);
+    encore_put_buf(&c_, p, (uint32_t)(len));
     encore_call(&c_);
     LONGINT r_ = (LONGINT)(int32_t)encore_get32(&c_);
     encore_end(&c_);
@@ -7690,18 +7433,6 @@ LONGINT GetScrap(Handle h, ResType rest, LONGINT* off)
     encore_call(&c_);
     LONGINT r_ = (LONGINT)(int32_t)encore_get32(&c_);
     if (off) *off = (int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-LONGINT VisibleLength(Ptr textp, LONGINT len)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 1031, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textp);
-    encore_put32(&c_, (uint32_t)(int32_t)len);
-    encore_call(&c_);
-    LONGINT r_ = (LONGINT)(int32_t)encore_get32(&c_);
     encore_end(&c_);
     return r_;
 }
@@ -7835,120 +7566,6 @@ void KeyScript(INTEGER scriptcode)
     encore_send(&c_);
 }
 
-INTEGER CharType(Ptr textbufp, INTEGER offset)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 297, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textbufp);
-    encore_put32(&c_, (uint32_t)(int32_t)offset);
-    encore_call(&c_);
-    INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-void MeasureJust(Ptr textbufp, INTEGER length, INTEGER slop, Ptr charlocs)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 673, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textbufp);
-    encore_put32(&c_, (uint32_t)(int32_t)length);
-    encore_put32(&c_, (uint32_t)(int32_t)slop);
-    encore_put32(&c_, (uint32_t)(uintptr_t)charlocs);
-    encore_send(&c_);
-}
-
-INTEGER Pixel2Char(Ptr textbufp, INTEGER len, INTEGER slop, INTEGER pixwidth, Boolean* leftsidep)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 737, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textbufp);
-    encore_put32(&c_, (uint32_t)(int32_t)len);
-    encore_put32(&c_, (uint32_t)(int32_t)slop);
-    encore_put32(&c_, (uint32_t)(int32_t)pixwidth);
-    encore_put32(&c_, leftsidep != NULL);
-    if (leftsidep) encore_put32(&c_, (uint32_t)(int32_t)*leftsidep);
-    encore_call(&c_);
-    INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
-    if (leftsidep) *leftsidep = (int8_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-INTEGER Char2Pixel(Ptr textbufp, INTEGER len, INTEGER slop, INTEGER offset, SignedByte dir)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 293, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textbufp);
-    encore_put32(&c_, (uint32_t)(int32_t)len);
-    encore_put32(&c_, (uint32_t)(int32_t)slop);
-    encore_put32(&c_, (uint32_t)(int32_t)offset);
-    encore_put32(&c_, (uint32_t)(int32_t)dir);
-    encore_call(&c_);
-    INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-void FindWord(Ptr textbufp, INTEGER length, INTEGER offset, Boolean leftside, Ptr breaks, INTEGER* offsets)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 434, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textbufp);
-    encore_put32(&c_, (uint32_t)(int32_t)length);
-    encore_put32(&c_, (uint32_t)(int32_t)offset);
-    encore_put32(&c_, (uint32_t)(int32_t)leftside);
-    encore_put32(&c_, (uint32_t)(uintptr_t)breaks);
-    encore_put32(&c_, offsets != NULL);
-    if (offsets) encore_put32(&c_, (uint32_t)(int32_t)*offsets);
-    encore_call(&c_);
-    if (offsets) *offsets = (int16_t)encore_get32(&c_);
-    encore_end(&c_);
-}
-
-void HiliteText(Ptr textbufp, INTEGER firstoffset, INTEGER secondoffset, INTEGER* offsets)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 597, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textbufp);
-    encore_put32(&c_, (uint32_t)(int32_t)firstoffset);
-    encore_put32(&c_, (uint32_t)(int32_t)secondoffset);
-    encore_put32(&c_, offsets != NULL);
-    if (offsets) encore_put32(&c_, (uint32_t)(int32_t)*offsets);
-    encore_call(&c_);
-    if (offsets) *offsets = (int16_t)encore_get32(&c_);
-    encore_end(&c_);
-}
-
-void DrawJust(Ptr textbufp, INTEGER length, INTEGER slop)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 374, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textbufp);
-    encore_put32(&c_, (uint32_t)(int32_t)length);
-    encore_put32(&c_, (uint32_t)(int32_t)slop);
-    encore_send(&c_);
-}
-
-String2DateStatus StringToTime(Ptr textp, LONGINT len, Ptr cachep, LONGINT* lenusedp, Ptr* datetimep)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 1086, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textp);
-    encore_put32(&c_, (uint32_t)(int32_t)len);
-    encore_put32(&c_, (uint32_t)(uintptr_t)cachep);
-    encore_put32(&c_, lenusedp != NULL);
-    if (lenusedp) encore_put32(&c_, (uint32_t)(int32_t)*lenusedp);
-    encore_put32(&c_, datetimep != NULL);
-    if (datetimep) encore_put32(&c_, (uint32_t)(uintptr_t)*datetimep);
-    encore_call(&c_);
-    String2DateStatus r_ = (String2DateStatus)(int32_t)encore_get32(&c_);
-    if (lenusedp) *lenusedp = (int32_t)encore_get32(&c_);
-    if (datetimep) *datetimep = (void *)(uintptr_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
 INTEGER GetSysDirection(void)
 {
     EncoreCall c_;
@@ -7980,85 +7597,17 @@ OSErr InitDateCache(DateCachePtr theCache)
     return r_;
 }
 
-INTEGER CharByte(Ptr textBuf, INTEGER textOffset)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 294, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textBuf);
-    encore_put32(&c_, (uint32_t)(int32_t)textOffset);
-    encore_call(&c_);
-    INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-String2DateStatus StringToDate(Ptr text, int32_t length, DateCachePtr cache, int32_t* length_used_ret, LongDatePtr date_time)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 946, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)text);
-    encore_put32(&c_, (uint32_t)(int32_t)length);
-    encore_put32(&c_, cache != NULL);
-    if (cache) { uint8_t *m_ = encore_space(&c_, 512); put_DateCacheRec(m_, cache); }
-    encore_put32(&c_, length_used_ret != NULL);
-    if (length_used_ret) encore_put32(&c_, (uint32_t)(int32_t)*length_used_ret);
-    encore_put32(&c_, date_time != NULL);
-    if (date_time) { uint8_t *m_ = encore_space(&c_, 28); put_LongDateRec(m_, date_time); }
-    encore_call(&c_);
-    String2DateStatus r_ = (String2DateStatus)(int32_t)encore_get32(&c_);
-    if (cache) get_DateCacheRec(cache, encore_take(&c_, 512));
-    if (length_used_ret) *length_used_ret = (int32_t)encore_get32(&c_);
-    if (date_time) get_LongDateRec(date_time, encore_take(&c_, 28));
-    encore_end(&c_);
-    return r_;
-}
-
-StyledLineBreakCode StyledLineBreak(Ptr textp, int32_t length, int32_t text_start, int32_t text_end, int32_t flags, Fixed* text_width_fp, int32_t* text_offset)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 951, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textp);
-    encore_put32(&c_, (uint32_t)(int32_t)length);
-    encore_put32(&c_, (uint32_t)(int32_t)text_start);
-    encore_put32(&c_, (uint32_t)(int32_t)text_end);
-    encore_put32(&c_, (uint32_t)(int32_t)flags);
-    encore_put32(&c_, text_width_fp != NULL);
-    if (text_width_fp) encore_put32(&c_, (uint32_t)(int32_t)*text_width_fp);
-    encore_put32(&c_, text_offset != NULL);
-    if (text_offset) encore_put32(&c_, (uint32_t)(int32_t)*text_offset);
-    encore_call(&c_);
-    StyledLineBreakCode r_ = (StyledLineBreakCode)(int32_t)encore_get32(&c_);
-    if (text_width_fp) *text_width_fp = (int32_t)encore_get32(&c_);
-    if (text_offset) *text_offset = (int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-void MeasureJustified(Ptr text, int32_t length, Fixed slop, Ptr charLocs, JustStyleCode run_pos, Point numer, Point denom)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 674, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)text);
-    encore_put32(&c_, (uint32_t)(int32_t)length);
-    encore_put32(&c_, (uint32_t)(int32_t)slop);
-    encore_put32(&c_, (uint32_t)(uintptr_t)charLocs);
-    encore_put32(&c_, (uint32_t)(int32_t)run_pos);
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &numer); }
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &denom); }
-    encore_send(&c_);
-}
-
 INTEGER TruncString(INTEGER width, Str255 string, TruncCode code)
 {
     EncoreCall c_;
     encore_begin(&c_, 1014, 1);
     encore_put32(&c_, (uint32_t)(int32_t)width);
     encore_put32(&c_, string != NULL);
-    if (string) encore_put_bytes(&c_, string, 256);
+    if (string) encore_put_pstr(&c_, string);
     encore_put32(&c_, (uint32_t)(int32_t)code);
     encore_call(&c_);
     INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
-    if (string) memcpy(string, encore_take(&c_, 256), 256);
+    if (string) { const uint8_t *s_ = encore_take(&c_, 1); memcpy(string, s_, (size_t)s_[0] + 1); encore_take(&c_, encore_pad4((uint32_t)s_[0] + 1) - 1); }
     encore_end(&c_);
     return r_;
 }
@@ -8076,156 +7625,6 @@ FormatStatus StringToFormatRec(ConstStringPtr in_string, NumberParts* partsp, Nu
     FormatStatus r_ = (FormatStatus)(int32_t)encore_get32(&c_);
     if (partsp) get_NumberParts(partsp, encore_take(&c_, 172));
     if (out_string) get_NumFormatStringRec(out_string, encore_take(&c_, 256));
-    encore_end(&c_);
-    return r_;
-}
-
-Fixed PortionLine(Ptr textPtr, LONGINT textLen, JustStyleCode styleRunPosition, Point numer, Point denom)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 751, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textPtr);
-    encore_put32(&c_, (uint32_t)(int32_t)textLen);
-    encore_put32(&c_, (uint32_t)(int32_t)styleRunPosition);
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &numer); }
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &denom); }
-    encore_call(&c_);
-    Fixed r_ = (Fixed)(int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-void DrawJustified(Ptr textPtr, LONGINT textLength, Fixed slop, JustStyleCode styleRunPosition, Point numer, Point denom)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 375, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textPtr);
-    encore_put32(&c_, (uint32_t)(int32_t)textLength);
-    encore_put32(&c_, (uint32_t)(int32_t)slop);
-    encore_put32(&c_, (uint32_t)(int32_t)styleRunPosition);
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &numer); }
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &denom); }
-    encore_send(&c_);
-}
-
-ScriptRunStatus FindScriptRun(Ptr textPtr, LONGINT textLen, LONGINT* lenUsedp)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 433, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textPtr);
-    encore_put32(&c_, (uint32_t)(int32_t)textLen);
-    encore_put32(&c_, lenUsedp != NULL);
-    if (lenUsedp) encore_put32(&c_, (uint32_t)(int32_t)*lenUsedp);
-    encore_call(&c_);
-    ScriptRunStatus r_ = (ScriptRunStatus)(int32_t)encore_get32(&c_);
-    if (lenUsedp) *lenUsedp = (int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-INTEGER PixelToChar(Ptr textBuf, LONGINT textLen, Fixed slop, Fixed pixelWidth, Boolean* leadingEdgep, Fixed* widthRemainingp, JustStyleCode styleRunPosition, Point numer, Point denom)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 738, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textBuf);
-    encore_put32(&c_, (uint32_t)(int32_t)textLen);
-    encore_put32(&c_, (uint32_t)(int32_t)slop);
-    encore_put32(&c_, (uint32_t)(int32_t)pixelWidth);
-    encore_put32(&c_, leadingEdgep != NULL);
-    if (leadingEdgep) encore_put32(&c_, (uint32_t)(int32_t)*leadingEdgep);
-    encore_put32(&c_, widthRemainingp != NULL);
-    if (widthRemainingp) encore_put32(&c_, (uint32_t)(int32_t)*widthRemainingp);
-    encore_put32(&c_, (uint32_t)(int32_t)styleRunPosition);
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &numer); }
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &denom); }
-    encore_call(&c_);
-    INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
-    if (leadingEdgep) *leadingEdgep = (int8_t)encore_get32(&c_);
-    if (widthRemainingp) *widthRemainingp = (int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-INTEGER CharToPixel(Ptr textBuf, LONGINT textLen, Fixed slop, LONGINT offset, INTEGER direction, JustStyleCode styleRunPosition, Point numer, Point denom)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 296, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textBuf);
-    encore_put32(&c_, (uint32_t)(int32_t)textLen);
-    encore_put32(&c_, (uint32_t)(int32_t)slop);
-    encore_put32(&c_, (uint32_t)(int32_t)offset);
-    encore_put32(&c_, (uint32_t)(int32_t)direction);
-    encore_put32(&c_, (uint32_t)(int32_t)styleRunPosition);
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &numer); }
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &denom); }
-    encore_call(&c_);
-    INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-void LowercaseText(Ptr textp, INTEGER len, ScriptCode script)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 664, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textp);
-    encore_put32(&c_, (uint32_t)(int32_t)len);
-    encore_put32(&c_, (uint32_t)(int32_t)script);
-    encore_send(&c_);
-}
-
-void UppercaseText(Ptr textp, INTEGER len, ScriptCode script)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 1027, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textp);
-    encore_put32(&c_, (uint32_t)(int32_t)len);
-    encore_put32(&c_, (uint32_t)(int32_t)script);
-    encore_send(&c_);
-}
-
-void StripDiacritics(Ptr textp, INTEGER len, ScriptCode script)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 949, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textp);
-    encore_put32(&c_, (uint32_t)(int32_t)len);
-    encore_put32(&c_, (uint32_t)(int32_t)script);
-    encore_send(&c_);
-}
-
-void UppercaseStripDiacritics(Ptr textp, INTEGER len, ScriptCode script)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 1026, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textp);
-    encore_put32(&c_, (uint32_t)(int32_t)len);
-    encore_put32(&c_, (uint32_t)(int32_t)script);
-    encore_send(&c_);
-}
-
-INTEGER CharacterByteType(Ptr textBuf, INTEGER textOffset, ScriptCode script)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 299, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textBuf);
-    encore_put32(&c_, (uint32_t)(int32_t)textOffset);
-    encore_put32(&c_, (uint32_t)(int32_t)script);
-    encore_call(&c_);
-    INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-INTEGER CharacterType(Ptr textbufp, INTEGER offset, ScriptCode script)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 300, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)textbufp);
-    encore_put32(&c_, (uint32_t)(int32_t)offset);
-    encore_put32(&c_, (uint32_t)(int32_t)script);
-    encore_call(&c_);
-    INTEGER r_ = (INTEGER)(int32_t)encore_get32(&c_);
     encore_end(&c_);
     return r_;
 }
@@ -8333,62 +7732,6 @@ OSErr SndStopFilePlay(SndChannelPtr chanp, Boolean async)
     OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
     encore_end(&c_);
     return r_;
-}
-
-void Comp3to1(Ptr inp, Ptr outp, LONGINT cnt, Ptr instatep, Ptr outstatep, LONGINT numchannels, LONGINT whichchannel)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 316, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)inp);
-    encore_put32(&c_, (uint32_t)(uintptr_t)outp);
-    encore_put32(&c_, (uint32_t)(int32_t)cnt);
-    encore_put32(&c_, (uint32_t)(uintptr_t)instatep);
-    encore_put32(&c_, (uint32_t)(uintptr_t)outstatep);
-    encore_put32(&c_, (uint32_t)(int32_t)numchannels);
-    encore_put32(&c_, (uint32_t)(int32_t)whichchannel);
-    encore_send(&c_);
-}
-
-void Comp6to1(Ptr inp, Ptr outp, LONGINT cnt, Ptr instatep, Ptr outstatep, LONGINT numchannels, LONGINT whichchannel)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 317, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)inp);
-    encore_put32(&c_, (uint32_t)(uintptr_t)outp);
-    encore_put32(&c_, (uint32_t)(int32_t)cnt);
-    encore_put32(&c_, (uint32_t)(uintptr_t)instatep);
-    encore_put32(&c_, (uint32_t)(uintptr_t)outstatep);
-    encore_put32(&c_, (uint32_t)(int32_t)numchannels);
-    encore_put32(&c_, (uint32_t)(int32_t)whichchannel);
-    encore_send(&c_);
-}
-
-void Exp1to3(Ptr inp, Ptr outp, LONGINT cnt, Ptr instatep, Ptr outstatep, LONGINT numchannels, LONGINT whichchannel)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 400, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)inp);
-    encore_put32(&c_, (uint32_t)(uintptr_t)outp);
-    encore_put32(&c_, (uint32_t)(int32_t)cnt);
-    encore_put32(&c_, (uint32_t)(uintptr_t)instatep);
-    encore_put32(&c_, (uint32_t)(uintptr_t)outstatep);
-    encore_put32(&c_, (uint32_t)(int32_t)numchannels);
-    encore_put32(&c_, (uint32_t)(int32_t)whichchannel);
-    encore_send(&c_);
-}
-
-void Exp1to6(Ptr inp, Ptr outp, LONGINT cnt, Ptr instatep, Ptr outstatep, LONGINT numchannels, LONGINT whichchannel)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 401, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)inp);
-    encore_put32(&c_, (uint32_t)(uintptr_t)outp);
-    encore_put32(&c_, (uint32_t)(int32_t)cnt);
-    encore_put32(&c_, (uint32_t)(uintptr_t)instatep);
-    encore_put32(&c_, (uint32_t)(uintptr_t)outstatep);
-    encore_put32(&c_, (uint32_t)(int32_t)numchannels);
-    encore_put32(&c_, (uint32_t)(int32_t)whichchannel);
-    encore_send(&c_);
 }
 
 OSErr SndRecord(ProcPtr filterp, Point corner, OSType quality, Handle* sndhandlep)
@@ -8507,32 +7850,6 @@ OSErr SPBGetRecordingStatus(LONGINT refnum, INTEGER* recordingstatus, INTEGER* m
     if (numsampsrecorded) *numsampsrecorded = (int32_t)encore_get32(&c_);
     if (totalmsecstorecord) *totalmsecstorecord = (int32_t)encore_get32(&c_);
     if (numbermsecsrecorded) *numbermsecsrecorded = (int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-OSErr SPBGetDeviceInfo(LONGINT refnum, OSType info, Ptr infop)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 803, 1);
-    encore_put32(&c_, (uint32_t)(int32_t)refnum);
-    encore_put32(&c_, (uint32_t)(int32_t)info);
-    encore_put32(&c_, (uint32_t)(uintptr_t)infop);
-    encore_call(&c_);
-    OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-OSErr SPBSetDeviceInfo(LONGINT refnum, OSType info, Ptr infop)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 809, 1);
-    encore_put32(&c_, (uint32_t)(int32_t)refnum);
-    encore_put32(&c_, (uint32_t)(int32_t)info);
-    encore_put32(&c_, (uint32_t)(uintptr_t)infop);
-    encore_call(&c_);
-    OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
     encore_end(&c_);
     return r_;
 }
@@ -8914,7 +8231,7 @@ void TESetText(Ptr p, LONGINT ln, TEHandle teh)
 {
     EncoreCall c_;
     encore_begin(&c_, 988, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)p);
+    encore_put_buf(&c_, p, (uint32_t)(ln));
     encore_put32(&c_, (uint32_t)(int32_t)ln);
     encore_put32(&c_, (uint32_t)(uintptr_t)teh);
     encore_send(&c_);
@@ -8954,7 +8271,7 @@ void TETextBox(Ptr p, LONGINT ln, const Rect* r, INTEGER j)
 {
     EncoreCall c_;
     encore_begin(&c_, 991, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)p);
+    encore_put_buf(&c_, p, (uint32_t)(ln));
     encore_put32(&c_, (uint32_t)(int32_t)ln);
     encore_put32(&c_, r != NULL);
     if (r) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, r); }
@@ -9017,7 +8334,7 @@ void TEInsert(Ptr p, LONGINT ln, TEHandle teh)
 {
     EncoreCall c_;
     encore_begin(&c_, 974, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)p);
+    encore_put_buf(&c_, p, (uint32_t)(ln));
     encore_put32(&c_, (uint32_t)(int32_t)ln);
     encore_put32(&c_, (uint32_t)(uintptr_t)teh);
     encore_send(&c_);
@@ -9344,21 +8661,6 @@ int16_t TEFeatureFlag(int16_t feature, int16_t action, TEHandle te)
     return r_;
 }
 
-uint32_t KeyTranslate(Ptr mapp, uint16_t code, uint32_t* state)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 632, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)mapp);
-    encore_put32(&c_, (uint32_t)(int32_t)code);
-    encore_put32(&c_, state != NULL);
-    if (state) encore_put32(&c_, (uint32_t)(int32_t)*state);
-    encore_call(&c_);
-    uint32_t r_ = (uint32_t)(int32_t)encore_get32(&c_);
-    if (state) *state = (uint32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
 Boolean GetNextEvent(INTEGER em, EventRecord* evt)
 {
     EncoreCall c_;
@@ -9448,10 +8750,11 @@ void GetKeys(uint8_t* keys)
 {
     EncoreCall c_;
     encore_begin(&c_, 514, 1);
-    encore_put32(&c_, keys != NULL);
-    if (keys) encore_put32(&c_, (uint32_t)(int32_t)*keys);
+    uint32_t keys_n_ = (uint32_t)(16);
+    encore_put32(&c_, keys_n_);
     encore_call(&c_);
-    if (keys) *keys = (uint8_t)encore_get32(&c_);
+    const uint8_t *keys_src_ = encore_take(&c_, encore_pad4(keys_n_));
+    memcpy(keys, keys_src_, keys_n_);
     encore_end(&c_);
 }
 
@@ -9604,24 +8907,8 @@ void GetIndString(StringPtr s, INTEGER sid, INTEGER index)
     encore_put32(&c_, (uint32_t)(int32_t)sid);
     encore_put32(&c_, (uint32_t)(int32_t)index);
     encore_call(&c_);
-    if (s) memcpy(s, encore_take(&c_, 256), 256);
+    if (s) { const uint8_t *s_ = encore_take(&c_, 1); memcpy(s, s_, (size_t)s_[0] + 1); encore_take(&c_, encore_pad4((uint32_t)s_[0] + 1) - 1); }
     encore_end(&c_);
-}
-
-LONGINT Munger(Handle h, LONGINT off, Ptr p1, LONGINT len1, Ptr p2, LONGINT len2)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 685, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)h);
-    encore_put32(&c_, (uint32_t)(int32_t)off);
-    encore_put32(&c_, (uint32_t)(uintptr_t)p1);
-    encore_put32(&c_, (uint32_t)(int32_t)len1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)p2);
-    encore_put32(&c_, (uint32_t)(int32_t)len2);
-    encore_call(&c_);
-    LONGINT r_ = (LONGINT)(int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
 }
 
 void PackBits(Ptr* sp, Ptr* dp, INTEGER len)
@@ -9652,36 +8939,6 @@ void UnpackBits(Ptr* sp, Ptr* dp, INTEGER len)
     if (sp) *sp = (void *)(uintptr_t)encore_get32(&c_);
     if (dp) *dp = (void *)(uintptr_t)encore_get32(&c_);
     encore_end(&c_);
-}
-
-Boolean BitTst(Ptr bp, LONGINT bn)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 281, 1);
-    encore_put32(&c_, (uint32_t)(uintptr_t)bp);
-    encore_put32(&c_, (uint32_t)(int32_t)bn);
-    encore_call(&c_);
-    Boolean r_ = (Boolean)(int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-void BitSet(Ptr bp, LONGINT bn)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 279, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)bp);
-    encore_put32(&c_, (uint32_t)(int32_t)bn);
-    encore_send(&c_);
-}
-
-void BitClr(Ptr bp, LONGINT bn)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 275, 0);
-    encore_put32(&c_, (uint32_t)(uintptr_t)bp);
-    encore_put32(&c_, (uint32_t)(int32_t)bn);
-    encore_send(&c_);
 }
 
 LONGINT BitAnd(LONGINT a, LONGINT b)
@@ -9758,12 +9015,13 @@ void GetIndPattern(Byte* op, INTEGER plistid, INTEGER index)
 {
     EncoreCall c_;
     encore_begin(&c_, 506, 1);
-    encore_put32(&c_, op != NULL);
-    if (op) encore_put32(&c_, (uint32_t)(int32_t)*op);
+    uint32_t op_n_ = (uint32_t)(8);
+    encore_put32(&c_, op_n_);
     encore_put32(&c_, (uint32_t)(int32_t)plistid);
     encore_put32(&c_, (uint32_t)(int32_t)index);
     encore_call(&c_);
-    if (op) *op = (uint8_t)encore_get32(&c_);
+    const uint8_t *op_src_ = encore_take(&c_, encore_pad4(op_n_));
+    memcpy(op, op_src_, op_n_);
     encore_end(&c_);
 }
 
@@ -9928,9 +9186,8 @@ void GetWTitle(WindowPtr w, StringPtr t)
     encore_begin(&c_, 566, 1);
     encore_put32(&c_, (uint32_t)(uintptr_t)w);
     encore_put32(&c_, t != NULL);
-    if (t) encore_put_bytes(&c_, t, 256);
     encore_call(&c_);
-    if (t) memcpy(t, encore_take(&c_, 256), 256);
+    if (t) { const uint8_t *s_ = encore_take(&c_, 1); memcpy(t, s_, (size_t)s_[0] + 1); encore_take(&c_, encore_pad4((uint32_t)s_[0] + 1) - 1); }
     encore_end(&c_);
 }
 

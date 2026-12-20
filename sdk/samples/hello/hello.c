@@ -22,7 +22,7 @@ int main(void)
     w = NewCWindow(NULL, &r, "\pHello from x86-64", true, noGrowDocProc,
                    (WindowPtr)-1, true, 0);
     uname(&u);
-    line[0] = (unsigned char)snprintf((char *)line + 1, 255, "Running on %s %s (%s)",
+    EncorePStrPrintf(line, "Running on %s %s (%s)",
                                       u.sysname, u.release, u.machine);
     while (!done) {
         WaitNextEvent(everyEvent, &ev, 30, NULL);

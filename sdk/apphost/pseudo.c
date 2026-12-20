@@ -15,7 +15,7 @@ enum {
     kEncoreGetScreenBounds, kEncoreSetArrowCursor, kEncoreGetHandleData, kEncoreSetHandleData,
     kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow, kEncoreDrawPixels,
     kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested,
-    kEncoreSetUserItem, kEncoreNextDocument
+    kEncoreSetUserItem, kEncoreNextDocument, kEncoreStartupKind
 };
 
 /* Appearance Manager (documented; not in Retro68's interfaces) */
@@ -130,7 +130,7 @@ int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out)
         Rect src, dst;
         CGrafPtr savePort;
         GDHandle saveDev;
-        RGBColor black = { 0, 0, 0 }, white = { 0xFFFF, 0xFFFF, 0xFFFF };
+        RGBColor black = { 0, 0, 0 }, white = { 0xFFFF, 0xFFFF, 0xFFFF }, saveFore, saveBack;
         if (in->bad || !w || width <= 0 || height <= 0) return -2;
         px = ah_take(in, (uint32_t)width * height * 4);
         if (in->bad) return -2;
@@ -154,6 +154,10 @@ int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out)
         GetGWorld(&savePort, &saveDev);
         GetPort(&old);
         SetPort(w);
+        /* CopyBits colours by the port's: black and white for an exact
+           copy, then the program's own again */
+        GetForeColor(&saveFore);
+        GetBackColor(&saveBack);
         RGBForeColor(&black);
         RGBBackColor(&white);
         /*
@@ -174,6 +178,8 @@ int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out)
         {
             OSErr e = QDError();
             UnlockPixels(pm);
+            RGBForeColor(&saveFore);
+            RGBBackColor(&saveBack);
             SetPort(old);
             if (e) return e < 0 ? e : -9;
         }
@@ -206,6 +212,9 @@ int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out)
     }
     case kEncoreQuitRequested:
         ah_put32(out, gQuitRequested ? 1 : 0);
+        return 0;
+    case kEncoreStartupKind:
+        ah_put32(out, (uint32_t)gStartupKind);
         return 0;
     case kEncoreNextDocument: {
         FSSpec f;

@@ -76,7 +76,8 @@
  * are then never announced to the Mac side (no proxy window): their
  * events (new, size, frame, gone...) go to the claiming connection, which
  * places and sizes them itself with the same commands:
- *   claim TOKEN                      (native socket only, first line)
+ *   claim TOKEN                      (native socket only, first line;
+ *                                    answered "claimed" or "taken")
  *   place ID X Y   configure ID W H   close ID
  * Any other command on the native socket is ignored, and so is a command
  * for a window the connection does not own.
@@ -1972,13 +1973,20 @@ static void native_command(struct server *s, int i, char *line) {
 		const char *t = line + 6;
 		size_t n = strlen(t);
 		/* letters, digits, '-' and '_': it ends an app id */
-		if (n == 0 || n >= sizeof c->token || strspn(t,
-		    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != n)
+		/* tokens are long and random (libencore: 128 bits), so one
+		   program cannot guess another's; one claim a connection */
+		if (n < 16 || n >= sizeof c->token || c->token[0] || strspn(t,
+		    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != n) {
+			write_line(c->fd, "taken\n", 6);
 			return;
+		}
 		for (int j = 0; j < (int)(sizeof s->native / sizeof s->native[0]); j++)
-			if (j != i && s->native[j].fd >= 0 && !strcmp(s->native[j].token, t))
-				return;           /* taken by another program */
+			if (j != i && s->native[j].fd >= 0 && !strcmp(s->native[j].token, t)) {
+				write_line(c->fd, "taken\n", 6);
+				return;
+			}
 		strcpy(c->token, t);
+		write_line(c->fd, "claimed\n", 8);
 		/* windows that were already there: announce them to their owner */
 		struct win *w;
 		wl_list_for_each_reverse(w, &s->wins, link)

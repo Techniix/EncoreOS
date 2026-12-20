@@ -93,7 +93,7 @@ static void show_values(void)
     Handle h;
     Rect r;
     unsigned char s[64];
-    s[0] = (unsigned char)snprintf((char *)s + 1, 63, "#%02X%02X%02X", GetControlValue(gBar[0]),
+    EncorePStrPrintf(s, "#%02X%02X%02X", GetControlValue(gBar[0]),
                                    GetControlValue(gBar[1]), GetControlValue(gBar[2]));
     GetDialogItem(gDialog, kValues, &type, &h, &r);
     SetDialogItemText(h, s);
@@ -178,6 +178,7 @@ int main(void)
     SetPortWindowPort(GetDialogWindow(gDialog));
     for (i = 0; i < 3; i++) {
         SetRect(&r, 76, tops[i], 236, tops[i] + 16);
+        /* start from a soft violet: red and green half, blue full */
         gBar[i] = NewControl(GetDialogWindow(gDialog), &r, "\p", true, i == 2 ? 255 : 128, 0, 255,
                              scrollBarProc, 0);
     }
@@ -195,7 +196,7 @@ int main(void)
 
     if (item == kOK) {
         unsigned char msg[64];
-        msg[0] = (unsigned char)snprintf((char *)msg + 1, 63, "You mixed #%02X%02X%02X.",
+        EncorePStrPrintf(msg, "You mixed #%02X%02X%02X.",
                                          GetControlValue(gBar[0]), GetControlValue(gBar[1]),
                                          GetControlValue(gBar[2]));
         DisposeDialog(gDialog);

@@ -41,6 +41,11 @@ if(NOT CMAKE_CXX_COMPILER)
 endif()
 set(CMAKE_C_FLAGS_INIT "-fpascal-strings -Wall")
 set(CMAKE_CXX_FLAGS_INIT "-fpascal-strings -Wall")
+# optimised unless asked otherwise (-DCMAKE_BUILD_TYPE=Debug)
+if(NOT DEFINED CMAKE_BUILD_TYPE OR CMAKE_BUILD_TYPE STREQUAL "")
+    set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "Build type" FORCE)
+endif()
+
 
 if(NOT ENCORE_APPHOST AND DEFINED ENV{ENCORE_APPHOST})
     set(ENCORE_APPHOST "$ENV{ENCORE_APPHOST}")
@@ -126,6 +131,10 @@ function(add_application name)
         target_link_libraries(${name}.program PRIVATE encore_surface)
     endif()
     target_link_options(${name}.program PRIVATE -Wl,--gc-sections)
+    # C++'s runtime goes into the program: EncoreOS's own system has the C
+    # library but not libstdc++ (docs/native-sdk.md, "Where programs run")
+    target_link_options(${name}.program PRIVATE
+        "$<$<LINK_LANGUAGE:CXX>:-static-libstdc++;-static-libgcc>")
 
     set(res_args "")
     set(res_deps "")

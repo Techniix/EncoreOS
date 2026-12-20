@@ -81,6 +81,11 @@ def pack(host_bin: bytes, program: bytes, resources: bytes, name: str, creator: 
          ftype: bytes = b"APPL", icon: str | None = None, opens=()) -> bytes:
     if program[:4] != b"\x7fELF" or program[4:6] != b"\x02\x01":
         raise ValueError("the program must be a 64-bit little-endian ELF (x86-64)")
+    if len(program) > 12 << 20:
+        # a resource fork addresses data with 24 bits, and Mac OS loads the
+        # program into the application's heap to start it
+        raise ValueError("the program is %.1f MB; at most 12 MB fits in an application "
+                         "(strip it, or link fewer libraries statically)" % (len(program) / 1048576))
     host = macbinary.decode(host_bin)
     if not host.data:
         raise ValueError("the app host has no data fork (PEF)")

@@ -226,9 +226,19 @@ class Model:
             return ("u32in", t, note[6:])
         if note == "pstr_out":
             return ("pstr", t, "out")
+        if note == "pstr_inout":
+            return ("pstr", t, "inout")
+        if note == "pstr_in":
+            return ("pstr", t, "in")
         sc = self.scalar(t)
         if sc:
             return ("scalar", t, sc)
+        if t in ("Ptr", "void*", "const void*", "char*") and not note:
+            # memory: a program's pointer means nothing on the Mac, and it
+            # has no Mac pointers to give (NewPtr is not offered), so such
+            # an argument must be annotated as a buffer, or the call is left
+            # out rather than half working (review 2026-12-20)
+            return None
         if self.is_opaque(t):
             return ("object", t)
         if t.endswith("UPP") or t in self.funptrs or t == "ProcPtr":
@@ -242,7 +252,10 @@ class Model:
         if t in ("ConstStringPtr", "ConstStr255Param", "const uint8_t*"):
             return ("pstr", t, "in")
         if t in ("StringPtr", "Str255", "Str63", "Str31"):
-            return ("pstr", t, "inout")
+            # a string the call fills in; the few that also read it are
+            # annotated pstr_inout (sending an unset buffer would read
+            # past a small one)
+            return ("pstr", t, "out")
         if t in self.structs and self.layout(t):
             return ("sval", t, t)
         r = self.resolve(t)
@@ -255,6 +268,10 @@ class Model:
                 return ("sref", t, base, "in" if const or note == "in" else "inout")
             sc2 = INT_TYPES.get(base)
             if sc2 and not const:
+                # a pointer to bytes is usually an array (GetKeys' KeyMap):
+                # only a single value when annotated so
+                if sc2[0] == 1 and note != "iref":
+                    return None
                 return ("iref", t, sc2)
         return None
 
@@ -395,8 +412,22 @@ def gen_header(model, calls, reg, pseudo):
     w("#define pascal")
     w("")
     # opaque objects first, then typedefs in dependency order
+    # the same type under the names Apple's classic headers give it
+    # (WindowPtr is a GrafPtr, so SetPort(window) works, as in C++)
+    aliases = model.notes.get("opaque_alias", {})
     for o in sorted(model.opaque):
-        w("typedef struct EncoreMac_%s *%s;" % (o, o))
+        if o not in aliases:
+            w("typedef struct EncoreMac_%s *%s;" % (o, o))
+    done = set(o for o in model.opaque if o not in aliases)
+    while len(done) < len(model.opaque):
+        progress = False
+        for o in sorted(aliases):
+            if o not in done and aliases[o] in done:
+                w("typedef %s %s;" % (aliases[o], o))
+                done.add(o)
+                progress = True
+        if not progress:
+            raise SystemExit("opaque_alias: a cycle or an unknown type")
     w("")
     emitted = set(model.opaque) | set(INT_TYPES) | {"void"}
     cbdefs = {n: model.funptr_defs[n] for n in model.notes.get("callbacks", [])}
@@ -670,13 +701,15 @@ def gen_native(model, calls, reg):
                 w("    encore_put32(&c_, %s != NULL);" % an)
                 w("    if (%s) encore_put32(&c_, (uint32_t)(int32_t)*%s);" % (an, an))
             elif k == "pstr":
+                # only the string's own bytes travel (length byte first),
+                # whatever the size of the caller's buffer (Str63, Str31)
                 if p[2] == "in":
                     w("    encore_put_pstr(&c_, %s);" % an)
                 elif p[2] == "out":
                     w("    encore_put32(&c_, %s != NULL);" % an)
                 else:
                     w("    encore_put32(&c_, %s != NULL);" % an)
-                    w("    if (%s) encore_put_bytes(&c_, %s, 256);" % (an, an))
+                    w("    if (%s) encore_put_pstr(&c_, %s);" % (an, an))
             elif k == "bufin":
                 w("    encore_put_buf(&c_, %s, (uint32_t)(%s));" % (an, p[2]))
             elif k == "u32in":
@@ -704,7 +737,7 @@ def gen_native(model, calls, reg):
         # so they come first in the result, before the return value
         for an, p in plan:
             if p[0] == "bufout":
-                w("    memcpy(%s, encore_take(&c_, encore_pad4(%s_n_)), %s_n_);" % (an, an, an))
+                w("    const uint8_t *%s_src_ = encore_take(&c_, encore_pad4(%s_n_));" % (an, an))
         rt = (f.get("return") or "void").strip()
         if r[0] == "scalar":
             w("    %s r_ = (%s)(int32_t)encore_get32(&c_);" % (rt, rt))
@@ -723,9 +756,19 @@ def gen_native(model, calls, reg):
                 cast = ("int%d_t" if signed else "uint%d_t") % (size * 8)
                 w("    if (%s) *%s = (%s)encore_get32(&c_);" % (an, an, cast))
             elif k == "pstr" and p[2] != "in":
-                w("    if (%s) memcpy(%s, encore_take(&c_, 256), 256);" % (an, an))
+                w("    if (%s) { const uint8_t *s_ = encore_take(&c_, 1); memcpy(%s, s_, (size_t)s_[0] + 1);"
+                  " encore_take(&c_, encore_pad4((uint32_t)s_[0] + 1) - 1); }" % (an, an))
             elif k == "oref":
                 w("    if (%s) *%s = (void *)(uintptr_t)encore_get32(&c_);" % (an, an))
+        for an, p in plan:
+            if p[0] == "bufout":
+                # only what the call filled: a count it hands back (FSRead's
+                # *count) limits the copy, so the rest of the buffer is kept
+                lim = "%s_n_" % an
+                if p[2].startswith("*") and re.match(r"^\*[A-Za-z_]\w*$", p[2]):
+                    lim = "(%s && (uint32_t)%s < %s_n_ ? (uint32_t)%s : %s_n_)" % (
+                        p[2][1:], p[2], an, p[2], an)
+                w("    memcpy(%s, %s_src_, %s);" % (an, an, lim))
         w("    encore_end(&c_);")
         if r[0] != "void":
             w("    return r_;")
@@ -1004,17 +1047,20 @@ def gen_dispatch(model, calls, reg):
             elif k == "pstr":
                 if p[2] == "in":
                     w("        const unsigned char *%s = ah_take_pstr(in);" % v)
+                    if t in ("Str255", "Str63", "Str31"):
+                        t = "unsigned char *"       # an array type cannot be a cast
                     callargs.append("(%s)%s" % (t, v))
                 else:
                     if t in ("Str255", "Str63", "Str31"):
                         t = "unsigned char *"
                     w("        unsigned char %s_b[256]; int %s_p = (int)ah_get32(in);" % (v, v))
+                    w("        memset(%s_b, 0, sizeof %s_b);" % (v, v))
                     if p[2] == "inout":
-                        w("        if (%s_p) memcpy(%s_b, ah_take(in, 256), 256);" % (v, v))
-                    else:
-                        w("        %s_b[0] = 0;" % v)
+                        w("        if (%s_p) { const unsigned char *s_ = ah_take_pstr(in);"
+                          " memcpy(%s_b, s_, (size_t)s_[0] + 1); }" % (v, v))
                     callargs.append("%s_p ? (%s)%s_b : NULL" % (v, t, v))
-                    post.append("        if (%s_p) ah_put(out, %s_b, 256);" % (v, v))
+                    post.append("        if (%s_p) { ah_put(out, %s_b, (uint32_t)%s_b[0] + 1u);"
+                                " ah_out_space(out, (((uint32_t)%s_b[0] + 4u) & ~3u) - ((uint32_t)%s_b[0] + 1u)); }" % (v, v, v, v, v))
             elif k == "bufin":
                 w("        uint32_t %s_n; const void *%s = ah_take_buf(in, &%s_n);" % (v, v, v))
                 callargs.append("(%s)%s" % (t, v))

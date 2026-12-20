@@ -18,7 +18,14 @@ for d in cmake include libencore generated samples tests toolbox third_party; do
     cp -R "$root/sdk/$d" "$top/sdk/$d"
 done
 cp "$apphost" "$top/sdk/prebuilt/EncoreAppHost.bin"
-cp -R "$root/tools/encoreos" "$top/tools/encoreos"
+# only the build tools an application needs (the packer, the icon
+# converter, the Toolbox generator), not the rest of EncoreOS's tooling
+mkdir -p "$top/tools/encoreos"
+cp "$root/tools/encoreos/__init__.py" "$root/tools/encoreos/nativepack.py" \
+   "$root/tools/encoreos/toolboxgen.py" "$root/tools/encoreos/addicon.py" "$top/tools/encoreos/"
+cp -R "$root/tools/encoreos/mac" "$root/tools/encoreos/icons" "$top/tools/encoreos/"
+cp "$root/sdk/LICENSE" "$top/LICENSE"
+cp "$root/COPYING" "$top/tools/COPYING"
 find "$top" -name __pycache__ -type d -prune -exec rm -rf {} +
 cp "$root/docs/native-sdk.md" "$top/docs/"
 cp "$root/docs/design/native-apps.md" "$top/docs/native-apps-design.md"

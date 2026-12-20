@@ -1,10 +1,10 @@
 # Writing native x86-64 applications for EncoreOS
 
 *Developer guide, kept up to date as the SDK is built (roadmap M11). It
-will become part of EncoreOS's documentation. Status: first preview
-(2026-12-20); everything marked "not yet" is planned, with its milestone
-in `docs/PROJECT.md`. Samples: `sdk/samples/hello`, `callbench`, and
-`fractals` (EncoreOS's bundled native demo).*
+will become part of EncoreOS's documentation. Status: preview
+(2026-12-20), reviewed twice; everything marked "not yet" is planned,
+with its milestone in `docs/PROJECT.md`. The samples are listed in
+section 9.*
 
 EncoreOS runs Mac OS 9 on PCs. A **native application** is a Mac
 application whose own code is x86-64: it runs on the PC's processor at
@@ -26,7 +26,7 @@ write an app, but it explains the costs mentioned below.
 5. Events, time and threads
 6. Memory, handles and Mac objects
 7. Files and documents
-8. Fast graphics (not yet)
+8. Pixels and fast graphics
 9. Building, packaging and installing
 10. Reference: what is available
 11. Porting an existing Mac program
@@ -53,10 +53,36 @@ write an app, but it explains the costs mentioned below.
 
 - EncoreOS to run the result (a PC, or `macrt` on a development machine).
 
+In the commands below, `SDK` is the folder holding `cmake/`, `include/`
+and `samples/`: `encoreos-sdk-VERSION/sdk` in the package, or `sdk` in
+the repository.
+
+### Where programs run
+
+On EncoreOS your program runs in a sandbox, as an unprivileged user with
+no special rights:
+
+- **Libraries.** It runs in EncoreOS's Linux system (Debian 13: Mesa,
+  Wayland, SDL, everything a Linux program expects) when the person has
+  set that up (it is set up the first time they install a Linux app);
+  otherwise on EncoreOS's own small system, which has the C library
+  (glibc 2.40) and little else. So link what you need statically, or
+  depend only on the C library; C++'s runtime is linked into the program
+  by the SDK. Programs that draw with the GPU (section 8) need the Linux
+  system. Build against a glibc no newer than 2.40: the SDK's container
+  image (glibc 2.35) is a safe place to build releases.
+- **Files.** `$HOME` is the application's own data folder, kept between
+  runs and private to it; the rest of the system is read-only; `/tmp`
+  is empty at each start. Mac disks are reached through the File Manager
+  (section 7), not by path.
+- **The rest.** The network is open (Firmament's network games use it);
+  the GPU and sound devices are there; other programs' files and
+  processes are not.
+
 ## 2. Your first application
 
 ```c
-#include <Encore/Toolbox.h>
+#include <Encore/Encore.h>
 
 int main(void)
 {
@@ -68,11 +94,18 @@ int main(void)
     SetRect(&r, 60, 60, 360, 200);
     w = NewCWindow(NULL, &r, "\pHello", true, documentProc,
                    (WindowPtr)-1, true, 0);
-    SetPortWindowPort(w);
-    MoveTo(20, 40);
-    DrawString("\pHello from x86-64");
-    while (!Button())
+    for (;;) {
         WaitNextEvent(everyEvent, &ev, 30, NULL);
+        if (ev.what == updateEvt && EncoreEventWindow(&ev) == w) {
+            BeginUpdate(w);              /* draw when Mac OS asks */
+            SetPortWindowPort(w);
+            MoveTo(20, 40);
+            DrawString("\pHello from x86-64");
+            EndUpdate(w);
+        } else if (ev.what == mouseDown || EncoreQuitRequested()) {
+            break;
+        }
+    }
     return 0;
 }
 ```
@@ -84,9 +117,15 @@ add_application(Hello hello.c CREATOR "HeLo" ICON icon.png)
 ```
 
 ```sh
-cmake -B build -DCMAKE_TOOLCHAIN_FILE=$ENCORE_SDK/cmake/encore.toolchain.cmake
+cmake -B build -DCMAKE_TOOLCHAIN_FILE=SDK/cmake/encore.toolchain.cmake
 cmake --build build        # -> build/Hello.bin (MacBinary)
 ```
+
+The build is optimised (`RelWithDebInfo`) unless you choose
+`-DCMAKE_BUILD_TYPE=Debug`. `add_application(Name ...)` makes two
+targets: `Name.program`, the x86-64 program (give it your libraries and
+options: `target_link_libraries(Name.program PRIVATE m)`), and `Name`,
+the packed application. Packing needs Python 3.
 
 Copy `Hello.bin` to the Mac (any way you copy files there; EncoreOS's PC
 Disks or Network Shares are easiest) and open it. The Finder sees an
@@ -100,7 +139,7 @@ Draw something that reads at 16 and 32 pixels.
 
 ## 3. The Toolbox from native code
 
-Every Toolbox call you make runs in Mac OS 9, for real. That has three
+Every Toolbox call you make runs in Mac OS 9, for real. That has a few
 consequences worth knowing from the start:
 
 - **Names and types are the classic ones.** `Rect`, `Point`, `Str255`,
@@ -154,8 +193,10 @@ Apple events are handled for you: when `WaitNextEvent` (or
 `GetNextEvent`) returns a `kHighLevelEvent`, EncoreOS has already run it
 through its handlers (open application, open documents, quit). Check
 `EncoreQuitRequested()` then: it is true when the Finder (Shut Down,
-Restart) or another program asked you to quit. Not yet: the documents of
-an open-documents event. Unlike a PowerPC program, your code does not stop the Mac while
+Restart) or another program asked you to quit. The documents of an
+open-documents event are taken with `EncoreNextDocument` (section 7);
+`EncoreStartupKind()` says whether you were opened on your own (1) or
+with documents (2). Unlike a PowerPC program, your code does not stop the Mac while
 it computes: between Toolbox calls Mac OS keeps running other programs,
 and you can create POSIX threads that run on all cores. Only one thread
 may call the Toolbox at a time (the SDK enforces it).
@@ -211,10 +252,15 @@ Things to know:
 ## 6. Memory, handles and Mac objects
 
 Your own memory is the PC's: `malloc`, as much as you need, 64-bit.
-Mac memory (handles, pointers from `NewPtr`) lives in your Mac
-partition (`'SIZE'`) and is used for what the Toolbox needs to own
-(resources, regions, pictures). Copy data in and out with
-`EncoreGetHandleData` and `EncoreSetHandleData`.
+Mac memory (handles from `NewHandle`, resources, regions, pictures)
+lives in your Mac partition (`'SIZE'`) and is used for what the Toolbox
+needs to own. Copy data in and out with `EncoreGetHandleData` and
+`EncoreSetHandleData` (any size; Set grows the handle when needed). The
+bytes are the Mac's: big-endian, in 68K layouts, so read numbers in them
+with `(p[0] << 8) | p[1]` and the like. A call that takes a raw `Ptr`
+to Mac memory is offered only where the SDK can move the data for you
+(`TESetText`, `TEInsert`, `PutScrap`, `DrawText`...); the others are
+left out (section 10).
 
 ## 7. Files and documents
 
@@ -269,7 +315,7 @@ menus, alerts, drag outlines) covers it exactly.
 EncoreSurface *s = EncoreNewSurface(window, &area);   /* NULL: none here */
 EncoreSurfaceGetSize(s, &w, &h);                       /* pixels */
 struct wl_egl_window *ew = wl_egl_window_create(EncoreSurfaceWlSurface(s), w, h);
-EGLDisplay dpy = eglGetDisplay((EGLNativeDisplayType)EncoreSurfaceDisplay(s));
+EGLDisplay dpy = eglGetPlatformDisplay(EGL_PLATFORM_WAYLAND_KHR, EncoreSurfaceDisplay(s), NULL);
 ...
 /* each frame */
 if (EncoreSurfacePoll(s)) { EncoreSurfaceGetSize(s, &w, &h); wl_egl_window_resize(ew, w, h, 0, 0); }
@@ -333,7 +379,8 @@ surface), `callbench` (costs).
 ## 10. Reference: what is available
 
 The generated list of available calls is `sdk/toolbox/available.txt`
-(870 Toolbox calls from 24 managers, and EncoreOS's own). Calls not yet
+(825 Toolbox calls from 25 managers, Standard File included, and
+EncoreOS's own). Calls not yet
 available are left out of the headers, so a missing one is a compile
 error, never a crash. Procedure pointers work for the callback types in
 section 5; others must be `NULL` (the SDK stops with a message if one is
@@ -357,6 +404,10 @@ EncoreOS's own calls, beside the Toolbox:
 | `EncoreMacMicroseconds()` | Mac OS's microsecond clock |
 | `EncoreSetUserItem(dialog, item, proc)` | A dialog user item's drawing procedure (section 5) |
 | `EncoreNextDocument(&spec, &print)` | The next document to open or print (section 7) |
+| `EncoreStartupKind()` | Opened on its own (1), with documents (2), not known yet (0) |
+| `EncoreSetArrowCursor()` | The arrow cursor (`InitCursor` does the same) |
+| `EncoreCToPStr`, `EncorePToCStr`, `EncorePStrPrintf` | C and Pascal strings (`CopyCStringToPascal` and friends too) |
+| `NumToString`, `StringToNum` | As the Toolbox's, computed in the program |
 
 Measured costs (2026-12-20, macrt on a 2-core build machine, Mac OS 9.2.2,
 `sdk/samples/callbench`):
@@ -374,7 +425,13 @@ paid at the Toolbox.
 
 Most classic C code needs these changes: replace direct field access on
 Mac objects with accessors; replace `**handle` with
-`EncoreGetHandleData`; keep everything else.
+`EncoreGetHandleData`; keep everything else. The start-up sequence
+(`InitGraf` ... `InitCursor`, `MaxApplZone`, `MoreMasters`),
+`ExitToShell`, `HLock`/`HUnlock` and Mac OS 8.5's `EnableMenuItem`,
+`DisableMenuItem` and `CheckMenuItem` compile as they are (`Encore.h`
+defines them; `ENCORE_NO_CLASSIC_COMPAT` turns that off). `WindowPtr`,
+`WindowRef`, `DialogPtr` and `GrafPtr` relate as in Apple's headers, so
+`SetPort(window)` works, in C++ too.
 
 Watch `long`: on a classic Mac it is 32 bits, here it is 64. Where the
 Toolbox takes a pointer to a 32-bit value (`FSRead`'s count, `GetEOF`),
@@ -384,22 +441,36 @@ about a `long *`.
 ## 12. Troubleshooting
 
 - **The application opens and closes at once.** Your program ended:
-  look at its standard error (on EncoreOS: the session log). A program
+  look at its standard error: on EncoreOS it goes to the session's log
+  (`journalctl -u encoreos-session` in EncoreOS's Terminal). A program
   that returns from `main` quits the application, like a classic one.
 - **A call seems to do nothing.** Calls that answer nothing are sent in
   batches, so their errors are not reported. Debug mode answers every
   call and stops the program with the call's number when Mac OS cannot
-  make it: set `ENCORE_SYNC=1`, or create a file `.encore-sync` in the
-  application's data folder (`/var/lib/encoreos/native-data/<Name>` on
-  the PC). It is slow; take it out afterwards.
+  make it (`SDK/toolbox/numbers.txt` names the number): set
+  `ENCORE_SYNC=1`, or create a file `.encore-sync` in the application's
+  data folder (`/var/lib/encoreos/native-data/<Name>` on the PC). It is
+  slow; take it out afterwards.
 - **"This application runs only on EncoreOS".** The application file was
   opened on a Mac or in another emulator; its program is for the PC's
   processor.
-- **Testing without Mac OS.** `sdk/tests/fakehost.py PROGRAM` answers
-  every call with zeros, so a program's start-up can be tested on any
-  Linux machine (and in CI).
+- **Testing without Mac OS.** `SDK/tests/fakehost.py --max-calls 2000
+  PROGRAM` answers every call with zeros and ends the program after that
+  many calls (its event loop sees only null events, so it would not end
+  on its own), then lists the calls made most, by name. Use it to test
+  start-up on any Linux machine and in CI.
   With `--press-return`, a `ModalDialog` that passes a filter runs the
   filter once with a Return key-down event, as Mac OS would.
 - **"...more different callbacks than EncoreOS supports".** Each callback
   type has 16 trampolines; pass the same function again rather than a new
   one for each dialog or control.
+- **A callback that never comes, or a Mac that stops answering.**
+  Callbacks run while your program waits for an answer from the Toolbox.
+  A call that answers nothing but runs your callbacks (drawing a dialog
+  with user items, say) is sent at once and waited for if the SDK knows
+  it does (`callback_calls` in `SDK/toolbox/annotations.yaml`); if you
+  find one it does not know, call `EncoreFlush()` after it and tell us.
+- **Drawing from several threads.** One thread at a time talks to the
+  Toolbox, and a call that waits (such as `WaitNextEvent`) holds the
+  others back meanwhile. Let worker threads compute and the main thread
+  draw, as `fractals` and `life` do.

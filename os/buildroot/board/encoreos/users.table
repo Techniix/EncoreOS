@@ -1,2 +1,5 @@
 # Linux applications run as this user, never as root (encoreos-linux-apps.service)
 linux -1 linux -1 ! /var/lib/encoreos/linux-home /bin/sh video,input,audio Linux applications
+# Native x86-64 applications' programs run as this user, never as root
+# (usr/libexec/encoreos/native-run); linux: to reach encore-ws's sockets
+encore-app -1 encore-app -1 ! /var/lib/encoreos/native-data /bin/false video,audio,linux Native applications

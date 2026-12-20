@@ -97,6 +97,7 @@ static inline void *ah_out_space(AHOut *out, uint32_t n)
 /* an event the program is about to see: Apple events are handled first */
 void ah_event_hook(EventRecord *ev);
 extern Boolean gQuitRequested;
+extern short gStartupKind;
 Boolean ah_next_document(FSSpec *spec, Boolean *print);
 
 /* callbacks: the generated trampolines (dispatch.c) and the pseudo calls */

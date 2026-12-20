@@ -10,12 +10,32 @@
 # only the C library. Either way: the root read-only, its own data folder
 # as $HOME (kept between runs, per application), the GPU and sound
 # devices, no other process's files.
+#
+# The program never runs as root: macrt (and so this script) does, so the
+# script drops to the encore-app user with no capabilities before bwrap,
+# which then runs unprivileged in its own user namespace (review
+# 2026-12-20: as root, bwrap kept every capability and a program could
+# remount the read-only root or make device nodes).
 prog=$1
 name=${2:-app}
 [ -x "$prog" ] || { echo "native-run: no program $prog" >&2; exit 127; }
-safe=$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')
+# the data folder's name: letters, digits, '-' and '_' only, never "."
+# or "..", so a Mac file name cannot reach outside the folder
+safe=$(printf '%s' "$name" | tr -c 'A-Za-z0-9_-' '_')
+[ -n "$safe" ] || safe=app
 data=${ENCOREOS_NATIVE_DATA:-/var/lib/encoreos/native-data}/$safe
 mkdir -p "$data"
+APPUSER=${ENCOREOS_APP_USER:-encore-app}
+if [ "$(id -u)" = 0 ] && [ -z "${ENCOREOS_NATIVE_DROPPED:-}" ]; then
+    if id "$APPUSER" >/dev/null 2>&1 && command -v setpriv >/dev/null; then
+        [ "$(stat -c %U "$data")" = "$APPUSER" ] || chown -R "$APPUSER:" "$data"
+        # the program file is read-only to it; macrt's cache is root's
+        ENCOREOS_NATIVE_DROPPED=1 exec setpriv --reuid="$APPUSER" --regid="$APPUSER" --init-groups \
+            --inh-caps=-all --bounding-set=-all --no-new-privs -- "$0" "$@"
+    fi
+    echo "native-run: refusing to run a program as root (no $APPUSER user or no setpriv)" >&2
+    exit 126
+fi
 ROOT=${ENCOREOS_LINUX_SYSTEM:-/var/lib/encoreos/linux-system}
 root=/
 [ -f "$ROOT/etc/encoreos-linux-system" ] && root=$ROOT
@@ -38,5 +58,5 @@ exec bwrap --ro-bind "$root" / --dev /dev \
     --tmpfs /home --bind "$data" /home/app --ro-bind "$prog" /run/encoreos-app \
     --setenv HOME /home/app --setenv TMPDIR /tmp --setenv ENCORE_APP_FD 3 \
     --setenv PIPEWIRE_REMOTE /run/pipewire-0 $ws \
-    --unshare-ipc --unshare-pid --die-with-parent --new-session \
+    --unshare-user --unshare-ipc --unshare-pid --cap-drop ALL --die-with-parent --new-session \
     --chdir /home/app -- /run/encoreos-app

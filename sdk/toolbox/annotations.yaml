@@ -67,10 +67,23 @@ opaque:
   - AuxCtlHandle
   - Ptr
 
+# Names for one type, as Apple's classic Universal Interfaces declare them:
+# a window is a GrafPtr (SetPort(window)), a dialog a window, and the
+# Carbon-era "Ref" names are the same as the old ones.
+opaque_alias:
+  WindowPtr: GrafPtr
+  WindowRef: WindowPtr
+  DialogPtr: WindowPtr
+  DialogRef: DialogPtr
+  MenuRef: MenuHandle
+  ControlRef: ControlHandle
+
 # Per argument: "Function.arg": how it moves.
 #   nullptr    must be NULL (storage for windows: Mac OS allocates)
 #   bufin:EXPR an input buffer of EXPR bytes (EXPR uses argument names)
-#   pstr_out   a Str255 the call fills in
+#   pstr_out   a Str255 the call fills in (the default for StringPtr/Str255)
+#   pstr_inout a string the call reads and changes
+#   pstr_in    a string the call only reads
 #   in         a structure the call only reads, though not declared const
 #              (so the call can be batched instead of waiting for its copy)
 args:
@@ -95,6 +108,15 @@ args:
   GetDialogItemText.text: pstr_out
   NumToString.s: pstr_out
   FSRead.buffp: bufout:*count
+  GetKeys.keys: bufout:16
+  UpperString.s: pstr_inout
+  TruncString.string: pstr_inout
+  GetColor.a1: pstr_in
+  GetIndPattern.op: bufout:8
+  TESetText.p: bufin:ln
+  TETextBox.p: bufin:ln
+  TEInsert.p: bufin:ln
+  PutScrap.p: bufin:len
   StandardGetFile.tl: u32in:numt
   SFGetFile.tl: u32in:numt
   SFPGetFile.tl: u32in:numt

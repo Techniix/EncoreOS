@@ -713,15 +713,13 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
     }
     case 481: { /* GetColor */
         Point a0; memcpy(&a0, ah_take(in, 4), sizeof a0);
-        unsigned char a1_b[256]; int a1_p = (int)ah_get32(in);
-        if (a1_p) memcpy(a1_b, ah_take(in, 256), 256);
+        const unsigned char *a1 = ah_take_pstr(in);
         uint8_t a2_b[8]; int a2_p = (int)ah_get32(in);
         if (a2_p) memcpy(a2_b, ah_take(in, 8), 8);
         uint8_t a3_b[8]; int a3_p = (int)ah_get32(in);
         if (a3_p) memcpy(a3_b, ah_take(in, 8), 8);
         if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)GetColor(a0, a1_p ? (unsigned char *)a1_b : NULL, a2_p ? (RGBColor*)(void *)a2_b : NULL, a3_p ? (RGBColor*)(void *)a3_b : NULL));
-        if (a1_p) ah_put(out, a1_b, 256);
+        ah_put32(out, (uint32_t)(int32_t)GetColor(a0, (unsigned char *)a1, a2_p ? (RGBColor*)(void *)a2_b : NULL, a3_p ? (RGBColor*)(void *)a3_b : NULL));
         if (a2_p) ah_put(out, a2_b, 8);
         if (a3_p) ah_put(out, a3_b, 8);
         return 0;
@@ -1206,10 +1204,10 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
     case 485: { /* GetControlTitle */
         uint32_t a0 = ah_get32(in);
         unsigned char a1_b[256]; int a1_p = (int)ah_get32(in);
-        if (a1_p) memcpy(a1_b, ah_take(in, 256), 256);
+        memset(a1_b, 0, sizeof a1_b);
         if (in->bad || out->bad) return -2;
         GetControlTitle((ControlHandle)(uintptr_t)a0, a1_p ? (StringPtr)a1_b : NULL);
-        if (a1_p) ah_put(out, a1_b, 256);
+        if (a1_p) { ah_put(out, a1_b, (uint32_t)a1_b[0] + 1u); ah_out_space(out, (((uint32_t)a1_b[0] + 4u) & ~3u) - ((uint32_t)a1_b[0] + 1u)); }
         return 0;
     }
     case 589: { /* HideControl */
@@ -1646,10 +1644,10 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
     case 493: { /* GetDialogItemText */
         uint32_t a0 = ah_get32(in);
         unsigned char a1_b[256]; int a1_p = (int)ah_get32(in);
-        a1_b[0] = 0;
+        memset(a1_b, 0, sizeof a1_b);
         if (in->bad || out->bad) return -2;
         GetDialogItemText((Handle)(uintptr_t)a0, a1_p ? (StringPtr)a1_b : NULL);
-        if (a1_p) ah_put(out, a1_b, 256);
+        if (a1_p) { ah_put(out, a1_b, (uint32_t)a1_b[0] + 1u); ah_out_space(out, (((uint32_t)a1_b[0] + 4u) & ~3u) - ((uint32_t)a1_b[0] + 1u)); }
         return 0;
     }
     case 851: { /* SetDialogItemText */
@@ -1933,14 +1931,14 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
     case 561: { /* GetVInfo */
         uint32_t a0 = ah_get32(in);
         unsigned char a1_b[256]; int a1_p = (int)ah_get32(in);
-        if (a1_p) memcpy(a1_b, ah_take(in, 256), 256);
+        memset(a1_b, 0, sizeof a1_b);
         int16_t a2_v; int a2_p = (int)ah_get32(in);
         if (a2_p) a2_v = (int16_t)ah_get32(in);
         int32_t a3_v; int a3_p = (int)ah_get32(in);
         if (a3_p) a3_v = (int32_t)ah_get32(in);
         if (in->bad || out->bad) return -2;
         ah_put32(out, (uint32_t)(int32_t)GetVInfo((INTEGER)a0, a1_p ? (StringPtr)a1_b : NULL, a2_p ? (INTEGER*)&a2_v : NULL, a3_p ? (LONGINT*)&a3_v : NULL));
-        if (a1_p) ah_put(out, a1_b, 256);
+        if (a1_p) { ah_put(out, a1_b, (uint32_t)a1_b[0] + 1u); ah_out_space(out, (((uint32_t)a1_b[0] + 4u) & ~3u) - ((uint32_t)a1_b[0] + 1u)); }
         if (a2_p) ah_put32(out, (uint32_t)(int32_t)a2_v);
         if (a3_p) ah_put32(out, (uint32_t)(int32_t)a3_v);
         return 0;
@@ -1956,12 +1954,12 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
     }
     case 563: { /* GetVol */
         unsigned char a0_b[256]; int a0_p = (int)ah_get32(in);
-        if (a0_p) memcpy(a0_b, ah_take(in, 256), 256);
+        memset(a0_b, 0, sizeof a0_b);
         int16_t a1_v; int a1_p = (int)ah_get32(in);
         if (a1_p) a1_v = (int16_t)ah_get32(in);
         if (in->bad || out->bad) return -2;
         ah_put32(out, (uint32_t)(int32_t)GetVol(a0_p ? (StringPtr)a0_b : NULL, a1_p ? (INTEGER*)&a1_v : NULL));
-        if (a0_p) ah_put(out, a0_b, 256);
+        if (a0_p) { ah_put(out, a0_b, (uint32_t)a0_b[0] + 1u); ah_out_space(out, (((uint32_t)a0_b[0] + 4u) & ~3u) - ((uint32_t)a0_b[0] + 1u)); }
         if (a1_p) ah_put32(out, (uint32_t)(int32_t)a1_v);
         return 0;
     }
@@ -2246,10 +2244,10 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
     case 500: { /* GetFontName */
         uint32_t a0 = ah_get32(in);
         unsigned char a1_b[256]; int a1_p = (int)ah_get32(in);
-        if (a1_p) memcpy(a1_b, ah_take(in, 256), 256);
+        memset(a1_b, 0, sizeof a1_b);
         if (in->bad || out->bad) return -2;
         GetFontName((INTEGER)a0, a1_p ? (StringPtr)a1_b : NULL);
-        if (a1_p) ah_put(out, a1_b, 256);
+        if (a1_p) { ah_put(out, a1_b, (uint32_t)a1_b[0] + 1u); ah_out_space(out, (((uint32_t)a1_b[0] + 4u) & ~3u) - ((uint32_t)a1_b[0] + 1u)); }
         return 0;
     }
     case 497: { /* GetFNum */
@@ -2310,30 +2308,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         Point a1; memcpy(&a1, ah_take(in, 4), sizeof a1);
         if (in->bad || out->bad) return -2;
         ah_put32(out, (uint32_t)(int32_t)IsOutline(a0, a1));
-        return 0;
-    }
-    case 716: { /* OutlineMetrics */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        Point a2; memcpy(&a2, ah_take(in, 4), sizeof a2);
-        Point a3; memcpy(&a3, ah_take(in, 4), sizeof a3);
-        int16_t a4_v; int a4_p = (int)ah_get32(in);
-        if (a4_p) a4_v = (int16_t)ah_get32(in);
-        int16_t a5_v; int a5_p = (int)ah_get32(in);
-        if (a5_p) a5_v = (int16_t)ah_get32(in);
-        int32_t a6_v; int a6_p = (int)ah_get32(in);
-        if (a6_p) a6_v = (int32_t)ah_get32(in);
-        int32_t a7_v; int a7_p = (int)ah_get32(in);
-        if (a7_p) a7_v = (int32_t)ah_get32(in);
-        uint8_t a8_b[8]; int a8_p = (int)ah_get32(in);
-        if (a8_p) memcpy(a8_b, ah_take(in, 8), 8);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)OutlineMetrics((int16_t)a0, (Ptr)(uintptr_t)a1, a2, a3, a4_p ? (int16_t*)&a4_v : NULL, a5_p ? (int16_t*)&a5_v : NULL, a6_p ? (Fixed*)&a6_v : NULL, a7_p ? (Fixed*)&a7_v : NULL, a8_p ? (Rect*)(void *)a8_b : NULL));
-        if (a4_p) ah_put32(out, (uint32_t)(int32_t)a4_v);
-        if (a5_p) ah_put32(out, (uint32_t)(int32_t)a5_v);
-        if (a6_p) ah_put32(out, (uint32_t)(int32_t)a6_v);
-        if (a7_p) ah_put32(out, (uint32_t)(int32_t)a7_v);
-        if (a8_p) ah_put(out, a8_b, 8);
         return 0;
     }
     case 884: { /* SetPreserveGlyph */
@@ -2506,11 +2480,11 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         uint8_t a1_b[8]; int a1_p = (int)ah_get32(in);
         if (a1_p) memcpy(a1_b, ah_take(in, 8), 8);
         unsigned char a2_b[256]; int a2_p = (int)ah_get32(in);
-        if (a2_p) memcpy(a2_b, ah_take(in, 256), 256);
+        memset(a2_b, 0, sizeof a2_b);
         if (in->bad || out->bad) return -2;
         ah_put32(out, (uint32_t)(int32_t)GetLabel((int16_t)a0, a1_p ? (RGBColor*)(void *)a1_b : NULL, a2_p ? (unsigned char *)a2_b : NULL));
         if (a1_p) ah_put(out, a1_b, 8);
-        if (a2_p) ah_put(out, a2_b, 256);
+        if (a2_p) { ah_put(out, a2_b, (uint32_t)a2_b[0] + 1u); ah_out_space(out, (((uint32_t)a2_b[0] + 4u) & ~3u) - ((uint32_t)a2_b[0] + 1u)); }
         return 0;
     }
     case 358: { /* DisposeIconSuite */
@@ -2608,18 +2582,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         if (in->bad || out->bad) return -2;
         ah_put32(out, (uint32_t)(int32_t)LNextCell((Boolean)a0, (Boolean)a1, a2_p ? (Cell*)(void *)a2_b : NULL, (ListHandle)(uintptr_t)a3));
         if (a2_p) ah_put(out, a2_b, 4);
-        return 0;
-    }
-    case 650: { /* LSearch */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint8_t a3_b[4]; int a3_p = (int)ah_get32(in);
-        if (a3_p) memcpy(a3_b, ah_take(in, 4), 4);
-        uint32_t a4 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)LSearch((Ptr)(uintptr_t)a0, (INTEGER)a1, (Ptr)(uintptr_t)a2, a3_p ? (Cell*)(void *)a3_b : NULL, (ListHandle)(uintptr_t)a4));
-        if (a3_p) ah_put(out, a3_b, 4);
         return 0;
     }
     case 652: { /* LSize */
@@ -2784,18 +2746,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         ah_put32(out, (uint32_t)(uintptr_t)NewHandleSysClear((Size)a0));
         return 0;
     }
-    case 780: { /* RecoverHandle */
-        uint32_t a0 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(uintptr_t)RecoverHandle((Ptr)(uintptr_t)a0));
-        return 0;
-    }
-    case 1116: { /* RecoverHandleSys */
-        uint32_t a0 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(uintptr_t)RecoverHandleSys((Ptr)(uintptr_t)a0));
-        return 0;
-    }
     case 462: { /* FreeMem */
         if (in->bad || out->bad) return -2;
         ah_put32(out, (uint32_t)(int32_t)FreeMem());
@@ -2926,12 +2876,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         InitApplZone();
         return 0;
     }
-    case 830: { /* SetApplBase */
-        uint32_t a0 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        SetApplBase((Ptr)(uintptr_t)a0);
-        return 0;
-    }
     case 357: { /* DisposeHandle */
         uint32_t a0 = ah_get32(in);
         if (in->bad || out->bad) return -2;
@@ -2956,19 +2900,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         uint32_t a1 = ah_get32(in);
         if (in->bad || out->bad) return -2;
         ReallocateHandle((Handle)(uintptr_t)a0, (Size)a1);
-        return 0;
-    }
-    case 545: { /* GetPtrSize */
-        uint32_t a0 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)GetPtrSize((Ptr)(uintptr_t)a0));
-        return 0;
-    }
-    case 886: { /* SetPtrSize */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        SetPtrSize((Ptr)(uintptr_t)a0, (Size)a1);
         return 0;
     }
     case 681: { /* MoveHHi */
@@ -3207,10 +3138,10 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         uint32_t a0 = ah_get32(in);
         uint32_t a1 = ah_get32(in);
         unsigned char a2_b[256]; int a2_p = (int)ah_get32(in);
-        a2_b[0] = 0;
+        memset(a2_b, 0, sizeof a2_b);
         if (in->bad || out->bad) return -2;
         GetMenuItemText((MenuHandle)(uintptr_t)a0, (INTEGER)a1, a2_p ? (StringPtr)a2_b : NULL);
-        if (a2_p) ah_put(out, a2_b, 256);
+        if (a2_p) { ah_put(out, a2_b, (uint32_t)a2_b[0] + 1u); ah_out_space(out, (((uint32_t)a2_b[0] + 4u) & ~3u) - ((uint32_t)a2_b[0] + 1u)); }
         return 0;
     }
     case 349: { /* DisableItem */
@@ -3409,29 +3340,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         SetEventMask((INTEGER)a0);
         return 0;
     }
-    case 1064: { /* GetSpecificHighLevelEvent */
-        (void)ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        int16_t a2_v; int a2_p = (int)ah_get32(in);
-        if (a2_p) a2_v = (int16_t)ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)GetSpecificHighLevelEvent((GetSpecificFilterUPP)NULL, (Ptr)(uintptr_t)a1, a2_p ? (OSErr*)&a2_v : NULL));
-        if (a2_p) ah_put32(out, (uint32_t)(int32_t)a2_v);
-        return 0;
-    }
-    case 753: { /* PostHighLevelEvent */
-        uint8_t a0_b[16]; int a0_p = (int)ah_get32(in);
-        if (a0_p) memcpy(a0_b, ah_take(in, 16), 16);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        uint32_t a4 = ah_get32(in);
-        uint32_t a5 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)PostHighLevelEvent(a0_p ? (EventRecord*)(void *)a0_b : NULL, (Ptr)(uintptr_t)a1, (int32_t)a2, (Ptr)(uintptr_t)a3, (int32_t)a4, (int32_t)a5));
-        if (a0_p) ah_put(out, a0_b, 16);
-        return 0;
-    }
     case 1066: { /* HandToHand */
         uint32_t a0_v; int a0_p = (int)ah_get32(in);
         if (a0_p) a0_v = ah_get32(in);
@@ -3467,11 +3375,12 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
     }
     case 1025: { /* UpperString */
         unsigned char a0_b[256]; int a0_p = (int)ah_get32(in);
-        if (a0_p) memcpy(a0_b, ah_take(in, 256), 256);
+        memset(a0_b, 0, sizeof a0_b);
+        if (a0_p) { const unsigned char *s_ = ah_take_pstr(in); memcpy(a0_b, s_, (size_t)s_[0] + 1); }
         uint32_t a1 = ah_get32(in);
         if (in->bad || out->bad) return -2;
         UpperString(a0_p ? (StringPtr)a0_b : NULL, (Boolean)a1);
-        if (a0_p) ah_put(out, a0_b, 256);
+        if (a0_p) { ah_put(out, a0_b, (uint32_t)a0_b[0] + 1u); ah_out_space(out, (((uint32_t)a0_b[0] + 4u) & ~3u) - ((uint32_t)a0_b[0] + 1u)); }
         return 0;
     }
     case 1096: { /* GetDateTime */
@@ -3631,20 +3540,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         if (in->bad || out->bad) return -2;
         ah_put32(out, (uint32_t)(int32_t)GetNextProcess(a0_p ? (ProcessSerialNumber*)(void *)a0_b : NULL));
         if (a0_p) ah_put(out, a0_b, 8);
-        return 0;
-    }
-    case 814: { /* SameProcess */
-        uint8_t a0_b[8]; int a0_p = (int)ah_get32(in);
-        if (a0_p) memcpy(a0_b, ah_take(in, 8), 8);
-        uint8_t a1_b[8]; int a1_p = (int)ah_get32(in);
-        if (a1_p) memcpy(a1_b, ah_take(in, 8), 8);
-        int8_t a2_v; int a2_p = (int)ah_get32(in);
-        if (a2_p) a2_v = (int8_t)ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)SameProcess(a0_p ? (ProcessSerialNumber*)(void *)a0_b : NULL, a1_p ? (ProcessSerialNumber*)(void *)a1_b : NULL, a2_p ? (Boolean*)&a2_v : NULL));
-        if (a0_p) ah_put(out, a0_b, 8);
-        if (a1_p) ah_put(out, a1_b, 8);
-        if (a2_p) ah_put32(out, (uint32_t)(int32_t)a2_v);
         return 0;
     }
     case 863: { /* SetFrontProcess */
@@ -3833,30 +3728,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         BackPat(a0_p ? (const Pattern*)(void *)a0_b : NULL);
         return 0;
     }
-    case 825: { /* SeedFill */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        uint32_t a4 = ah_get32(in);
-        uint32_t a5 = ah_get32(in);
-        uint32_t a6 = ah_get32(in);
-        uint32_t a7 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        SeedFill((Ptr)(uintptr_t)a0, (Ptr)(uintptr_t)a1, (INTEGER)a2, (INTEGER)a3, (INTEGER)a4, (INTEGER)a5, (INTEGER)a6, (INTEGER)a7);
-        return 0;
-    }
-    case 288: { /* CalcMask */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        uint32_t a4 = ah_get32(in);
-        uint32_t a5 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        CalcMask((Ptr)(uintptr_t)a0, (Ptr)(uintptr_t)a1, (INTEGER)a2, (INTEGER)a3, (INTEGER)a4, (INTEGER)a5);
-        return 0;
-    }
     case 321: { /* CopyMask */
         uint8_t a0_b[16]; int a0_p = (int)ah_get32(in);
         if (a0_p) memcpy(a0_b, ah_take(in, 16), 16);
@@ -3902,13 +3773,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         uint32_t a1 = ah_get32(in);
         if (in->bad || out->bad) return -2;
         ah_put32(out, (uint32_t)(int32_t)GetPixel((INTEGER)a0, (INTEGER)a1));
-        return 0;
-    }
-    case 950: { /* StuffHex */
-        uint32_t a0 = ah_get32(in);
-        const unsigned char *a1 = ah_take_pstr(in);
-        if (in->bad || out->bad) return -2;
-        StuffHex((Ptr)(uintptr_t)a0, (ConstStringPtr)a1);
         return 0;
     }
     case 819: { /* ScalePt */
@@ -4702,39 +4566,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         StdRgn((GrafVerb)a0, (RgnHandle)(uintptr_t)a1);
         return 0;
     }
-    case 943: { /* StdText */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        Point a2; memcpy(&a2, ah_take(in, 4), sizeof a2);
-        Point a3; memcpy(&a3, ah_take(in, 4), sizeof a3);
-        if (in->bad || out->bad) return -2;
-        StdText((INTEGER)a0, (Ptr)(uintptr_t)a1, a2, a3);
-        return 0;
-    }
-    case 944: { /* StdTxMeas */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint8_t a2_b[4]; int a2_p = (int)ah_get32(in);
-        if (a2_p) memcpy(a2_b, ah_take(in, 4), 4);
-        uint8_t a3_b[4]; int a3_p = (int)ah_get32(in);
-        if (a3_p) memcpy(a3_b, ah_take(in, 4), 4);
-        uint8_t a4_b[8]; int a4_p = (int)ah_get32(in);
-        if (a4_p) memcpy(a4_b, ah_take(in, 8), 8);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)StdTxMeas((INTEGER)a0, (Ptr)(uintptr_t)a1, a2_p ? (Point*)(void *)a2_b : NULL, a3_p ? (Point*)(void *)a3_b : NULL, a4_p ? (FontInfo*)(void *)a4_b : NULL));
-        if (a2_p) ah_put(out, a2_b, 4);
-        if (a3_p) ah_put(out, a3_b, 4);
-        if (a4_p) ah_put(out, a4_b, 8);
-        return 0;
-    }
-    case 675: { /* MeasureText */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        MeasureText((INTEGER)a0, (Ptr)(uintptr_t)a1, (Ptr)(uintptr_t)a2);
-        return 0;
-    }
     case 1004: { /* TextFont */
         uint32_t a0 = ah_get32(in);
         if (in->bad || out->bad) return -2;
@@ -4990,12 +4821,12 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         int32_t a2_v; int a2_p = (int)ah_get32(in);
         if (a2_p) a2_v = (int32_t)ah_get32(in);
         unsigned char a3_b[256]; int a3_p = (int)ah_get32(in);
-        if (a3_p) memcpy(a3_b, ah_take(in, 256), 256);
+        memset(a3_b, 0, sizeof a3_b);
         if (in->bad || out->bad) return -2;
         GetResInfo((Handle)(uintptr_t)a0, a1_p ? (INTEGER*)&a1_v : NULL, a2_p ? (ResType*)&a2_v : NULL, a3_p ? (StringPtr)a3_b : NULL);
         if (a1_p) ah_put32(out, (uint32_t)(int32_t)a1_v);
         if (a2_p) ah_put32(out, (uint32_t)(int32_t)a2_v);
-        if (a3_p) ah_put(out, a3_b, 256);
+        if (a3_p) { ah_put(out, a3_b, (uint32_t)a3_b[0] + 1u); ah_out_space(out, (((uint32_t)a3_b[0] + 4u) & ~3u) - ((uint32_t)a3_b[0] + 1u)); }
         return 0;
     }
     case 546: { /* GetResAttrs */
@@ -5182,24 +5013,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         UseResFile((INTEGER)a0);
         return 0;
     }
-    case 774: { /* ReadPartialResource */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ReadPartialResource((Handle)(uintptr_t)a0, (int32_t)a1, (Ptr)(uintptr_t)a2, (int32_t)a3);
-        return 0;
-    }
-    case 1036: { /* WritePartialResource */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        WritePartialResource((Handle)(uintptr_t)a0, (int32_t)a1, (Ptr)(uintptr_t)a2, (int32_t)a3);
-        return 0;
-    }
     case 894: { /* SetResourceSize */
         uint32_t a0 = ah_get32(in);
         uint32_t a1 = ah_get32(in);
@@ -5231,9 +5044,9 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
     case 763: { /* PutScrap */
         uint32_t a0 = ah_get32(in);
         uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
+        uint32_t a2_n; const void *a2 = ah_take_buf(in, &a2_n);
         if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)PutScrap((LONGINT)a0, (ResType)a1, (Ptr)(uintptr_t)a2));
+        ah_put32(out, (uint32_t)(int32_t)PutScrap((LONGINT)a0, (ResType)a1, (Ptr)a2));
         return 0;
     }
     case 551: { /* GetScrap */
@@ -5244,13 +5057,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         if (in->bad || out->bad) return -2;
         ah_put32(out, (uint32_t)(int32_t)GetScrap((Handle)(uintptr_t)a0, (ResType)a1, a2_p ? (LONGINT*)&a2_v : NULL));
         if (a2_p) ah_put32(out, (uint32_t)(int32_t)a2_v);
-        return 0;
-    }
-    case 1031: { /* VisibleLength */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)VisibleLength((Ptr)(uintptr_t)a0, (LONGINT)a1));
         return 0;
     }
     case 662: { /* LongDateToSeconds */
@@ -5334,90 +5140,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         KeyScript((INTEGER)a0);
         return 0;
     }
-    case 297: { /* CharType */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)CharType((Ptr)(uintptr_t)a0, (INTEGER)a1));
-        return 0;
-    }
-    case 673: { /* MeasureJust */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        MeasureJust((Ptr)(uintptr_t)a0, (INTEGER)a1, (INTEGER)a2, (Ptr)(uintptr_t)a3);
-        return 0;
-    }
-    case 737: { /* Pixel2Char */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        int8_t a4_v; int a4_p = (int)ah_get32(in);
-        if (a4_p) a4_v = (int8_t)ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)Pixel2Char((Ptr)(uintptr_t)a0, (INTEGER)a1, (INTEGER)a2, (INTEGER)a3, a4_p ? (Boolean*)&a4_v : NULL));
-        if (a4_p) ah_put32(out, (uint32_t)(int32_t)a4_v);
-        return 0;
-    }
-    case 293: { /* Char2Pixel */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        uint32_t a4 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)Char2Pixel((Ptr)(uintptr_t)a0, (INTEGER)a1, (INTEGER)a2, (INTEGER)a3, (SignedByte)a4));
-        return 0;
-    }
-    case 434: { /* FindWord */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        uint32_t a4 = ah_get32(in);
-        int16_t a5_v; int a5_p = (int)ah_get32(in);
-        if (a5_p) a5_v = (int16_t)ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        FindWord((Ptr)(uintptr_t)a0, (INTEGER)a1, (INTEGER)a2, (Boolean)a3, (Ptr)(uintptr_t)a4, a5_p ? (INTEGER*)&a5_v : NULL);
-        if (a5_p) ah_put32(out, (uint32_t)(int32_t)a5_v);
-        return 0;
-    }
-    case 597: { /* HiliteText */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        int16_t a3_v; int a3_p = (int)ah_get32(in);
-        if (a3_p) a3_v = (int16_t)ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        HiliteText((Ptr)(uintptr_t)a0, (INTEGER)a1, (INTEGER)a2, a3_p ? (INTEGER*)&a3_v : NULL);
-        if (a3_p) ah_put32(out, (uint32_t)(int32_t)a3_v);
-        return 0;
-    }
-    case 374: { /* DrawJust */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        DrawJust((Ptr)(uintptr_t)a0, (INTEGER)a1, (INTEGER)a2);
-        return 0;
-    }
-    case 1086: { /* StringToTime */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        int32_t a3_v; int a3_p = (int)ah_get32(in);
-        if (a3_p) a3_v = (int32_t)ah_get32(in);
-        uint32_t a4_v; int a4_p = (int)ah_get32(in);
-        if (a4_p) a4_v = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)StringToTime((Ptr)(uintptr_t)a0, (LONGINT)a1, (Ptr)(uintptr_t)a2, a3_p ? (LONGINT*)&a3_v : NULL, a4_p ? (Ptr*)(void *)&a4_v : NULL));
-        if (a3_p) ah_put32(out, (uint32_t)(int32_t)a3_v);
-        if (a4_p) ah_put32(out, a4_v);
-        return 0;
-    }
     case 559: { /* GetSysDirection */
         if (in->bad || out->bad) return -2;
         ah_put32(out, (uint32_t)(int32_t)GetSysDirection());
@@ -5437,65 +5159,15 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         if (a0_p) ah_put(out, a0_b, 512);
         return 0;
     }
-    case 294: { /* CharByte */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)CharByte((Ptr)(uintptr_t)a0, (INTEGER)a1));
-        return 0;
-    }
-    case 946: { /* StringToDate */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint8_t a2_b[512]; int a2_p = (int)ah_get32(in);
-        if (a2_p) memcpy(a2_b, ah_take(in, 512), 512);
-        int32_t a3_v; int a3_p = (int)ah_get32(in);
-        if (a3_p) a3_v = (int32_t)ah_get32(in);
-        uint8_t a4_b[28]; int a4_p = (int)ah_get32(in);
-        if (a4_p) memcpy(a4_b, ah_take(in, 28), 28);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)StringToDate((Ptr)(uintptr_t)a0, (int32_t)a1, a2_p ? (DateCachePtr)(void *)a2_b : NULL, a3_p ? (int32_t*)&a3_v : NULL, a4_p ? (LongDatePtr)(void *)a4_b : NULL));
-        if (a2_p) ah_put(out, a2_b, 512);
-        if (a3_p) ah_put32(out, (uint32_t)(int32_t)a3_v);
-        if (a4_p) ah_put(out, a4_b, 28);
-        return 0;
-    }
-    case 951: { /* StyledLineBreak */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        uint32_t a4 = ah_get32(in);
-        int32_t a5_v; int a5_p = (int)ah_get32(in);
-        if (a5_p) a5_v = (int32_t)ah_get32(in);
-        int32_t a6_v; int a6_p = (int)ah_get32(in);
-        if (a6_p) a6_v = (int32_t)ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)StyledLineBreak((Ptr)(uintptr_t)a0, (int32_t)a1, (int32_t)a2, (int32_t)a3, (int32_t)a4, a5_p ? (Fixed*)&a5_v : NULL, a6_p ? (int32_t*)&a6_v : NULL));
-        if (a5_p) ah_put32(out, (uint32_t)(int32_t)a5_v);
-        if (a6_p) ah_put32(out, (uint32_t)(int32_t)a6_v);
-        return 0;
-    }
-    case 674: { /* MeasureJustified */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        uint32_t a4 = ah_get32(in);
-        Point a5; memcpy(&a5, ah_take(in, 4), sizeof a5);
-        Point a6; memcpy(&a6, ah_take(in, 4), sizeof a6);
-        if (in->bad || out->bad) return -2;
-        MeasureJustified((Ptr)(uintptr_t)a0, (int32_t)a1, (Fixed)a2, (Ptr)(uintptr_t)a3, (JustStyleCode)a4, a5, a6);
-        return 0;
-    }
     case 1014: { /* TruncString */
         uint32_t a0 = ah_get32(in);
         unsigned char a1_b[256]; int a1_p = (int)ah_get32(in);
-        if (a1_p) memcpy(a1_b, ah_take(in, 256), 256);
+        memset(a1_b, 0, sizeof a1_b);
+        if (a1_p) { const unsigned char *s_ = ah_take_pstr(in); memcpy(a1_b, s_, (size_t)s_[0] + 1); }
         uint32_t a2 = ah_get32(in);
         if (in->bad || out->bad) return -2;
         ah_put32(out, (uint32_t)(int32_t)TruncString((INTEGER)a0, a1_p ? (unsigned char *)a1_b : NULL, (TruncCode)a2));
-        if (a1_p) ah_put(out, a1_b, 256);
+        if (a1_p) { ah_put(out, a1_b, (uint32_t)a1_b[0] + 1u); ah_out_space(out, (((uint32_t)a1_b[0] + 4u) & ~3u) - ((uint32_t)a1_b[0] + 1u)); }
         return 0;
     }
     case 947: { /* StringToFormatRec */
@@ -5508,116 +5180,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         ah_put32(out, (uint32_t)(int32_t)StringToFormatRec((ConstStringPtr)a0, a1_p ? (NumberParts*)(void *)a1_b : NULL, a2_p ? (NumFormatStringRec*)(void *)a2_b : NULL));
         if (a1_p) ah_put(out, a1_b, 172);
         if (a2_p) ah_put(out, a2_b, 256);
-        return 0;
-    }
-    case 751: { /* PortionLine */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        Point a3; memcpy(&a3, ah_take(in, 4), sizeof a3);
-        Point a4; memcpy(&a4, ah_take(in, 4), sizeof a4);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)PortionLine((Ptr)(uintptr_t)a0, (LONGINT)a1, (JustStyleCode)a2, a3, a4));
-        return 0;
-    }
-    case 375: { /* DrawJustified */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        Point a4; memcpy(&a4, ah_take(in, 4), sizeof a4);
-        Point a5; memcpy(&a5, ah_take(in, 4), sizeof a5);
-        if (in->bad || out->bad) return -2;
-        DrawJustified((Ptr)(uintptr_t)a0, (LONGINT)a1, (Fixed)a2, (JustStyleCode)a3, a4, a5);
-        return 0;
-    }
-    case 433: { /* FindScriptRun */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        int32_t a2_v; int a2_p = (int)ah_get32(in);
-        if (a2_p) a2_v = (int32_t)ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)FindScriptRun((Ptr)(uintptr_t)a0, (LONGINT)a1, a2_p ? (LONGINT*)&a2_v : NULL));
-        if (a2_p) ah_put32(out, (uint32_t)(int32_t)a2_v);
-        return 0;
-    }
-    case 738: { /* PixelToChar */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        int8_t a4_v; int a4_p = (int)ah_get32(in);
-        if (a4_p) a4_v = (int8_t)ah_get32(in);
-        int32_t a5_v; int a5_p = (int)ah_get32(in);
-        if (a5_p) a5_v = (int32_t)ah_get32(in);
-        uint32_t a6 = ah_get32(in);
-        Point a7; memcpy(&a7, ah_take(in, 4), sizeof a7);
-        Point a8; memcpy(&a8, ah_take(in, 4), sizeof a8);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)PixelToChar((Ptr)(uintptr_t)a0, (LONGINT)a1, (Fixed)a2, (Fixed)a3, a4_p ? (Boolean*)&a4_v : NULL, a5_p ? (Fixed*)&a5_v : NULL, (JustStyleCode)a6, a7, a8));
-        if (a4_p) ah_put32(out, (uint32_t)(int32_t)a4_v);
-        if (a5_p) ah_put32(out, (uint32_t)(int32_t)a5_v);
-        return 0;
-    }
-    case 296: { /* CharToPixel */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        uint32_t a4 = ah_get32(in);
-        uint32_t a5 = ah_get32(in);
-        Point a6; memcpy(&a6, ah_take(in, 4), sizeof a6);
-        Point a7; memcpy(&a7, ah_take(in, 4), sizeof a7);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)CharToPixel((Ptr)(uintptr_t)a0, (LONGINT)a1, (Fixed)a2, (LONGINT)a3, (INTEGER)a4, (JustStyleCode)a5, a6, a7));
-        return 0;
-    }
-    case 664: { /* LowercaseText */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        LowercaseText((Ptr)(uintptr_t)a0, (INTEGER)a1, (ScriptCode)a2);
-        return 0;
-    }
-    case 1027: { /* UppercaseText */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        UppercaseText((Ptr)(uintptr_t)a0, (INTEGER)a1, (ScriptCode)a2);
-        return 0;
-    }
-    case 949: { /* StripDiacritics */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        StripDiacritics((Ptr)(uintptr_t)a0, (INTEGER)a1, (ScriptCode)a2);
-        return 0;
-    }
-    case 1026: { /* UppercaseStripDiacritics */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        UppercaseStripDiacritics((Ptr)(uintptr_t)a0, (INTEGER)a1, (ScriptCode)a2);
-        return 0;
-    }
-    case 299: { /* CharacterByteType */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)CharacterByteType((Ptr)(uintptr_t)a0, (INTEGER)a1, (ScriptCode)a2));
-        return 0;
-    }
-    case 300: { /* CharacterType */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)CharacterType((Ptr)(uintptr_t)a0, (INTEGER)a1, (ScriptCode)a2));
         return 0;
     }
     case 1013: { /* TransliterateText */
@@ -5680,54 +5242,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         uint32_t a1 = ah_get32(in);
         if (in->bad || out->bad) return -2;
         ah_put32(out, (uint32_t)(int32_t)SndStopFilePlay((SndChannelPtr)(uintptr_t)a0, (Boolean)a1));
-        return 0;
-    }
-    case 316: { /* Comp3to1 */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        uint32_t a4 = ah_get32(in);
-        uint32_t a5 = ah_get32(in);
-        uint32_t a6 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        Comp3to1((Ptr)(uintptr_t)a0, (Ptr)(uintptr_t)a1, (LONGINT)a2, (Ptr)(uintptr_t)a3, (Ptr)(uintptr_t)a4, (LONGINT)a5, (LONGINT)a6);
-        return 0;
-    }
-    case 317: { /* Comp6to1 */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        uint32_t a4 = ah_get32(in);
-        uint32_t a5 = ah_get32(in);
-        uint32_t a6 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        Comp6to1((Ptr)(uintptr_t)a0, (Ptr)(uintptr_t)a1, (LONGINT)a2, (Ptr)(uintptr_t)a3, (Ptr)(uintptr_t)a4, (LONGINT)a5, (LONGINT)a6);
-        return 0;
-    }
-    case 400: { /* Exp1to3 */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        uint32_t a4 = ah_get32(in);
-        uint32_t a5 = ah_get32(in);
-        uint32_t a6 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        Exp1to3((Ptr)(uintptr_t)a0, (Ptr)(uintptr_t)a1, (LONGINT)a2, (Ptr)(uintptr_t)a3, (Ptr)(uintptr_t)a4, (LONGINT)a5, (LONGINT)a6);
-        return 0;
-    }
-    case 401: { /* Exp1to6 */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        uint32_t a4 = ah_get32(in);
-        uint32_t a5 = ah_get32(in);
-        uint32_t a6 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        Exp1to6((Ptr)(uintptr_t)a0, (Ptr)(uintptr_t)a1, (LONGINT)a2, (Ptr)(uintptr_t)a3, (Ptr)(uintptr_t)a4, (LONGINT)a5, (LONGINT)a6);
         return 0;
     }
     case 1083: { /* SndRecord */
@@ -5806,22 +5320,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         if (a4_p) ah_put32(out, (uint32_t)(int32_t)a4_v);
         if (a5_p) ah_put32(out, (uint32_t)(int32_t)a5_v);
         if (a6_p) ah_put32(out, (uint32_t)(int32_t)a6_v);
-        return 0;
-    }
-    case 803: { /* SPBGetDeviceInfo */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)SPBGetDeviceInfo((LONGINT)a0, (OSType)a1, (Ptr)(uintptr_t)a2));
-        return 0;
-    }
-    case 809: { /* SPBSetDeviceInfo */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)SPBSetDeviceInfo((LONGINT)a0, (OSType)a1, (Ptr)(uintptr_t)a2));
         return 0;
     }
     case 908: { /* SetupSndHeader */
@@ -6076,11 +5574,11 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         return 0;
     }
     case 988: { /* TESetText */
-        uint32_t a0 = ah_get32(in);
+        uint32_t a0_n; const void *a0 = ah_take_buf(in, &a0_n);
         uint32_t a1 = ah_get32(in);
         uint32_t a2 = ah_get32(in);
         if (in->bad || out->bad) return -2;
-        TESetText((Ptr)(uintptr_t)a0, (LONGINT)a1, (TEHandle)(uintptr_t)a2);
+        TESetText((Ptr)a0, (LONGINT)a1, (TEHandle)(uintptr_t)a2);
         return 0;
     }
     case 972: { /* TEGetText */
@@ -6105,13 +5603,13 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         return 0;
     }
     case 991: { /* TETextBox */
-        uint32_t a0 = ah_get32(in);
+        uint32_t a0_n; const void *a0 = ah_take_buf(in, &a0_n);
         uint32_t a1 = ah_get32(in);
         uint8_t a2_b[8]; int a2_p = (int)ah_get32(in);
         if (a2_p) memcpy(a2_b, ah_take(in, 8), 8);
         uint32_t a3 = ah_get32(in);
         if (in->bad || out->bad) return -2;
-        TETextBox((Ptr)(uintptr_t)a0, (LONGINT)a1, a2_p ? (const Rect*)(void *)a2_b : NULL, (INTEGER)a3);
+        TETextBox((Ptr)a0, (LONGINT)a1, a2_p ? (const Rect*)(void *)a2_b : NULL, (INTEGER)a3);
         return 0;
     }
     case 982: { /* TEScroll */
@@ -6154,11 +5652,11 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         return 0;
     }
     case 974: { /* TEInsert */
-        uint32_t a0 = ah_get32(in);
+        uint32_t a0_n; const void *a0 = ah_take_buf(in, &a0_n);
         uint32_t a1 = ah_get32(in);
         uint32_t a2 = ah_get32(in);
         if (in->bad || out->bad) return -2;
-        TEInsert((Ptr)(uintptr_t)a0, (LONGINT)a1, (TEHandle)(uintptr_t)a2);
+        TEInsert((Ptr)a0, (LONGINT)a1, (TEHandle)(uintptr_t)a2);
         return 0;
     }
     case 979: { /* TEPinScroll */
@@ -6383,16 +5881,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         ah_put32(out, (uint32_t)(int32_t)TEFeatureFlag((int16_t)a0, (int16_t)a1, (TEHandle)(uintptr_t)a2));
         return 0;
     }
-    case 632: { /* KeyTranslate */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2_v; int a2_p = (int)ah_get32(in);
-        if (a2_p) a2_v = (uint32_t)ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)KeyTranslate((Ptr)(uintptr_t)a0, (uint16_t)a1, a2_p ? (uint32_t*)&a2_v : NULL));
-        if (a2_p) ah_put32(out, (uint32_t)(int32_t)a2_v);
-        return 0;
-    }
     case 529: { /* GetNextEvent */
         uint32_t a0 = ah_get32(in);
         uint8_t a1_b[16]; int a1_p = (int)ah_get32(in);
@@ -6446,11 +5934,9 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         return 0;
     }
     case 514: { /* GetKeys */
-        uint8_t a0_v; int a0_p = (int)ah_get32(in);
-        if (a0_p) a0_v = (uint8_t)ah_get32(in);
+        uint32_t a0_n = ah_get32(in); void *a0 = ah_out_space(out, a0_n);
         if (in->bad || out->bad) return -2;
-        GetKeys(a0_p ? (uint8_t*)&a0_v : NULL);
-        if (a0_p) ah_put32(out, (uint32_t)(int32_t)a0_v);
+        GetKeys((uint8_t*)a0);
         return 0;
     }
     case 1008: { /* TickCount */
@@ -6534,23 +6020,12 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
     }
     case 508: { /* GetIndString */
         unsigned char a0_b[256]; int a0_p = (int)ah_get32(in);
-        a0_b[0] = 0;
+        memset(a0_b, 0, sizeof a0_b);
         uint32_t a1 = ah_get32(in);
         uint32_t a2 = ah_get32(in);
         if (in->bad || out->bad) return -2;
         GetIndString(a0_p ? (StringPtr)a0_b : NULL, (INTEGER)a1, (INTEGER)a2);
-        if (a0_p) ah_put(out, a0_b, 256);
-        return 0;
-    }
-    case 685: { /* Munger */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        uint32_t a2 = ah_get32(in);
-        uint32_t a3 = ah_get32(in);
-        uint32_t a4 = ah_get32(in);
-        uint32_t a5 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)Munger((Handle)(uintptr_t)a0, (LONGINT)a1, (Ptr)(uintptr_t)a2, (LONGINT)a3, (Ptr)(uintptr_t)a4, (LONGINT)a5));
+        if (a0_p) { ah_put(out, a0_b, (uint32_t)a0_b[0] + 1u); ah_out_space(out, (((uint32_t)a0_b[0] + 4u) & ~3u) - ((uint32_t)a0_b[0] + 1u)); }
         return 0;
     }
     case 1075: { /* PackBits */
@@ -6575,27 +6050,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         UnpackBits(a0_p ? (Ptr*)(void *)&a0_v : NULL, a1_p ? (Ptr*)(void *)&a1_v : NULL, (INTEGER)a2);
         if (a0_p) ah_put32(out, a0_v);
         if (a1_p) ah_put32(out, a1_v);
-        return 0;
-    }
-    case 281: { /* BitTst */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        ah_put32(out, (uint32_t)(int32_t)BitTst((Ptr)(uintptr_t)a0, (LONGINT)a1));
-        return 0;
-    }
-    case 279: { /* BitSet */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        BitSet((Ptr)(uintptr_t)a0, (LONGINT)a1);
-        return 0;
-    }
-    case 275: { /* BitClr */
-        uint32_t a0 = ah_get32(in);
-        uint32_t a1 = ah_get32(in);
-        if (in->bad || out->bad) return -2;
-        BitClr((Ptr)(uintptr_t)a0, (LONGINT)a1);
         return 0;
     }
     case 274: { /* BitAnd */
@@ -6639,13 +6093,11 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         return 0;
     }
     case 506: { /* GetIndPattern */
-        uint8_t a0_v; int a0_p = (int)ah_get32(in);
-        if (a0_p) a0_v = (uint8_t)ah_get32(in);
+        uint32_t a0_n = ah_get32(in); void *a0 = ah_out_space(out, a0_n);
         uint32_t a1 = ah_get32(in);
         uint32_t a2 = ah_get32(in);
         if (in->bad || out->bad) return -2;
-        GetIndPattern(a0_p ? (Byte*)&a0_v : NULL, (INTEGER)a1, (INTEGER)a2);
-        if (a0_p) ah_put32(out, (uint32_t)(int32_t)a0_v);
+        GetIndPattern((Byte*)a0, (INTEGER)a1, (INTEGER)a2);
         return 0;
     }
     case 489: { /* GetCursor */
@@ -6739,10 +6191,10 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
     case 566: { /* GetWTitle */
         uint32_t a0 = ah_get32(in);
         unsigned char a1_b[256]; int a1_p = (int)ah_get32(in);
-        if (a1_p) memcpy(a1_b, ah_take(in, 256), 256);
+        memset(a1_b, 0, sizeof a1_b);
         if (in->bad || out->bad) return -2;
         GetWTitle((WindowPtr)(uintptr_t)a0, a1_p ? (StringPtr)a1_b : NULL);
-        if (a1_p) ah_put(out, a1_b, 256);
+        if (a1_p) { ah_put(out, a1_b, (uint32_t)a1_b[0] + 1u); ah_out_space(out, (((uint32_t)a1_b[0] + 4u) & ~3u) - ((uint32_t)a1_b[0] + 1u)); }
         return 0;
     }
     case 463: { /* FrontWindow */

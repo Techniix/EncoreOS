@@ -16,7 +16,7 @@ enum {
     kEncoreGetScreenBounds, kEncoreSetArrowCursor, kEncoreGetHandleData, kEncoreSetHandleData,
     kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow, kEncoreDrawPixels,
     kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested,
-    kEncoreSetUserItem, kEncoreNextDocument
+    kEncoreSetUserItem, kEncoreNextDocument, kEncoreStartupKind
 };
 
 static void get_rect(Rect *r, const uint8_t *m)
@@ -85,14 +85,10 @@ void EncoreSetArrowCursor(void)
     encore_send(&c);
 }
 
-long EncoreGetHandleData(Handle h, long offset, void *buf, long len)
+static long get_piece(Handle h, long offset, void *buf, long len)
 {
     EncoreCall c;
     uint32_t n;
-    if (len < 0 || offset < 0)
-        return 0;
-    if (len > (64 << 10))
-        len = 64 << 10;         /* one record: callers loop for more */
     encore_begin(&c, kEncoreGetHandleData, 1);
     encore_put32(&c, (uint32_t)(uintptr_t)h);
     encore_put32(&c, (uint32_t)offset);
@@ -105,12 +101,10 @@ long EncoreGetHandleData(Handle h, long offset, void *buf, long len)
     return (long)n;
 }
 
-OSErr EncoreSetHandleData(Handle h, long offset, const void *buf, long len)
+static OSErr set_piece(Handle h, long offset, const void *buf, long len)
 {
     EncoreCall c;
     OSErr e;
-    if (len < 0 || offset < 0 || len > (64 << 10))
-        return -50;             /* paramErr */
     encore_begin(&c, kEncoreSetHandleData, 1);
     encore_put32(&c, (uint32_t)(uintptr_t)h);
     encore_put32(&c, (uint32_t)offset);
@@ -158,6 +152,13 @@ void EncoreDrawPixels(WindowPtr window, short left, short top, short width, shor
     int rows_per;
     if (width <= 0 || height <= 0)
         return;
+    if (width > 16384) {
+        /* wider than any screen: draw it in two halves */
+        EncoreDrawPixels(window, left, top, 16384, height, pixels, rowPixels);
+        EncoreDrawPixels(window, (short)(left + 16384), top, (short)(width - 16384), height,
+                         pixels + 16384, rowPixels);
+        return;
+    }
     rows_per = (88 * 1024) / (width * 4);
     if (rows_per < 1)
         rows_per = 1;
@@ -306,4 +307,46 @@ Boolean EncoreNextDocument(FSSpec *spec, Boolean *print)
     }
     encore_end(&c);
     return got;
+}
+
+short EncoreStartupKind(void)
+{
+    EncoreCall c;
+    short r;
+    encore_begin(&c, kEncoreStartupKind, 1);
+    encore_call(&c);
+    r = (short)encore_get32(&c);
+    encore_end(&c);
+    return r;
+}
+
+/* any size: 64 KB a call (a call's arguments fit in one record) */
+long EncoreGetHandleData(Handle h, long offset, void *buf, long len)
+{
+    long done = 0;
+    if (len < 0 || offset < 0)
+        return 0;
+    while (done < len) {
+        long want = len - done < (64 << 10) ? len - done : (64 << 10);
+        long n = get_piece(h, offset + done, (char *)buf + done, want);
+        done += n;
+        if (n < want)
+            break;               /* the end of the handle */
+    }
+    return done;
+}
+
+OSErr EncoreSetHandleData(Handle h, long offset, const void *buf, long len)
+{
+    long done = 0;
+    if (len < 0 || offset < 0)
+        return -50;              /* paramErr */
+    while (done < len) {
+        long n = len - done < (64 << 10) ? len - done : (64 << 10);
+        OSErr e = set_piece(h, offset + done, (const char *)buf + done, n);
+        if (e)
+            return e;
+        done += n;
+    }
+    return 0;
 }

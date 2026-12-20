@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/random.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -53,7 +54,8 @@ struct EncoreSurface {
     double scale;
     int px_w, px_h;                  /* size to render at */
     Boolean changed;
-    char token[32];
+    char token[40];
+    int claim;                       /* 1 claimed, -1 refused, 0 no answer yet */
 };
 
 static void send_line(EncoreSurface *s, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
@@ -166,7 +168,11 @@ static void line_in(EncoreSurface *s, char *line)
 {
     unsigned id;
     double sc;
-    if (sscanf(line, "scale %lf", &sc) == 1 && sc >= 0.5 && sc <= 4) {
+    if (!strncmp(line, "claimed", 7)) {
+        s->claim = 1;
+    } else if (!strncmp(line, "taken", 5)) {
+        s->claim = -1;
+    } else if (sscanf(line, "scale %lf", &sc) == 1 && sc >= 0.5 && sc <= 4) {
         if (sc != s->scale) {
             s->scale = sc;
             resize(s);
@@ -240,9 +246,24 @@ EncoreSurface *EncoreNewSurface(WindowPtr window, const Rect *area)
         fprintf(stderr, "libencore: no native-surface socket at %s\n", path);
         goto fail;
     }
-    snprintf(s->token, sizeof s->token, "p%d-%u", (int)getpid(), ++count);
+    /* a token nobody can guess (in the sandbox every program is pid 2):
+       128 random bits, and encore-ws says whether the claim was taken */
+    {
+        unsigned char r[16];
+        (void)count;
+        if (getrandom(r, sizeof r, 0) != (ssize_t)sizeof r) {
+            fprintf(stderr, "libencore: no random numbers for a native surface\n");
+            goto fail;
+        }
+        for (int i = 0; i < 16; i++)
+            snprintf(s->token + 2 * i, 3, "%02x", r[i]);
+    }
     send_line(s, "claim %s", s->token);
-    read_ctl(s, 200);                /* hello and the scale */
+    read_ctl(s, 500);                /* hello, the scale and the answer */
+    if (s->claim != 1) {
+        fprintf(stderr, "libencore: the window server did not give this program a surface\n");
+        goto fail;
+    }
 
     s->registry = wl_display_get_registry(s->display);
     wl_registry_add_listener(s->registry, &reg_listener, s);
@@ -303,12 +324,13 @@ void EncoreSurfaceGetSize(EncoreSurface *s, int *width, int *height)
 void EncoreSurfaceDrawKey(EncoreSurface *s)
 {
     GrafPtr old;
-    RGBColor black = { 0, 0, 0 };
+    RGBColor fore;
     GetPort(&old);
     SetPortWindowPort(s->window);
+    GetForeColor(&fore);
     RGBForeColor((RGBColor *)&kKey);
     PaintRect(&s->area);
-    RGBForeColor(&black);
+    RGBForeColor(&fore);                 /* the program's colour again */
     SetPort(old);
 }
 
