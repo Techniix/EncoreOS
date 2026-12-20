@@ -143,6 +143,141 @@ static void Notify(const char *fields)
     gNoteNext = (short)((gNoteNext + 1) % kNotes);
 }
 
+/* --- Finder icons for Linux apps --------------------------------------------- */
+
+/* Each installed Linux app gets an application icon in "Applications
+   (Linux)" on the startup disk: a small program (os/linuxapps/stub, kept
+   here as 'STUB' 128) with the app's name, its classic icon as a custom
+   icon ('icns' -16455 from encored icons.for_app) and its desktop ID in
+   'STR ' 128. Opened, it sends Linux Windows 'EnLW'/'lnch' with the ID
+   (LaunchEvent), so the app starts from a double-click, an alias, the
+   Apple menu or Startup Items. One is written per pass of the event loop
+   (converting an icon can take a moment); existing ones are left as the
+   person arranged them. */
+#define kStubFolder "\pApplications (Linux)"
+static short gStubNext = -1, gOwnRes;
+static uint8_t gIcns[32768];
+
+static OSErr StubFolder(short *vRef, long *dirID)
+{
+    long sysDir;
+    CInfoPBRec pb;
+    Str255 name;
+    OSErr e = FindFolder(kOnSystemDisk, kSystemFolderType, false, vRef, &sysDir);
+    if (e) return e;
+    memcpy(name, kStubFolder, kStubFolder[0] + 1);
+    memset(&pb, 0, sizeof pb);
+    pb.dirInfo.ioNamePtr = name;
+    pb.dirInfo.ioVRefNum = *vRef;
+    pb.dirInfo.ioDrDirID = 2;             /* the disk's top level */
+    if (PBGetCatInfoSync(&pb) == noErr) {
+        *dirID = pb.dirInfo.ioDrDirID;
+        return (pb.dirInfo.ioFlAttrib & 0x10) ? noErr : dupFNErr;
+    }
+    {
+        FSSpec f;
+        FSMakeFSSpec(*vRef, 2, name, &f);
+        return FSpDirCreate(&f, smSystemScript, dirID);
+    }
+}
+
+static Handle OwnResource(ResType t, short id)
+{
+    short cur = CurResFile();
+    Handle h, copy = NULL;
+    UseResFile(gOwnRes);
+    h = Get1Resource(t, id);
+    UseResFile(cur);
+    if (h) {
+        copy = h;
+        if (HandToHand(&copy) != noErr) copy = NULL;
+    }
+    return copy;
+}
+
+static void AddCopy(Handle h, ResType t, short id, const char *name)
+{
+    Str255 n;
+    if (!h) return;
+    wm_pstr(n, name);
+    AddResource(h, t, id, n);
+}
+
+static void WriteStub(const char *id, const unsigned char *menuName)
+{
+    short vRef, ref, res;
+    long dir, len;
+    FSSpec spec;
+    FInfo fi;
+    Str63 name;
+    Handle code, h;
+    eb_conn *c;
+    size_t icnsLen = 0;
+    char source[32];
+    int i, n = menuName[0] > 31 ? 31 : menuName[0];
+    if (StubFolder(&vRef, &dir) != noErr) return;
+    name[0] = (unsigned char)n;
+    for (i = 1; i <= n; i++) name[i] = menuName[i] == ':' ? '-' : menuName[i];
+    if (FSMakeFSSpec(vRef, dir, name, &spec) == noErr) return;      /* there already */
+    if (!(code = OwnResource('STUB', 128))) return;
+    if (FSpCreate(&spec, 'EnLA', 'APPL', smSystemScript) != noErr) { DisposeHandle(code); return; }
+    if (FSpOpenDF(&spec, fsWrPerm, &ref) == noErr) {
+        len = GetHandleSize(code);
+        HLock(code);
+        FSWrite(ref, &len, *code);
+        HUnlock(code);
+        FSClose(ref);
+    }
+    DisposeHandle(code);
+    FSpCreateResFile(&spec, 'EnLA', 'APPL', smSystemScript);
+    if ((res = FSpOpenResFile(&spec, fsWrPerm)) == -1) return;
+    UseResFile(res);
+    AddCopy(OwnResource('cfrg', 0), 'cfrg', 0, "");
+    AddCopy(OwnResource('SIZE', -1), 'SIZE', -1, "");
+    if ((h = NewHandle(strlen(id) + 1))) {
+        (*h)[0] = (char)strlen(id);
+        memcpy(*h + 1, id, strlen(id));
+        AddResource(h, 'STR ', 128, "\pdesktop ID");
+    }
+    /* the classic icon, when the PC can make one */
+    if ((c = wm_conn(&gBridge)) &&
+        wm_done(&gBridge, eb_icons_for_app(c, id, gIcns, sizeof gIcns, &icnsLen, source, sizeof source)) == EB_OK &&
+        icnsLen > 8 && PtrToHand(gIcns, &h, (long)icnsLen) == noErr)
+        AddResource(h, 'icns', -16455, "\p");
+    CloseResFile(res);
+    UseResFile(gOwnRes);
+    if (icnsLen > 8 && FSpGetFInfo(&spec, &fi) == noErr) {
+        fi.fdFlags |= 0x0400;                 /* kHasCustomIcon */
+        FSpSetFInfo(&spec, &fi);
+    }
+}
+
+static void Out(const char *fmt, ...);
+
+static void MakeNextStub(void)
+{
+    Str255 menuName;
+    if (gStubNext < 0) return;
+    if (gStubNext >= gAppCount) { gStubNext = -1; return; }
+    GetMenuItemText(gApps, (short)(gStubNext + 1), menuName);
+    WriteStub(gAppIds[gStubNext], menuName);
+    gStubNext++;
+}
+
+/* A stub was opened: start its app. */
+static pascal OSErr LaunchEvent(const AppleEvent *e, AppleEvent *r, long refcon)
+{
+    char id[128];
+    DescType t;
+    Size got = 0;
+    (void)r; (void)refcon;
+    if (AEGetParamPtr((AppleEvent *)e, keyDirectObject, typeChar, &t, id, sizeof id - 1, &got) != noErr) return errAEDescNotFound;
+    if (got >= (Size)sizeof id) got = sizeof id - 1;
+    id[got] = 0;
+    Out("launch %s", id);
+    return noErr;
+}
+
 /* --- talking to the window server ------------------------------------------ */
 
 /* Script Manager (Inside Macintosh: Text); not in Retro68's interfaces,
@@ -1022,6 +1157,8 @@ int main(void)
     InsertMenu(gApps, 0);
     DrawMenuBar();
     AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, NewAEEventHandlerUPP(QuitEvent), 0, false);
+    AEInstallEventHandler('EnLW', 'lnch', NewAEEventHandlerUPP(LaunchEvent), 0, false);
+    gOwnRes = CurResFile();
     SetEventMask(everyEvent);   /* key-ups too: Linux apps want releases */
     wm_bridge_init(&gBridge, gBuf, sizeof gBuf);
     /* Mac OS may have restarted while encored and the window server ran
@@ -1038,7 +1175,8 @@ int main(void)
             PollEvents();
             nextPoll = TickCount() + (gUp ? 1 : 30);
         }
-        if (gLoadApps) { gLoadApps = false; LoadApps(); }
+        if (gLoadApps) { gLoadApps = false; LoadApps(); gStubNext = 0; }
+        MakeNextStub();
         FinishQuit();
         if (gCrash[0]) {
             char msg[sizeof gCrash];

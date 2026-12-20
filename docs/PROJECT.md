@@ -707,7 +707,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Cursor shapes from the app as Mac OS theme cursors (I-beam, pointing hand, open/closed hand, watch, cross, plus, left-right resize; hidden for "none"), only over the app's content while Linux Windows is in front (2026-12-20). Checked with gtk3-demo: the I-beam over its text view. Apps that send a cursor image instead of a name show the arrow
   - [ ] Cursor images (apps' and games' own cursors) as Mac colour cursors
   - [ ] One Mac process per Linux app (menus, Application menu, Command-Tab), replacing the single "Linux Windows" app
-- [ ] Stub applications in `Applications (Linux)`; Application menu presence
+- [x] Stub applications in `Applications (Linux)` (2026-12-20): Linux Windows writes an application icon for each installed Linux app into "Applications (Linux)" on the startup disk (one per pass of its event loop): the stub program (os/linuxapps/stub, carried inside Linux Windows as 'STUB' 128 and written out as the data fork, with Linux Windows' own 'cfrg' and 'SIZE'), the app's name, its desktop ID in 'STR ' 128 and its classic icon from icons.for_app as a custom icon ('icns' -16455, kHasCustomIcon). Opened, the stub sends Linux Windows 'EnLW'/'lnch' and quits; the app starts in a Mac window. Existing icons are left as the person arranged them. Checked on 9.2.2: the folder appeared with "XTerm" (generic classic icon with the penguin badge), and double-clicking it opened xterm in a Mac window
+- [ ] Linux app icons: a stub that stays running as the app's own process (Application menu, Command-Tab); stubs removed when an app is uninstalled; renamed or moved stubs found by their ID
 - [ ] Clipboard bridge (text, styled text, pictures, file references, both ways); file-chooser portal → Navigation Services
   - [x] Plain text both ways (2026-12-20, see Linux apps above)
   - [ ] Styled text (styl ↔ text/html or RTF), pictures (PICT ↔ PNG), file references
