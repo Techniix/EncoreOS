@@ -205,12 +205,24 @@ static void SetTitleUtf8(WindowPtr w, const char *utf8)
     SetWTitle(w, s);
 }
 
+/* Linux pixels show through one exact colour (the key), which only a
+ * screen of millions of colours keeps exact; at thousands or fewer the
+ * windows would stay green boxes. Switch the main screen to millions, as
+ * a game switches depth, when the first Linux window opens. */
+static void NeedMillions(void)
+{
+    GDHandle dev = GetMainDevice();
+    if (!dev || (*(*dev)->gdPMap)->pixelSize >= 32) return;
+    if (HasDepth(dev, 32, 1, 1)) SetDepth(dev, 32, 1, 1);
+}
+
 static void NewWin(const la_event *e)
 {
     Rect r;
     int i;
     Win *x = NULL;
     if (Find(e->id)) return;
+    NeedMillions();
     for (i = 0; i < kMaxWins; i++)
         if (!gWins[i].used) { x = &gWins[i]; break; }
     if (!x) return;
