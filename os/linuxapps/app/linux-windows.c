@@ -385,12 +385,36 @@ static Boolean OpenStub(short item)
     if (StubFolder(&vRef, &dir) != noErr || FSMakeFSSpec(vRef, dir, name, &spec) != noErr ||
         FSpGetFInfo(&spec, &fi) != noErr || fi.fdCreator != 'EnLA')
         return false;
-    memset(&lp, 0, sizeof lp);
-    lp.launchBlockID = extendedBlock;
-    lp.launchEPBLength = extendedBlockLen;
-    lp.launchControlFlags = launchContinue | 0x0800;   /* launchNoFileFlags */
-    lp.launchAppSpec = &spec;
-    return LaunchApplication(&lp) == noErr;
+    /* the Finder opens it, exactly as a double-click does (launching it
+       from here with LaunchApplication left its first Apple event to us
+       failing with memFullErr) */
+    (void)lp;
+    {
+        AliasHandle alias = NULL;
+        AEAddressDesc finder;
+        AEDescList list;
+        AppleEvent ev, reply;
+        OSType sig = 'MACS';
+        OSErr e = NewAliasMinimal(&spec, &alias);
+        if (e == noErr) e = AECreateDesc(typeApplSignature, &sig, sizeof sig, &finder);
+        if (e == noErr) {
+            if ((e = AECreateList(NULL, 0, false, &list)) == noErr) {
+                HLock((Handle)alias);
+                AEPutPtr(&list, 1, typeAlias, *alias, GetHandleSize((Handle)alias));
+                HUnlock((Handle)alias);
+                if ((e = AECreateAppleEvent(kCoreEventClass, kAEOpenDocuments, &finder, kAutoGenerateReturnID,
+                                            kAnyTransactionID, &ev)) == noErr) {
+                    AEPutParamDesc(&ev, keyDirectObject, &list);
+                    e = AESend(&ev, &reply, kAENoReply, kAENormalPriority, kAEDefaultTimeout, NULL, NULL);
+                    AEDisposeDesc(&ev);
+                }
+                AEDisposeDesc(&list);
+            }
+            AEDisposeDesc(&finder);
+        }
+        if (alias) DisposeHandle((Handle)alias);
+        return e == noErr;
+    }
 }
 
 static void MakeNextStub(void)
@@ -1175,10 +1199,10 @@ static void Menu(long m)
             OpenDeskAcc(name);
         }
     } else if (menu == kAppsMenu) {
-        /* started directly: opening it through its Finder icon
-           (OpenStub, LaunchApplication) launched the icon but its app did
-           not start in most test runs on 9.2.2, while opening the icon
-           from the Finder always works; to find out why */
+        /* started directly: opening its icon from here (OpenStub, through
+           the Finder or LaunchApplication) starts the app, but the icon's
+           process then leaves at once (tests on 9.2.2, 2026-12-20); opened
+           from the Finder by the person it stays. To find out why. */
         if (item >= 1 && item <= gAppCount) Out("launch %s", gAppIds[item - 1]);
         else if (item == CountMItems(gApps)) {
             GetLinuxApps(&gBridge);
