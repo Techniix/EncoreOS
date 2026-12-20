@@ -56,7 +56,9 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-19 (late).*
+*Updated 2026-12-20 (night).*
+
+- **Overnight 2026-12-19/20 (owner's list):** EncoreOS Setup, one installer before Apple's (Platinum, careful partitioner reviewed twice, Advanced options with a warning), a Mac OS 9 style boot picker for other systems (Windows, Linux distros, firmware settings), About EncoreOS, PC Monitor, Network Shares (SMB), Software Library (Macintosh Garden through Infinite Mac), EncoreOS Update (A/B with rollback), Web Browser, a broad hardware set (kernel modules, firmware, SOF audio), restart keys, discs in other languages recognised. Then: one clipboard for Mac OS and Linux apps (text), the PC mouse's wheel and Mac cursors for Linux apps, Linux apps in the Mac's language, selections drawn right on the emulated Radeon (macrt 0020), CI able to build the guest drivers with one secret (`docs/ci.md`). Next: the owner's test of the next preview; the open items in M10 below.
 
 - **Linux apps (2026-12-19, evening):** Linux windows composited under the Mac screen (encore-ws + macrt patch 0019 + Linux Windows), an Applications menu, Get Linux Apps (Flathub through a Debian system set up on first use) and a Terminal. Next: the owner's test on the next image; one Mac process per app, clipboard, drag and drop, Xwayland.
 
