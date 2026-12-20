@@ -625,6 +625,28 @@ int eb_system_time(eb_conn *c, uint32_t *mac_seconds)
     return EB_OK;
 }
 
+struct eb_system_set_time_args {
+    uint32_t mac_seconds;
+};
+static CborError eb_system_set_time_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_system_set_time_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "mac_seconds");
+    e |= cbor_encode_uint(m, a->mac_seconds);
+    return e;
+}
+int eb_system_set_time(eb_conn *c, uint32_t mac_seconds)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_system_set_time_args a = { mac_seconds };
+    int r = eb_call(c, "system.set_time", eb_system_set_time_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 int eb_system_location(eb_conn *c, char *zone, size_t zone_size, uint32_t *latitude, uint32_t *longitude, uint32_t *gmt_delta)
 {
     CborParser p;

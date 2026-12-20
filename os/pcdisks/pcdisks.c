@@ -207,6 +207,7 @@ static EnMachineLocation gLoc;     /* what Mac OS had at the last look */
 static Boolean gLocKnown;
 
 static void FollowPCClock(void);
+static unsigned long gClockMac, gClockTick;   /* the Mac clock at the last look */
 
 static void FollowZone(void)
 {
@@ -229,6 +230,7 @@ static void FollowZone(void)
     ReadLocation(&now);
     if (!memcmp(&now, &gLoc, sizeof now)) return;
     gLoc = now;                    /* Date & Time changed it */
+    gClockTick = 0;                /* and moved the clock with it: not a hand-set time */
     {
         uint32_t real;
         if ((c = wm_conn(&gBridge)) &&
@@ -245,19 +247,40 @@ static void FollowZone(void)
     }
 }
 
+/* Mac OS keeps the PC's time. Every 20 seconds: when the Mac clock moved
+ * apart from its own tick count since the last look, the person set it in
+ * Date & Time, and the PC takes that time (network time goes off, so it
+ * stays); otherwise a Mac clock more than 5 s from the PC's (behind after
+ * the PC slept, or a new time zone) is set to the PC's. */
 static void FollowPCClock(void)
 {
     eb_conn *c;
     uint32_t pc = 0;
-    unsigned long mac;
-    if (!(c = wm_conn(&gBridge)) || wm_done(&gBridge, eb_system_time(c, &pc)) != EB_OK || !pc) return;
+    unsigned long mac, ticks = TickCount();
     /* GetDateTime reads the Time low-memory global; GCC takes the fixed
        address for an empty array */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Warray-bounds"
     GetDateTime(&mac);
 #pragma GCC diagnostic pop
-    if ((mac > pc ? mac - pc : pc - mac) > 5) SetDateTime(pc);
+    if (gClockTick) {
+        long expected = (long)(gClockMac + (ticks - gClockTick) / 60);
+        long moved = (long)mac - expected;
+        if ((moved > 10 || moved < -10) && (c = wm_conn(&gBridge)) &&
+            wm_done(&gBridge, eb_system_set_time(c, (uint32_t)mac)) == EB_OK) {
+            gClockMac = mac;
+            gClockTick = ticks;
+            return;
+        }
+    }
+    if ((c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_system_time(c, &pc)) == EB_OK && pc) {
+        if ((mac > pc ? mac - pc : pc - mac) > 5) {
+            SetDateTime(pc);
+            mac = pc;
+        }
+        gClockMac = mac;
+        gClockTick = ticks;
+    }
 }
 
 int main(void)

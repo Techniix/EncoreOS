@@ -80,6 +80,9 @@ int eb_system_save_report(eb_conn *c, char *device, size_t device_size, char *fi
 /* The PC's local time as Mac OS counts it (seconds since 1 January 1904, local time), so Mac OS can follow the PC's clock (after the PC sleeps, Mac OS's own clock is behind) */
 int eb_system_time(eb_conn *c, uint32_t *mac_seconds);
 
+/* The person set the Mac's clock by hand (Date & Time): the PC's clock takes that local time, and network time is turned off (time-network=0) so it stays */
+int eb_system_set_time(eb_conn *c, uint32_t mac_seconds);
+
 /* The PC's time zone as a Mac OS MachineLocation: its principal city's latitude and longitude (Fract bit patterns, fractions of 90 degrees, north and east positive), gmtDelta (seconds in the low 24 bits, top bit while daylight saving is in effect) and the zone's name */
 int eb_system_location(eb_conn *c, char *zone, size_t zone_size, uint32_t *latitude, uint32_t *longitude, uint32_t *gmt_delta);
 

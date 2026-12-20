@@ -127,6 +127,10 @@ returns = { device = "text", file = "text" }
 doc = "The PC's local time as Mac OS counts it (seconds since 1 January 1904, local time), so Mac OS can follow the PC's clock (after the PC sleeps, Mac OS's own clock is behind)"
 args = {}
 returns = { mac_seconds = "uint" }
+[services.system.methods.set_time]
+doc = "The person set the Mac's clock by hand (Date & Time): the PC's clock takes that local time, and network time is turned off (time-network=0) so it stays"
+args = { mac_seconds = "uint" }
+returns = {}
 [services.system.methods.location]
 doc = "The PC's time zone as a Mac OS MachineLocation: its principal city's latitude and longitude (Fract bit patterns, fractions of 90 degrees, north and east positive), gmtDelta (seconds in the low 24 bits, top bit while daylight saving is in effect) and the zone's name"
 args = {}

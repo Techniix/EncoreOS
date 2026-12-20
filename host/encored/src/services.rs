@@ -18,7 +18,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("icons", 1, &["for_app"]),
     ("disks", 1, &["list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
-    ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
+    ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep"]),
     ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "storage", "remove_system"]),
@@ -281,6 +281,33 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             Err((code, message)) => reply_err(&id, &code, &message),
         },
         "system.time" => reply_ok(&id, map(vec![("mac_seconds", Value::Integer(mac_now().into()))])),
+        "system.set_time" => {
+            let mac = uint_arg(&args, "mac_seconds") as i64;
+            // local seconds since 1904 -> UTC: the zone's offset at about that time
+            let (zi, lt) = crate::timezone::paths();
+            let zone = crate::timezone::current(&lt);
+            let off = crate::timezone::offset_now(&zi, &zone).unwrap_or(0);
+            let unix = mac - 2_082_844_800 - off;
+            if unix < 1_700_000_000 {
+                return reply_err(&id, "bad-args", "that time is before EncoreOS existed");
+            }
+            st.settings.insert("time-network".into(), "0".into());
+            if let Err(e) = st.save() {
+                return reply_err(&id, "io", &e.to_string());
+            }
+            st.apply_time();
+            if std::env::var_os("ENCORED_STATE").is_none() {
+                let ts = libc::timespec { tv_sec: unix as libc::time_t, tv_nsec: 0 };
+                // SAFETY: clock_settime reads the timespec we pass
+                if unsafe { libc::clock_settime(libc::CLOCK_REALTIME, &ts) } != 0 {
+                    return reply_err(&id, "io", &std::io::Error::last_os_error().to_string());
+                }
+                // the hardware clock too, so the time holds across a restart
+                let _ = std::process::Command::new("hwclock").args(["--systohc", "--localtime"])
+                    .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+            }
+            reply_ok(&id, map(vec![]))
+        }
         "system.location" => {
             // the PC's zone as a Mac OS MachineLocation
             let (zi, lt) = crate::timezone::paths();
