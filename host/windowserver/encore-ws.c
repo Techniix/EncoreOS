@@ -74,6 +74,7 @@
 #include <fcntl.h>
 #include <getopt.h>
 #include <signal.h>
+#include <dirent.h>
 #include <math.h>
 #include <poll.h>
 #include <stdarg.h>
@@ -1941,7 +1942,33 @@ static void usage(void) {
 		"WAYLAND_DISPLAY set.\n");
 }
 
+/* Frame files left by window servers that are gone (a crash, a kill):
+ * they would fill /dev/shm over time. Only files named encore-ws.PID.N
+ * whose process no longer exists. */
+static void remove_stale_frames(void) {
+	const char *dir = getenv("ENCORE_WS_FRAMES");
+	if (!dir)
+		dir = "/dev/shm";
+	DIR *d = opendir(dir);
+	if (!d)
+		return;
+	struct dirent *e;
+	while ((e = readdir(d))) {
+		int pid;
+		unsigned id;
+		char path[512];
+		if (sscanf(e->d_name, "encore-ws.%d.%u", &pid, &id) != 2 || pid <= 0)
+			continue;
+		if (kill(pid, 0) == 0 || errno != ESRCH)
+			continue;
+		snprintf(path, sizeof path, "%s/%s", dir, e->d_name);
+		unlink(path);
+	}
+	closedir(d);
+}
+
 int main(int argc, char **argv) {
+	remove_stale_frames();
 	struct server s = { .scale = 1, .client_fd = -1, .listen_fd = -1,
 		.dclient_fd = -1, .dlisten_fd = -1, .clip_fd = -1, .next_id = 1 };
 	const char *ctl = getenv("ENCORE_WS_CONTROL");
