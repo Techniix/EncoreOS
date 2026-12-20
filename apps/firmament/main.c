@@ -547,7 +547,7 @@ static void open_spec(const FSSpec *spec)
     free(buf);
     if (!ok) {
         EncoreAlert(0, "\pThis is not a Firmament world, or it was made by another version.",
-                    "\pFirmament 0.2 opens worlds saved by Firmament 0.2.");
+                    "\pFirmament 0.3 opens worlds saved by Firmament 0.3.");
         return;
     }
     gFile = *spec;
@@ -727,7 +727,7 @@ static void new_world(void)
 
 static void about(void)
 {
-    EncoreAlert(1, "\pFirmament 0.2",
+    EncoreAlert(1, "\pFirmament 0.3",
                 "\pA god game for EncoreOS. Its world runs, and is drawn, on every core of the PC's processor "
                 "as x86-64 code, inside Mac OS 9. Open source (MIT), by Techniix.");
 }

@@ -15,10 +15,49 @@ from its mods, which are built on WorldBox's own code; where a feature
 answers the same wish, the design and the code are ours. All the art is
 drawn by code (`render.c`), so every asset is reproducible.
 
-Version 0.2 is in `apps/firmament`: `sim.h`/`sim.c` (the rules),
-`world.c` (worlds, names, texts, saving), `render.c` (drawing),
-`present.c` (the map through a native surface), `net.c` (network
-games), `main.c` (the Mac OS 9 side).
+Version 0.3 is in `apps/firmament`: `sim.h`/`sim.c` (the rules and
+creatures), `society.c` (towns, jobs, buildings, cultures, languages,
+creeds, clans, kingdoms), `politics.c` (alliances, plots, armies,
+outlaws, the Forsaken, eras), `names.c` (every name and text table),
+`world.c` (worlds, descriptions, chronicle texts, saving), `render.c`
+(the land, light, objects and interface), `art.c` (pictures of people,
+creatures, buildings, trees, peaks and portraits), `present.c` (the map
+through a native surface), `net.c` (network games), `main.c` (the Mac
+OS 9 side).
+
+## Version 0.3
+
+*Owner request, 2026-12-20: cultures, languages, religions and
+families; new powers and units; scheming; alliances; eras; armies and
+chaos; barbarians and outlaws; betrayed followers turning on their god;
+weapons and gear; professions, resources and town buildings (temples
+above all); far more creatures; ideas from Populous; more visual depth
+and an interface that pops.* Done in five stages (`PROJECT.md`):
+
+- **Society.** Twelve crafts, seven goods, eighteen buildings (shrine,
+  temple and cathedral among them); cultures with tenets that split;
+  languages whose syllables drift and name every person and place;
+  creeds with doctrines, missionaries and schisms; clans and dynasties.
+  From Populous: a Prophet the god anoints, a Beacon its faithful
+  gather at, Flatten Land, Grace that grows with followers.
+- **Politics and chaos.** Alliances; plots (coups, assassinations,
+  secession, holy wars, betrayal, union); armies with captains that
+  march and besiege; outlaws and barbarian bands; the Forsaken, made
+  when a god keeps striking its own faithful; eight ages of the world;
+  ten World Laws; Armageddon.
+- **Creatures and gear.** 43 kinds (sixteen animals with habitats and a
+  balanced food chain, twelve monsters, five great ones, caravans);
+  weapons of six materials up to star metal from meteor craters, armour,
+  named legendary weapons; 81 powers.
+- **Seeing it.** Per-pixel light (hillshade, time of day, lamps, era
+  tint), terraced cliffs, wandering coasts, textured ground, water with
+  depth, ripples, surf and coral; upright buildings, trees and peaks
+  sorted by depth, all casting shadows from the sun; day and night;
+  snow, rain and clouds; people drawn from parts with their craft, gear
+  and rank.
+- **The interface.** The Inspector with painted portraits and a follow
+  camera; nameplates; great events as alerts; History graphs; World
+  Laws; shaded icons and help in the palette.
 
 ## The world
 
@@ -186,6 +225,15 @@ never touch the rules. `tests/rendertest.c` draws a world to image files
 to look at the art without EncoreOS.
 
 ## Next
+
+**0.4, a high-definition look** (owner decision, 2026-12-20): the owner's
+two concept pictures set the target. The engine learns to load art
+packs (PNG sprite sheets and a description) and draws the land with
+edge-matching 32-pixel tiles when zoomed in, the code-drawn art staying
+for the zoomed-out view and as the fallback; the art is drawn for
+EncoreOS from the concept pictures' style and palette (not cut from
+them), so it can ship under the project's licence. Rivers and
+waterfalls join the world rules.
 
 Sounds; a floating palette window; player names and colours on
 commands, chat, LAN game discovery, the host pausing everyone, joining
