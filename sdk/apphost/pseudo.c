@@ -15,7 +15,7 @@ enum {
     kEncoreGetScreenBounds, kEncoreSetArrowCursor, kEncoreGetHandleData, kEncoreSetHandleData,
     kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow, kEncoreDrawPixels,
     kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested,
-    kEncoreSetUserItem
+    kEncoreSetUserItem, kEncoreNextDocument
 };
 
 /* Appearance Manager (documented; not in Retro68's interfaces) */
@@ -201,6 +201,20 @@ int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out)
     case kEncoreQuitRequested:
         ah_put32(out, gQuitRequested ? 1 : 0);
         return 0;
+    case kEncoreNextDocument: {
+        FSSpec f;
+        Boolean print;
+        if (!ah_next_document(&f, &print)) {
+            ah_put32(out, 0);
+            return 0;
+        }
+        ah_put32(out, 1);
+        ah_put32(out, print);
+        ah_put32(out, (uint32_t)(int32_t)f.vRefNum);
+        ah_put32(out, (uint32_t)f.parID);
+        ah_put(out, f.name, 64);
+        return 0;
+    }
     case kEncoreSetUserItem: {
         /* the documented way: a user item's "handle" is its drawing procedure */
         DialogPtr d = (DialogPtr)ah_get32(in);

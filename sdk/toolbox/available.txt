@@ -887,3 +887,4 @@ Encore EncoreAlert
 Encore EncoreSetCursorID
 Encore EncoreQuitRequested
 Encore EncoreSetUserItem
+Encore EncoreNextDocument

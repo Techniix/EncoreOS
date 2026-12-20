@@ -8,7 +8,7 @@
 # Pascal string literals, as classic Mac compilers had them) and defines
 #
 #   add_application(Name source... [RESOURCES file.r...] [CREATOR "xxxx"]
-#                   [TYPE "APPL"] [ICON icon.png])
+#                   [TYPE "APPL"] [ICON icon.png] [OPENS TEXT ...])
 #
 # which builds the program, compiles the resources with Retro68's Rez and
 # packs both with the app host into Name.bin (MacBinary). ICON makes the
@@ -74,7 +74,7 @@ function(encore_library)
 endfunction()
 
 function(add_application name)
-    cmake_parse_arguments(A "" "CREATOR;TYPE;ICON" "RESOURCES" ${ARGN})
+    cmake_parse_arguments(A "" "CREATOR;TYPE;ICON" "RESOURCES;OPENS" ${ARGN})
     if(NOT A_CREATOR)
         set(A_CREATOR "????")
     endif()
@@ -116,6 +116,9 @@ function(add_application name)
         list(APPEND res_args --icon "${A_ICON}")
         list(APPEND res_deps "${A_ICON}")
     endif()
+    foreach(t ${A_OPENS})
+        list(APPEND res_args --opens "${t}")
+    endforeach()
     add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${name}.bin"
         COMMAND ${CMAKE_COMMAND} -E env "PYTHONPATH=${ENCORE_SDK}/../tools"
                 python3 -m encoreos.nativepack --host "${ENCORE_APPHOST}"

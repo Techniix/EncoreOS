@@ -16,7 +16,7 @@ enum {
     kEncoreGetScreenBounds, kEncoreSetArrowCursor, kEncoreGetHandleData, kEncoreSetHandleData,
     kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow, kEncoreDrawPixels,
     kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested,
-    kEncoreSetUserItem
+    kEncoreSetUserItem, kEncoreNextDocument
 };
 
 static void get_rect(Rect *r, const uint8_t *m)
@@ -246,4 +246,64 @@ void EncoreSetUserItem(DialogPtr dialog, short item, UserItemUPP proc)
     encore_put32(&c, (uint32_t)(int32_t)item);
     encore_put32(&c, encore_cb_ref(ENCORE_CB_UserItemUPP, (void (*)(void))proc));
     encore_send(&c);
+}
+
+/* --- file data larger than a frame (annotations.yaml "chunked") --- */
+
+OSErr encore_whole_FSRead(INTEGER rn, LONGINT *count, void *buffp);
+OSErr encore_whole_FSWrite(INTEGER rn, LONGINT *count, const void *buffp);
+
+#define CHUNK (64L << 10)
+
+OSErr FSRead(INTEGER rn, LONGINT *count, void *buffp)
+{
+    LONGINT want = *count, done = 0;
+    OSErr err = noErr;
+    while (done < want) {
+        LONGINT n = want - done < CHUNK ? want - done : CHUNK, asked = n;
+        err = encore_whole_FSRead(rn, &n, (char *)buffp + done);
+        if (n < 0 || n > asked)
+            n = 0;
+        done += n;
+        if (err != noErr || n < asked)
+            break;
+    }
+    *count = done;
+    return err;
+}
+
+OSErr FSWrite(INTEGER rn, LONGINT *count, const void *buffp)
+{
+    LONGINT want = *count, done = 0;
+    OSErr err = noErr;
+    while (done < want) {
+        LONGINT n = want - done < CHUNK ? want - done : CHUNK, asked = n;
+        err = encore_whole_FSWrite(rn, &n, (const char *)buffp + done);
+        if (n < 0 || n > asked)
+            n = 0;
+        done += n;
+        if (err != noErr || n < asked)
+            break;
+    }
+    *count = done;
+    return err;
+}
+
+Boolean EncoreNextDocument(FSSpec *spec, Boolean *print)
+{
+    EncoreCall c;
+    Boolean got, pr;
+    encore_begin(&c, kEncoreNextDocument, 1);
+    encore_call(&c);
+    got = encore_get32(&c) != 0;
+    if (got) {
+        pr = encore_get32(&c) != 0;
+        spec->vRefNum = (INTEGER)(int32_t)encore_get32(&c);
+        spec->parID = (LONGINT)encore_get32(&c);
+        memcpy(spec->name, encore_take(&c, 64), 64);
+        if (print)
+            *print = pr;
+    }
+    encore_end(&c);
+    return got;
 }

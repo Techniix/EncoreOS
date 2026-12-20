@@ -54,3 +54,6 @@
 - name: EncoreSetUserItem
   number: 32
   proto: "void EncoreSetUserItem(DialogPtr dialog, short item, UserItemUPP proc)"
+- name: EncoreNextDocument
+  number: 33
+  proto: "Boolean EncoreNextDocument(FSSpec *spec, Boolean *print)"

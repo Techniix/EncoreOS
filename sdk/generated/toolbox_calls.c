@@ -2807,7 +2807,7 @@ OSErr OpenDF(ConstStringPtr filen, INTEGER vrn, INTEGER* rn)
     return r_;
 }
 
-OSErr FSRead(INTEGER rn, LONGINT* count, void* buffp)
+OSErr encore_whole_FSRead(INTEGER rn, LONGINT* count, void* buffp)
 {
     EncoreCall c_;
     encore_begin(&c_, 1093, 1);
@@ -2817,14 +2817,14 @@ OSErr FSRead(INTEGER rn, LONGINT* count, void* buffp)
     uint32_t buffp_n_ = (uint32_t)(*count);
     encore_put32(&c_, buffp_n_);
     encore_call(&c_);
+    memcpy(buffp, encore_take(&c_, encore_pad4(buffp_n_)), buffp_n_);
     OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
     if (count) *count = (int32_t)encore_get32(&c_);
-    memcpy(buffp, encore_take(&c_, encore_pad4(buffp_n_)), buffp_n_);
     encore_end(&c_);
     return r_;
 }
 
-OSErr FSWrite(INTEGER rn, LONGINT* count, const void* buffp)
+OSErr encore_whole_FSWrite(INTEGER rn, LONGINT* count, const void* buffp)
 {
     EncoreCall c_;
     encore_begin(&c_, 1094, 1);

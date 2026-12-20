@@ -3419,6 +3419,7 @@ short EncoreAlert(short alertType, ConstStr255Param error, ConstStr255Param expl
 void EncoreSetCursorID(short cursorID);
 Boolean EncoreQuitRequested(void);
 void EncoreSetUserItem(DialogPtr dialog, short item, UserItemUPP proc);
+Boolean EncoreNextDocument(FSSpec *spec, Boolean *print);
 
 /* Callbacks: pass a function of the ProcPtr type. NewXxxUPP and
    DisposeXxxUPP exist so Mac code compiles unchanged; a function is

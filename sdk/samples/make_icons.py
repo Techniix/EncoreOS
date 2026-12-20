@@ -124,7 +124,27 @@ def colormixer():
     save(img, "colormixer")
 
 
+def wordcount():
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    # a page with a folded corner and lines of text
+    d.polygon([(110, 40), (330, 40), (400, 110), (400, 440), (110, 440)], fill=(252, 252, 252),
+              outline=(30, 30, 30), width=8)
+    d.polygon([(330, 40), (330, 110), (400, 110)], fill=(210, 210, 210), outline=(30, 30, 30), width=6)
+    for i in range(7):
+        y = 150 + i * 36
+        d.line([150, y, 360 - (i % 3) * 40, y], fill=(110, 110, 120), width=10)
+    # the count
+    d.rounded_rectangle([40, 250, 260, 360], radius=18, fill=(40, 70, 160), outline=(20, 20, 40), width=6)
+    f = font(78)
+    tw = d.textlength("123", font=f)
+    d.text((150 - tw / 2, 262), "123", font=f, fill=(255, 255, 255))
+    chip(d, 300, 380, 180, 100, "x64")
+    save(img, "wordcount")
+
+
 if __name__ == "__main__":
+    wordcount()
     colormixer()
     hello()
     callbench()

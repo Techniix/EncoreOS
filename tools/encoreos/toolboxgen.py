@@ -635,7 +635,11 @@ def gen_native(model, calls, reg):
         cbs = {n: i + 1 for i, n in enumerate(model.notes.get("callbacks", []))}
         reply = (r[0] != "void" or outs or any(p[0] == "cb" for _, p in plan) or
                  name in model.notes.get("callback_calls", []))
-        w(prototype(model, f, plan))
+        proto = prototype(model, f, plan)
+        if name in model.notes.get("chunked", []):
+            # libencore's own FSRead/FSWrite split large buffers and call this
+            proto = proto.replace(" %s(" % name, " encore_whole_%s(" % name, 1)
+        w(proto)
         w("{")
         w("    EncoreCall c_;")
         w("    encore_begin(&c_, %d, %d);" % (num, 1 if reply else 0))
@@ -686,6 +690,11 @@ def gen_native(model, calls, reg):
             w("")
             continue
         w("    encore_call(&c_);")
+        # the app host reserves output buffers while it reads the arguments,
+        # so they come first in the result, before the return value
+        for an, p in plan:
+            if p[0] == "bufout":
+                w("    memcpy(%s, encore_take(&c_, encore_pad4(%s_n_)), %s_n_);" % (an, an, an))
         rt = (f.get("return") or "void").strip()
         if r[0] == "scalar":
             w("    %s r_ = (%s)(int32_t)encore_get32(&c_);" % (rt, rt))
@@ -707,8 +716,6 @@ def gen_native(model, calls, reg):
                 w("    if (%s) memcpy(%s, encore_take(&c_, 256), 256);" % (an, an))
             elif k == "oref":
                 w("    if (%s) *%s = (void *)(uintptr_t)encore_get32(&c_);" % (an, an))
-            elif k == "bufout":
-                w("    memcpy(%s, encore_take(&c_, encore_pad4(%s_n_)), %s_n_);" % (an, an, an))
         w("    encore_end(&c_);")
         if r[0] != "void":
             w("    return r_;")

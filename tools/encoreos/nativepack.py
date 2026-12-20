@@ -37,28 +37,40 @@ def pstr(s: str) -> bytes:
     return bytes([len(b)]) + b
 
 
-def icon_resources(png_path: str, creator: bytes, ftype: bytes, credit: str) -> list:
-    """The icon family and the Finder bundle for an application icon."""
-    from pathlib import Path
+def icon_resources(png_path, creator: bytes, ftype: bytes, credit: str, opens=()) -> list:
+    """The Finder bundle for an application: its icon family (when there is
+    artwork), 'FREF's for its own type and for the document types it opens
+    (so the Finder lets those be dropped on it and opens them with it),
+    'BNDL' and the signature resource."""
+    res = []
+    if png_path:
+        from pathlib import Path
 
-    from encoreos.icons import convert
-    fam = convert.convert(convert.load_source(Path(png_path))).elements
-    res = [("icns", 128, None, convert.encode_icns(fam))]
-    for t in ("ICN#", "ics#", "icl8", "ics8"):
-        res.append((t, 128, None, fam[t]))
-    # FREF 128: the application's own file type, local icon 0
-    res.append(("FREF", 128, None, ftype + struct.pack(">h", 0) + pstr("")))
-    # BNDL 128: signature, then ICN# 0 -> 128 and FREF 0 -> 128
+        from encoreos.icons import convert
+        fam = convert.convert(convert.load_source(Path(png_path))).elements
+        res.append(("icns", 128, None, convert.encode_icns(fam)))
+        for t in ("ICN#", "ics#", "icl8", "ics8"):
+            res.append((t, 128, None, fam[t]))
+    types = [ftype] + [t for t in opens if t != ftype]
+    for i, t in enumerate(types):
+        # local icon 0 (the application's icon) for its own type; documents
+        # of other creators keep their own icons
+        res.append(("FREF", 128 + i, None, t + struct.pack(">h", 0) + pstr("")))
     bndl = creator + struct.pack(">hh", 0, 1)
-    bndl += b"ICN#" + struct.pack(">hhh", 0, 0, 128)
-    bndl += b"FREF" + struct.pack(">hhh", 0, 0, 128)
+    if png_path:
+        bndl += b"ICN#" + struct.pack(">hhh", 0, 0, 128)
+    else:
+        bndl += b"ICN#" + struct.pack(">h", -1)
+    bndl += b"FREF" + struct.pack(">h", len(types) - 1)
+    for i in range(len(types)):
+        bndl += struct.pack(">hh", i, 128 + i)
     res.append(("BNDL", 128, None, bndl))
     res.append((creator.decode("mac_roman"), 0, None, pstr(credit)))
     return res
 
 
 def pack(host_bin: bytes, program: bytes, resources: bytes, name: str, creator: bytes,
-         ftype: bytes = b"APPL", icon: str | None = None) -> bytes:
+         ftype: bytes = b"APPL", icon: str | None = None, opens=()) -> bytes:
     if program[:4] != b"\x7fELF" or program[4:6] != b"\x02\x01":
         raise ValueError("the program must be a 64-bit little-endian ELF (x86-64)")
     host = macbinary.decode(host_bin)
@@ -72,8 +84,8 @@ def pack(host_bin: bytes, program: bytes, resources: bytes, name: str, creator: 
             if r.type == "cfrg" or (r.type, r.id) == ("ELF ", 128):
                 raise ValueError("resource %r %d is reserved by the SDK" % (r.type, r.id))
             merged[(r.type, r.id)] = (r.type, r.id, r.name, r.data)
-    if icon:
-        for r in icon_resources(icon, creator, ftype, name):
+    if icon or opens:
+        for r in icon_resources(icon, creator, ftype, name, opens):
             merged.setdefault((r[0], r[1]), r)     # the app's own resources win
     merged[("ELF ", 128)] = ("ELF ", 128, None, program)
     fork = build_resource_fork(sorted(merged.values(), key=lambda x: (x[0], x[1])))
@@ -90,6 +102,8 @@ def main(argv=None):
     ap.add_argument("--creator", required=True)
     ap.add_argument("--type", default="APPL")
     ap.add_argument("--icon", help="PNG artwork for the Finder icon (square, 256 px or more)")
+    ap.add_argument("--opens", action="append", default=[],
+                    help="a document type the application opens (four characters, '****' for any); repeatable")
     ap.add_argument("-o", "--output", required=True)
     a = ap.parse_args(argv)
     creator = a.creator.encode("mac_roman")
@@ -104,7 +118,10 @@ def main(argv=None):
     if a.resources:
         with open(a.resources, "rb") as f:
             res = f.read()
-    out = pack(host, program, res, a.name, creator, ftype, a.icon)
+    opens = [t.encode("mac_roman") for t in a.opens]
+    if any(len(t) != 4 for t in opens):
+        ap.error("document types are four characters")
+    out = pack(host, program, res, a.name, creator, ftype, a.icon, opens)
     with open(a.output, "wb") as f:
         f.write(out)
     return 0

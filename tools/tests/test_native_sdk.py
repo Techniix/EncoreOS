@@ -72,6 +72,16 @@ def test_read_only_pointers_batch(model):
     assert plan["RGBForeColor"][0][1][3] == "in"
 
 
+def test_output_buffers_come_first():
+    """The app host reserves an output buffer while reading the arguments, so
+    it precedes the return value in the result; libencore must read it first
+    (FSRead read its data as its result code before this was fixed)."""
+    src = open(os.path.join(SDK, "generated", "toolbox_calls.c")).read()
+    body = src[src.index("OSErr encore_whole_FSRead("):]
+    body = body[:body.index("\n}\n")]
+    assert body.index("memcpy(buffp") < body.index("OSErr r_ =")
+
+
 def test_trap_bit_variants(model):
     names = {f["name"]: f for f in model.functions}
     assert "NewHandleClear" in names
@@ -140,6 +150,19 @@ def test_pack_icon(tmp_path):
     bndl = fork.get("BNDL", 128).data
     assert bndl[:4] == b"DeMo" and b"ICN#" in bndl and b"FREF" in bndl
     assert fork.get("FREF", 128).data[:4] == b"APPL"
+    assert out.finder_flags & nativepack.HAS_BUNDLE
+
+
+def test_pack_opens():
+    """Document types become FREFs 129... listed in the BNDL, icon or not."""
+    import struct
+    host = macbinary.encode("H", b"APPL", b"EnNA", b"pef", b"")
+    out = macbinary.decode(nativepack.pack(host, _elf(), b"", "Demo", b"DeMo", opens=[b"TEXT", b"PICT"]))
+    fork = ResourceFork(out.rsrc)
+    assert [fork.get("FREF", 128 + i).data[:4] for i in range(3)] == [b"APPL", b"TEXT", b"PICT"]
+    bndl = fork.get("BNDL", 128).data
+    i = bndl.index(b"FREF")
+    assert struct.unpack(">h", bndl[i + 4:i + 6])[0] == 2       # three mappings, minus one
     assert out.finder_flags & nativepack.HAS_BUNDLE
 
 

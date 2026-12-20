@@ -198,9 +198,32 @@ partition (`'SIZE'`) and is used for what the Toolbox needs to own
 
 ## 7. Files and documents
 
-Use the File Manager as usual (`FSpOpenDF`, `FSRead`...), or Navigation
-Services for Open and Save dialogs. Not yet: Apple events (open
-documents, quit), arriving through `AEInstallEventHandler`.
+Use the File Manager as usual (`FSpOpenDF`, `GetEOF`, `FSRead`,
+`FSWrite`, `FSClose`...). Files are on Mac OS's disks, so reading and
+writing go through Mac OS; `FSRead` and `FSWrite` take buffers of any
+size (the SDK splits them into 64 KB pieces), so read a file whole and
+work on it in memory.
+
+**Documents.** When the person opens documents with your application
+(double-clicks one of its documents, or drops files on its icon),
+`WaitNextEvent` returns a `kHighLevelEvent`; take the files then:
+
+```c
+case kHighLevelEvent:
+    while (EncoreNextDocument(&spec, &print))
+        open_document(&spec);           /* an FSSpec, as on a Mac */
+    break;
+```
+
+`print` is true for a print-documents event. Declare the document types
+your application opens with `OPENS` in `add_application` (four-character
+types, `'****'` for any), so the Finder lets them be dropped on it:
+
+```cmake
+add_application(WordCount wordcount.c CREATOR "EnWc" ICON icon.png OPENS TEXT)
+```
+
+`sdk/samples/wordcount` is a complete example.
 
 ## 8. Pixels and fast graphics
 
@@ -250,6 +273,7 @@ EncoreOS's own calls, beside the Toolbox:
 | `EncoreQuitRequested()` | Mac OS has asked the application to quit |
 | `EncoreMacMicroseconds()` | Mac OS's microsecond clock |
 | `EncoreSetUserItem(dialog, item, proc)` | A dialog user item's drawing procedure (section 5) |
+| `EncoreNextDocument(&spec, &print)` | The next document to open or print (section 7) |
 
 Measured costs (2026-12-20, macrt on a 2-core build machine, Mac OS 9.2.2,
 `sdk/samples/callbench`):
@@ -268,6 +292,11 @@ paid at the Toolbox.
 Most classic C code needs these changes: replace direct field access on
 Mac objects with accessors; replace `**handle` with
 `EncoreGetHandleData`; keep everything else.
+
+Watch `long`: on a classic Mac it is 32 bits, here it is 64. Where the
+Toolbox takes a pointer to a 32-bit value (`FSRead`'s count, `GetEOF`),
+declare the variable `LONGINT`, `SInt32` or `Size`; the compiler warns
+about a `long *`.
 
 ## 12. Troubleshooting
 

@@ -75,11 +75,46 @@ static pascal OSErr OnQuit(const AppleEvent *e, AppleEvent *r, long ref)
     return noErr;
 }
 
+/*
+ * Open and print documents: the files wait here until the program takes
+ * them with EncoreNextDocument (pseudo.c), one at a time, after its
+ * WaitNextEvent returned the kHighLevelEvent.
+ */
+enum { kMaxDocs = 64 };
+static struct { FSSpec spec; Boolean print; } gDocs[kMaxDocs];
+static short gDocCount;
+
 static pascal OSErr OnDocs(const AppleEvent *e, AppleEvent *r, long ref)
 {
-    /* documents: not yet passed to the program (PROJECT.md M11) */
-    (void)e; (void)r; (void)ref;
+    AEDescList list;
+    long count, i;
+    (void)r;
+    if (AEGetParamDesc((AppleEvent *)e, keyDirectObject, typeAEList, &list) != noErr)
+        return errAEEventNotHandled;
+    if (AECountItems(&list, &count) == noErr)
+        for (i = 1; i <= count && gDocCount < kMaxDocs; i++) {
+            AEKeyword kw;
+            DescType type;
+            Size size;
+            if (AEGetNthPtr(&list, i, typeFSS, &kw, &type, &gDocs[gDocCount].spec,
+                            sizeof(FSSpec), &size) == noErr) {
+                gDocs[gDocCount].print = ref != 0;
+                gDocCount++;
+            }
+        }
+    AEDisposeDesc(&list);
     return noErr;
+}
+
+Boolean ah_next_document(FSSpec *spec, Boolean *print)
+{
+    if (gDocCount == 0)
+        return false;
+    *spec = gDocs[0].spec;
+    *print = gDocs[0].print;
+    gDocCount--;
+    memmove(&gDocs[0], &gDocs[1], gDocCount * sizeof gDocs[0]);
+    return true;
 }
 
 /* --- the default menu bar (until the program makes its own) --- */
@@ -396,7 +431,7 @@ int main(void)
     AEInstallEventHandler(kCoreEventClass, kAEOpenApplication, NewAEEventHandlerUPP(OnOpenApp), 0, false);
     AEInstallEventHandler(kCoreEventClass, 'rapp' /* reopen */, NewAEEventHandlerUPP(OnOpenApp), 0, false);
     AEInstallEventHandler(kCoreEventClass, kAEOpenDocuments, NewAEEventHandlerUPP(OnDocs), 0, false);
-    AEInstallEventHandler(kCoreEventClass, kAEPrintDocuments, NewAEEventHandlerUPP(OnDocs), 0, false);
+    AEInstallEventHandler(kCoreEventClass, kAEPrintDocuments, NewAEEventHandlerUPP(OnDocs), 1, false);
     AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, NewAEEventHandlerUPP(OnQuit), 0, false);
 
     if (!EncoreHCallAvailable() || (gStart = EncoreHCallLookup("app.start")) < 0 ||

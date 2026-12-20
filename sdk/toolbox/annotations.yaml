@@ -119,6 +119,13 @@ callback_calls:
   - DialogSelect
   - IsDialogEvent
 
+# Calls whose buffers may be larger than one record (96 KB): libencore
+# (sdk/libencore/pseudo.c) defines them and makes the generated call,
+# renamed encore_whole_<name>, once per 64 KB.
+chunked:
+  - FSRead
+  - FSWrite
+
 # Calls that change the menu bar. Until the program makes one, the app
 # host shows a menu bar of its own (Apple menu, File with Quit), so a
 # native application never has an empty one; the first such call removes
