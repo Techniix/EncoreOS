@@ -656,6 +656,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Window-drag outline trails on the emulated R100: ATI's driver sends a fourth brush dword in CNTL_PAINT packets, which the decoder took for the first corner; macrt patch 0018. Reproduced and fixed in Mac OS 9.2.2 here (2026-12-19)
   - [ ] ATI Radeon: start Mac OS at the target size instead of 640x480 (ATI's driver ignores the EDID until EncoreOS Display switches it; see persistent NVRAM)
   - [ ] Touchpad helper: check on real touchpads (not testable in the build workspace: no uinput, no touchpad)
+  - [x] Trackpad settings in the EncoreOS control panel (2026-12-20): new Trackpad section with tap to click (on), scrolling in the direction the fingers move (off, classic Mac behaviour) and tracking speed (slow, medium, fast); stored as trackpad-tap, trackpad-natural, trackpad-speed; encored applies them at once by restarting the touchpad helpers, which read them through libinput's tap, natural-scroll and acceleration settings
 - [ ] Wi-Fi: hidden-network and preferred-order settings; captive portals (open the sign-in page in the browser)
 - [ ] **Gate:** Classilla browses; an OpenGL game runs accelerated
 

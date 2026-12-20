@@ -29,7 +29,8 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
 /// next Mac OS start (docs/design/encoreos-settings.md).
 const APPLY_NOW: &[&str] = &["classic-linux-icons", "linux-badge", "disks-pc", "disks-home", "display-double",
     "net-protoweb", "net-protoweb-server",
-    "power-lid", "power-button", "power-profile", "power-charge-limit", "disks-infinite-hd"];
+    "power-lid", "power-button", "power-profile", "power-charge-limit", "disks-infinite-hd",
+    "trackpad-tap", "trackpad-natural", "trackpad-speed"];
 
 /// Keys the guest may set: the EncoreOS control panel's settings. A key
 /// outside this list is refused rather than stored.
@@ -42,6 +43,7 @@ const KNOWN_KEYS: &[&str] = &[
     "display-filter", "display-integer-scale", "display-tex-filter", "display-anisotropy",
     "power-lid", "power-button", "power-profile", "power-charge-limit", "power-strip-show",
     "disks-infinite-hd",
+    "trackpad-tap", "trackpad-natural", "trackpad-speed",
 ];
 
 pub struct State {
@@ -462,6 +464,12 @@ fn prefs_set(st: &mut State, id: &Value, args: &Value) -> Value {
     }
     if now.iter().any(|k| matches!(k, Value::Text(k) if k.starts_with("power-"))) {
         st.apply_power(true);
+    }
+    if now.iter().any(|k| matches!(k, Value::Text(k) if k.starts_with("trackpad-"))) {
+        // the touchpad helpers read the settings when they start
+        let _ = std::process::Command::new("systemctl")
+            .args(["try-restart", "encoreos-touchpad@*.service"])
+            .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
     }
     if now.iter().any(|k| matches!(k, Value::Text(k) if k == "disks-infinite-hd")) {
         crate::infinitehd::apply(&st.dir, st.settings.get("disks-infinite-hd").map(String::as_str) == Some("1"));

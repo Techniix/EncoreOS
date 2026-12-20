@@ -56,10 +56,10 @@ struct Setting {
     Boolean advanced;        /* shown only with "Show advanced options" */
 };
 
-enum { kSecMacOS, kSecDisplay, kSecGraphics, kSecNetwork, kSecDisks, kSecLinux, kSecStartup, kSectionCount };
+enum { kSecMacOS, kSecDisplay, kSecGraphics, kSecNetwork, kSecDisks, kSecLinux, kSecTrackpad, kSecStartup, kSectionCount };
 
 static const char *const kSections[kSectionCount] = {
-    "Mac OS", "Display", "Graphics", "Network", "PC Disks", "Linux Apps", "Startup",
+    "Mac OS", "Display", "Graphics", "Network", "PC Disks", "Linux Apps", "Trackpad", "Startup",
 };
 static const char *const kNotes[kSectionCount] = {
     "Changes here take effect when Mac OS restarts.",
@@ -68,6 +68,7 @@ static const char *const kNotes[kSectionCount] = {
     "Changes here take effect when Mac OS restarts.",
     "Infinite HD comes from infinitemac.org by Mihai Parparita (1.3 GB).",
     "When classic icons are off, Linux applications show their own icons.",
+    "For laptop touchpads; changes take effect at once.",
     "Hold Option while the computer starts to see the chooser once.",
 };
 
@@ -130,6 +131,13 @@ static struct Setting gSettings[] = {
       NULL, NULL, 1, false, NULL },
     { kSecLinux, kKindCheck, "linux-badge", "Mark Linux applications with a penguin badge",
       NULL, NULL, 1, false, NULL },
+    /* laptop touchpads, through libinput (os/session-tools/touchpad.c) */
+    { kSecTrackpad, kKindCheck, "trackpad-tap", "Tap the trackpad to click",
+      NULL, NULL, 1, false, NULL },
+    { kSecTrackpad, kKindCheck, "trackpad-natural", "Scroll in the direction the fingers move",
+      NULL, NULL, 0, false, NULL },
+    { kSecTrackpad, kKindPopup, "trackpad-speed", "Tracking speed:",
+      "Slow;Medium;Fast", "slow;medium;fast", 2, false, NULL },
     { kSecStartup, kKindCheck, "always-show-chooser", "Show the Startup Disk chooser at every start",
       NULL, NULL, 0, false, NULL },
     { kSecStartup, kKindCheck, "startup-sound", "Play the startup sound",

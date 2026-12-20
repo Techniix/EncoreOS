@@ -28,6 +28,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
@@ -91,16 +92,44 @@ static int make_mouse(void)
     return fd;
 }
 
+/* A setting from the EncoreOS control panel (Trackpad section), as encored
+ * stores it: KEY=VALUE lines; the last one wins. */
+static void setting(const char *key, char *out, size_t cap)
+{
+    const char *path = getenv("ENCOREOS_SETTINGS");
+    char line[160];
+    size_t kl = strlen(key);
+    FILE *f = fopen(path ? path : "/var/lib/encoreos/settings.conf", "r");
+    out[0] = 0;
+    if (!f) return;
+    while (fgets(line, sizeof line, f))
+        if (!strncmp(line, key, kl) && line[kl] == '=') {
+            snprintf(out, cap, "%s", line + kl + 1);
+            out[strcspn(out, "\r\n")] = 0;
+        }
+    fclose(f);
+}
+
 /* the usual laptop setup: tap to click, two-finger scrolling, no
- * accidental pointer moves while typing */
+ * accidental pointer moves while typing; tap, scrolling direction and
+ * speed as chosen in the EncoreOS control panel */
 static void configure(struct libinput_device *d)
 {
+    char v[32];
+    setting("trackpad-tap", v, sizeof v);
     if (libinput_device_config_tap_get_finger_count(d) > 0) {
-        libinput_device_config_tap_set_enabled(d, LIBINPUT_CONFIG_TAP_ENABLED);
-        libinput_device_config_tap_set_drag_enabled(d, LIBINPUT_CONFIG_DRAG_ENABLED);
+        int tap = strcmp(v, "0") != 0;                 /* on unless turned off */
+        libinput_device_config_tap_set_enabled(d, tap ? LIBINPUT_CONFIG_TAP_ENABLED : LIBINPUT_CONFIG_TAP_DISABLED);
+        libinput_device_config_tap_set_drag_enabled(d, tap ? LIBINPUT_CONFIG_DRAG_ENABLED : LIBINPUT_CONFIG_DRAG_DISABLED);
     }
     if (libinput_device_config_scroll_get_methods(d) & LIBINPUT_CONFIG_SCROLL_2FG)
         libinput_device_config_scroll_set_method(d, LIBINPUT_CONFIG_SCROLL_2FG);
+    setting("trackpad-natural", v, sizeof v);
+    if (libinput_device_config_scroll_has_natural_scroll(d))
+        libinput_device_config_scroll_set_natural_scroll_enabled(d, !strcmp(v, "1"));
+    setting("trackpad-speed", v, sizeof v);
+    if (libinput_device_config_accel_is_available(d))
+        libinput_device_config_accel_set_speed(d, !strcmp(v, "slow") ? -0.4 : !strcmp(v, "fast") ? 0.4 : 0.0);
     if (libinput_device_config_dwt_is_available(d))
         libinput_device_config_dwt_set_enabled(d, LIBINPUT_CONFIG_DWT_ENABLED);
     /* clickpads: two fingers click right, three middle, as on a Mac */
