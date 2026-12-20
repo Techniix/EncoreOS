@@ -91,7 +91,13 @@ jobs:
             cmake -S os/pcdisks -B /tmp/pcd \
               -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
             cmake --build /tmp/pcd >/dev/null &&
-            cp /tmp/pcd/EncoreOSDisks.bin "out/guest/mac/System Folder/Extensions/EncoreOS Disks.bin"'
+            cp /tmp/pcd/EncoreOSDisks.bin "out/guest/mac/System Folder/Extensions/EncoreOS Disks.bin" &&
+            cmake -S os/sysapps -B /tmp/sya \
+              -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
+            cmake --build /tmp/sya >/dev/null &&
+            mkdir -p "out/guest/mac/System Folder/Apple Menu Items" &&
+            cp /tmp/sya/AboutEncoreOS.bin "out/guest/mac/System Folder/Apple Menu Items/About EncoreOS.bin" &&
+            cp /tmp/sya/PCMonitor.bin "out/guest/mac/System Folder/Apple Menu Items/PC Monitor.bin"'
           # EncoreOS Web: Archaic (WRP's own browser) built for PowerPC, with
           # its options file pointing at the PC's WRP (encoreos-web.socket)
           docker run --rm -v "$PWD":/src -w /src ghcr.io/autc04/retro68:latest sh -c '

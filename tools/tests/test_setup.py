@@ -325,11 +325,12 @@ def test_advanced_replaces_a_chosen_partition(tmp_path, monkeypatch):
     after = S.entries(img)
     for n in ("1", "2", "3"):
         assert after[n] == before[n]
-    assert after["4"]["type"].lower() == S.T_ESP          # number 4 reused for EncoreOS boot
-    assert after["5"]["type"].lower() == S.T_LINUX
+    assert "4" not in after                               # deleted, and its number not reused
+    assert after["5"]["type"].lower() == S.T_ESP
+    assert after["6"]["type"].lower() == S.T_LINUX
     old = before["4"]
-    assert after["4"]["start"] >= old["start"]
-    assert after["5"]["start"] + after["5"]["size"] <= old["start"] + old["size"]
+    assert after["5"]["start"] >= old["start"]
+    assert after["6"]["start"] + after["6"]["size"] <= old["start"] + old["size"]
 
 
 @needs
@@ -356,3 +357,45 @@ def test_advanced_refuses_mounted_and_mbr():
     info["advanced"] = {"allowed": True}
     with pytest.raises(S.SetupError, match="in use"):
         S.plan_advanced(info, [1], "part:1")
+
+
+@needs
+def test_raid_member_with_a_table_is_left_alone(tmp_path, monkeypatch):
+    img = make_disk(tmp_path, 64, [(1, 30 * 1024, "8300")])
+    d = lsblk_disk(img, 64, [child(img + "1", 30, "ext4")])
+    d["fstype"] = "linux_raid_member"
+    info = S.describe(d, "", True, lambda p, f: "")
+    assert info["options"] == {} and not info["advanced"]["allowed"]
+
+
+@needs
+def test_bios_advanced_refused_beside_another_system(tmp_path, monkeypatch):
+    img, d = linux_and_data_layout(tmp_path)
+    info = S.describe(d, "", True, inside_all)
+    monkeypatch.setenv("ENCOREOS_SETUP_EFI", str(tmp_path / "no-such-dir"))
+    region = info["regions"][-1]
+    with pytest.raises(S.SetupError, match="no longer start"):
+        S.plan_advanced(info, [], f"free:{region[0]}:{region[1]}")
+
+
+def test_bios_own_ignores_only_encoreos():
+    disk = {"partitions": [{"kind": "encoreos-boot", "number": 2}, {"kind": "encoreos-data", "number": 3},
+                           {"kind": "bios-boot", "label": "BIOS boot", "number": 1}]}
+    assert S.disk_is_encoreos_only(disk)
+    disk["partitions"].append({"kind": "lvm", "number": 4})
+    assert not S.disk_is_encoreos_only(disk)
+    assert S.disk_is_encoreos_only(disk, deleting=(4,))
+    disk["partitions"][2]["label"] = "BIOS boot partition"     # another system's
+    assert not S.disk_is_encoreos_only(disk, deleting=(4,))
+
+
+def test_truly_empty(tmp_path, monkeypatch):
+    f = tmp_path / "part"
+    with open(f, "wb") as g:
+        g.truncate(200 * 1024 * 1024)
+    monkeypatch.setattr(S, "run", lambda args, check=True, input=None: "")
+    assert S.truly_empty(str(f))
+    with open(f, "r+b") as g:                       # an ext4 backup superblock survives
+        g.seek(32768 * 1024 + 56)
+        g.write(b"\x53\xef")
+    assert not S.truly_empty(str(f))

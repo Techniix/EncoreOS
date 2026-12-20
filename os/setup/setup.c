@@ -79,7 +79,7 @@ typedef struct { long long start, size; char role[8]; } newpart;
 static newpart newparts[4];
 static int nnew;
 static char summary[600];
-static char deleting[8][128];
+static char deleting[8][128];   /* the plan lists at most 8; more are refused below */
 static int ndeleting;
 static char deleting_systems[200];
 static char plan_file[256] = "/run/encoreos/setup-plan.json";
@@ -97,11 +97,12 @@ static char fail_text[400], fail_stage[16], done_note[400];
 static char result_data[64];
 static int popup_open;
 /* Advanced */
-typedef struct { int is_part, idx; long long start, size; } adv_row;
+typedef struct { int is_part, idx, ndel; long long start, size; } adv_row;
 static adv_row adv_rows[48];
 static int nadv, adv_sel, adv_top;
 static int adv_delete[129];          /* by partition number */
-static int adv_target = -1;          /* row index */
+static int adv_target = -1;          /* row index (rebuilt with the rows) */
+static long long adv_target_at = -1; /* where EncoreOS goes: a byte offset */
 static int adv_size_gb;              /* 0 = all of it */
 
 /* the install job (setup.py apply), read by a thread */
@@ -238,11 +239,8 @@ static int make_plan(void)
             if (adv_delete[n]) snprintf(del + strlen(del), sizeof del - strlen(del), "%s%d", del[0] ? "," : "", n);
         if (del[0]) snprintf(cmd + strlen(cmd), sizeof cmd - strlen(cmd), " --delete %s", del);
         const adv_row *t = &adv_rows[adv_target];
-        if (t->is_part)
-            snprintf(cmd + strlen(cmd), sizeof cmd - strlen(cmd), " --target part:%d", d->parts[t->idx].number);
-        else
-            snprintf(cmd + strlen(cmd), sizeof cmd - strlen(cmd), " --target free:%lld:%lld",
-                     t->start, t->start + t->size);
+        snprintf(cmd + strlen(cmd), sizeof cmd - strlen(cmd), " --target free:%lld:%lld",
+                 t->start, t->start + t->size);
         if (adv_size_gb) snprintf(cmd + strlen(cmd), sizeof cmd - strlen(cmd), " --size-gb %d", adv_size_gb);
     }
     strcat(cmd, " 2>&1");
@@ -373,28 +371,61 @@ static void move_choice(int dir)
     }
 }
 
-static void build_adv_rows(void)
+/* The rows of Advanced: each partition kept, and each run of free space
+   and partitions marked Delete joined into one "Free space" row, so that
+   deleting a partition next to free space makes one larger space. */
+static void layout_adv_rows(void)
 {
     const disk *d = &disks[sel_disk];
-    nadv = 0;
-    /* partitions and free regions, in disk order */
-    int pi = 0, ri = 0;
-    while ((pi < d->nparts || ri < d->nregions) && nadv < 48) {
-        long long ps = pi < d->nparts ? d->parts[pi].start : -1;
-        long long rs = ri < d->nregions ? d->regions[ri].a : -1;
-        if (pi < d->nparts && (ri >= d->nregions || ps < rs)) {
-            if (ps >= 0) adv_rows[nadv++] = (adv_row){ 1, pi, ps, d->parts[pi].size };
-            pi++;
-        } else {
-            adv_rows[nadv++] = (adv_row){ 0, ri, rs, d->regions[ri].b - d->regions[ri].a };
-            ri++;
+    typedef struct { long long a, b; int part, del; } item;
+    item it[64];
+    int n = 0;
+    for (int i = 0; i < d->nparts && n < 64; i++)
+        if (d->parts[i].start >= 0) {
+            const part *p = &d->parts[i];
+            int del = p->number > 0 && p->number < 129 && adv_delete[p->number];
+            it[n++] = (item){ p->start, p->start + p->size, i, del };
         }
+    for (int i = 0; i < d->nregions && n < 64; i++)
+        it[n++] = (item){ d->regions[i].a, d->regions[i].b, -1, 1 };
+    /* in disk order */
+    for (int i = 1; i < n; i++)
+        for (int j = i; j > 0 && it[j].a < it[j - 1].a; j--) { item t = it[j]; it[j] = it[j - 1]; it[j - 1] = t; }
+    nadv = 0;
+    for (int i = 0; i < n && nadv < 48; i++) {
+        if (it[i].part >= 0 && !it[i].del) {
+            adv_rows[nadv++] = (adv_row){ 1, it[i].part, 0, it[i].a, it[i].b - it[i].a };
+            continue;
+        }
+        /* a run of free space and deleted partitions (gaps under 16 MB,
+           left by alignment, count as part of it) */
+        long long a = it[i].a, b = it[i].b;
+        int ndel = it[i].part >= 0;
+        while (i + 1 < n && (it[i + 1].part < 0 || it[i + 1].del) && it[i + 1].a - b < (16LL << 20)) {
+            i++;
+            if (it[i].b > b) b = it[i].b;
+            ndel += it[i].part >= 0;
+        }
+        adv_rows[nadv++] = (adv_row){ 0, -1, ndel, a, b - a };
     }
-    adv_sel = nadv ? 0 : -1;
-    adv_top = 0;
     adv_target = -1;
-    adv_size_gb = 0;
+    for (int i = 0; i < nadv; i++)
+        if (!adv_rows[i].is_part && adv_target_at >= adv_rows[i].start &&
+            adv_target_at < adv_rows[i].start + adv_rows[i].size)
+            adv_target = i;
+    if (adv_target < 0) adv_target_at = -1;
+    if (adv_sel >= nadv) adv_sel = nadv - 1;
+}
+
+static void build_adv_rows(void)
+{
     memset(adv_delete, 0, sizeof adv_delete);
+    adv_target_at = -1;
+    adv_sel = 0;
+    adv_top = 0;
+    adv_size_gb = 0;
+    layout_adv_rows();
+    if (!nadv) adv_sel = -1;
 }
 
 /* the space a row would give EncoreOS (a partition: itself, freed) */
@@ -403,6 +434,10 @@ static long long adv_space(int row)
     if (row < 0) return 0;
     return adv_rows[row].size;
 }
+
+static int adv_deleted_count(void);
+static void adv_toggle_delete(void);
+static void adv_here(void);
 
 /* ---- drawing ---- */
 
@@ -576,6 +611,11 @@ static void draw_dest(void)
     if (!count_choices(d))
         y += pt_paragraph(&cv, x, y, w, "EncoreOS can't be installed on this disk by itself.",
                           pt_bold, PT_BLACK) + 6;
+    if (!d->has_opt[M_ADVANCED] && d->adv_note[0]) {
+        char t[260];
+        snprintf(t, sizeof t, "Advanced options: %s", d->adv_note);
+        y += pt_paragraph(&cv, x, y, w, t, pt_regular, PT_TEXT_GREY) + 6;
+    }
     for (int i = 0; i < d->nnotes && y < content.y + content.h - 60; i++)
         y += pt_paragraph(&cv, x, y, w, d->notes[i], pt_regular, PT_TEXT_GREY) + 6;
 }
@@ -586,7 +626,7 @@ static void draw_advanced(void)
     int x = content.x + 16, y = content.y + 44, w = content.w - 32;
     char t[300];
     snprintf(t, sizeof t, "%s (%s): select a partition or free space, then click Install Here. "
-             "Partitions marked Delete are deleted when installing starts.", d->name, d->size_text);
+             "A deleted partition becomes free space; nothing is deleted before installing starts.", d->name, d->size_text);
     y += pt_paragraph(&cv, x, y, w, t, pt_regular, PT_BLACK) + 8;
     r_list = (pt_rect){ x, y, w - PT_SCROLL_W + 1, ADV_ROWS * AROW + 2 };
     r_sb = (pt_rect){ x + w - PT_SCROLL_W, y, PT_SCROLL_W, ADV_ROWS * AROW + 2 };
@@ -602,8 +642,9 @@ static void draw_advanced(void)
             const part *p = &d->parts[r->idx];
             snprintf(name, sizeof name, "%d  %s%s%s%s", p->number, p->what[0] ? p->what : "Partition",
                      p->fstype[0] ? " (" : "", p->fstype, p->fstype[0] ? ")" : "");
-            if (p->number > 0 && p->number < 129 && adv_delete[p->number]) { copy(mark, sizeof mark, "Delete"); dim = 1; }
             if (p->mounted) copy(mark, sizeof mark, "In use");
+        } else if (r->ndel) {
+            snprintf(name, sizeof name, "    Free space, after deleting %d partition%s", r->ndel, r->ndel == 1 ? "" : "s");
         } else {
             snprintf(name, sizeof name, "    Free space");
         }
@@ -618,9 +659,9 @@ static void draw_advanced(void)
     y += r_list.h + 10;
     int is_part = adv_sel >= 0 && adv_rows[adv_sel].is_part;
     const part *sp = is_part ? &d->parts[adv_rows[adv_sel].idx] : NULL;
-    int del_on = sp && sp->number > 0 && sp->number < 129 && adv_delete[sp->number];
+    int keep_on = adv_sel >= 0 && !is_part && adv_rows[adv_sel].ndel;
     r_adv_del = (pt_rect){ x, y, 90, PT_BUTTON_H };
-    pt_button(&cv, r_adv_del, del_on ? "Keep" : "Delete", 0, pressed == 6, sp && !sp->mounted);
+    pt_button(&cv, r_adv_del, keep_on ? "Keep" : "Delete", 0, pressed == 6, (sp && !sp->mounted) || keep_on);
     r_adv_here = (pt_rect){ x + 100, y, 110, PT_BUTTON_H };
     pt_button(&cv, r_adv_here, "Install Here", 0, pressed == 7,
               adv_sel >= 0 && !(sp && sp->mounted) && adv_space(adv_sel) >= (16LL << 30));
@@ -631,8 +672,14 @@ static void draw_advanced(void)
     else copy(lab, sizeof lab, "All of the space chosen");
     pt_popup(&cv, r_popup, lab, PT_ICON_NONE, popup_open, adv_target >= 0);
     y += 30;
-    pt_paragraph(&cv, x, y, w, "EncoreOS needs at least 16 GB. Deleting a partition deletes "
-                 "everything on it.", pt_regular, PT_TEXT_GREY);
+    {
+        int nd = adv_deleted_count();
+        char t2[300];
+        snprintf(t2, sizeof t2, "%s%sArrows choose; Command-D deletes or keeps, Command-I installs here. "
+                 "EncoreOS needs at least 16 GB; deleting a partition deletes everything on it.",
+                 nd ? (nd == 1 ? "1 partition will be deleted. " : "Some partitions will be deleted. ") : "", "");
+        pt_paragraph(&cv, x, y, w, t2, pt_regular, PT_TEXT_GREY);
+    }
 }
 
 static void draw_summary(void)
@@ -658,17 +705,16 @@ static void draw_summary(void)
         char t[200], sz[24], mac[64];
         human(sz, sizeof sz, enc);
         if (mac_gb) snprintf(mac, sizeof mac, "%d GB", mac_gb);
-        else copy(mac, sizeof mac, "as large as fits");
-        snprintf(t, sizeof t, "EncoreOS: %s, including a 1 GB startup partition. Macintosh HD: %s.", sz, mac);
-        pt_text_fit(&cv, x + 70, y, w - 70, t, pt_regular, PT_TEXT_GREY);
-        y += 22;
+        else copy(mac, sizeof mac, "up to 128 GB");
+        snprintf(t, sizeof t, "EncoreOS: %s (1 GB of it for starting up). Macintosh HD: %s.", sz, mac);
+        y += pt_paragraph(&cv, x + 70, y, w - 70, t, pt_regular, PT_TEXT_GREY) + 6;
     }
     const char (*gone)[128] = deleting;
     int ngone = (sel_mode == M_ADVANCED || sel_mode == M_ERASE) ? ndeleting : 0;
     if (ngone) {
         pt_text(&cv, x, y, sel_mode == M_ERASE ? "These will be erased:" : "These will be deleted:", pt_bold, PT_BLACK);
         y += 18;
-        for (int i = 0; i < ngone && i < 3; i++, y += 16)
+        for (int i = 0; i < ngone && i < 8; i++, y += 15)
             pt_text_fit(&cv, x + 12, y, w - 12, gone[i], pt_regular, PT_BLACK);
         y += 6;
     }
@@ -778,15 +824,16 @@ static void draw_alert(void)
         pt_paragraph(&cv, x, y, w,
             "In Advanced Options you delete partitions and choose where EncoreOS goes yourself. "
             "A mistake can delete Windows, Linux or your documents, or stop another system from "
-            "starting. Use them only if you know how partitions work and have a backup.",
-            pt_regular, PT_BLACK);
-        ok = "Continue"; cancel = "Cancel"; ok_default = 0;
+            "starting (for example by deleting its EFI system partition). Use them only if you know "
+            "how partitions work and have a backup.", pt_regular, PT_BLACK);
+        ok = "Show Options"; cancel = "Cancel"; ok_default = 0;
         break;
     case A_SECUREBOOT:
         y += pt_paragraph(&cv, x, y, w, "Secure Boot is turned on.", pt_bold, PT_BLACK) + 6;
         pt_paragraph(&cv, x, y, w, "An installed EncoreOS can't start while Secure Boot is on. Turn it "
                      "off in this computer's firmware settings (Windows keeps working), then start from "
-                     "this stick again. You can still try EncoreOS without installing.",
+                     "this stick again. If Windows uses BitLocker or device encryption, have its recovery "
+                     "key ready first (aka.ms/myrecoverykey). You can still try EncoreOS without installing.",
                      pt_regular, PT_BLACK);
         ok = "OK";
         break;
@@ -1019,23 +1066,47 @@ static void alert_ok(void)
 
 static void adv_toggle_delete(void)
 {
-    if (adv_sel < 0 || !adv_rows[adv_sel].is_part) return;
-    const part *p = &disks[sel_disk].parts[adv_rows[adv_sel].idx];
-    if (p->mounted || p->number <= 0 || p->number >= 129) return;
-    adv_delete[p->number] = !adv_delete[p->number];
-    if (!adv_delete[p->number] && adv_target == adv_sel) adv_target = -1;
+    if (adv_sel < 0) return;
+    const disk *d = &disks[sel_disk];
+    const adv_row *r = &adv_rows[adv_sel];
+    if (r->is_part) {
+        const part *p = &d->parts[r->idx];
+        if (p->mounted || p->number <= 0 || p->number >= 129) return;
+        adv_delete[p->number] = 1;
+    } else if (r->ndel) {
+        /* "Keep" on a joined row: the partitions in it are kept again */
+        for (int i = 0; i < d->nparts; i++) {
+            const part *p = &d->parts[i];
+            if (p->number > 0 && p->number < 129 && adv_delete[p->number] &&
+                p->start >= r->start && p->start < r->start + r->size)
+                adv_delete[p->number] = 0;
+        }
+    } else return;
+    long long at = r->start;
+    layout_adv_rows();
+    for (int i = 0; i < nadv; i++)
+        if (at >= adv_rows[i].start && at < adv_rows[i].start + adv_rows[i].size) adv_sel = i;
 }
 
 static void adv_here(void)
 {
-    if (adv_sel < 0 || adv_space(adv_sel) < (16LL << 30)) return;
+    if (adv_sel < 0) return;
     if (adv_rows[adv_sel].is_part) {
         const part *p = &disks[sel_disk].parts[adv_rows[adv_sel].idx];
         if (p->mounted) return;
-        adv_delete[p->number] = 1;
+        adv_toggle_delete();             /* the partition makes way */
     }
+    if (adv_sel < 0 || adv_rows[adv_sel].is_part || adv_space(adv_sel) < (16LL << 30)) return;
+    adv_target_at = adv_rows[adv_sel].start;
     adv_target = adv_sel;
     adv_size_gb = 0;
+}
+
+static int adv_deleted_count(void)
+{
+    int n = 0;
+    for (int i = 1; i < 129; i++) n += adv_delete[i];
+    return n;
 }
 
 static void click(int x, int y, int down)
@@ -1118,9 +1189,16 @@ static void click(int x, int y, int down)
     else if (was == 7 && inside(r_adv_here, x, y)) adv_here();
 }
 
-static void key(SDL_Keycode k)
+static void key(SDL_Keycode k, Uint16 mod)
 {
     int enter = k == SDLK_RETURN || k == SDLK_KP_ENTER;
+    int cmd = (mod & (KMOD_CTRL | KMOD_GUI)) != 0;
+    if (cmd && !alert && !popup_open) {
+        if (pane == P_DEST && k == SDLK_a && sel_disk >= 0 && disks[sel_disk].has_opt[M_ADVANCED]) { alert = A_ADV_WARN; return; }
+        if (pane == P_ADVANCED && k == SDLK_d) { adv_toggle_delete(); return; }
+        if (pane == P_ADVANCED && k == SDLK_i) { adv_here(); return; }
+        if (pane == P_SUMMARY && k == SDLK_o && sel_mode != M_REPLACE) { opt_mac_gb = mac_gb; alert = A_OPTIONS; return; }
+    }
     if (alert) {
         if (alert == A_OPTIONS && alert_size_open) {
             int i = 0;
@@ -1159,10 +1237,6 @@ static void key(SDL_Keycode k)
         if (adv_sel < adv_top) adv_top = adv_sel;
         if (adv_sel >= adv_top + ADV_ROWS) adv_top = adv_sel - ADV_ROWS + 1;
         if (k == SDLK_DELETE || k == SDLK_BACKSPACE) adv_toggle_delete();
-        if (k == SDLK_SPACE) adv_here();
-        break;
-    case P_SUMMARY:
-        if (k == SDLK_o && sel_mode != M_REPLACE) { opt_mac_gb = mac_gb; alert = A_OPTIONS; }
         break;
     }
 }
@@ -1202,8 +1276,9 @@ static int shot(const char *out, int p, const char *probe_file, int which_alert)
             if (disks[i].has_opt[M_ERASE]) { sel_disk = i; sel_mode = M_ERASE; }
     if (p == P_ADVANCED || which_alert == A_DELETE_SYS) {
         build_adv_rows();
-        for (int i = 0; i < nadv; i++) if (!adv_rows[i].is_part && adv_rows[i].size >= (16LL << 30)) adv_target = i;
-        if (nadv > 3 && adv_rows[3].is_part) adv_delete[disks[sel_disk].parts[adv_rows[3].idx].number] = 1;
+        adv_sel = 3;
+        adv_toggle_delete();             /* Windows recovery, next to the free space */
+        adv_here();
         adv_sel = 2;
     }
     if ((p == P_SUMMARY || which_alert) && sel_disk >= 0) {
@@ -1284,7 +1359,7 @@ int main(int argc, char **argv)
                 click(e.button.x, e.button.y, 1);
             else if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT)
                 click(e.button.x, e.button.y, 0);
-            else if (e.type == SDL_KEYDOWN) key(e.key.keysym.sym);
+            else if (e.type == SDL_KEYDOWN) key(e.key.keysym.sym, e.key.keysym.mod);
             else if (e.type == SDL_MOUSEWHEEL) {
                 int *top = pane == P_DEST ? &list_top : pane == P_ADVANCED ? &adv_top : NULL;
                 int n = pane == P_DEST ? ndisks - DEST_ROWS : nadv - ADV_ROWS;

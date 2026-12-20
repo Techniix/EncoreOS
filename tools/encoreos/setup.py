@@ -64,7 +64,8 @@ SYSTEM_KINDS = {"windows", "windows-boot", "windows-recovery", "bitlocker", "lin
                 # and an EFI system partition means some system starts from
                 # this disk: both block erasing even when the contents
                 # could not be looked at
-                "windows-reserved", "esp", "unreadable", "linux-boot", "disk-signature"}
+                "windows-reserved", "esp", "unreadable", "linux-boot", "disk-signature",
+                "bios-boot"}
 
 
 class SetupError(Exception):
@@ -296,7 +297,7 @@ def classify(part: dict, inside) -> tuple[str, str]:
             return "encoreos-boot", "EncoreOS boot"
         found = "esp"              # EncoreOS's files somewhere else: not ours to write
     if found == "windows-boot":
-        return "windows-boot", "EFI system (Windows boot)"
+        return "windows-boot", "Windows startup (EFI)"
     if found in ("windows", "linux", "macos"):
         return found, {"windows": "Windows", "linux": "Linux", "macos": "macOS"}[found]
     if found == "linux-boot":
@@ -375,6 +376,23 @@ def gpt_problems(path: str) -> str:
     return lines[0] if lines else "problems were found"
 
 
+def busy(path: str) -> bool:
+    """In use although not mounted: an open LUKS volume, an active LVM
+    volume, an assembled md array (holders), or anything holding the
+    device exclusively (O_EXCL fails with EBUSY)."""
+    base = os.path.join("/sys/class/block", os.path.basename(path), "holders")
+    if _listdir(base):
+        return True
+    if not os.path.exists(path) or not path.startswith("/dev/"):
+        return False
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_EXCL)
+    except OSError:
+        return True
+    os.close(fd)
+    return False
+
+
 def secure_boot() -> bool:
     var = os.environ.get("ENCOREOS_SETUP_EFIVARS", "/sys/firmware/efi/efivars") + \
         "/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
@@ -429,6 +447,8 @@ def describe(d: dict, media: str, is_uefi: bool, inside) -> dict:
         fill_from_blkid(p)
         kind, what = classify(p, inside)
         mps = [m for m in (p.get("mountpoints") or []) if m]
+        if not mps and busy(p.get("path", "")):
+            mps = ["(in use)"]
         if mps:
             mounted.append(p["path"])
         parts.append({"path": p["path"], "size": p["size"], "kind": kind, "what": what,
@@ -472,7 +492,8 @@ def describe(d: dict, media: str, is_uefi: bool, inside) -> dict:
     # disk without a table must carry no signature, or nothing is offered
     sig = d.get("fstype") or disk_signature(path)
     table_parts = len(tbl.get("partitions", []))
-    if sig and not tbl:
+    member = sig.endswith("_raid_member") or sig in ("LVM2_member", "crypto_LUKS", "zfs_member")
+    if sig and (not tbl or member):
         info["partitions"].append({"path": path, "size": size, "kind": "disk-signature",
                                    "what": f"{sig} on the whole disk", "label": "", "fstype": sig,
                                    "mounted": [], "start": 0, "number": 0})
@@ -544,13 +565,28 @@ def describe(d: dict, media: str, is_uefi: bool, inside) -> dict:
 
 # --- planning -----------------------------------------------------------------
 
+def disk_is_encoreos_only(disk: dict, deleting=()) -> bool:
+    """Nothing on the disk but EncoreOS's own partitions (and Setup's BIOS
+    boot partition): only then may the disk's BIOS boot code be written."""
+    for q in disk["partitions"]:
+        if q.get("number") in deleting:
+            continue
+        if q["kind"] in ("encoreos-boot", "encoreos-data", "encoreos-boot-new", "encoreos-data-new"):
+            continue
+        if q["kind"] == "bios-boot" and q.get("label") == "BIOS boot":
+            continue
+        if q["kind"] in SYSTEM_KINDS:
+            return False
+    return True
+
+
 def plan(disk: dict, mode: str, mac_gb: int | None = None) -> dict:
     """What `apply` will do on a disk from probe(), for the person to
     confirm. Raises SetupError if the mode is not offered for the disk."""
     if mode not in disk.get("options", {}):
         raise SetupError(f"'{mode}' is not possible on {disk.get('name')}")
     p = {"version": 1, "disk": disk["path"], "name": disk["name"], "mode": mode,
-         "bios_own": not [x for x in disk["systems"] if x != "EncoreOS"],
+         "bios_own": disk_is_encoreos_only(disk),
          "size": disk["size"], "serial": disk.get("serial", ""), "uefi": uefi(),
          "keep": [q["path"] for q in disk["partitions"]] if mode != "erase" else [],
          "new": [], "mac_gb": mac_gb}
@@ -610,6 +646,9 @@ def plan_advanced(disk: dict, delete: list[int], target: str, size_gb: int | Non
             raise SetupError(f"there is no partition {n}")
         if n not in delete:
             delete.append(n)
+    if len(delete) > 8:
+        raise SetupError("delete at most 8 partitions at a time, so that every one can be listed "
+                         "before installing")
     for n in delete:
         q = by_num.get(n)
         if not q:
@@ -637,8 +676,13 @@ def plan_advanced(disk: dict, delete: list[int], target: str, size_gb: int | Non
     b = min(region[1], b0)
     if size_gb:
         b = min(b, a + size_gb * GIB)
-    need_bios = not uefi() and not any(q["kind"] == "bios-boot" for q in disk["partitions"]
-                                       if q["number"] not in delete)
+    if not uefi() and not disk_is_encoreos_only(disk, delete):
+        raise SetupError("on this computer (no UEFI) EncoreOS's startup code replaces the disk's own, "
+                         "so the other systems on this disk would no longer start. Delete them too, "
+                         "or install EncoreOS on a disk of its own.")
+    # never reuse a BIOS boot partition Setup did not make
+    need_bios = not uefi() and not any(q["kind"] == "bios-boot" and q.get("label") == "BIOS boot"
+                                       for q in disk["partitions"] if q["number"] not in delete)
     new = []
     if need_bios:
         new.append({"role": "bios", "start": a, "end": a + BIOS_BOOT, "type": T_BIOS, "name": "BIOS boot"})
@@ -663,8 +707,7 @@ def plan_advanced(disk: dict, delete: list[int], target: str, size_gb: int | Non
     else:
         s += " No partition is deleted."
     if p["bios_code"]:
-        s += (" The disk's startup code is replaced by EncoreOS's: other systems on it then start "
-              "from EncoreOS's Startup Disk chooser.")
+        s += " The disk's startup code is replaced by EncoreOS's."
     p["summary"] = s
     p["fingerprint"] = fingerprint(disk["path"], disk["size"], disk.get("serial", ""))
     return p
@@ -744,6 +787,10 @@ def apply(p: dict, source: str | None = None, state_dir: str | None = None,
                          "Choose the destination again.")
     if dev == boot_media_disk():
         raise SetupError("EncoreOS is running from this disk")
+    for n in p.get("delete", []):
+        node = part_node(dev, int(n))
+        if busy(node) or node in open("/proc/mounts").read().split():
+            raise SetupError(f"partition {n} is in use; nothing was written")
     work = state_dir or tempfile.mkdtemp(prefix="encoreos-setup-")
     os.makedirs(work, exist_ok=True)
     log = open(os.path.join(work, "setup.log"), "a")
@@ -757,6 +804,10 @@ def apply(p: dict, source: str | None = None, state_dir: str | None = None,
             if p["replace"].get("format_boot"):
                 run(["mkfs.vfat", "-F", "32", "-n", "ENCOREOS", boot])
             if p["replace"].get("format_data"):
+                if not truly_empty(data):
+                    raise SetupError("the EncoreOS partition looks damaged rather than empty, so it "
+                                     "was not formatted. It may still hold your Mac OS disk: check "
+                                     "it with a Linux system (e2fsck) before trying again.")
                 run(["mkfs.ext4", "-q", "-F", "-L", "ENCOREOS-DATA", data])
         else:
             stage = "partial"
@@ -778,10 +829,16 @@ def apply(p: dict, source: str | None = None, state_dir: str | None = None,
         # a free-space install takes its partitions away again, so the disk
         # is exactly as it was (only free space was used)
         backup = os.path.join(work, "partition-table.gpt")
-        if stage == "partial" and p["mode"] == "free" and os.path.exists(backup):
+        # the table goes back as it was when nothing has been formatted yet
+        # (free space: always, since only free space was used)
+        if stage == "partial" and p["mode"] in ("free", "advanced") and os.path.exists(backup) and \
+                (p["mode"] == "free" or not os.path.exists(os.path.join(work, "formatted"))):
             run(["sgdisk", f"--load-backup={backup}", dev], check=False)
             run(["partx", "-u", dev], check=False)
-            raise SetupError(plain(e), "restored")
+            if os.path.exists(os.path.join(work, "entries-before.json")):
+                with open(os.path.join(work, "entries-before.json")) as f:
+                    if entries(dev) == json.load(f):
+                        raise SetupError(plain(e), "restored")
         raise SetupError(plain(e), stage)
     if os.path.exists(os.path.join(work, "no-boot-entry")):
         print("note\tThis computer did not accept EncoreOS as a startup choice. To start EncoreOS, "
@@ -789,6 +846,22 @@ def apply(p: dict, source: str | None = None, state_dir: str | None = None,
               "turning it on).", flush=True)
     say(100, "EncoreOS is installed")
     return data
+
+
+def truly_empty(path: str) -> bool:
+    """No signature at all, and no ext2/3/4 backup superblock (a damaged
+    primary superblock would otherwise look empty)."""
+    if run(["wipefs", "-n", path], check=False).strip():
+        return False
+    try:
+        with open(path, "rb") as f:
+            for block in (32768 * 4096, 8193 * 1024, 32768 * 1024, 16384 * 2048):
+                f.seek(block + 56)
+                if f.read(2) == b"\x53\xef":
+                    return False
+    except OSError:
+        return False
+    return True
 
 
 def plain(e: Exception) -> str:
@@ -813,13 +886,15 @@ def partition(p: dict, work: str, log) -> tuple[str, str]:
     tbl = table(dev)
     ss = int(tbl.get("sectorsize", 512)) if tbl else 512
     backup = os.path.join(work, "partition-table.gpt")
+    with open(os.path.join(work, "entries-before.json"), "w") as f:
+        json.dump(before, f)
     if p["mode"] in ("free", "advanced"):
         run(["sgdisk", f"--backup={backup}", dev])
         raw = os.path.join(work, "partition-table.raw")
         with open(dev, "rb") as f, open(raw, "wb") as g:
             g.write(f.read(34 * 4096))
         deleted = {str(n) for n in p.get("delete", [])}
-        used = {int(n) for n in before if n not in deleted}
+        used = {int(n) for n in before}          # deleted numbers are not reused
         nums = [n for n in range(1, 129) if n not in used][:len(p["new"])]
         args = ["sgdisk"]
         for n in sorted(deleted, key=int):
@@ -846,10 +921,11 @@ def partition(p: dict, work: str, log) -> tuple[str, str]:
                                  "be put back.", "partial")
             raise SetupError("the partition table did not come out as planned; it was put back "
                              "as it was. Nothing else was changed.", "restored")
-        if deleted:
-            run(["partx", "-d", "--nr", ",".join(sorted(deleted, key=int)), dev], check=False)
-            for n in sorted(deleted, key=int):
-                run(["partx", "-d", "--nr", n, dev], check=False)
+        for n in sorted(deleted, key=int):
+            run(["partx", "-d", "--nr", n, dev], check=False)
+            if os.path.exists(os.path.join("/sys/class/block", os.path.basename(part_node(dev, int(n))))):
+                raise SetupError("a deleted partition is still in use by the system; nothing was "
+                                 "formatted", "partial")
         run(["partx", "-a", dev], check=False)
         roles = [x["role"] for x in p["new"]]
         boot_num, data_num = nums[roles.index("boot")], nums[roles.index("data")]
@@ -875,6 +951,7 @@ def partition(p: dict, work: str, log) -> tuple[str, str]:
         want = next(x for x in p["new"] if x["role"] == role)
         check_node(node, want["start"], want["end"])
     say(12, "Preparing the EncoreOS partitions")
+    open(os.path.join(work, "formatted"), "w").close()
     run(["wipefs", "-a", boot])
     run(["wipefs", "-a", data])
     run(["mkfs.vfat", "-F", "32", "-n", "ENCOREOS", boot])

@@ -1,9 +1,9 @@
-disk	/dev/nvme0n1	Samsung SSD 990 PRO 1TB	932 GB	1000204886016	0	Windows	537000000000	1000204000000		S6Z1NF0W812345	nvme	0
-part	1048576	104857600	windows-boot	EFI system (Windows boot)	1	vfat	0
+disk	/dev/nvme0n1	Samsung SSD 990 PRO 1TB	932 GB	1000204886016	0	Windows	536823791616	1000204000000		S6Z1NF0W812345	nvme	0
+part	1048576	104857600	windows-boot	Windows startup (EFI)	1	vfat	0
 part	105906176	16777216	windows-reserved	Microsoft reserved	2		0
 part	122683392	536000000000	windows	Windows	3	ntfs	0
 part	536122683392	700000000	windows-recovery	Windows recovery	4	ntfs	0
-free	537000000000	1000204000000
+free	536823791616	1000204000000
 advanced	1	
 option	free	Install in the free space (431 GB); Windows is kept
 note	Windows and its files on this disk are not touched.

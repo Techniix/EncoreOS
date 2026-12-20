@@ -37,6 +37,13 @@ Before=local-fs.target
 What=$what
 Where=/var/lib/encoreos
 Type=ext4
-Options=noatime,nofail,x-systemd.device-timeout=10s
+Options=noatime,nofail
 UNIT
+# give up on the partition after 10 s (x-systemd.device-timeout only works
+# in fstab): a drop-in for its device unit
+dev_unit=$(systemd-escape --path "$what" 2>/dev/null).device
+if [ "$dev_unit" != .device ]; then
+    mkdir -p "$out/$dev_unit.d"
+    printf '[Unit]\nJobRunningTimeoutSec=10s\n' > "$out/$dev_unit.d/encoreos.conf"
+fi
 ln -sf ../var-lib-encoreos.mount "$out/local-fs.target.wants/var-lib-encoreos.mount"

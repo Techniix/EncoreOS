@@ -72,6 +72,12 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           cmake --build build/linuxwindows
           test -s build/linuxwindows/LinuxWindows.bin
+      - name: Build About EncoreOS and PC Monitor (the real PC)
+        run: |
+          cmake -S os/sysapps -B build/sysapps \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake --build build/sysapps
+          test -s build/sysapps/AboutEncoreOS.bin && test -s build/sysapps/PCMonitor.bin
       - name: Build EncoreOS Disks (the PC's disks in the Finder)
         run: |
           cmake -S os/pcdisks -B build/pcdisks \

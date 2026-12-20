@@ -490,7 +490,7 @@ offer_setup() {
     # OS; nothing may hold a partition while Setup works on the disks
     systemctl stop encoreos-afp.service encored.service 2>/dev/null
     for m in $(awk '$2 ~ "^/run/encoreos-pc/" { print $2 }' /proc/mounts | sort -r); do
-        umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null
+        umount "$m" 2>/dev/null || log "Setup: $m is still in use"
     done
     out=$(PYTHONPATH=/usr/lib/encoreos/python encoreos-setup)
     status=$?
