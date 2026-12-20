@@ -104,7 +104,18 @@ int main(void)
     AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, NewAEEventHandlerUPP(QuitEvent), 0, false);
     AEInstallEventHandler(kCoreEventClass, kAEOpenApplication, NewAEEventHandlerUPP(OpenAppEvent), 0, false);
     Menus();
-    if (Tell('lnch', NULL) != noErr) return 0;    /* Linux Windows is not running */
+    /* Opened from Linux Windows' own menu, the first send can fail
+       (memFullErr seen on 9.2.2) while Linux Windows is still busy
+       launching this program: a few tries, a moment apart */
+    {
+        short tries;
+        OSErr le = noErr;
+        for (tries = 0; tries < 10; tries++) {
+            if ((le = Tell('lnch', NULL)) == noErr) break;
+            WaitNextEvent(0, &ev, 15, NULL);
+        }
+        if (le != noErr) return 0;                /* Linux Windows is not running */
+    }
     start = TickCount();
     while (!gQuit) {
         if (TickCount() >= nextAsk) {
