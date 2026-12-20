@@ -798,11 +798,59 @@ static void Menu(long m)
     HiliteMenu(0);
 }
 
+/* Quit (Shut Down and Restart send it to every application): Linux apps
+ * are asked to close their windows, as their close boxes do, and the Quit
+ * is answered only once they have, so an app that asks whether to save a
+ * document can do so in its Mac window while Mac OS waits, as a Mac app
+ * would. If windows are still open after 30 seconds (the person is still
+ * answering, or an app does not close), Quit is answered "cancelled": the
+ * shut-down stops and the apps stay, as when a Mac app's Save dialog is
+ * cancelled (AESuspendTheCurrentEvent / AEResumeTheCurrentEvent). */
+#define kQuitWait (30L * 60)
+static AppleEvent gQuitEvt, gQuitReply;
+static Boolean gQuitPending;
+static unsigned long gQuitGiveUp;
+
+static int OpenToplevels(void)
+{
+    int i, n = 0;
+    for (i = 0; i < kMaxWins; i++)
+        if (gWins[i].used && !gWins[i].popup) n++;
+    return n;
+}
+
 static pascal OSErr QuitEvent(const AppleEvent *e, AppleEvent *r, long refcon)
 {
-    (void)e; (void)r; (void)refcon;
-    gQuit = true;
+    int i;
+    (void)refcon;
+    if (gQuitPending) return noErr;
+    if (!gUp || !OpenToplevels() || AESuspendTheCurrentEvent((AppleEvent *)e) != noErr) {
+        gQuit = true;
+        return noErr;
+    }
+    for (i = 0; i < kMaxWins; i++)
+        if (gWins[i].used && !gWins[i].popup) Out("close %u", gWins[i].id);
+    Send();
+    gQuitEvt = *e;
+    gQuitReply = *r;
+    gQuitPending = true;
+    gQuitGiveUp = TickCount() + kQuitWait;
     return noErr;
+}
+
+/* The suspended Quit, once the Linux windows are gone or the wait is over. */
+static void FinishQuit(void)
+{
+    if (!gQuitPending) return;
+    if (OpenToplevels() && gUp && TickCount() < gQuitGiveUp) return;
+    if (OpenToplevels() && gUp) {
+        short err = userCanceledErr;
+        AEPutParamPtr(&gQuitReply, keyErrorNumber, 'shor', &err, sizeof err);   /* typeShortInteger */
+    } else {
+        gQuit = true;
+    }
+    AEResumeTheCurrentEvent(&gQuitEvt, &gQuitReply, (AEEventHandlerUPP)0, 0);   /* kAENoDispatch */
+    gQuitPending = false;
 }
 
 /* --- the event loop -------------------------------------------------------- */
@@ -937,6 +985,7 @@ int main(void)
             nextPoll = TickCount() + (gUp ? 1 : 30);
         }
         if (gLoadApps) { gLoadApps = false; LoadApps(); }
+        FinishQuit();
         if (gAlert[0]) {
             char msg[sizeof gAlert];
             strcpy(msg, gAlert);
