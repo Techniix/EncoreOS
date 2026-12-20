@@ -14,6 +14,76 @@ void wm_pstr(Str255 out, const char *s)
     memcpy(out + 1, s, n);
 }
 
+/* --- text in the system script -------------------------------------------- */
+
+/* Text from the PC is UTF-8. On a Roman Mac OS wificore.c converts it
+ * itself; on other systems (Japanese, Chinese, Korean, Cyrillic, Central
+ * European...) Apple's Text Encoding Converter turns it into the system
+ * script's encoding. The converter is found at run time through the Code
+ * Fragment Manager, so the programs need no link to it, and looked up on
+ * each call because this file keeps no writable globals. */
+
+typedef long (*TecCreateFn)(void **, unsigned long, unsigned long);
+typedef long (*TecConvertFn)(void *, const void *, unsigned long, unsigned long *,
+                             void *, unsigned long, unsigned long *);
+typedef long (*TecFlushFn)(void *, void *, unsigned long, unsigned long *);
+typedef long (*TecDisposeFn)(void *);
+typedef long (*TecUpgradeFn)(short, short, short, const unsigned char *, unsigned long *);
+
+enum {
+    kEncUnicodeUTF8 = (0x0103UL) | (2UL << 26),   /* kTextEncodingUnicodeV2_0, UTF-8 format */
+    kDontCare = -128                              /* kTextScript/Language/RegionDontCare */
+};
+
+static size_t ScriptConvert(int toUtf8, const char *in, size_t len, char *out, size_t size)
+{
+    ConnectionID conn;
+    Ptr mainAddr, sym;
+    SymClass cls;
+    Str255 err;
+    TecCreateFn create; TecConvertFn convert; TecFlushFn flush;
+    TecDisposeFn dispose; TecUpgradeFn upgrade;
+    unsigned long sys = 0, inUsed = 0, outUsed = 0, flushed = 0;
+    void *tec = NULL;
+    long st;
+
+    if (GetScriptManagerVariable(smSysScript) == smRoman) return (size_t)-1;
+    if (GetSharedLibrary("\pTextEncodingConverter", kPowerPCArch, kReferenceCFrag,
+                         &conn, &mainAddr, err) != noErr)
+        return (size_t)-1;
+#define SYM(name, var, type) \
+    if (FindSymbol(conn, "\p" name, &sym, &cls) != noErr) return (size_t)-1; \
+    var = (type)sym
+    SYM("TECCreateConverter", create, TecCreateFn);
+    SYM("TECConvertText", convert, TecConvertFn);
+    SYM("TECFlushText", flush, TecFlushFn);
+    SYM("TECDisposeConverter", dispose, TecDisposeFn);
+    SYM("UpgradeScriptInfoToTextEncoding", upgrade, TecUpgradeFn);
+#undef SYM
+    if (upgrade((short)GetScriptManagerVariable(smSysScript), kDontCare, kDontCare, NULL, &sys) != 0)
+        return (size_t)-1;
+    if ((toUtf8 ? create(&tec, sys, kEncUnicodeUTF8) : create(&tec, kEncUnicodeUTF8, sys)) != 0 || !tec)
+        return (size_t)-1;
+    st = convert(tec, in, len, &inUsed, out, size - 1, &outUsed);
+    if (st == 0 || inUsed == len)
+        flush(tec, out + outUsed, size - 1 - outUsed, &flushed);
+    dispose(tec);
+    if (st != 0 && outUsed == 0) return (size_t)-1;   /* nothing converted: Roman path's '?' */
+    outUsed += flushed;
+    out[outUsed] = 0;
+    return outUsed;
+}
+
+size_t wm_script_from_utf8(const char *in, char *out, size_t size)
+{
+    return ScriptConvert(0, in, strlen(in), out, size);
+}
+
+size_t wm_script_to_utf8(const char *in, size_t len, char *out, size_t size)
+{
+    return ScriptConvert(1, in, len, out, size);
+}
+
 /* --- the Encore Bridge ---------------------------------------------------- */
 
 static int Send(void *ctx, const void *b, uint32_t n)

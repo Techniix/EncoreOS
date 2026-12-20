@@ -74,11 +74,23 @@ static uint32_t next_utf8(const unsigned char **pp)
     return c;
 }
 
+#ifdef macintosh
+/* On a Mac OS whose system script is not Roman (Japanese, Chinese,
+ * Korean, Cyrillic, Central European...), the Text Encoding Converter
+ * does the work (wifimac.c); (size_t)-1 means "Roman: convert here". */
+size_t wm_script_from_utf8(const char *in, char *out, size_t size);
+size_t wm_script_to_utf8(const char *in, size_t len, char *out, size_t size);
+#endif
+
 size_t wc_utf8_to_mac(const char *in, char *out, size_t size)
 {
     const unsigned char *p = (const unsigned char *)in;
     size_t n = 0;
     if (!size) return 0;
+#ifdef macintosh
+    if ((n = wm_script_from_utf8(in, out, size)) != (size_t)-1) return n;
+    n = 0;
+#endif
     while (*p && n + 1 < size) {
         uint32_t c = next_utf8(&p);
         unsigned char m = '?';
@@ -97,6 +109,10 @@ size_t wc_mac_to_utf8(const char *in, size_t len, char *out, size_t size)
 {
     size_t n = 0;
     if (!size) return 0;
+#ifdef macintosh
+    if ((n = wm_script_to_utf8(in, len, out, size)) != (size_t)-1) return n;
+    n = 0;
+#endif
     for (size_t i = 0; i < len; i++) {
         unsigned char m = (unsigned char)in[i];
         uint32_t c = m < 0x80 ? m : kRoman[m - 0x80];
