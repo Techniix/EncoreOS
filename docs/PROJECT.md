@@ -47,7 +47,12 @@ part of the work.
    is reachable from Apple's control panels made real or the EncoreOS
    control panel, with Restart Now where a restart is needed. Nothing is
    set by editing files, running commands, firmware setup or another
-   computer. `docs/design/encoreos-settings.md`.
+   computer. `docs/design/encoreos-settings.md`. **Exhaustive** (owner,
+   2026-12-19): every feature and status of the PC and of Linux has a
+   home inside Mac OS 9 in the place a Mac user would look (Apple's panel
+   made real, a PowerBook-style panel or module, or a new panel), and
+   hardware keys work; `docs/design/host-settings-map.md` is the
+   checklist, and a PC feature with no row there is a bug.
 
 ## Current state
 
@@ -691,6 +696,30 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Drivers control panel (like Linux Mint's Driver Manager): detect, show licence, install; offered by the Setup Assistant
 - [ ] ZeroTier control panel and Control Strip module; Setup Assistant offers to join a network
 - [ ] **Gate:** join Wi-Fi, pair a Bluetooth controller and turn on HDR without leaving Mac OS
+- [ ] Everything reachable from Mac OS 9 (`docs/design/host-settings-map.md`, owner 2026-12-19), one task per row:
+  - [ ] Energy Saver made real: display sleep, system sleep (suspend), scheduled start/shut down; Special > Sleep suspends the PC
+  - [ ] Power: lid and power-button actions, low-battery action, power profile, charge limit
+  - [ ] Battery Control Strip module (PowerBook style) and battery health; low-battery alerts
+  - [ ] Brightness: Control Strip module and the brightness keys (backlight, DDC/CI)
+  - [ ] Monitors made real for several displays (arrangement, mirroring, rotation)
+  - [ ] Sound panel made real: output/input devices and levels from PipeWire; volume and mute keys
+  - [x] Wi-Fi strip and panel (2026-12-19); [ ] hidden networks, preferred order, captive portals
+  - [ ] Network (PC side): wired status, DHCP/static, DNS, VPN; airplane mode and its key
+  - [ ] Keyboard Extras: Fn keys, keyboard backlight; Keyboard made real for layout and repeat
+  - [ ] Trackpad panel (PowerBook style): tap to click, scroll direction, speed, two-finger click
+  - [ ] Date & Time made real (clock, time zone, network time)
+  - [ ] Text/Numbers/Keyboard synced to the PC locale; input methods for Linux apps
+  - [ ] Printers through the Chooser (CUPS); scanners for Linux apps
+  - [ ] Disks: PC disks in the Finder, eject, SMART health in Apple System Profiler, Drive Setup companion
+  - [ ] Startup Disk lists Windows and EncoreOS installs and sets the boot default
+  - [ ] EncoreOS Update: system images, firmware (fwupd), update indicator
+  - [ ] Repertoire: Linux app permissions (files, camera, mic, network), storage; camera/mic in-use indicator
+  - [ ] Notifications panel for Linux apps
+  - [ ] File Sharing made real (netatalk + Samba)
+  - [ ] Security panel: disk encryption, firewall, secure boot status
+  - [ ] Apple System Profiler shows the PC (CPUs, memory, disks, PCI/USB, GPU, battery); Backstage for live details
+  - [ ] Accessibility: CloseView and Easy Access made real; Orca for Linux apps
+  - [x] Problem report to a USB stick; restart/shut down the PC from Mac OS (2026-12-19)
 
 ### M11 Native x86-64 apps
 - [ ] CFM loader plug-in for x86-64 fragments; reverse Mixed Mode thunks
