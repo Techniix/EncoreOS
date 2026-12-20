@@ -14,7 +14,8 @@ typedef enum {
     LA_FAILED,           /* a launch did not start: text = desktop ID, reason in text after a NUL */
     LA_CLIP,             /* a Linux app copied text: id = its serial (fetch with linux.clip_get) */
     LA_NOTIFY,           /* a Linux app's notification: text = "APP TAB SUMMARY TAB BODY" (UTF-8) */
-    LA_CRASHED           /* a launched app crashed: text = desktop ID, x = its fatal signal */
+    LA_CRASHED,          /* a launched app crashed: text = desktop ID, x = its fatal signal */
+    LA_DIALOG            /* toplevel id is a dialog of window parent */
 } la_kind;
 
 typedef struct {

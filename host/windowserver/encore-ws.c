@@ -153,6 +153,7 @@ struct win {
 
 	struct wl_listener map_l, unmap_l, commit_l, destroy_l;
 	struct wl_listener title_l, appid_l, frame_l;
+	struct wl_listener parent_l; /* a dialog: its toplevel has a parent */
 	struct wl_listener req_min_l, req_max_l, req_full_l, req_move_l,
 		req_resize_l, tl_destroy_l;
 	bool tl_gone; /* the toplevel role went before the surface */
@@ -630,9 +631,24 @@ static void remove_toplevel_listeners(struct win *w) {
 	wl_list_remove(&w->req_min_l.link);
 	wl_list_remove(&w->req_max_l.link);
 	wl_list_remove(&w->req_full_l.link);
+	wl_list_remove(&w->parent_l.link);
 	wl_list_remove(&w->req_move_l.link);
 	wl_list_remove(&w->req_resize_l.link);
 	wl_list_remove(&w->tl_destroy_l.link);
+}
+
+/* A toplevel with a parent is a dialog (GTK and Qt give their dialogs
+ * the window they belong to): "dialog ID PARENT", after "new", so the Mac
+ * side can make it a movable modal window in front of its parent. Mac
+ * sides that do not know the event ignore it and show a document window
+ * as before. */
+static void on_set_parent(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, parent_l);
+	struct wlr_xdg_toplevel *p = w->xs->toplevel->parent;
+	struct win *pw = p ? win_for_surface(w->srv, p->base->surface) : NULL;
+	if (pw)
+		emit(w->srv, "dialog %u %u", w->id, pw->id);
 }
 
 static void on_tl_destroy(struct wl_listener *l, void *data) {
@@ -727,6 +743,8 @@ static void on_new_toplevel(struct wl_listener *l, void *data) {
 	wl_signal_add(&tl->events.request_maximize, &w->req_max_l);
 	w->req_full_l.notify = on_req_full;
 	wl_signal_add(&tl->events.request_fullscreen, &w->req_full_l);
+	w->parent_l.notify = on_set_parent;
+	wl_signal_add(&tl->events.set_parent, &w->parent_l);
 	w->req_move_l.notify = on_req_move;
 	wl_signal_add(&tl->events.request_move, &w->req_move_l);
 	w->req_resize_l.notify = on_req_resize;
@@ -828,6 +846,12 @@ static void x_announce(struct win *w) {
 		return;
 	}
 	emit(s, "new %u toplevel", w->id);
+	{
+		/* an X window "transient for" another (dialogs) */
+		struct win *pw = w->xw->parent ? x_parent_for(w) : NULL;
+		if (pw)
+			emit(s, "dialog %u %u", w->id, pw->id);
+	}
 	if (w->xw->title)
 		emit_text(s, "title", w->id, w->xw->title);
 	if (w->xw->class)
@@ -1765,6 +1789,11 @@ static void greet(struct server *s) {
 				w->xs->popup->current.geometry.y);
 		else {
 			emit(s, "new %u toplevel", w->id);
+			if (w->xs->toplevel->parent) {
+				struct win *pw = win_for_surface(s, w->xs->toplevel->parent->base->surface);
+				if (pw)
+					emit(s, "dialog %u %u", w->id, pw->id);
+			}
 			emit_text(s, "title", w->id, w->xs->toplevel->title);
 			emit_text(s, "app", w->id, w->xs->toplevel->app_id);
 		}

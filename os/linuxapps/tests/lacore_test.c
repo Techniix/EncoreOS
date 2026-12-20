@@ -77,6 +77,13 @@ int main(void)
         CHECK(la_parse("notify", &ev) == LA_NONE);
     }
 
+    /* dialogs */
+    {
+        la_event ev;
+        CHECK(la_parse("dialog 5 3", &ev) == LA_DIALOG && ev.id == 5 && ev.parent == 3);
+        CHECK(la_parse("dialog 5", &ev) == LA_NONE);
+    }
+
     /* crashes */
     {
         la_event ev;

@@ -82,6 +82,7 @@ typedef struct {
     short px, py;          /* popup: offset in the parent's content */
     short cw, ch;          /* the Linux size, points */
     Boolean shown;
+    Boolean dialog;        /* a toplevel's dialog: a movable modal window */
     Point placed;          /* content origin last sent */
 } Win;
 
@@ -478,6 +479,23 @@ static void NewWin(const la_event *e)
     if (!x->w) { memset(x, 0, sizeof *x); return; }
 }
 
+/* A dialog of another Linux window (GTK and Qt dialogs, X11 transient
+ * windows): a movable modal window, as Mac OS 9 shows an application's
+ * dialogs, centred over its window. The window is made again with that
+ * frame if it is not shown yet (it is reported just after "new"). */
+static void MakeDialog(const la_event *e)
+{
+    Win *x = Find(e->id);
+    Rect r;
+    if (!x || x->popup || x->dialog || x->shown) return;
+    x->dialog = true;
+    x->parent = e->parent;
+    SetRect(&r, 0, 0, 100, 100);
+    DisposeWindow(x->w);
+    x->w = NewCWindow(NULL, &r, "\p", false, movableDBoxProc, (WindowPtr)-1, false, (long)e->id);
+    if (!x->w) memset(x, 0, sizeof *x);
+}
+
 /* The Linux window has a size: match it, and show the window the first
  * time, where the Mac would put a new window (or at its popup position). */
 static void SizeWin(const la_event *e)
@@ -495,6 +513,16 @@ static void SizeWin(const la_event *e)
             Win *p = Find(x->parent);
             Point o = p ? ContentOrigin(p->w) : (Point){ 60, 60 };
             MoveWindow(x->w, (short)(o.h + x->px), (short)(o.v + x->py), false);
+        } else if (x->dialog && Find(x->parent)) {
+            /* centred over its window, a little down, like a Mac sheet of
+               questions; kept on the screen */
+            Win *p = Find(x->parent);
+            Point o = ContentOrigin(p->w);
+            short l = (short)(o.h + (p->cw - e->w) / 2), t = (short)(o.v + 40);
+            if (l + e->w > qd.screenBits.bounds.right) l = (short)(qd.screenBits.bounds.right - e->w - 4);
+            if (l < 4) l = 4;
+            if (t + 20 > qd.screenBits.bounds.bottom) t = 44;
+            MoveWindow(x->w, l, t, false);
         } else {
             /* below the menu bar, cascading like the Finder's new windows */
             short l = (short)(40 + gStagger * 20), t = (short)(60 + gStagger * 20);
@@ -640,6 +668,9 @@ static void Event(void *user, const char *line)
     case LA_SIZE:
         SizeWin(&e);
         break;
+    case LA_DIALOG:
+        MakeDialog(&e);
+        break;
     case LA_FAILED: {
         int i;
         char msg[320];
@@ -732,7 +763,7 @@ static void PaintGrow(WindowPtr w)
     RgnHandle save = NewRgn();
     Rect box = w->portRect;
     Win *x = ForWindow(w);
-    if (!save || !x || x->popup) { if (save) DisposeRgn(save); return; }
+    if (!save || !x || x->popup || x->dialog) { if (save) DisposeRgn(save); return; }
     SetPort(w);
     box.left = (short)(box.right - 15);
     box.top = (short)(box.bottom - 15);
