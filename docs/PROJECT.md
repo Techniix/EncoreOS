@@ -902,13 +902,18 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 
 ## Reuse audit
 
-Last reviewed 2026-12-17. "Status" says whether our use is optimal and
+Last reviewed 2026-12-17; rows added 2026-12-20. "Status" says whether our use is optimal and
 complete; "Follow-up" items also appear in the milestone checklists.
 
 | Project | Used for | Status | Follow-up |
 | --- | --- | --- | --- |
 | QEMU (`mac99`, PPC TCG) | Oracle VM; base of `macrt`; plugin API for `fpcount` | Oracle uses Ubuntu's 8.2.2. FPU work is on 10.2.4 (current stable). Upstream PPC FPU is softfloat-only, ~10% of a 1 GHz G4, and has FR/FX/FI deviations from hardware | `macrt` = 10.2.4 + patch series (`macrt/patches`); FPU, branch and SMC patches verified in system mode under Mac OS 9 (`docs/design/ppc-fpu.md`); offer the bit-identical parts upstream once split |
 | B00merang Project "Mac OS 9" GTK theme (GPL-3.0) | The Platinum look of Linux apps' GTK 3/4 controls (package `encoreos-gtk-theme`, installed as EncoreOS-Platinum, unchanged) | Chosen 2026-12-20 over grassmunk/Platinum9 (ships Apple fonts and wallpapers, GTK 2 only for controls) and writing our own; looks right in gtk3-widget-factory | Tune to Mac OS 9 control metrics and Appearance colours; a font metric-matched to Charcoal; libadwaita apps ignore themes |
+| Xwayland (X.Org, MIT) through wlroots' xwayland module | X11-only Linux apps in Mac windows (encore-ws, lazy start; Buildroot BR2_PACKAGE_WLROOTS_XWAYLAND) | Added 2026-12-20; normal and override-redirect windows mapped, root sized to the Mac screen | X11 dialogs as movable modals; HiDPI for X11 clients (they render at 1x) |
+| tzdata (public domain) with zone1970.tab | The PC's time zone, matched to the city chosen in Mac OS's Date & Time (encored timezone.rs) | Added 2026-12-20; Buildroot BR2_TARGET_TZ_INFO | Ask for the zone in EncoreOS Setup |
+| systemd-timesyncd (LGPL-2.1+) | Network time on the PC; turned off when the person sets the clock by hand in Date & Time | Added 2026-12-20 (already part of systemd) | Map Date & Time's network-time checkbox |
+| dbus-python and PyGObject (MIT / LGPL-2.1+), Desktop Notifications Specification 1.2 | notifyd.py, the notification server in each Linux app's D-Bus session (Debian packages in the Linux system) | Added 2026-12-20; chosen over writing a D-Bus client in Rust or C against Debian's glibc | Actions (buttons) and the Mac alert sound |
+| XKB (xkeyboard-config, MIT) through libxkbcommon | Linux apps type with the Mac's keyboard layout ("keymap" in encore-ws from the 'KCHR' ID) | Added 2026-12-20 | Non-Roman layouts; input methods |
 | Dolphin (GPL-2.0+) | Reference for the PowerPC 750 JIT: FPR allocation, bit-exact lfs/stfs, single/double pitfalls | Read, not linked | Use its conversion algorithms for the inline lfs/stfs work |
 | RPCS3 (GPL-2.0) | Reference for VMX→SSE/AVX (NJ as FTZ/DAZ, accurate NaN) and PPU LLVM AOT with caching | Read, not linked | AltiVec (P4) and PEF ahead-of-time translation |
 | xemu TCG floating-point WIP (2021, unmerged) | Prior art for host-FP TCG opcodes (x87 on SSE2) | Same approach taken for PowerPC in our patch | Offer our opcodes upstream with both front ends as users |
