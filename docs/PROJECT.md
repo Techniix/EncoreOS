@@ -753,6 +753,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Restart a frozen Mac OS from the keyboard (owner request 2026-12-19): Control-Alt-Delete held 2 s or Control-Command(Windows/Alt)-Power resets Mac OS through QMP (zapkey); Mac OS checks its disk itself afterwards; Control-Alt-Delete never restarts the PC (ctrl-alt-del.target masked) (2026-12-20)
 - [x] Web Browser (owner request 2026-12-19, "a real browser"): an app in the Apple menu that opens Firefox (Flathub) in Mac OS windows through Linux Windows, offering to install it the first time (2026-12-20)
   - [ ] Platinum GTK theme so Firefox looks like Mac OS 9 (M9 "Looking native"); video and sound checked on the image
+- [x] Crash recovery (2026-12-20): when macrt stops unexpectedly twice within ten minutes, the session asks (Platinum alert on the PC's display) whether to start again or with extensions off (Shift through the firmware's startup keys, for one start); a single crash still just restarts. Shell-checked and session tests pass; not yet seen on a real crash loop
 - [ ] Protecting Macintosh HD: snapshots before installs and updates (needs a copy-on-write data partition: btrfs or a qcow2 overlay), Disk First Aid after a crash, backups to a USB disk
 - [ ] Other languages (`docs/design/languages.md`, owner request 2026-12-19)
   - [x] Discs in other languages recognised by the System's region code (macdisc prints it); Apple's installer is then left to the person with an explanation instead of being clicked through in English (2026-12-20)

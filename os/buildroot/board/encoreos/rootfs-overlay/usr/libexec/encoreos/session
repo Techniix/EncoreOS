@@ -565,6 +565,7 @@ while :; do
         reason=$(install_from_disc)
     fi
     log "Mac OS stopped: $reason"
+    hold=""                                  # extra startup keys are for one start only
     # "Restart the PC" / "Shut Down the PC" in the EncoreOS control panel
     # (encored's system service) said what to do once Mac OS stopped
     after=$(cat /run/encoreos/after-mac 2>/dev/null); rm -f /run/encoreos/after-mac
@@ -577,6 +578,25 @@ while :; do
         guest-reset) ;;                      # Restart: start Mac OS again
         host-qmp-system-reset) ;;            # the restart keys (zapkey): Mac OS again
         guest-reset-pc) exec systemctl reboot ;;  # an alert's Restart
-        *) exit 1 ;;                         # crash: systemd restarts the session
+        *)
+            # a crash. Once, systemd restarts the session and Mac OS
+            # starts again. Twice within ten minutes (a damaged extension,
+            # a bad update of something in the System Folder), ask the
+            # person, offering a start with extensions off (Shift, through
+            # the firmware's startup keys), as a Mac user would hold it.
+            now=$(date +%s)
+            echo "$now" >> /run/encoreos/crashes
+            recent=$(awk -v n="$now" '$1 > n - 600' /run/encoreos/crashes | wc -l)
+            [ "$recent" -ge 2 ] || exit 1
+            : > /run/encoreos/crashes
+            stop_splash
+            alert -b "Start Again" -c "Extensions Off" "Mac OS stopped unexpectedly." \
+                "It has stopped twice in a few minutes. Start it again, or start it with extensions off (as holding Shift does) if something added to the System Folder may be the cause. Then use Extensions Manager to turn the culprit off."
+            case $? in
+                0) hold="" ;;
+                3) hold=shift; log "starting Mac OS with extensions off, as asked after two crashes" ;;
+                *) exit 1 ;;                 # no display: as before
+            esac
+            ;;
     esac
 done
