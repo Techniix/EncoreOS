@@ -690,7 +690,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] A window whose toplevel role is destroyed before its surface (wl-clipboard does this) crashed encore-ws on a wlroots assertion; the role's listeners are now removed with the role (2026-12-20)
   - [x] "hello" from the Mac side replays every window and the Linux clipboard, so Mac OS restarting while encored and encore-ws run on picks everything up again (2026-12-20)
   - [ ] 16-bit Mac screens (the key is exact only at millions of colours): switch Mac OS to millions while Linux windows are open, or key in 16-bit
-  - [ ] Mouse wheel (scroll events from the PC's mouse to the Linux window under the pointer)
+  - [x] Mouse wheel (2026-12-20): macrt patch 0021 sends the PC mouse's wheel over a visible Linux window to encore-ws ("axis DX DY" on the display socket, the only command it takes from there); elsewhere it reaches Mac OS as before. Checked: gtk3-demo's list scrolls from the display socket; the macrt side builds, untested with a real wheel (SDL offscreen has none)
   - [ ] Cursor shapes from the app (text I-beam, hand, resize) as Mac cursors
   - [ ] One Mac process per Linux app (menus, Application menu, Command-Tab), replacing the single "Linux Windows" app
 - [ ] Stub applications in `Applications (Linux)`; Application menu presence

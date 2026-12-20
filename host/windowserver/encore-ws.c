@@ -177,6 +177,8 @@ struct server {
 	/* the display side (macrt): where windows are and when they change */
 	int dlisten_fd, dclient_fd;
 	struct wl_event_source *dlisten_src, *dclient_src;
+	char dinbuf[256];
+	size_t dinlen;
 	/* Mac commands; big enough for a "clip" line (WS_CLIP_MAX bytes of
 	 * text, up to three bytes each once encoded) */
 	char inbuf[3 * WS_CLIP_MAX + 64];
@@ -1154,6 +1156,22 @@ static void launch(struct server *s, const char *id) {
 
 static void greet(struct server *s);
 
+/* Wheel steps (positive: right, down) to the app under the pointer. */
+static void scroll(struct server *s, double x, double y) {
+	uint32_t t = now_ms();
+	if (y != 0)
+		wlr_seat_pointer_notify_axis(s->seat, t,
+			WL_POINTER_AXIS_VERTICAL_SCROLL, y * 15,
+			(int32_t)lround(y * 120), WL_POINTER_AXIS_SOURCE_WHEEL,
+			WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
+	if (x != 0)
+		wlr_seat_pointer_notify_axis(s->seat, t,
+			WL_POINTER_AXIS_HORIZONTAL_SCROLL, x * 15,
+			(int32_t)lround(x * 120), WL_POINTER_AXIS_SOURCE_WHEEL,
+			WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
+	wlr_seat_pointer_notify_frame(s->seat);
+}
+
 static void command(struct server *s, char *line) {
 	struct ws_cmd c;
 	if (!ws_parse(line, &c)) {
@@ -1210,21 +1228,9 @@ static void command(struct server *s, char *line) {
 			    : WL_POINTER_BUTTON_STATE_RELEASED);
 		wlr_seat_pointer_notify_frame(s->seat);
 		break;
-	case WS_AXIS: {
-		uint32_t t = now_ms();
-		if (c.y != 0)
-			wlr_seat_pointer_notify_axis(s->seat, t,
-				WL_POINTER_AXIS_VERTICAL_SCROLL, c.y * 15,
-				(int32_t)lround(c.y * 120), WL_POINTER_AXIS_SOURCE_WHEEL,
-				WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
-		if (c.x != 0)
-			wlr_seat_pointer_notify_axis(s->seat, t,
-				WL_POINTER_AXIS_HORIZONTAL_SCROLL, c.x * 15,
-				(int32_t)lround(c.x * 120), WL_POINTER_AXIS_SOURCE_WHEEL,
-				WL_POINTER_AXIS_RELATIVE_DIRECTION_IDENTICAL);
-		wlr_seat_pointer_notify_frame(s->seat);
+	case WS_AXIS:
+		scroll(s, c.x, c.y);
 		break;
-	}
 	case WS_LAUNCH:
 		launch(s, c.name);
 		break;
@@ -1334,14 +1340,39 @@ static void drop_display(struct server *s) {
 		close(s->dclient_fd);
 	s->dclient_src = NULL;
 	s->dclient_fd = -1;
+	s->dinlen = 0;
 }
 
 static int on_display_client(int fd, uint32_t mask, void *data) {
 	struct server *s = data;
-	char junk[256];
-	/* The compositor only listens; anything it sends is ignored. */
-	if ((mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) || read(fd, junk, sizeof junk) <= 0)
+	if (mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) {
 		drop_display(s);
+		return 0;
+	}
+	ssize_t n = read(fd, s->dinbuf + s->dinlen, sizeof s->dinbuf - 1 - s->dinlen);
+	if (n <= 0) {
+		if (n < 0 && (errno == EINTR || errno == EAGAIN))
+			return 0;
+		drop_display(s);
+		return 0;
+	}
+	s->dinlen += n;
+	s->dinbuf[s->dinlen] = 0;
+	char *start = s->dinbuf, *nl;
+	while ((nl = strchr(start, '\n'))) {
+		*nl = 0;
+		/* The compositor sends only the PC mouse's wheel over a Linux
+		 * window ("axis DX DY"; Mac OS 9 has no wheel events). Nothing
+		 * else is taken from it. */
+		struct ws_cmd c;
+		if (ws_parse(start, &c) && c.op == WS_AXIS)
+			scroll(s, c.x, c.y);
+		start = nl + 1;
+	}
+	s->dinlen -= start - s->dinbuf;
+	memmove(s->dinbuf, start, s->dinlen);
+	if (s->dinlen == sizeof s->dinbuf - 1)
+		s->dinlen = 0;
 	return 0;
 }
 

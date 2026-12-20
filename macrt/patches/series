@@ -18,3 +18,4 @@
 0018-hw-display-ati-CNTL_PAINT-mono-brushes-with-a-fourth-dword.patch
 0019-ui-sdl2-EncoreOS-Linux-app-windows-composited-under-the-Mac-screen.patch
 0020-hw-display-ati-QuickDraw-hilite-through-the-source-and-destination-colour-compare.patch
+0021-ui-sdl2-the-PC-mouse-s-wheel-scrolls-Linux-app-windows.patch

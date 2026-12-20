@@ -1,0 +1,125 @@
+From f41aceab56350b2b1196db1cbd746143e5921efc Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 02:07:05 -0500
+Subject: [PATCH] ui/sdl2: the PC mouse's wheel scrolls Linux app windows
+
+Mac OS 9 has no wheel events, so a wheel turned over a Linux app's
+window was lost (the guest got wheel buttons it ignores). When the
+pointer is over a Linux window's content rectangle and the Mac screen
+shows the key colour there (no Mac window, menu or alert on top), the
+wheel now goes to encore-ws over the display socket as 'axis DX DY'
+(wheel steps, positive right and down; SDL's precise values and
+flipped direction honoured), and the guest does not see it. Anywhere
+else the wheel reaches Mac OS as before.
+---
+ include/ui/sdl2.h |  1 +
+ ui/sdl2-ws.c      | 39 +++++++++++++++++++++++++++++++++++++++
+ ui/sdl2.c         | 23 +++++++++++++++++++++++
+ 3 files changed, 63 insertions(+)
+
+diff --git a/include/ui/sdl2.h b/include/ui/sdl2.h
+index 42e81a9..f1684e6 100644
+--- a/include/ui/sdl2.h
++++ b/include/ui/sdl2.h
+@@ -76,6 +76,7 @@ void sdl2_2d_redraw(struct sdl2_console *scon);
+ void sdl2_ws_init(void);
+ bool sdl2_ws_active(struct sdl2_console *scon);
+ bool sdl2_ws_take_dirty(void);
++bool sdl2_ws_wheel(struct sdl2_console *scon, int x, int y, float dx, float dy);
+ const void *sdl2_ws_key_rows(DisplaySurface *surf, int x, int y, int w, int h, int *stride);
+ void sdl2_ws_draw(struct sdl2_console *scon);
+ void sdl2_ws_dump(struct sdl2_console *scon);
+diff --git a/ui/sdl2-ws.c b/ui/sdl2-ws.c
+index 7fd7eb8..5355e60 100644
+--- a/ui/sdl2-ws.c
++++ b/ui/sdl2-ws.c
+@@ -23,6 +23,11 @@
+  *   frame ID SEQ X Y W H    damaged rectangle, in the file's pixels
+  *   gone ID
+  *
++ * and we tell it about the PC mouse's wheel over a Linux window (Mac OS 9
++ * has no wheel events, so they never pass through it):
++ *
++ *   axis DX DY              scroll, in wheel steps (positive: right, down)
++ *
+  * Only 32-bit Mac screens are keyed (the key must be exact). With no
+  * display socket configured, nothing here runs and presentation is as
+  * before.
+@@ -275,6 +280,40 @@ bool sdl2_ws_active(struct sdl2_console *scon)
+     return f == PIXMAN_x8r8g8b8 || f == PIXMAN_a8r8g8b8;
+ }
+ 
++/*
++ * The PC mouse's wheel at Mac screen pixel (x, y): when a Linux window
++ * shows there (its content rectangle, and the key colour, so not under a
++ * Mac window, menu or alert), the scroll goes to encore-ws, which sends it
++ * to the app under the pointer. Returns whether it was taken.
++ */
++bool sdl2_ws_wheel(struct sdl2_console *scon, int x, int y, float dx, float dy)
++{
++    const uint8_t *px;
++    char line[64];
++    bool inside = false;
++    int n;
++
++    if (!sdl2_ws_active(scon) || ws.fd < 0 || x < 0 || y < 0 ||
++        x >= surface_width(scon->surface) || y >= surface_height(scon->surface)) {
++        return false;
++    }
++    for (int i = 0; i < WS_MAX && !inside; i++) {
++        WsWin *w = &ws.win[i];
++        inside = w->used && w->path[0] && x >= w->x && y >= w->y &&
++                 x < w->x + w->w && y < w->y + w->h;
++    }
++    px = surface_data(scon->surface) + (size_t)y * surface_stride(scon->surface) + x * 4;
++    if (!inside || (*(const uint32_t *)px & 0xffffff) != WS_KEY) {
++        return false;
++    }
++    n = snprintf(line, sizeof line, "axis %.3f %.3f\n", dx, dy);
++    /* a short line on a local socket: written whole or dropped */
++    if (n > 0 && write(ws.fd, line, n) < 0 && errno != EAGAIN) {
++        return false;
++    }
++    return true;
++}
++
+ /* Linux pixels changed: present at the next display refresh. */
+ bool sdl2_ws_take_dirty(void)
+ {
+diff --git a/ui/sdl2.c b/ui/sdl2.c
+index fa6db31..1c6b07a 100644
+--- a/ui/sdl2.c
++++ b/ui/sdl2.c
+@@ -574,6 +574,29 @@ static void handle_mousewheel(SDL_Event *ev)
+         return;
+     }
+ 
++    /* EncoreOS: over a Linux app's window the wheel scrolls the app */
++    if (scon->surface && sdl2_ws_active(scon)) {
++        int mx, my, scr_w, scr_h;
++        float sx = wev->x, sy = wev->y;
++        SDL_GetMouseState(&mx, &my);
++        SDL_GetWindowSize(scon->real_window, &scr_w, &scr_h);
++#if SDL_VERSION_ATLEAST(2, 0, 18)
++        sx = wev->preciseX;
++        sy = wev->preciseY;
++#endif
++        if (wev->direction == SDL_MOUSEWHEEL_FLIPPED) {
++            sx = -sx;
++            sy = -sy;
++        }
++        if (scr_w > 0 && scr_h > 0 &&
++            sdl2_ws_wheel(scon,
++                          (int)((int64_t)mx * surface_width(scon->surface) / scr_w),
++                          (int)((int64_t)my * surface_height(scon->surface) / scr_h),
++                          sx, -sy)) {
++            return;
++        }
++    }
++
+     if (wev->y > 0) {
+         btn = INPUT_BUTTON_WHEEL_UP;
+     } else if (wev->y < 0) {
+-- 
+2.43.0
+
