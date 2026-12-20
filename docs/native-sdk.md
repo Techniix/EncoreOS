@@ -123,6 +123,13 @@ Your `main` is the application. Write the classic event loop with
 `WaitNextEvent`; Mac OS schedules you exactly as it schedules a PowerPC
 program.
 
+Until your program changes the menu bar (`InsertMenu`, `SetMenuBar`,
+`ClearMenuBar`, `DeleteMenu`), EncoreOS shows one for it: the Apple menu
+with "About *Name*..." and the desk accessories, and File with Quit
+(Command-Q ends the program). Those clicks and keys are handled before
+your program sees the event, which arrives as a null event. Install your
+own menus and the default ones go away.
+
 Apple events are handled for you: when `WaitNextEvent` (or
 `GetNextEvent`) returns a `kHighLevelEvent`, EncoreOS has already run it
 through its handlers (open application, open documents, quit). Check

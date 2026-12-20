@@ -7,4 +7,6 @@
 #define ENCORE_CB_UserItemUPP 3
 #define ENCORE_CB_DeviceLoopDrawingUPP 4
 #define ENCORE_CB_SLOTS 16
+/* the highest call number: the two sides compare it in HELLO */
+#define ENCORE_CALL_MAX 1131
 #endif

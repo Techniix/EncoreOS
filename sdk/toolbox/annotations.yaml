@@ -70,24 +70,31 @@ opaque:
 #   nullptr    must be NULL (storage for windows: Mac OS allocates)
 #   bufin:EXPR an input buffer of EXPR bytes (EXPR uses argument names)
 #   pstr_out   a Str255 the call fills in
+#   in         a structure the call only reads, though not declared const
+#              (so the call can be batched instead of waiting for its copy)
 args:
   NewCWindow.storage: nullptr
-  NewWindow.storage: nullptr
+  NewWindow.wst: nullptr
   GetNewCWindow.a1: nullptr
   NewDialog.dst: nullptr
+  RGBForeColor.a0: in
+  RGBBackColor.a0: in
+  OpColor.a0: in
+  HiliteColor.a0: in
+  SetCPixel.colorp: in
+  ClipRect.r: in
+  ScrollRect.rp: in
   GetNewDialog.dst: nullptr
   NewColorDialog.a0: nullptr
-  GetNewWindow.a1: nullptr
+  GetNewWindow.wst: nullptr
   DrawText.tb: bufin:fb+bc
   TextWidth.tb: bufin:fb+bc
   GetIndString.s: pstr_out
-  GetItemText.s: pstr_out
-  GetMenuItemText.s: pstr_out
-  GetDialogItemText.s: pstr_out
+  GetMenuItemText.str: pstr_out
+  GetDialogItemText.text: pstr_out
   NumToString.s: pstr_out
   FSRead.buffp: bufout:*count
   FSWrite.buffp: bufin:*count
-  GetFNum.s: pstr_out
 
 # Callback types native code may pass (CALLBACK frames). The order gives
 # each its number in the frames: only ever append. Other callback types
@@ -111,6 +118,16 @@ callback_calls:
   - DrawOneControl
   - DialogSelect
   - IsDialogEvent
+
+# Calls that change the menu bar. Until the program makes one, the app
+# host shows a menu bar of its own (Apple menu, File with Quit), so a
+# native application never has an empty one; the first such call removes
+# it.
+menu_bar_calls:
+  - InsertMenu
+  - SetMenuBar
+  - ClearMenuBar
+  - DeleteMenu
 
 # Event calls whose events go through the app host first, so Apple events
 # (open application, open documents, quit) reach its handlers.

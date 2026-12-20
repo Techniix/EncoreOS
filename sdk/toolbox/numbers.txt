@@ -872,3 +872,5 @@
 1127 GetNewDialog
 1128 NewColorDialog
 1129 NewDialog
+1130 GetNewWindow
+1131 NewWindow

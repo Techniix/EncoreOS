@@ -618,23 +618,19 @@ void CloseCPort(CGrafPtr a0)
 void RGBForeColor(RGBColor* a0)
 {
     EncoreCall c_;
-    encore_begin(&c_, 770, 1);
+    encore_begin(&c_, 770, 0);
     encore_put32(&c_, a0 != NULL);
     if (a0) { uint8_t *m_ = encore_space(&c_, 8); put_RGBColor(m_, a0); }
-    encore_call(&c_);
-    if (a0) get_RGBColor(a0, encore_take(&c_, 8));
-    encore_end(&c_);
+    encore_send(&c_);
 }
 
 void RGBBackColor(RGBColor* a0)
 {
     EncoreCall c_;
-    encore_begin(&c_, 769, 1);
+    encore_begin(&c_, 769, 0);
     encore_put32(&c_, a0 != NULL);
     if (a0) { uint8_t *m_ = encore_space(&c_, 8); put_RGBColor(m_, a0); }
-    encore_call(&c_);
-    if (a0) get_RGBColor(a0, encore_take(&c_, 8));
-    encore_end(&c_);
+    encore_send(&c_);
 }
 
 void GetForeColor(RGBColor* a0)
@@ -678,23 +674,19 @@ void BackPixPat(PixPatHandle a0)
 void OpColor(RGBColor* a0)
 {
     EncoreCall c_;
-    encore_begin(&c_, 705, 1);
+    encore_begin(&c_, 705, 0);
     encore_put32(&c_, a0 != NULL);
     if (a0) { uint8_t *m_ = encore_space(&c_, 8); put_RGBColor(m_, a0); }
-    encore_call(&c_);
-    if (a0) get_RGBColor(a0, encore_take(&c_, 8));
-    encore_end(&c_);
+    encore_send(&c_);
 }
 
 void HiliteColor(RGBColor* a0)
 {
     EncoreCall c_;
-    encore_begin(&c_, 594, 1);
+    encore_begin(&c_, 594, 0);
     encore_put32(&c_, a0 != NULL);
     if (a0) { uint8_t *m_ = encore_space(&c_, 8); put_RGBColor(m_, a0); }
-    encore_call(&c_);
-    if (a0) get_RGBColor(a0, encore_take(&c_, 8));
-    encore_end(&c_);
+    encore_send(&c_);
 }
 
 PixMapHandle NewPixMap(void)
@@ -2623,7 +2615,6 @@ void GetDialogItemText(Handle item, StringPtr text)
     encore_begin(&c_, 493, 1);
     encore_put32(&c_, (uint32_t)(uintptr_t)item);
     encore_put32(&c_, text != NULL);
-    if (text) encore_put_bytes(&c_, text, 256);
     encore_call(&c_);
     if (text) memcpy(text, encore_take(&c_, 256), 256);
     encore_end(&c_);
@@ -4979,7 +4970,6 @@ void GetMenuItemText(MenuHandle mh, INTEGER item, StringPtr str)
     encore_put32(&c_, (uint32_t)(uintptr_t)mh);
     encore_put32(&c_, (uint32_t)(int32_t)item);
     encore_put32(&c_, str != NULL);
-    if (str) encore_put_bytes(&c_, str, 256);
     encore_call(&c_);
     if (str) memcpy(str, encore_take(&c_, 256), 256);
     encore_end(&c_);
@@ -5669,15 +5659,13 @@ void CopyBits(BitMap* src_bitmap, BitMap* dst_bitmap, const Rect* src_rect, cons
 void ScrollRect(Rect* rp, INTEGER dh, INTEGER dv, RgnHandle updatergn)
 {
     EncoreCall c_;
-    encore_begin(&c_, 821, 1);
+    encore_begin(&c_, 821, 0);
     encore_put32(&c_, rp != NULL);
     if (rp) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, rp); }
     encore_put32(&c_, (uint32_t)(int32_t)dh);
     encore_put32(&c_, (uint32_t)(int32_t)dv);
     encore_put32(&c_, (uint32_t)(uintptr_t)updatergn);
-    encore_call(&c_);
-    if (rp) get_Rect(rp, encore_take(&c_, 8));
-    encore_end(&c_);
+    encore_send(&c_);
 }
 
 void ForeColor(LONGINT c)
@@ -5856,12 +5844,10 @@ void GetClip(RgnHandle r)
 void ClipRect(Rect* r)
 {
     EncoreCall c_;
-    encore_begin(&c_, 305, 1);
+    encore_begin(&c_, 305, 0);
     encore_put32(&c_, r != NULL);
     if (r) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, r); }
-    encore_call(&c_);
-    if (r) get_Rect(r, encore_take(&c_, 8));
-    encore_end(&c_);
+    encore_send(&c_);
 }
 
 void BackPat(const Pattern* pp)
@@ -7189,14 +7175,12 @@ void GetCPixel(INTEGER h, INTEGER v, RGBColor* colorp)
 void SetCPixel(INTEGER h, INTEGER v, RGBColor* colorp)
 {
     EncoreCall c_;
-    encore_begin(&c_, 832, 1);
+    encore_begin(&c_, 832, 0);
     encore_put32(&c_, (uint32_t)(int32_t)h);
     encore_put32(&c_, (uint32_t)(int32_t)v);
     encore_put32(&c_, colorp != NULL);
     if (colorp) { uint8_t *m_ = encore_space(&c_, 8); put_RGBColor(m_, colorp); }
-    encore_call(&c_);
-    if (colorp) get_RGBColor(colorp, encore_take(&c_, 8));
-    encore_end(&c_);
+    encore_send(&c_);
 }
 
 void SeedCFill(BitMap* srcbp, BitMap* dstbp, const Rect* srcrp, const Rect* dstrp, INTEGER seedh, INTEGER seedv, ProcPtr matchprocp, LONGINT matchdata)
@@ -10041,6 +10025,40 @@ void GetWMgrPort(GrafPtr* wp)
     encore_call(&c_);
     if (wp) *wp = (void *)(uintptr_t)encore_get32(&c_);
     encore_end(&c_);
+}
+
+WindowPtr NewWindow(void* wst, const Rect* r, ConstStringPtr title, Boolean vis, INTEGER procid, WindowPtr behind, Boolean gaflag, LONGINT rc)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1131, 1);
+    (void)wst;
+    encore_put32(&c_, 0);
+    encore_put32(&c_, r != NULL);
+    if (r) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, r); }
+    encore_put_pstr(&c_, title);
+    encore_put32(&c_, (uint32_t)(int32_t)vis);
+    encore_put32(&c_, (uint32_t)(int32_t)procid);
+    encore_put32(&c_, (uint32_t)(uintptr_t)behind);
+    encore_put32(&c_, (uint32_t)(int32_t)gaflag);
+    encore_put32(&c_, (uint32_t)(int32_t)rc);
+    encore_call(&c_);
+    WindowPtr r_ = (WindowPtr)(uintptr_t)encore_get32(&c_);
+    encore_end(&c_);
+    return r_;
+}
+
+WindowPtr GetNewWindow(INTEGER wid, void* wst, WindowPtr behind)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1130, 1);
+    encore_put32(&c_, (uint32_t)(int32_t)wid);
+    (void)wst;
+    encore_put32(&c_, 0);
+    encore_put32(&c_, (uint32_t)(uintptr_t)behind);
+    encore_call(&c_);
+    WindowPtr r_ = (WindowPtr)(uintptr_t)encore_get32(&c_);
+    encore_end(&c_);
+    return r_;
 }
 
 void CloseWindow(WindowPtr w)

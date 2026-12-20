@@ -105,6 +105,7 @@ void ah_cb_end(void);
 void ah_cb_full(const char *type);
 void *ah_cb_upp(uint32_t type, uint32_t id);
 
+int ah_changes_menu_bar(uint32_t fn);
 int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out);
 int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out);
 

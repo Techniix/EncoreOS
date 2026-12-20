@@ -3362,6 +3362,8 @@ void ShowWindow(WindowPtr w);
 void SendBehind(WindowPtr w, WindowPtr behind);
 void DrawGrowIcon(WindowPtr w);
 void GetWMgrPort(GrafPtr* wp);
+WindowPtr NewWindow(void* wst, const Rect* r, ConstStringPtr title, Boolean vis, INTEGER procid, WindowPtr behind, Boolean gaflag, LONGINT rc);
+WindowPtr GetNewWindow(INTEGER wid, void* wst, WindowPtr behind);
 void CloseWindow(WindowPtr w);
 WindowPtr NewCWindow(void* storage, const Rect* a1, ConstStringPtr a2, Boolean a3, INTEGER a4, WindowPtr a5, Boolean a6, LONGINT a7);
 WindowPtr GetNewCWindow(INTEGER a0, void* a1, WindowPtr a2);

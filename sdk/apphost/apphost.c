@@ -12,6 +12,7 @@
  */
 #include "apphost.h"
 #include "encore_hcall.h"
+#include "../generated/callbacks.h"
 
 #include <stdio.h>
 
@@ -81,10 +82,90 @@ static pascal OSErr OnDocs(const AppleEvent *e, AppleEvent *r, long ref)
     return noErr;
 }
 
+/* --- the default menu bar (until the program makes its own) --- */
+
+enum { kAppleID = 32000, kFileID = 32001 };
+static MenuHandle gAppleMenu, gFileMenu;
+static Boolean gDefaultMenus;
+static char gName[32];
+
+static void InstallDefaultMenus(void)
+{
+    Str255 s;
+    size_t n = strlen(gName);
+    gAppleMenu = NewMenu(kAppleID, "\p\024");
+    s[0] = (unsigned char)(6 + n + 3);
+    memcpy(s + 1, "About ", 6);
+    memcpy(s + 7, gName, n);
+    memcpy(s + 7 + n, "...", 3);
+    AppendMenu(gAppleMenu, "\pAbout");
+    SetMenuItemText(gAppleMenu, 1, s);
+    AppendMenu(gAppleMenu, "\p(-");
+    AppendResMenu(gAppleMenu, 'DRVR');
+    gFileMenu = NewMenu(kFileID, "\pFile");
+    AppendMenu(gFileMenu, "\pQuit/Q");
+    InsertMenu(gAppleMenu, 0);
+    InsertMenu(gFileMenu, 0);
+    DrawMenuBar();
+    gDefaultMenus = true;
+}
+
+static void RemoveDefaultMenus(void)
+{
+    DeleteMenu(kAppleID);
+    DeleteMenu(kFileID);
+    DisposeMenu(gAppleMenu);
+    DisposeMenu(gFileMenu);
+    gDefaultMenus = false;
+    InvalMenuBar();
+}
+
+static void QuitNow(void);
+
+/* a choice from the default menus; true if the event is used up */
+static Boolean DefaultMenuChoice(long choice)
+{
+    short menu = (short)(choice >> 16), item = (short)choice;
+    if (menu == kAppleID) {
+        if (item == 1) {
+            Str255 t, x;
+            short hit;
+            size_t n = strlen(gName);
+            t[0] = (unsigned char)n;
+            memcpy(t + 1, gName, n);
+            memcpy(x + 1, "An EncoreOS native application: its program runs on the PC's processor.", 72);
+            x[0] = 72;
+            StandardAlert(1 /* note */, t, x, NULL, &hit);
+        } else {
+            Str255 da;
+            GetMenuItemText(gAppleMenu, item, da);
+            OpenDeskAcc(da);
+        }
+    } else if (menu == kFileID) {
+        QuitNow();
+    }
+    HiliteMenu(0);
+    return menu == kAppleID || menu == kFileID;
+}
+
 void ah_event_hook(EventRecord *ev)
 {
     if (ev->what == kHighLevelEvent)
         AEProcessAppleEvent(ev);
+    if (!gDefaultMenus)
+        return;
+    /* the program has no menus of its own: the app host's take menu
+       clicks and Command keys, and the program sees a null event */
+    if (ev->what == mouseDown) {
+        WindowPtr w;
+        if (FindWindow(ev->where, &w) == inMenuBar && DefaultMenuChoice(MenuSelect(ev->where)))
+            ev->what = nullEvent;
+        else if (FindWindow(ev->where, &w) == inMenuBar)
+            ev->what = nullEvent;
+    } else if (ev->what == keyDown && (ev->modifiers & cmdKey)) {
+        if (DefaultMenuChoice(MenuKey((char)(ev->message & charCodeMask))))
+            ev->what = nullEvent;
+    }
 }
 
 static void Put32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
@@ -119,6 +200,8 @@ static void Serve(uint32_t len, int reply)
         out.p = gOut + kHeader + 4;
         out.end = gOut + gOutCap;
         out.bad = 0;
+        if (gDefaultMenus && ah_changes_menu_bar(fn))
+            RemoveDefaultMenus();
         st = fn < 256 ? ah_dispatch_pseudo(fn, &in, &out) : ah_dispatch_generated(fn, &in, &out);
         if (next == end && reply) {
             if (out.bad) st = -2;
@@ -186,8 +269,14 @@ static uint32_t Pump(int forCallback)
             continue;
         switch (gIn[2]) {
         case kHello:
+            /* the program's highest call number: an app host built with an
+               older SDK than the program cannot make the newer calls */
+            if (Get32(gIn + 8) >= 8 && Get32(gIn + kHeader + 4) > ENCORE_CALL_MAX)
+                Fail("This application's parts come from different versions of the EncoreOS SDK. "
+                     "Rebuild it with one SDK.");
             Put32(gOut + kHeader, kABI);
-            SendFrame(kHello, 4);
+            Put32(gOut + kHeader + 4, ENCORE_CALL_MAX);
+            SendFrame(kHello, 8);
             break;
         case kCalls:
         case kCallsReply:
@@ -261,6 +350,15 @@ void ah_cb_full(const char *type)
     Fail("This application uses more different callbacks than EncoreOS supports.");
 }
 
+/* File > Quit with the program's own menus absent: end the program the
+   way the Finder's Quit would end a classic application */
+static void QuitNow(void)
+{
+    gQuitRequested = true;
+    EncoreHCall((uint32_t)gClose, gChannel, 0, 0, 0, NULL, NULL);
+    ExitToShell();
+}
+
 static void ProgramName(char *name, size_t cap)
 {
     ProcessSerialNumber psn = { 0, kCurrentProcess };
@@ -317,6 +415,8 @@ int main(void)
     HoldMemory(gIn, gInCap);
     HoldMemory(gOut, gOutCap);
     ProgramName(name, sizeof name);
+    memcpy(gName, name, sizeof gName);
+    InstallDefaultMenus();
     st = EncoreHCall((uint32_t)gStart, (uint32_t)*elf, (uint32_t)GetHandleSize(elf), (uint32_t)name,
                      (uint32_t)strlen(name), &res0, &res1);
     if (st)

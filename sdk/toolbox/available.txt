@@ -837,6 +837,7 @@ WindowMgr FrontWindow
 WindowMgr GetAuxWin
 WindowMgr GetGrayRgn
 WindowMgr GetNewCWindow
+WindowMgr GetNewWindow
 WindowMgr GetWMgrPort
 WindowMgr GetWRefCon
 WindowMgr GetWTitle
@@ -849,6 +850,7 @@ WindowMgr InvalRect
 WindowMgr InvalRgn
 WindowMgr MoveWindow
 WindowMgr NewCWindow
+WindowMgr NewWindow
 WindowMgr PaintBehind
 WindowMgr PaintOne
 WindowMgr PinRect

@@ -220,6 +220,19 @@ void *ah_cb_upp(uint32_t type, uint32_t id)
     return NULL;
 }
 
+/* calls that change the menu bar: the app host's default menus go first */
+int ah_changes_menu_bar(uint32_t fn)
+{
+    switch (fn) {
+    case 612: /* InsertMenu */
+    case 872: /* SetMenuBar */
+    case 303: /* ClearMenuBar */
+    case 340: /* DeleteMenu */
+        return 1;
+    }
+    return 0;
+}
+
 int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
 {
     switch (fn) {
@@ -246,7 +259,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         if (a0_p) memcpy(a0_b, ah_take(in, 8), 8);
         if (in->bad || out->bad) return -2;
         RGBForeColor(a0_p ? (RGBColor*)(void *)a0_b : NULL);
-        if (a0_p) ah_put(out, a0_b, 8);
         return 0;
     }
     case 769: { /* RGBBackColor */
@@ -254,7 +266,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         if (a0_p) memcpy(a0_b, ah_take(in, 8), 8);
         if (in->bad || out->bad) return -2;
         RGBBackColor(a0_p ? (RGBColor*)(void *)a0_b : NULL);
-        if (a0_p) ah_put(out, a0_b, 8);
         return 0;
     }
     case 501: { /* GetForeColor */
@@ -290,7 +301,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         if (a0_p) memcpy(a0_b, ah_take(in, 8), 8);
         if (in->bad || out->bad) return -2;
         OpColor(a0_p ? (RGBColor*)(void *)a0_b : NULL);
-        if (a0_p) ah_put(out, a0_b, 8);
         return 0;
     }
     case 594: { /* HiliteColor */
@@ -298,7 +308,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         if (a0_p) memcpy(a0_b, ah_take(in, 8), 8);
         if (in->bad || out->bad) return -2;
         HiliteColor(a0_p ? (RGBColor*)(void *)a0_b : NULL);
-        if (a0_p) ah_put(out, a0_b, 8);
         return 0;
     }
     case 694: { /* NewPixMap */
@@ -1637,7 +1646,7 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
     case 493: { /* GetDialogItemText */
         uint32_t a0 = ah_get32(in);
         unsigned char a1_b[256]; int a1_p = (int)ah_get32(in);
-        if (a1_p) memcpy(a1_b, ah_take(in, 256), 256);
+        a1_b[0] = 0;
         if (in->bad || out->bad) return -2;
         GetDialogItemText((Handle)(uintptr_t)a0, a1_p ? (StringPtr)a1_b : NULL);
         if (a1_p) ah_put(out, a1_b, 256);
@@ -3198,7 +3207,7 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         uint32_t a0 = ah_get32(in);
         uint32_t a1 = ah_get32(in);
         unsigned char a2_b[256]; int a2_p = (int)ah_get32(in);
-        if (a2_p) memcpy(a2_b, ah_take(in, 256), 256);
+        a2_b[0] = 0;
         if (in->bad || out->bad) return -2;
         GetMenuItemText((MenuHandle)(uintptr_t)a0, (INTEGER)a1, a2_p ? (StringPtr)a2_b : NULL);
         if (a2_p) ah_put(out, a2_b, 256);
@@ -3679,7 +3688,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         uint32_t a3 = ah_get32(in);
         if (in->bad || out->bad) return -2;
         ScrollRect(a0_p ? (Rect*)(void *)a0_b : NULL, (INTEGER)a1, (INTEGER)a2, (RgnHandle)(uintptr_t)a3);
-        if (a0_p) ah_put(out, a0_b, 8);
         return 0;
     }
     case 449: { /* ForeColor */
@@ -3816,7 +3824,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         if (a0_p) memcpy(a0_b, ah_take(in, 8), 8);
         if (in->bad || out->bad) return -2;
         ClipRect(a0_p ? (Rect*)(void *)a0_b : NULL);
-        if (a0_p) ah_put(out, a0_b, 8);
         return 0;
     }
     case 271: { /* BackPat */
@@ -4823,7 +4830,6 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         if (a2_p) memcpy(a2_b, ah_take(in, 8), 8);
         if (in->bad || out->bad) return -2;
         SetCPixel((INTEGER)a0, (INTEGER)a1, a2_p ? (RGBColor*)(void *)a2_b : NULL);
-        if (a2_p) ah_put(out, a2_b, 8);
         return 0;
     }
     case 1077: { /* SeedCFill */
@@ -6718,6 +6724,28 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         if (in->bad || out->bad) return -2;
         GetWMgrPort(a0_p ? (GrafPtr*)(void *)&a0_v : NULL);
         if (a0_p) ah_put32(out, a0_v);
+        return 0;
+    }
+    case 1131: { /* NewWindow */
+        uint32_t a0 = ah_get32(in);
+        uint8_t a1_b[8]; int a1_p = (int)ah_get32(in);
+        if (a1_p) memcpy(a1_b, ah_take(in, 8), 8);
+        const unsigned char *a2 = ah_take_pstr(in);
+        uint32_t a3 = ah_get32(in);
+        uint32_t a4 = ah_get32(in);
+        uint32_t a5 = ah_get32(in);
+        uint32_t a6 = ah_get32(in);
+        uint32_t a7 = ah_get32(in);
+        if (in->bad || out->bad) return -2;
+        ah_put32(out, (uint32_t)(uintptr_t)NewWindow((void*)a0, a1_p ? (const Rect*)(void *)a1_b : NULL, (ConstStringPtr)a2, (Boolean)a3, (INTEGER)a4, (WindowPtr)(uintptr_t)a5, (Boolean)a6, (LONGINT)a7));
+        return 0;
+    }
+    case 1130: { /* GetNewWindow */
+        uint32_t a0 = ah_get32(in);
+        uint32_t a1 = ah_get32(in);
+        uint32_t a2 = ah_get32(in);
+        if (in->bad || out->bad) return -2;
+        ah_put32(out, (uint32_t)(uintptr_t)GetNewWindow((INTEGER)a0, (void*)a1, (WindowPtr)(uintptr_t)a2));
         return 0;
     }
     case 313: { /* CloseWindow */

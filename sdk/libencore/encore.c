@@ -14,6 +14,7 @@
  */
 #define _GNU_SOURCE
 #include "encore_frame.h"
+#include "../generated/callbacks.h"
 #include "Encore/Encore.h"
 
 #include <errno.h>
@@ -148,11 +149,18 @@ static void start(void)
     /* hello: our ABI and the number of functions we may call */
     p = out + used;
     ew32(p, ENCORE_FRAME_ABI);
-    used += 4;
+    ew32(p + 4, ENCORE_CALL_MAX);
+    used += 8;
     send_frame(ENCORE_FRAME_HELLO);
-    recv_frame();
-    if (in[2] != ENCORE_FRAME_HELLO || er32(in + ENCORE_FRAME_HEADER) != ENCORE_FRAME_ABI)
-        die("this app host speaks another version of the remote Toolbox");
+    {
+        ssize_t r = recv_frame();
+        if (in[2] != ENCORE_FRAME_HELLO || er32(in + ENCORE_FRAME_HEADER) != ENCORE_FRAME_ABI)
+            die("this app host speaks another version of the remote Toolbox");
+        if (r >= ENCORE_FRAME_HEADER + 8 && er32(in + ENCORE_FRAME_HEADER + 4) < ENCORE_CALL_MAX)
+            fprintf(stderr, "libencore: the app host knows calls up to %u, this program up to %u: "
+                    "rebuild the application with one SDK\n", er32(in + ENCORE_FRAME_HEADER + 4),
+                    (unsigned)ENCORE_CALL_MAX);
+    }
     if (pthread_create(&th, NULL, flusher, NULL) == 0)
         pthread_detach(th);
 }

@@ -14,6 +14,7 @@ from encoreos.mac.rsrc import ResourceFork, build_resource_fork
 ROOT = os.path.join(os.path.dirname(__file__), "..", "..")
 SDK = os.path.join(ROOT, "sdk")
 DEFS = os.path.join(SDK, "third_party", "multiversal", "defs")
+EXPORTS = os.path.join(SDK, "toolbox", "exports.txt")
 
 
 @pytest.fixture(scope="module")
@@ -51,6 +52,24 @@ def test_callback_types(model):
     # numbers are append-only: the frames carry them
     assert model.notes["callbacks"][:4] == ["ModalFilterUPP", "ControlActionUPP", "UserItemUPP",
                                             "DeviceLoopDrawingUPP"]
+
+
+def test_annotations_name_real_arguments(model):
+    """An annotation under a wrong argument name silently does nothing (NewDialog
+    was left out that way), so every one must name a real argument."""
+    funcs = {}
+    for f in model.functions:
+        if f:
+            funcs.setdefault(f["name"], set()).update(
+                a.get("name") or "a%d" % i for i, a in enumerate(f.get("args") or []))
+    bad = [k for k in model.notes.get("args", {})
+           if k.split(".")[0] not in funcs or k.split(".", 1)[1] not in funcs[k.split(".")[0]]]
+    assert bad == []
+
+
+def test_read_only_pointers_batch(model):
+    plan = {f["name"]: p for f, _, p in model.callable(toolboxgen.load_exports(EXPORTS))}
+    assert plan["RGBForeColor"][0][1][3] == "in"
 
 
 def test_trap_bit_variants(model):
