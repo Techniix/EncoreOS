@@ -18,16 +18,28 @@ mkdir -p "$NOTIFY" 2>/dev/null
 # the Mac's language when the Linux system has it (set up by
 # encoreos.linuxsystem.set_language), otherwise C.UTF-8 rather than a
 # locale glibc would warn about
+# Game controllers (Game Controllers in Mac OS 9; host/encored/src/pads.rs):
+# a pad set to "Mac OS only" is left out of the apps' /dev (its evdev and
+# hidraw nodes become /dev/null), and the button mappings saved there for
+# pads SDL does not know apply to Linux games too. Both take effect for
+# apps started afterwards.
+PADS=${ENCOREOS_PADS:-/run/encoreos/pads}
+hidden=
+for n in $(cat "$PADS/linux-hidden" 2>/dev/null); do
+    case "$n" in /dev/input/event[0-9]*|/dev/hidraw[0-9]*) [ -e "$n" ] && hidden="$hidden --dev-bind /dev/null $n" ;; esac
+done
+mappings=
+[ -s "$PADS/mappings" ] && mappings="--ro-bind $PADS/mappings /run/encoreos/gamecontrollerdb.txt --setenv SDL_GAMECONTROLLERCONFIG_FILE /run/encoreos/gamecontrollerdb.txt"
 lang=C.UTF-8
 [ -n "${LANG:-}" ] && [ "$(cat "$ROOT/etc/encoreos-language" 2>/dev/null)" = "$LANG" ] && lang=$LANG
-set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev --proc /proc --ro-bind /sys /sys \
+set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bind /sys /sys \
     --tmpfs /tmp --ro-bind /etc/resolv.conf /etc/resolv.conf --bind "$HOMEDIR" /home/linux \
     --tmpfs /run/user --dir "/run/user/$uid" \
     $( [ -S /run/encoreos-linux/wayland-0 ] && echo "--bind /run/encoreos-linux/wayland-0 /run/user/$uid/wayland-0" ) \
     $( [ -S /run/pipewire/pipewire-0 ] && echo "--bind /run/pipewire/pipewire-0 /run/user/$uid/pipewire-0" ) \
     $( [ -d /tmp/.X11-unix ] && echo "--bind /tmp/.X11-unix /tmp/.X11-unix" ) \
     $( [ -d "$NOTIFY" ] && echo "--bind $NOTIFY /run/encoreos/notify" ) \
-    --ro-bind /usr/lib/encoreos/linux/notifyd.py /run/encoreos/notifyd.py \
+    --ro-bind /usr/lib/encoreos/linux/notifyd.py /run/encoreos/notifyd.py $mappings \
     --setenv HOME /home/linux --setenv USER linux --setenv XDG_RUNTIME_DIR "/run/user/$uid" \
     --setenv WAYLAND_DISPLAY wayland-0 --setenv LANG "$lang" \
     $( [ -n "${GTK_THEME:-}" ] && echo "--setenv GTK_THEME $GTK_THEME" ) \

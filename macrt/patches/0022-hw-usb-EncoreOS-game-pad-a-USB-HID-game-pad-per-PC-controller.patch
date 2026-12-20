@@ -1,0 +1,731 @@
+From 6d95b86593899d64114c899a5d331f0412f0cd0f Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 10:55:07 -0500
+Subject: [PATCH 1/2] hw/usb: EncoreOS game pad, a USB HID game pad per PC
+ controller
+
+Mac OS 9 drives USB game pads through Apple's HID Library and
+InputSprocket. Rather than an InputSprocket driver of our own (Apple's
+driver kit header cannot be used), macrt presents each of the PC's
+controllers as a class-compliant USB HID game pad (usb-encore-pad),
+which InputSprocket 1.7's own HID support and the HID Library drive.
+
+Report (9 bytes, interrupt IN): 16 buttons (A B X Y, shoulders, Back
+Start, stick clicks, Guide, the d-pad again as buttons 12-15), a hat
+switch, the left stick X/Y, the right stick Rx/Ry and the triggers Z/Rz.
+Checked on Mac OS 9.2.2: InputSprocket reports Y-type axes inverted,
+so the triggers sit on Z/Rz (0 at rest) rather than Rx/Ry, and its HID
+driver offers no d-pad for the hat switch, hence the d-pad buttons.
+
+Each pad stays unplugged until the UI has a controller for its slot
+(encore_pad_connect), and is plugged in under the controller's own name
+as the USB product string, so games list it by that name; unplugging
+the controller unplugs it from the Mac. The paravirt machine gets an
+eight-port OHCI controller and four pad slots. A write-only "inject"
+QOM property drives a pad from QMP for automated tests, through a hook
+the UI sets (an SDL virtual controller) so the whole path is tested.
+Stubs keep other system emulators linking.
+---
+ hw/ppc/encore_paravirt.c    |  31 ++-
+ hw/usb/dev-encore-pad.c     | 525 ++++++++++++++++++++++++++++++++++++
+ hw/usb/meson.build          |   1 +
+ include/hw/usb/encore-pad.h |  44 +++
+ stubs/encore-pad.c          |  24 ++
+ stubs/meson.build           |   1 +
+ 6 files changed, 621 insertions(+), 5 deletions(-)
+ create mode 100644 hw/usb/dev-encore-pad.c
+ create mode 100644 include/hw/usb/encore-pad.h
+ create mode 100644 stubs/encore-pad.c
+
+diff --git a/hw/ppc/encore_paravirt.c b/hw/ppc/encore_paravirt.c
+index 93e9da8..8d36605 100644
+--- a/hw/ppc/encore_paravirt.c
++++ b/hw/ppc/encore_paravirt.c
+@@ -66,6 +66,7 @@
+ #include "qemu/error-report.h"
+ #include "system/reset.h"
+ #include "hw/usb.h"
++#include "hw/usb/encore-pad.h"
+ #include "hw/sysbus.h"
+ #include "trace.h"
+ 
+@@ -370,16 +371,36 @@ static void paravirt_init(MachineState *machine)
+     macio_ide_init_drives(macio_ide, &hd[MAX_IDE_DEVS]);
+ 
+     if (machine->usb) {
+-        pci_create_simple(pci_bus, -1, "pci-ohci");
++        PCIDevice *ohci;
++        USBBus *usb_bus;
++        int pad_slot;
+ 
+-        if (PARAVIRT_MACHINE(machine)->usb_input) {
+-            USBBus *usb_bus;
++        /*
++         * Eight root ports: the optional keyboard and mouse plus one for
++         * each of the PC's game controllers (ENCORE_PAD_MAX).
++         */
++        ohci = pci_new(-1, "pci-ohci");
++        qdev_prop_set_uint32(DEVICE(ohci), "num-ports", 8);
++        pci_realize_and_unref(ohci, pci_bus, &error_fatal);
++        usb_bus = USB_BUS(object_resolve_type_unambiguous(TYPE_USB_BUS,
++                                                          &error_abort));
+ 
+-            usb_bus = USB_BUS(object_resolve_type_unambiguous(TYPE_USB_BUS,
+-                                                              &error_abort));
++        if (PARAVIRT_MACHINE(machine)->usb_input) {
+             usb_create_simple(usb_bus, "usb-kbd");
+             usb_create_simple(usb_bus, "usb-mouse");
+         }
++
++        /*
++         * EncoreOS game pads: one virtual USB game pad per slot, left
++         * unplugged until the PC has a controller for it (ui/sdl2.c).
++         * Mac OS 9's HID Library and InputSprocket drive them.
++         */
++        for (pad_slot = 0; pad_slot < ENCORE_PAD_MAX; pad_slot++) {
++            USBDevice *pad = USB_DEVICE(qdev_new("usb-encore-pad"));
++
++            qdev_prop_set_uint32(DEVICE(pad), "index", pad_slot);
++            usb_realize_and_unref(pad, usb_bus, &error_fatal);
++        }
+     }
+ 
+     pci_vga_init(pci_bus);
+diff --git a/hw/usb/dev-encore-pad.c b/hw/usb/dev-encore-pad.c
+new file mode 100644
+index 0000000..5a3e0f2
+--- /dev/null
++++ b/hw/usb/dev-encore-pad.c
+@@ -0,0 +1,525 @@
++/*
++ * EncoreOS gamepad: a standard USB HID game pad for the guest.
++ *
++ * Mac OS 9 drives USB game pads through Apple's HID Library and
++ * InputSprocket.  Rather than write an InputSprocket driver of our own
++ * (Apple's driver kit headers cannot be used), macrt presents each of the
++ * PC's controllers as an ordinary class-compliant USB HID game pad, the
++ * kind of device those Mac OS 9 components already handle.  The UI
++ * (ui/sdl2.c) reads the PC's controllers through SDL's game controller
++ * layer, which maps Xbox, PlayStation, Switch Pro, 8BitDo and generic
++ * pads to one standard layout, and calls encore_pad_*() below.
++ *
++ * Report (9 bytes, interrupt IN, endpoint 1):
++ *   byte 0-1  16 buttons: A B X Y, L R, Back Start, L3 R3, Guide,
++ *             d-pad up down left right, 1 spare
++ *   byte 2    hat switch (low nibble, 0-7 clockwise from up, 8 = centred)
++ *   byte 3-4  left stick X, Y        (0..255, 128 centred)
++ *   byte 5-6  right stick Rx, Ry
++ *   byte 7-8  left, right trigger    (Z, Rz; 0..255)
++ *
++ * Layout choices, checked against InputSprocket 1.7 on Mac OS 9.2.2:
++ * InputSprocket reports Y-type axes (Y, Ry) inverted, as a joystick's
++ * "up" is its maximum, so the right stick goes on Rx/Ry (inverted like
++ * the left one) and the triggers on Z/Rz (not inverted, 0 at rest).
++ * InputSprocket's HID driver does not offer the hat switch as a d-pad,
++ * so the d-pad is also sent as buttons 12-15, which games can assign.
++ *
++ * Copyright (c) 2026 Techniix
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++
++#include "qemu/osdep.h"
++#include "hw/usb.h"
++#include "desc.h"
++#include "hw/usb/hid.h"
++#include "hw/usb/encore-pad.h"
++#include "hw/qdev-properties.h"
++#include "migration/vmstate.h"
++#include "qapi/error.h"
++#include "qemu/module.h"
++#include "qom/object.h"
++
++#define ENCORE_PAD_REPORT 9
++
++struct EncorePadState {
++    USBDevice dev;
++    USBEndpoint *intr;
++    uint32_t index;
++    uint8_t idle;
++    uint8_t protocol;
++    bool changed;
++    uint16_t buttons;
++    uint8_t dpad;           /* bit 0 up, 1 down, 2 left, 3 right */
++    uint8_t axis[ENCORE_PAD_AXES];
++};
++
++#define TYPE_ENCORE_PAD "usb-encore-pad"
++OBJECT_DECLARE_SIMPLE_TYPE(EncorePadState, ENCORE_PAD)
++
++static EncorePadState *pads[ENCORE_PAD_MAX];
++bool (*encore_pad_test_hook)(int index, const char *op, int a, int b);
++
++enum {
++    STR_MANUFACTURER = 1,
++    STR_PRODUCT,
++    STR_SERIALNUMBER,
++    STR_CONFIG,
++};
++
++static const USBDescStrings desc_strings = {
++    [STR_MANUFACTURER] = "EncoreOS",
++    [STR_PRODUCT]      = "EncoreOS Game Pad",
++    [STR_SERIALNUMBER] = "1",
++    [STR_CONFIG]       = "HID Game Pad",
++};
++
++static const uint8_t encore_pad_report_descriptor[] = {
++    0x05, 0x01,         /* Usage Page (Generic Desktop) */
++    0x09, 0x05,         /* Usage (Game Pad) */
++    0xa1, 0x01,         /* Collection (Application) */
++    0xa1, 0x00,         /*   Collection (Physical) */
++    0x05, 0x09,         /*     Usage Page (Button) */
++    0x19, 0x01,         /*     Usage Minimum (1) */
++    0x29, 0x10,         /*     Usage Maximum (16) */
++    0x15, 0x00,         /*     Logical Minimum (0) */
++    0x25, 0x01,         /*     Logical Maximum (1) */
++    0x75, 0x01,         /*     Report Size (1) */
++    0x95, 0x10,         /*     Report Count (16) */
++    0x81, 0x02,         /*     Input (Data, Var, Abs) */
++    0x05, 0x01,         /*     Usage Page (Generic Desktop) */
++    0x09, 0x39,         /*     Usage (Hat switch) */
++    0x15, 0x00,         /*     Logical Minimum (0) */
++    0x25, 0x07,         /*     Logical Maximum (7) */
++    0x35, 0x00,         /*     Physical Minimum (0) */
++    0x46, 0x3b, 0x01,   /*     Physical Maximum (315) */
++    0x65, 0x14,         /*     Unit (Degrees) */
++    0x75, 0x04,         /*     Report Size (4) */
++    0x95, 0x01,         /*     Report Count (1) */
++    0x81, 0x42,         /*     Input (Data, Var, Abs, Null state) */
++    0x65, 0x00,         /*     Unit (None) */
++    0x75, 0x04,         /*     Report Size (4) */
++    0x95, 0x01,         /*     Report Count (1) */
++    0x81, 0x01,         /*     Input (Const) padding */
++    0x09, 0x30,         /*     Usage (X) */
++    0x09, 0x31,         /*     Usage (Y) */
++    0x09, 0x33,         /*     Usage (Rx) */
++    0x09, 0x34,         /*     Usage (Ry) */
++    0x09, 0x32,         /*     Usage (Z) */
++    0x09, 0x35,         /*     Usage (Rz) */
++    0x15, 0x00,         /*     Logical Minimum (0) */
++    0x26, 0xff, 0x00,   /*     Logical Maximum (255) */
++    0x35, 0x00,         /*     Physical Minimum (0) */
++    0x46, 0xff, 0x00,   /*     Physical Maximum (255) */
++    0x75, 0x08,         /*     Report Size (8) */
++    0x95, 0x06,         /*     Report Count (6) */
++    0x81, 0x02,         /*     Input (Data, Var, Abs) */
++    0xc0,               /*   End Collection */
++    0xc0,               /* End Collection */
++};
++
++static const USBDescIface desc_iface = {
++    .bInterfaceNumber              = 0,
++    .bNumEndpoints                 = 1,
++    .bInterfaceClass               = USB_CLASS_HID,
++    .bInterfaceSubClass            = 0x00,  /* no boot protocol */
++    .bInterfaceProtocol            = 0x00,
++    .ndesc                         = 1,
++    .descs = (USBDescOther[]) {
++        {
++            .data = (uint8_t[]) {
++                0x09,          /*  u8  bLength */
++                USB_DT_HID,    /*  u8  bDescriptorType */
++                0x11, 0x01,    /*  u16 HID_class 1.11 */
++                0x00,          /*  u8  country_code */
++                0x01,          /*  u8  num_descriptors */
++                USB_DT_REPORT, /*  u8  type: Report */
++                sizeof(encore_pad_report_descriptor), 0,
++            },
++        },
++    },
++    .eps = (USBDescEndpoint[]) {
++        {
++            .bEndpointAddress      = USB_DIR_IN | 0x01,
++            .bmAttributes          = USB_ENDPOINT_XFER_INT,
++            .wMaxPacketSize        = 16,
++            .bInterval             = 0x08,  /* 8 ms */
++        },
++    },
++};
++
++static const USBDescDevice desc_device = {
++    .bcdUSB                        = 0x0110,
++    .bMaxPacketSize0               = 8,
++    .bNumConfigurations            = 1,
++    .confs = (USBDescConfig[]) {
++        {
++            .bNumInterfaces        = 1,
++            .bConfigurationValue   = 1,
++            .iConfiguration        = STR_CONFIG,
++            .bmAttributes          = USB_CFG_ATT_ONE,
++            .bMaxPower             = 50,
++            .nif = 1,
++            .ifs = &desc_iface,
++        },
++    },
++};
++
++static const USBDesc desc_pad = {
++    .id = {
++        /* pid.codes test VID/PID range, used for EncoreOS's virtual pad */
++        .idVendor          = 0x1209,
++        .idProduct         = 0xec05,
++        .bcdDevice         = 0x0100,
++        .iManufacturer     = STR_MANUFACTURER,
++        .iProduct          = STR_PRODUCT,
++        .iSerialNumber     = STR_SERIALNUMBER,
++    },
++    .full = &desc_device,
++    .str  = desc_strings,
++};
++
++/* Hat value from the d-pad bits: 0 up, then clockwise; 8 = none. */
++static uint8_t pad_hat(uint8_t d)
++{
++    bool up = d & 1, down = d & 2, left = d & 4, right = d & 8;
++
++    if (up && !down) {
++        return right ? 1 : left ? 7 : 0;
++    }
++    if (down && !up) {
++        return right ? 3 : left ? 5 : 4;
++    }
++    if (right && !left) {
++        return 2;
++    }
++    if (left && !right) {
++        return 6;
++    }
++    return 8;
++}
++
++static int pad_report(EncorePadState *s, uint8_t *buf, int len)
++{
++    uint8_t r[ENCORE_PAD_REPORT];
++    int i;
++
++    r[0] = s->buttons & 0xff;
++    r[1] = s->buttons >> 8;
++    r[2] = pad_hat(s->dpad);
++    for (i = 0; i < ENCORE_PAD_AXES; i++) {
++        r[3 + i] = s->axis[i];
++    }
++    len = MIN(len, ENCORE_PAD_REPORT);
++    memcpy(buf, r, len);
++    return len;
++}
++
++/*
++ * Button bit in the HID report for each standard button.  The order puts
++ * the four face buttons first because Mac OS 9 games and InputSprocket's
++ * default configurations treat "button 1" as the main fire button.
++ */
++static int pad_bit(int button)
++{
++    switch (button) {
++    case ENCORE_PAD_A:         return 0;
++    case ENCORE_PAD_B:         return 1;
++    case ENCORE_PAD_X:         return 2;
++    case ENCORE_PAD_Y:         return 3;
++    case ENCORE_PAD_LSHOULDER: return 4;
++    case ENCORE_PAD_RSHOULDER: return 5;
++    case ENCORE_PAD_BACK:      return 6;
++    case ENCORE_PAD_START:     return 7;
++    case ENCORE_PAD_LSTICK:    return 8;
++    case ENCORE_PAD_RSTICK:    return 9;
++    case ENCORE_PAD_GUIDE:     return 10;
++    case ENCORE_PAD_UP:        return 11;
++    case ENCORE_PAD_DOWN:      return 12;
++    case ENCORE_PAD_LEFT:      return 13;
++    case ENCORE_PAD_RIGHT:     return 14;
++    default:                   return -1;
++    }
++}
++
++static void pad_changed(EncorePadState *s)
++{
++    s->changed = true;
++    if (s->intr) {
++        usb_wakeup(s->intr, 0);
++    }
++}
++
++void encore_pad_connect(int index, bool connected, const char *name)
++{
++    EncorePadState *s;
++    int i;
++
++    if (index < 0 || index >= ENCORE_PAD_MAX || !pads[index]) {
++        return;
++    }
++    s = pads[index];
++    s->buttons = 0;
++    s->dpad = 0;
++    for (i = 0; i < ENCORE_PAD_AXES; i++) {
++        s->axis[i] = i < 4 ? 128 : 0;
++    }
++    /*
++     * A controller that comes or goes appears to the Mac as a USB pad
++     * being plugged in or pulled out, so games see hot plugging the same
++     * way they would on a real Mac.
++     */
++    if (connected && name && *name) {
++        usb_desc_set_string(&s->dev, STR_PRODUCT, name);
++    }
++    if (connected && !s->dev.attached) {
++        usb_device_attach(&s->dev, NULL);
++    } else if (!connected && s->dev.attached) {
++        usb_device_detach(&s->dev);
++    }
++    pad_changed(s);
++}
++
++void encore_pad_button(int index, int button, bool down)
++{
++    EncorePadState *s;
++    uint16_t old;
++    uint8_t olddpad;
++    int bit;
++
++    if (index < 0 || index >= ENCORE_PAD_MAX || !(s = pads[index])) {
++        return;
++    }
++    old = s->buttons;
++    olddpad = s->dpad;
++    if (button >= ENCORE_PAD_UP && button <= ENCORE_PAD_RIGHT) {
++        uint8_t m = 1 << (button - ENCORE_PAD_UP);
++        s->dpad = down ? (s->dpad | m) : (s->dpad & ~m);
++    }
++    if ((bit = pad_bit(button)) >= 0) {
++        s->buttons = down ? (s->buttons | (1 << bit))
++                          : (s->buttons & ~(1 << bit));
++    }
++    if (old != s->buttons || olddpad != s->dpad) {
++        if (g_getenv("ENCOREOS_PADS_DEBUG")) {
++            fprintf(stderr, "usb pad %d buttons %04x\n", index, s->buttons);
++        }
++        pad_changed(s);
++    }
++}
++
++void encore_pad_axis(int index, int axis, int value)
++{
++    EncorePadState *s;
++    uint8_t v;
++
++    if (index < 0 || index >= ENCORE_PAD_MAX || !(s = pads[index]) ||
++        axis < 0 || axis >= ENCORE_PAD_AXES) {
++        return;
++    }
++    if (axis < 4) {
++        v = (uint8_t)((value + 32768) >> 8);   /* -32768..32767 -> 0..255 */
++    } else {
++        v = (uint8_t)(MAX(value, 0) >> 7);     /* 0..32767 -> 0..255 */
++    }
++    if (s->axis[axis] != v) {
++        s->axis[axis] = v;
++        pad_changed(s);
++    }
++}
++
++static void encore_pad_handle_reset(USBDevice *dev)
++{
++    EncorePadState *s = ENCORE_PAD(dev);
++
++    s->idle = 0;
++    s->protocol = 1;
++    s->changed = true;
++}
++
++static void encore_pad_handle_control(USBDevice *dev, USBPacket *p,
++               int request, int value, int index, int length, uint8_t *data)
++{
++    EncorePadState *s = ENCORE_PAD(dev);
++    int ret;
++
++    ret = usb_desc_handle_control(dev, p, request, value, index, length,
++                                  data);
++    if (ret >= 0) {
++        return;
++    }
++
++    switch (request) {
++    case InterfaceRequest | USB_REQ_GET_DESCRIPTOR:
++        if ((value >> 8) != USB_DT_REPORT) {
++            goto fail;
++        }
++        ret = MIN(length, sizeof(encore_pad_report_descriptor));
++        memcpy(data, encore_pad_report_descriptor, ret);
++        p->actual_length = ret;
++        break;
++    case HID_GET_REPORT:
++        p->actual_length = pad_report(s, data, length);
++        break;
++    case HID_SET_REPORT:
++        /* no output reports (rumble is not passed to the Mac) */
++        break;
++    case HID_GET_PROTOCOL:
++        data[0] = s->protocol;
++        p->actual_length = 1;
++        break;
++    case HID_SET_PROTOCOL:
++        s->protocol = value;
++        break;
++    case HID_GET_IDLE:
++        data[0] = s->idle;
++        p->actual_length = 1;
++        break;
++    case HID_SET_IDLE:
++        s->idle = (uint8_t)(value >> 8);
++        break;
++    default:
++    fail:
++        p->status = USB_RET_STALL;
++        break;
++    }
++}
++
++static void encore_pad_handle_data(USBDevice *dev, USBPacket *p)
++{
++    EncorePadState *s = ENCORE_PAD(dev);
++    uint8_t buf[ENCORE_PAD_REPORT];
++    int len;
++
++    if (p->pid != USB_TOKEN_IN || p->ep->nr != 1) {
++        p->status = USB_RET_STALL;
++        return;
++    }
++    if (!s->changed) {
++        p->status = USB_RET_NAK;
++        return;
++    }
++    s->changed = false;
++    len = pad_report(s, buf, MIN(p->iov.size, sizeof(buf)));
++    usb_packet_copy(p, buf, len);
++}
++
++static void encore_pad_realize(USBDevice *dev, Error **errp)
++{
++    EncorePadState *s = ENCORE_PAD(dev);
++    int i;
++
++    if (s->index >= ENCORE_PAD_MAX || pads[s->index]) {
++        error_setg(errp, "usb-encore-pad: index %u is not free (0-%d)",
++                   s->index, ENCORE_PAD_MAX - 1);
++        return;
++    }
++    dev->usb_desc = &desc_pad;
++    usb_desc_create_serial(dev);
++    usb_desc_init(dev);
++    s->intr = usb_ep_get(dev, USB_TOKEN_IN, 1);
++    for (i = 0; i < ENCORE_PAD_AXES; i++) {
++        s->axis[i] = i < 4 ? 128 : 0;
++    }
++    s->protocol = 1;
++    /* stays unplugged until the PC has a controller in this slot */
++    dev->auto_attach = 0;
++    pads[s->index] = s;
++}
++
++static void encore_pad_unrealize(USBDevice *dev)
++{
++    EncorePadState *s = ENCORE_PAD(dev);
++
++    if (s->index < ENCORE_PAD_MAX && pads[s->index] == s) {
++        pads[s->index] = NULL;
++    }
++}
++
++/*
++ * "inject" (write-only QOM property): drive this pad from QMP, as if the
++ * PC's controller had done it.  Used by EncoreOS's automated tests, which
++ * have no physical controller:
++ *   qom-set path=/machine/peripheral-anon/... property=inject
++ *           value="connect 1" | "button N 0|1" | "axis N VALUE"
++ * N is the standard button or axis number (hw/usb/encore-pad.h).
++ */
++static void encore_pad_set_inject(Object *obj, const char *value,
++                                  Error **errp)
++{
++    EncorePadState *s = ENCORE_PAD(obj);
++    char op[16];
++    int a = 0, b = 0, n;
++
++    n = sscanf(value, "%15s %d %d", op, &a, &b);
++    if (n >= 2 && encore_pad_test_hook &&
++        encore_pad_test_hook(s->index, op, a, b)) {
++        return;
++    }
++    if (n >= 2 && !strcmp(op, "connect")) {
++        encore_pad_connect(s->index, a != 0, NULL);
++    } else if (n == 3 && !strcmp(op, "button")) {
++        encore_pad_button(s->index, a, b != 0);
++    } else if (n == 3 && !strcmp(op, "axis")) {
++        encore_pad_axis(s->index, a, b);
++    } else {
++        error_setg(errp, "usb-encore-pad: bad inject '%s'", value);
++    }
++}
++
++static void encore_pad_instance_init(Object *obj)
++{
++    object_property_add_str(obj, "inject", NULL, encore_pad_set_inject);
++}
++
++static const VMStateDescription vmstate_encore_pad = {
++    .name = "usb-encore-pad",
++    .version_id = 1,
++    .minimum_version_id = 1,
++    .fields = (const VMStateField[]) {
++        VMSTATE_USB_DEVICE(dev, EncorePadState),
++        VMSTATE_UINT8(idle, EncorePadState),
++        VMSTATE_UINT8(protocol, EncorePadState),
++        VMSTATE_UINT16(buttons, EncorePadState),
++        VMSTATE_UINT8(dpad, EncorePadState),
++        VMSTATE_UINT8_ARRAY(axis, EncorePadState, ENCORE_PAD_AXES),
++        VMSTATE_END_OF_LIST()
++    }
++};
++
++static const Property encore_pad_properties[] = {
++    DEFINE_PROP_UINT32("index", EncorePadState, index, 0),
++};
++
++static void encore_pad_class_init(ObjectClass *klass, const void *data)
++{
++    DeviceClass *dc = DEVICE_CLASS(klass);
++    USBDeviceClass *uc = USB_DEVICE_CLASS(klass);
++
++    uc->realize        = encore_pad_realize;
++    uc->unrealize      = encore_pad_unrealize;
++    uc->handle_reset   = encore_pad_handle_reset;
++    uc->handle_control = encore_pad_handle_control;
++    uc->handle_data    = encore_pad_handle_data;
++    uc->handle_attach  = usb_desc_attach;
++    uc->product_desc   = "EncoreOS Game Pad";
++    dc->vmsd = &vmstate_encore_pad;
++    device_class_set_props(dc, encore_pad_properties);
++    set_bit(DEVICE_CATEGORY_INPUT, dc->categories);
++}
++
++static const TypeInfo encore_pad_info = {
++    .name          = TYPE_ENCORE_PAD,
++    .parent        = TYPE_USB_DEVICE,
++    .instance_size = sizeof(EncorePadState),
++    .instance_init = encore_pad_instance_init,
++    .class_init    = encore_pad_class_init,
++};
++
++static void encore_pad_register_types(void)
++{
++    type_register_static(&encore_pad_info);
++}
++
++type_init(encore_pad_register_types)
+diff --git a/hw/usb/meson.build b/hw/usb/meson.build
+index 17360a5..7841ea4 100644
+--- a/hw/usb/meson.build
++++ b/hw/usb/meson.build
+@@ -35,6 +35,7 @@ system_ss.add(when: 'CONFIG_XLNX_USB_SUBSYS', if_true: files('xlnx-usb-subsystem
+ # emulated usb devices
+ system_ss.add(when: 'CONFIG_USB_HUB', if_true: files('dev-hub.c'))
+ system_ss.add(when: 'CONFIG_USB_HID', if_true: files('dev-hid.c'))
++system_ss.add(when: 'CONFIG_USB_HID', if_true: files('dev-encore-pad.c'))
+ system_ss.add(when: 'CONFIG_USB_TABLET_WACOM', if_true: files('dev-wacom.c'))
+ system_ss.add(when: 'CONFIG_USB_STORAGE_CORE', if_true: files('dev-storage.c'))
+ system_ss.add(when: 'CONFIG_USB_STORAGE_BOT', if_true: files('dev-storage-bot.c'))
+diff --git a/include/hw/usb/encore-pad.h b/include/hw/usb/encore-pad.h
+new file mode 100644
+index 0000000..989aab8
+--- /dev/null
++++ b/include/hw/usb/encore-pad.h
+@@ -0,0 +1,44 @@
++/*
++ * EncoreOS gamepads: a PC's game controllers as USB HID gamepads for the
++ * guest (hw/usb/dev-encore-pad.c), fed by the UI (ui/sdl2.c, SDL's game
++ * controller layer).
++ *
++ * Copyright (c) 2026 Techniix
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++#ifndef HW_USB_ENCORE_PAD_H
++#define HW_USB_ENCORE_PAD_H
++
++#define ENCORE_PAD_MAX 4
++
++/* standard layout (SDL_GameControllerButton order) */
++enum {
++    ENCORE_PAD_A, ENCORE_PAD_B, ENCORE_PAD_X, ENCORE_PAD_Y,
++    ENCORE_PAD_BACK, ENCORE_PAD_GUIDE, ENCORE_PAD_START,
++    ENCORE_PAD_LSTICK, ENCORE_PAD_RSTICK,
++    ENCORE_PAD_LSHOULDER, ENCORE_PAD_RSHOULDER,
++    ENCORE_PAD_UP, ENCORE_PAD_DOWN, ENCORE_PAD_LEFT, ENCORE_PAD_RIGHT,
++    ENCORE_PAD_BUTTONS
++};
++
++/* axes: left x/y, right x/y, left/right trigger (SDL_GameControllerAxis) */
++enum { ENCORE_PAD_AXES = 6 };
++
++/* The UI's pad number `index` (0..3) came (named `name`, shown as the
++   USB product string) or went. */
++void encore_pad_connect(int index, bool connected, const char *name);
++/* A button pressed or released. */
++void encore_pad_button(int index, int button, bool down);
++/* An axis moved: -32768..32767 (sticks), 0..32767 (triggers). */
++void encore_pad_axis(int index, int axis, int value);
++
++/*
++ * Automated tests have no controller: the device's "inject" property hands
++ * its commands to this hook when the UI has set one (ui/sdl2-pads.c makes
++ * an SDL virtual controller, so the whole path is exercised), else drives
++ * the device directly.
++ */
++extern bool (*encore_pad_test_hook)(int index, const char *op, int a, int b);
++
++#endif
+diff --git a/stubs/encore-pad.c b/stubs/encore-pad.c
+new file mode 100644
+index 0000000..c9bd215
+--- /dev/null
++++ b/stubs/encore-pad.c
+@@ -0,0 +1,24 @@
++/*
++ * Stubs for system emulators built without the EncoreOS game pad
++ * (hw/usb/dev-encore-pad.c); the UI calls these unconditionally.
++ *
++ * Copyright (c) 2026 Techniix
++ *
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ */
++#include "qemu/osdep.h"
++#include "hw/usb/encore-pad.h"
++
++void encore_pad_connect(int index, bool connected, const char *name)
++{
++}
++
++void encore_pad_button(int index, int button, bool down)
++{
++}
++
++void encore_pad_axis(int index, int axis, int value)
++{
++}
++
++bool (*encore_pad_test_hook)(int index, const char *op, int a, int b);
+diff --git a/stubs/meson.build b/stubs/meson.build
+index 0b2778c..eb5f332 100644
+--- a/stubs/meson.build
++++ b/stubs/meson.build
+@@ -64,6 +64,7 @@ if have_user
+ endif
+ 
+ if have_system
++  stub_ss.add(files('encore-pad.c'))
+   # Symbols that are only needed in some configurations.  Try not
+   # adding more of these.  If the symbol is used in specific_ss,
+   # in particular, consider defining a preprocessor macro via
+-- 
+2.43.0
+

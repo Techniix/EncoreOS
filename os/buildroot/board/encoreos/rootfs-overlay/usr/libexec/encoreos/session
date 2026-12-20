@@ -380,6 +380,10 @@ run_macrt() {
     conn=$(display_connector)
     case "$conn" in */card[0-9]*-*) card_index=${conn##*/card}; export SDL_KMSDRM_DEVICE_INDEX=${card_index%%-*} ;; esac
     stop_splash
+    # game controllers: macrt follows what Game Controllers sets in Mac OS
+    # (encored writes these; ui/sdl2-pads.c in qemu-encore)
+    export ENCOREOS_PADS=/run/encoreos/pads ENCOREOS_PAD_SETTINGS=/var/lib/encoreos/gamepads.conf
+    mkdir -p "$ENCOREOS_PADS"
     SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-kmsdrm} "$qemu" \
         -M "$machine" -cpu "$cpu" -m "$mem" -g "${res}x32" \
         "$@" $gpu \

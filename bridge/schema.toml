@@ -276,3 +276,33 @@ returns = {}
 doc = "Start this system from now on (first in the firmware's boot order)"
 args = { id = "text" }
 returns = {}
+
+# Game controllers (roadmap M12, host/encored/src/pads.rs): macrt hands the
+# PC's pads to Mac OS 9 as USB game pads and follows these settings;
+# Game Controllers (os/sysapps/gamecontrollers.c) sets them.
+[services.pads]
+version = 1
+[services.pads.methods.list]
+doc = "Connected controllers: slot TAB name TAB type (xbox, playstation, nintendo, generic) TAB battery (0-100, wired, unknown) TAB id TAB use (both, mac, linux)"
+args = {}
+returns = { pads = "array<text>" }
+[services.pads.methods.settings]
+doc = "The game controller settings, as text lines (front-only, keys, tune, use, map)"
+args = {}
+returns = { text = "text" }
+[services.pads.methods.set_settings]
+doc = "Replace the game controller settings; refused if a line is outside the grammar (host/encored/src/pads.rs)"
+args = { text = "text" }
+returns = {}
+[services.pads.methods.front]
+doc = "The program in front, mac:CREATOR-in-hex or linux:APP, so the right keyboard keys and the front-window rule apply"
+args = { app = "text" }
+returns = {}
+[services.pads.methods.rumble]
+doc = "Rumble a controller briefly (the test button)"
+args = { slot = "uint" }
+returns = {}
+[services.pads.methods.add_mapping]
+doc = "Save an SDL mapping line for a controller SDL does not know; used by Mac OS and Linux apps alike"
+args = { line = "text" }
+returns = {}

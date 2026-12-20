@@ -24,6 +24,7 @@ mod report;
 mod power;
 mod linuxwin;
 mod netshares;
+mod pads;
 mod wsd;
 mod services;
 mod timezone;

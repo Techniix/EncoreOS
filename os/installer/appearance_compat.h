@@ -25,6 +25,7 @@ enum { kCreateFolder = true };
 pascal OSStatus RegisterAppearanceClient(void);
 pascal OSStatus DrawThemeListBoxFrame(const Rect *inRect, ThemeDrawState inState);
 pascal OSStatus DrawThemeSeparator(const Rect *inRect, ThemeDrawState inState);
+pascal OSStatus DrawThemePrimaryGroup(const Rect *inRect, ThemeDrawState inState);
 pascal OSStatus SetThemeWindowBackground(WindowPtr inWindow, ThemeBrush inBrush,
                                          Boolean inUpdate);
 /* Push button default ring: SetControlData with kControlPushButtonDefaultTag */

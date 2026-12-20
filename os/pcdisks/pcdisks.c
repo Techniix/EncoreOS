@@ -33,6 +33,8 @@
 #include "core/afpmount.h"
 
 pascal OSErr PBVolumeMount(ParmBlkPtr paramBlock);
+/* Process Manager, not in Retro68's interfaces; from the documented API */
+pascal OSErr GetFrontProcess(ProcessSerialNumber *psn);
 
 #define kMax       16
 #define kEvery     180          /* ticks between checks: 3 s */
@@ -305,6 +307,63 @@ static void FollowPCClock(void)
     }
 }
 
+/*
+ * The program in front, for game controllers (host/encored/src/pads.rs):
+ * the keyboard keys a controller sends depend on it, and so do Mac OS
+ * games seeing the pads while a Linux app is in front. A Mac program is
+ * "mac:" and its creator in hex; a Linux app's own process (its stub, from
+ * Linux Windows) is "linux:" and the app's desktop ID kept in the stub's
+ * 'STR ' 128; Linux Windows itself is "linux:windows". Reported when it
+ * changes, looked at twice a second.
+ */
+static void FollowFront(void)
+{
+    static char last[80];
+    ProcessSerialNumber psn;
+    ProcessInfoRec info;
+    FSSpec spec;
+    char app[80];
+    eb_conn *c;
+
+    if (GetFrontProcess(&psn) != noErr) return;
+    memset(&info, 0, sizeof info);
+    info.processInfoLength = sizeof info;
+    info.processAppSpec = &spec;
+    if (GetProcessInformation(&psn, &info) != noErr) return;
+    if (info.processSignature == 'EnLA') {
+        short ref, cur = CurResFile();
+        Handle h;
+        strcpy(app, "linux:windows");
+        SetResLoad(true);
+        ref = FSpOpenResFile(&spec, fsRdPerm);
+        if (ref != -1) {
+            if ((h = Get1Resource('STR ', 128)) != NULL) {
+                unsigned char n = (unsigned char)(*h)[0];
+                int i, k = 6;
+                if (n > 60) n = 60;
+                for (i = 0; i < n; i++) {
+                    char ch = (*h)[1 + i];
+                    /* the grammar encored accepts */
+                    if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
+                        ch == '.' || ch == '-' || ch == '_' || ch == '+')
+                        app[k++] = ch;
+                }
+                app[k] = 0;
+                if (k == 6) strcpy(app, "linux:windows");
+            }
+            CloseResFile(ref);
+        }
+        UseResFile(cur);
+    } else if (info.processSignature == 'EnLW') {
+        strcpy(app, "linux:windows");
+    } else {
+        snprintf(app, sizeof app, "mac:%08lx", (unsigned long)info.processSignature);
+    }
+    if (!strcmp(app, last)) return;
+    if ((c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_pads_front(c, app)) == EB_OK)
+        strcpy(last, app);
+}
+
 int main(void)
 {
     EventRecord ev;
@@ -321,7 +380,8 @@ int main(void)
             FollowPCClock();
             nextClock = TickCount() + 20 * 60;      /* every 20 seconds */
         }
-        if (WaitNextEvent(everyEvent, &ev, kEvery, NULL) && ev.what == kHighLevelEvent)
+        FollowFront();
+        if (WaitNextEvent(everyEvent, &ev, 30, NULL) && ev.what == kHighLevelEvent)
             AEProcessAppleEvent(&ev);
     }
     return 0;

@@ -176,5 +176,24 @@ int eb_boot_restart_into(eb_conn *c, const char *id);
 
 /* Start this system from now on (first in the firmware's boot order) */
 int eb_boot_set_default(eb_conn *c, const char *id);
+#define EB_PADS_VERSION 1
+
+/* Connected controllers: slot TAB name TAB type (xbox, playstation, nintendo, generic) TAB battery (0-100, wired, unknown) TAB id TAB use (both, mac, linux) */
+int eb_pads_list(eb_conn *c, void (*pads_each)(void *user, const char *item), void *pads_user);
+
+/* The game controller settings, as text lines (front-only, keys, tune, use, map) */
+int eb_pads_settings(eb_conn *c, char *text, size_t text_size);
+
+/* Replace the game controller settings; refused if a line is outside the grammar (host/encored/src/pads.rs) */
+int eb_pads_set_settings(eb_conn *c, const char *text);
+
+/* The program in front, mac:CREATOR-in-hex or linux:APP, so the right keyboard keys and the front-window rule apply */
+int eb_pads_front(eb_conn *c, const char *app);
+
+/* Rumble a controller briefly (the test button) */
+int eb_pads_rumble(eb_conn *c, uint32_t slot);
+
+/* Save an SDL mapping line for a controller SDL does not know; used by Mac OS and Linux apps alike */
+int eb_pads_add_mapping(eb_conn *c, const char *line);
 
 #endif

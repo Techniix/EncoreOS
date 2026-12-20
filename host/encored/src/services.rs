@@ -23,6 +23,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("power", 1, &["status", "sleep", "brightness", "set_brightness"]),
     ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
+    ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "add_mapping"]),
 ];
 
 /// Settings that take effect at once on the host; the rest wait for the
@@ -505,6 +506,25 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             Ok(p) => reply_ok(&id, map(vec![("now", Value::Integer(p.into()))])),
             Err((code, message)) => reply_err(&id, &code, &message),
         },
+        "pads.list" => {
+            crate::pads::write_hidden(&st.run, &st.dir);
+            reply_ok(&id, map(vec![("pads", Value::Array(
+                crate::pads::list(&st.run, &st.dir).iter().map(|l| text(l)).collect()))]))
+        }
+        "pads.settings" => reply_ok(&id, map(vec![("text", text(&crate::pads::settings(&st.dir)))])),
+        "pads.set_settings" | "pads.front" | "pads.rumble" | "pads.add_mapping" => {
+            let s = |k: &str| get(&args, k).and_then(|v| v.as_text()).unwrap_or("").to_string();
+            let r = match method {
+                "pads.set_settings" => crate::pads::set_settings(&st.dir, &st.run, &s("text")),
+                "pads.front" => crate::pads::set_front(&st.run, &s("app")),
+                "pads.rumble" => crate::pads::rumble(&st.run, uint_arg(&args, "slot")),
+                _ => crate::pads::add_mapping(&st.run, &s("line")),
+            };
+            match r {
+                Ok(()) => reply_ok(&id, map(vec![])),
+                Err((code, message)) => reply_err(&id, &code, &message),
+            }
+        }
         "power.sleep" => match crate::power::sleep() {
             Ok(()) => reply_ok(&id, map(vec![])),
             Err((code, message)) => reply_err(&id, &code, &message),

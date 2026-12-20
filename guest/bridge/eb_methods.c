@@ -1475,3 +1475,127 @@ int eb_boot_set_default(eb_conn *c, const char *id)
     (void)v;
     return EB_OK;
 }
+
+int eb_pads_list(eb_conn *c, void (*pads_each)(void *user, const char *item), void *pads_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "pads.list", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "pads", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (pads_each) pads_each(pads_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+int eb_pads_settings(eb_conn *c, char *text, size_t text_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "pads.settings", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "text", &v) == CborNoError) {
+        size_t l = text_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (text && cbor_value_copy_text_string(&v, text, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
+struct eb_pads_set_settings_args {
+    const char *text;
+};
+static CborError eb_pads_set_settings_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_pads_set_settings_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "text");
+    e |= cbor_encode_text_stringz(m, a->text);
+    return e;
+}
+int eb_pads_set_settings(eb_conn *c, const char *text)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_pads_set_settings_args a = { text };
+    int r = eb_call(c, "pads.set_settings", eb_pads_set_settings_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+struct eb_pads_front_args {
+    const char *app;
+};
+static CborError eb_pads_front_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_pads_front_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "app");
+    e |= cbor_encode_text_stringz(m, a->app);
+    return e;
+}
+int eb_pads_front(eb_conn *c, const char *app)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_pads_front_args a = { app };
+    int r = eb_call(c, "pads.front", eb_pads_front_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+struct eb_pads_rumble_args {
+    uint32_t slot;
+};
+static CborError eb_pads_rumble_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_pads_rumble_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "slot");
+    e |= cbor_encode_uint(m, a->slot);
+    return e;
+}
+int eb_pads_rumble(eb_conn *c, uint32_t slot)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_pads_rumble_args a = { slot };
+    int r = eb_call(c, "pads.rumble", eb_pads_rumble_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+struct eb_pads_add_mapping_args {
+    const char *line;
+};
+static CborError eb_pads_add_mapping_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_pads_add_mapping_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "line");
+    e |= cbor_encode_text_stringz(m, a->line);
+    return e;
+}
+int eb_pads_add_mapping(eb_conn *c, const char *line)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_pads_add_mapping_args a = { line };
+    int r = eb_call(c, "pads.add_mapping", eb_pads_add_mapping_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}

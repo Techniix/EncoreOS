@@ -1,7 +1,38 @@
 # Games, controllers, SDL and media
 
-Status: design, not started. Tracked in [PROJECT.md](../PROJECT.md),
-milestone M12 (with pieces in M7 and P3).
+Status: controllers built (2026-12-20); the rest is design. Tracked in
+[PROJECT.md](../PROJECT.md), milestone M12 (with pieces in M7 and P3).
+
+## Controllers as built (2026-12-20)
+
+The plan below had an InputSprocket driver of our own; what was built is
+simpler and needs no Mac-side driver at all:
+
+```
+PC controller --kernel--> SDL2 game controller layer (macrt, ui/sdl2-pads.c)
+   |                         | tuning, use-with, front-window rule, keys
+   |                         v
+   |                 usb-encore-pad (one per controller, its own name)
+   |                         | OHCI, standard USB HID game pad
+   |                         v
+   |        Mac OS 9: HID Library + InputSprocket 1.7 -> games
+   |
+   +--evdev/hidraw--> Linux apps (linux-run hides "Mac OS only" pads,
+                      shares SDL mappings)
+
+Game Controllers (Mac OS 9) --Bridge--> encored pads service
+   --> gamepads.conf + /run/encoreos/pads/{front,rumble,mappings}
+   --> macrt follows them; macrt writes /run/encoreos/pads/status
+EncoreOS Disks --Bridge pads.front--> the program in front
+```
+
+Findings on Mac OS 9.2.2: InputSprocket reports Y-type axes inverted (so
+the triggers are Z/Rz, the right stick Rx/Ry); its HID driver offers no
+d-pad for a hat switch (the d-pad is also buttons 12-15); its element list
+is not in report order (elements are told apart by its names, "Button 3",
+"Rz Axis"); it learns devices when it starts (Game Controllers restarts it
+when a newly plugged pad is not found). Controller keys are injected into
+Mac OS, so they reach Linux apps through Mac OS as well.
 
 The goal is for OS 9 games to run better than they ever did on a real Mac,
 with modern controllers, and for modern game code (SDL ports, source

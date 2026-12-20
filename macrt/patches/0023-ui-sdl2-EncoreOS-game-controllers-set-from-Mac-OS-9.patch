@@ -1,0 +1,919 @@
+From 079c3ea50dc06ef1ef390cdbd67fb1e72483dacc Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 10:55:07 -0500
+Subject: [PATCH 2/2] ui/sdl2: EncoreOS game controllers, set from Mac OS 9
+
+ui/sdl2-pads.c reads the PC's controllers with SDL's game controller
+layer (Xbox, PlayStation, Switch Pro, 8BitDo and others as one layout)
+and feeds the USB game pads of hw/usb/dev-encore-pad.c, up to four,
+lighting each pad's player number.
+
+Everything is set in Mac OS 9 (EncoreOS's Game Controllers); encored
+writes the files this follows, by modification time, a few times a
+second:
+ - ENCOREOS_PAD_SETTINGS (gamepads.conf): per controller a stick dead
+   zone, a trigger threshold and A/B-X/Y swap, and which side it is
+   for ("linux" keeps it off the Mac's USB); "front-only" (Mac OS games
+   see the pads at rest while a Linux app is in front); controllers as
+   a keyboard, per program (keys are injected into Mac OS, so they
+   reach Linux apps through it too); Back and Start held for three
+   seconds turn the keys off until the settings change;
+ - ENCOREOS_PADS/front: the program in front (EncoreOS Disks);
+ - ENCOREOS_PADS/rumble: the test button's rumble;
+ - ENCOREOS_PADS/mappings: SDL mapping lines for controllers SDL does
+   not know, shared with Linux apps.
+It writes ENCOREOS_PADS/status: each pad's slot, name, family, battery,
+GUID and /dev nodes (for hiding a "Mac OS only" pad from Linux apps).
+ENCOREOS_PADS_DEBUG=1 logs the pads' events.
+---
+ include/ui/sdl2.h |   5 +
+ ui/meson.build    |   1 +
+ ui/sdl2-pads.c    | 813 ++++++++++++++++++++++++++++++++++++++++++++++
+ ui/sdl2.c         |   7 +
+ 4 files changed, 826 insertions(+)
+ create mode 100644 ui/sdl2-pads.c
+
+diff --git a/include/ui/sdl2.h b/include/ui/sdl2.h
+index f1684e6..7de4431 100644
+--- a/include/ui/sdl2.h
++++ b/include/ui/sdl2.h
+@@ -108,4 +108,9 @@ void sdl2_gl_scanout_texture(DisplayChangeListener *dcl,
+ void sdl2_gl_scanout_flush(DisplayChangeListener *dcl,
+                            uint32_t x, uint32_t y, uint32_t w, uint32_t h);
+ 
++/* EncoreOS game controllers (ui/sdl2-pads.c) */
++void encore_pads_init(void);
++void encore_pads_tick(void);
++bool encore_pads_event(SDL_Event *ev);
++
+ #endif /* SDL2_H */
+diff --git a/ui/meson.build b/ui/meson.build
+index 06e65ca..a5ad579 100644
+--- a/ui/meson.build
++++ b/ui/meson.build
+@@ -121,6 +121,7 @@ if sdl.found()
+   sdl_ss.add(sdl, sdl_image, pixman, glib, files(
+     'sdl2-2d.c',
+     'sdl2-ws.c',
++    'sdl2-pads.c',
+     'sdl2-input.c',
+     'sdl2.c',
+   ))
+diff --git a/ui/sdl2-pads.c b/ui/sdl2-pads.c
+new file mode 100644
+index 0000000..699eef7
+--- /dev/null
++++ b/ui/sdl2-pads.c
+@@ -0,0 +1,813 @@
++/*
++ * EncoreOS: the PC's game controllers in Mac OS 9 (and beside Linux apps).
++ *
++ * Copyright (c) 2026 Techniix
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ *
++ * SDL's game controller layer maps Xbox, PlayStation, Switch Pro, 8BitDo
++ * and other pads to one standard layout. Each controller opened here is
++ * handed to Mac OS 9 as a USB game pad (hw/usb/dev-encore-pad.c) in the
++ * first free slot, named after the real controller, so InputSprocket and
++ * the HID Library drive it and games show its own name.
++ *
++ * Everything is set from Mac OS 9 (EncoreOS's Game Controllers program):
++ * it asks encored over the Encore Bridge, encored writes the files below,
++ * and this file follows them. Nothing here is configured on the PC side.
++ *
++ *   $ENCOREOS_PAD_SETTINGS   gamepads.conf, kept by encored:
++ *       front-only 0|1           while a Linux app is in front, Mac OS
++ *                                games see the pads at rest
++ *       keys 0|1                 controllers as a keyboard (master switch)
++ *       tune GUID DEADZONE TRIGGER SWAP
++ *                                per controller: stick dead zone and
++ *                                trigger threshold in percent, A/B and
++ *                                X/Y swapped (1); for Mac OS and, through
++ *                                the same values, Linux apps
++ *       map PROFILE button NAME QCODE   a, b, x, y, lb, rb, lt, rt,
++ *                                back, start, l3, r3 -> a QEMU key code
++ *       map PROFILE dpad|stick arrows|wasd|none
++ *       map PROFILE off          no keys for this program (it has
++ *                                controller support of its own)
++ *     PROFILE is "*" (every program) or the front program's key as in
++ *     the front file (mac:CREATOR-in-hex or linux:APP).
++ *   $ENCOREOS_PADS/front     "mac:4d505320" or "linux:org.foo.Bar",
++ *                            the program in front (EncoreOS Disks)
++ *   $ENCOREOS_PADS/rumble    "SEQ SLOT": rumble that pad briefly (the
++ *                            Game Controllers test button)
++ *       use GUID both|mac|linux  which side a controller is for: "linux"
++ *                                keeps it off the Mac's USB; "mac" keeps
++ *                                it from Linux apps (linux-run, by the
++ *                                nodes in the status)
++ *   $ENCOREOS_PADS/status    written here: one line per connected pad,
++ *                            SLOT TAB NAME TAB TYPE TAB BATTERY TAB GUID
++ *                            TAB NODES (its /dev nodes, comma separated)
++ *                            (TYPE xbox, playstation, nintendo, generic;
++ *                            BATTERY 0-100, "wired" or "unknown")
++ *   $ENCOREOS_PADS/mappings  SDL mapping lines Game Controllers saved for
++ *                            pads SDL does not know; the same file is
++ *                            given to Linux apps (SDL_GAMECONTROLLERCONFIG
++ *                            _FILE), so one fix serves both sides
++ *
++ * The files are looked at a few times a second, by modification time.
++ */
++
++#include "qemu/osdep.h"
++#include "qemu/cutils.h"
++#include "qemu/error-report.h"
++#include "qapi/error.h"
++#include "qapi/util.h"
++#include "qapi/qapi-types-ui.h"
++#include "ui/console.h"
++#include "ui/input.h"
++#include "ui/sdl2.h"
++#include "hw/usb/encore-pad.h"
++
++#include <sys/stat.h>
++
++#define MAX_TUNES 32
++#define MAX_MAPS 256
++
++typedef struct {
++    char guid[33];
++    int deadzone, trigger;
++    bool swap;
++} PadTune;
++
++#define MAX_USES 32
++typedef struct {
++    char guid[33];
++    char side;              /* 'b' both, 'm' Mac OS only, 'l' Linux apps only */
++} PadUse;
++static PadUse uses[MAX_USES];
++static int nuses;
++
++typedef struct {
++    char profile[64];
++    char what[8];           /* button, dpad, stick, off */
++    char name[8];           /* button name */
++    int value;              /* qcode, or 0 none / 1 arrows / 2 wasd */
++} PadMap;
++
++typedef struct {
++    SDL_GameController *gc;
++    SDL_JoystickID id;
++    char guid[33];
++    char name[64];
++    char nodes[160];        /* its /dev nodes, for "Mac OS only" */
++    const char *type;
++    bool on_mac;            /* plugged into the Mac (not "Linux apps only") */
++    PadTune tune;
++    int16_t axis[ENCORE_PAD_AXES];  /* raw, from SDL */
++    bool button[SDL_CONTROLLER_BUTTON_MAX];
++    bool key_down[16];              /* keys sent for the mapping */
++    int key_code[16];
++    int last_battery;
++    int64_t escape_since;           /* Back and Start both down since */
++} Pad;
++
++static Pad pads[ENCORE_PAD_MAX];
++static PadTune tunes[MAX_TUNES];
++static int ntunes;
++static PadMap maps[MAX_MAPS];
++static int nmaps;
++static bool front_only = true, keys_on;
++/* Back and Start held for three seconds turn keys off until the settings
++   change again (Game Controllers says so), whatever the profile says */
++static bool keys_suspended;
++static char front[64];
++static bool front_linux;
++static unsigned rumble_seq;
++static int64_t settings_mtime, front_mtime, rumble_mtime, mappings_mtime;
++static int64_t last_check, last_battery_check;
++static bool pads_ready;
++
++static const char *pads_dir(void)
++{
++    const char *d = g_getenv("ENCOREOS_PADS");
++    return d ? d : "/run/encoreos/pads";
++}
++
++static char *pads_file(const char *name)
++{
++    return g_build_filename(pads_dir(), name, NULL);
++}
++
++static int64_t file_mtime(const char *path)
++{
++    struct stat st;
++    return stat(path, &st) == 0 ?
++           (int64_t)st.st_mtime * 1000000000 + st.st_mtim.tv_nsec : 0;
++}
++
++/* --- the Mac side of a pad, after tuning and the front-window rule --- */
++
++static char side_of(const char *guid)
++{
++    int i;
++    char r = 'b';
++    for (i = 0; i < nuses; i++) {
++        if (!strcmp(uses[i].guid, guid)) {
++            r = uses[i].side;
++        }
++    }
++    return r;
++}
++
++/* Plug the pad into the Mac or pull it out, as its "use" setting says. */
++static void plug(int slot)
++{
++    Pad *p = &pads[slot];
++    bool want = side_of(p->guid) != 'l';
++    if (want != p->on_mac) {
++        p->on_mac = want;
++        encore_pad_connect(slot, want, p->name);
++    }
++}
++
++static bool mac_sees_pads(void)
++{
++    return !(front_only && front_linux);
++}
++
++static int tuned_axis(Pad *p, int axis)
++{
++    int v = p->axis[axis];
++    if (axis < 4) {
++        int dz = p->tune.deadzone * 32767 / 100;
++        int a = abs(v);
++        if (a <= dz) {
++            return 0;
++        }
++        /* rescale outside the dead zone so full travel still reaches 1 */
++        return (v < 0 ? -1 : 1) * (int)((int64_t)(a - dz) * 32767 / (32767 - dz));
++    }
++    if (p->tune.trigger && v < p->tune.trigger * 32767 / 100) {
++        return 0;
++    }
++    return v;
++}
++
++static int tuned_button(Pad *p, int b)
++{
++    if (!p->tune.swap) {
++        return b;
++    }
++    switch (b) {
++    case SDL_CONTROLLER_BUTTON_A: return SDL_CONTROLLER_BUTTON_B;
++    case SDL_CONTROLLER_BUTTON_B: return SDL_CONTROLLER_BUTTON_A;
++    case SDL_CONTROLLER_BUTTON_X: return SDL_CONTROLLER_BUTTON_Y;
++    case SDL_CONTROLLER_BUTTON_Y: return SDL_CONTROLLER_BUTTON_X;
++    default: return b;
++    }
++}
++
++/* Send a pad's whole state to the Mac (or rest, when it may not see it). */
++static void push_pad(int slot)
++{
++    Pad *p = &pads[slot];
++    bool see = mac_sees_pads();
++    int b, a;
++
++    for (b = 0; b < ENCORE_PAD_BUTTONS; b++) {
++        encore_pad_button(slot, tuned_button(p, b), see && p->button[b]);
++    }
++    for (a = 0; a < ENCORE_PAD_AXES; a++) {
++        encore_pad_axis(slot, a, see ? tuned_axis(p, a) : 0);
++    }
++}
++
++/* --- controllers as a keyboard ---------------------------------------- */
++
++static const char *const map_buttons[] = {
++    "a", "b", "x", "y", "lb", "rb", "lt", "rt", "back", "start", "l3", "r3"
++};
++enum { MAP_DPAD = 12, MAP_STICK_UP = 12 };   /* key slots 12-15: directions */
++
++static const PadMap *find_map(const char *profile, const char *what,
++                              const char *name)
++{
++    int i;
++    for (i = 0; i < nmaps; i++) {
++        if (!strcmp(maps[i].profile, profile) && !strcmp(maps[i].what, what) &&
++            (!name || !strcmp(maps[i].name, name))) {
++            return &maps[i];
++        }
++    }
++    return NULL;
++}
++
++/* The profile in force: the front program's own, else every program's. */
++static const char *active_profile(void)
++{
++    int i;
++    for (i = 0; i < nmaps; i++) {
++        if (!strcmp(maps[i].profile, front)) {
++            return front;
++        }
++    }
++    return "*";
++}
++
++static int key_for(const char *what, const char *name)
++{
++    const char *prof = active_profile();
++    const PadMap *m;
++
++    if (!keys_on || keys_suspended || find_map(prof, "off", NULL)) {
++        return 0;
++    }
++    m = find_map(prof, what, name);
++    return m ? m->value : 0;
++}
++
++static void set_key(Pad *p, int slot, int code, bool down)
++{
++    if (p->key_down[slot] == down && (!down || p->key_code[slot] == code)) {
++        return;
++    }
++    if (p->key_down[slot]) {
++        qemu_input_event_send_key_qcode(NULL, p->key_code[slot], false);
++        p->key_down[slot] = false;
++    }
++    if (down && code > 0) {
++        qemu_input_event_send_key_qcode(NULL, code, true);
++        p->key_down[slot] = true;
++        p->key_code[slot] = code;
++    }
++    qemu_input_event_sync();
++}
++
++static const int dir_keys[3][4] = {
++    { 0, 0, 0, 0 },
++    { Q_KEY_CODE_UP, Q_KEY_CODE_DOWN, Q_KEY_CODE_LEFT, Q_KEY_CODE_RIGHT },
++    { Q_KEY_CODE_W, Q_KEY_CODE_S, Q_KEY_CODE_A, Q_KEY_CODE_D },
++};
++
++static void release_keys(int slot);
++
++/* Update the keys a pad holds down, from its state and the mapping. */
++static void map_keys(int slot)
++{
++    Pad *p = &pads[slot];
++    if (p->button[SDL_CONTROLLER_BUTTON_BACK] && p->button[SDL_CONTROLLER_BUTTON_START]) {
++        if (!p->escape_since) {
++            p->escape_since = g_get_monotonic_time();
++        } else if (keys_on && !keys_suspended &&
++                   g_get_monotonic_time() - p->escape_since > 3000000) {
++            int k;
++            keys_suspended = true;
++            for (k = 0; k < ENCORE_PAD_MAX; k++) {
++                if (pads[k].gc) {
++                    release_keys(k);
++                }
++            }
++            return;
++        }
++    } else {
++        p->escape_since = 0;
++    }
++    int i, dpad = key_for("dpad", NULL), stick = key_for("stick", NULL);
++    static const int sdl_of[12] = {
++        SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B,
++        SDL_CONTROLLER_BUTTON_X, SDL_CONTROLLER_BUTTON_Y,
++        SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,
++        -1, -2,
++        SDL_CONTROLLER_BUTTON_BACK, SDL_CONTROLLER_BUTTON_START,
++        SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_RIGHTSTICK,
++    };
++
++    for (i = 0; i < 12; i++) {
++        bool down;
++        if (sdl_of[i] == -1) {
++            down = tuned_axis(p, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16384;
++        } else if (sdl_of[i] == -2) {
++            down = tuned_axis(p, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16384;
++        } else {
++            down = p->button[tuned_button(p, sdl_of[i])];
++        }
++        set_key(p, i, key_for("button", map_buttons[i]), down);
++    }
++    /* directions: the d-pad, or the left stick past half way */
++    for (i = 0; i < 4; i++) {
++        static const int dbtn[4] = {
++            SDL_CONTROLLER_BUTTON_DPAD_UP, SDL_CONTROLLER_BUTTON_DPAD_DOWN,
++            SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT
++        };
++        int lx = tuned_axis(p, SDL_CONTROLLER_AXIS_LEFTX);
++        int ly = tuned_axis(p, SDL_CONTROLLER_AXIS_LEFTY);
++        bool st = (i == 0 && ly < -16384) || (i == 1 && ly > 16384) ||
++                  (i == 2 && lx < -16384) || (i == 3 && lx > 16384);
++        bool dp = p->button[dbtn[i]];
++        int code = 0;
++        if (dp && dpad > 0 && dpad < 3) {
++            code = dir_keys[dpad][i];
++        } else if (st && stick > 0 && stick < 3) {
++            code = dir_keys[stick][i];
++        }
++        set_key(p, MAP_STICK_UP + i, code, code != 0);
++    }
++}
++
++static void release_keys(int slot)
++{
++    int i;
++    for (i = 0; i < 16; i++) {
++        set_key(&pads[slot], i, 0, false);
++    }
++}
++
++/* --- files ------------------------------------------------------------ */
++
++static void apply_tune(Pad *p)
++{
++    int i;
++    memset(&p->tune, 0, sizeof p->tune);
++    for (i = 0; i < ntunes; i++) {
++        if (!strcmp(tunes[i].guid, p->guid)) {
++            p->tune = tunes[i];
++        }
++    }
++}
++
++static void load_settings(const char *path)
++{
++    g_autofree char *text = NULL;
++    g_auto(GStrv) lines = NULL;
++    int i, slot;
++
++    ntunes = nmaps = nuses = 0;
++    keys_suspended = false;
++    front_only = true;
++    keys_on = false;
++    if (!g_file_get_contents(path, &text, NULL, NULL)) {
++        goto done;
++    }
++    lines = g_strsplit(text, "\n", -1);
++    for (i = 0; lines[i]; i++) {
++        char a[64], b[16], c[16], d[32];
++        int n1, n2, n3;
++        if (sscanf(lines[i], "front-only %d", &n1) == 1) {
++            front_only = n1 != 0;
++        } else if (sscanf(lines[i], "keys %d", &n1) == 1) {
++            keys_on = n1 != 0;
++        } else if (sscanf(lines[i], "tune %32s %d %d %d", a, &n1, &n2, &n3) == 4 &&
++                   ntunes < MAX_TUNES) {
++            PadTune *t = &tunes[ntunes++];
++            pstrcpy(t->guid, sizeof t->guid, a);
++            t->deadzone = MIN(MAX(n1, 0), 50);
++            t->trigger = MIN(MAX(n2, 0), 90);
++            t->swap = n3 != 0;
++        } else if (sscanf(lines[i], "use %32s %7s", a, b) == 2 && nuses < MAX_USES) {
++            pstrcpy(uses[nuses].guid, sizeof uses[nuses].guid, a);
++            uses[nuses].side = !strcmp(b, "mac") ? 'm' : !strcmp(b, "linux") ? 'l' : 'b';
++            nuses++;
++        } else if (nmaps < MAX_MAPS &&
++                   sscanf(lines[i], "map %63s %7s", a, b) == 2) {
++            PadMap *m = &maps[nmaps];
++            memset(m, 0, sizeof *m);
++            pstrcpy(m->profile, sizeof m->profile, a);
++            pstrcpy(m->what, sizeof m->what, b);
++            if (!strcmp(b, "off")) {
++                nmaps++;
++            } else if (!strcmp(b, "button") &&
++                       sscanf(lines[i], "map %*s %*s %7s %31s", c, d) == 2) {
++                pstrcpy(m->name, sizeof m->name, c);
++                m->value = !strcmp(d, "none") ? 0 :
++                           qapi_enum_parse(&QKeyCode_lookup, d, 0, NULL);
++                nmaps++;
++            } else if ((!strcmp(b, "dpad") || !strcmp(b, "stick")) &&
++                       sscanf(lines[i], "map %*s %*s %15s", c) == 1) {
++                m->value = !strcmp(c, "arrows") ? 1 : !strcmp(c, "wasd") ? 2 : 0;
++                nmaps++;
++            }
++        }
++    }
++done:
++    for (slot = 0; slot < ENCORE_PAD_MAX; slot++) {
++        if (pads[slot].gc) {
++            apply_tune(&pads[slot]);
++            plug(slot);
++            push_pad(slot);
++            map_keys(slot);
++        }
++    }
++}
++
++static void load_front(const char *path)
++{
++    g_autofree char *text = NULL;
++    int slot;
++
++    front[0] = 0;
++    if (g_file_get_contents(path, &text, NULL, NULL)) {
++        g_strstrip(text);
++        pstrcpy(front, sizeof front, text);
++    }
++    front_linux = g_str_has_prefix(front, "linux:");
++    for (slot = 0; slot < ENCORE_PAD_MAX; slot++) {
++        if (pads[slot].gc) {
++            push_pad(slot);
++            release_keys(slot);
++            map_keys(slot);
++        }
++    }
++}
++
++static void load_rumble(const char *path)
++{
++    g_autofree char *text = NULL;
++    unsigned seq;
++    int slot;
++
++    if (g_file_get_contents(path, &text, NULL, NULL) &&
++        sscanf(text, "%u %d", &seq, &slot) == 2 && seq != rumble_seq) {
++        rumble_seq = seq;
++        if (slot >= 0 && slot < ENCORE_PAD_MAX && pads[slot].gc) {
++            SDL_GameControllerRumble(pads[slot].gc, 0xc000, 0xffff, 400);
++        }
++    }
++}
++
++static int battery_of(Pad *p)
++{
++    switch (SDL_JoystickCurrentPowerLevel(SDL_GameControllerGetJoystick(p->gc))) {
++    case SDL_JOYSTICK_POWER_EMPTY:  return 5;
++    case SDL_JOYSTICK_POWER_LOW:    return 20;
++    case SDL_JOYSTICK_POWER_MEDIUM: return 50;
++    case SDL_JOYSTICK_POWER_FULL:   return 90;
++    case SDL_JOYSTICK_POWER_WIRED:  return 101;
++    default:                        return -1;
++    }
++}
++
++static void write_status(void)
++{
++    g_autofree char *path = pads_file("status");
++    g_autofree char *tmp = g_strconcat(path, ".new", NULL);
++    GString *s = g_string_new("");
++    int slot;
++
++    for (slot = 0; slot < ENCORE_PAD_MAX; slot++) {
++        Pad *p = &pads[slot];
++        char bat[16];
++        if (!p->gc) {
++            continue;
++        }
++        p->last_battery = battery_of(p);
++        if (p->last_battery > 100) {
++            strcpy(bat, "wired");
++        } else if (p->last_battery < 0) {
++            strcpy(bat, "unknown");
++        } else {
++            snprintf(bat, sizeof bat, "%d", p->last_battery);
++        }
++        g_string_append_printf(s, "%d\t%s\t%s\t%s\t%s\t%s\n", slot, p->name,
++                               p->type, bat, p->guid, p->nodes);
++    }
++    g_mkdir_with_parents(pads_dir(), 0755);
++    if (g_file_set_contents(tmp, s->str, s->len, NULL)) {
++        rename(tmp, path);
++    }
++    g_string_free(s, true);
++}
++
++/* Called from the UI's event loop: follow the files a few times a second. */
++void encore_pads_tick(void)
++{
++    int64_t now = g_get_monotonic_time();
++    const char *sp = g_getenv("ENCOREOS_PAD_SETTINGS");
++    g_autofree char *fp = NULL, *rp = NULL, *mp = NULL;
++    int64_t t;
++    int slot;
++
++    if (!pads_ready || now - last_check < 250000) {
++        return;
++    }
++    last_check = now;
++    fp = pads_file("front");
++    rp = pads_file("rumble");
++    mp = pads_file("mappings");
++    if (sp && (t = file_mtime(sp)) != settings_mtime) {
++        settings_mtime = t;
++        load_settings(sp);
++    }
++    if ((t = file_mtime(fp)) != front_mtime) {
++        front_mtime = t;
++        load_front(fp);
++    }
++    if ((t = file_mtime(rp)) != rumble_mtime) {
++        rumble_mtime = t;
++        load_rumble(rp);
++    }
++    if ((t = file_mtime(mp)) != mappings_mtime) {
++        /* new mappings apply to controllers plugged in after; SDL tells
++           us about pads that just became usable with an "added" event */
++        mappings_mtime = t;
++        if (t) {
++            SDL_GameControllerAddMappingsFromFile(mp);
++        }
++    }
++    for (slot = 0; slot < ENCORE_PAD_MAX; slot++) {
++        if (pads[slot].gc && pads[slot].escape_since) {
++            map_keys(slot);
++        }
++    }
++    /* batteries drain: look again every 30 s */
++    if (now - last_battery_check > 30000000) {
++        bool changed = false;
++        last_battery_check = now;
++        for (slot = 0; slot < ENCORE_PAD_MAX; slot++) {
++            if (pads[slot].gc && battery_of(&pads[slot]) != pads[slot].last_battery) {
++                changed = true;
++            }
++        }
++        if (changed) {
++            write_status();
++        }
++    }
++}
++
++/* --- SDL events ------------------------------------------------------- */
++
++static int slot_of(SDL_JoystickID id)
++{
++    int i;
++    for (i = 0; i < ENCORE_PAD_MAX; i++) {
++        if (pads[i].gc && pads[i].id == id) {
++            return i;
++        }
++    }
++    return -1;
++}
++
++static const char *type_of(SDL_GameController *gc)
++{
++    switch (SDL_GameControllerGetType(gc)) {
++    case SDL_CONTROLLER_TYPE_XBOX360:
++    case SDL_CONTROLLER_TYPE_XBOXONE:
++        return "xbox";
++    case SDL_CONTROLLER_TYPE_PS3:
++    case SDL_CONTROLLER_TYPE_PS4:
++    case SDL_CONTROLLER_TYPE_PS5:
++        return "playstation";
++    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_PRO:
++    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
++    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
++    case SDL_CONTROLLER_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
++        return "nintendo";
++    default:
++        return "generic";
++    }
++}
++
++/*
++ * The pad's device nodes as Linux apps would open them: its evdev node and
++ * the hidraw node(s) of the same USB or Bluetooth device (SDL's HIDAPI
++ * drivers use those). encored lists them for linux-run when the pad is set
++ * to "Mac OS only".
++ */
++static void find_nodes(Pad *p, const char *path)
++{
++    g_autofree char *dir = NULL;
++    GDir *d;
++    const char *e;
++
++    p->nodes[0] = 0;
++    if (!path || !g_str_has_prefix(path, "/dev/input/event")) {
++        if (path && g_str_has_prefix(path, "/dev/hidraw")) {
++            pstrcpy(p->nodes, sizeof p->nodes, path);
++        }
++        return;
++    }
++    pstrcpy(p->nodes, sizeof p->nodes, path);
++    dir = g_strdup_printf("/sys/class/input/%s/device/device/hidraw",
++                          path + strlen("/dev/input/"));
++    d = g_dir_open(dir, 0, NULL);
++    while (d && (e = g_dir_read_name(d))) {
++        if (g_str_has_prefix(e, "hidraw") &&
++            strlen(p->nodes) + strlen(e) + 7 < sizeof p->nodes) {
++            g_strlcat(p->nodes, ",/dev/", sizeof p->nodes);
++            g_strlcat(p->nodes, e, sizeof p->nodes);
++        }
++    }
++    if (d) {
++        g_dir_close(d);
++    }
++}
++
++static void pad_added(int device_index)
++{
++    SDL_GameController *gc = SDL_GameControllerOpen(device_index);
++    SDL_Joystick *js;
++    SDL_JoystickID id;
++    const char *name;
++    Pad *p;
++    int i;
++
++    if (!gc) {
++        return;
++    }
++    js = SDL_GameControllerGetJoystick(gc);
++    id = SDL_JoystickInstanceID(js);
++    if (slot_of(id) >= 0) {
++        SDL_GameControllerClose(gc);
++        return;
++    }
++    for (i = 0; i < ENCORE_PAD_MAX && pads[i].gc; i++) {
++    }
++    if (i == ENCORE_PAD_MAX) {
++        SDL_GameControllerClose(gc);     /* more than four pads */
++        return;
++    }
++    p = &pads[i];
++    memset(p, 0, sizeof *p);
++    p->gc = gc;
++    p->id = id;
++    SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(js), p->guid, sizeof p->guid);
++    name = SDL_GameControllerName(gc);
++    pstrcpy(p->name, sizeof p->name, name && *name ? name : "Game Controller");
++    p->type = type_of(gc);
++    find_nodes(p, SDL_GameControllerPath(gc));
++    apply_tune(p);
++    /* light the player number, where the pad has lights */
++    SDL_GameControllerSetPlayerIndex(gc, i);
++    plug(i);
++    push_pad(i);
++    write_status();
++}
++
++static void pad_removed(SDL_JoystickID id)
++{
++    int i = slot_of(id);
++    if (i < 0) {
++        return;
++    }
++    release_keys(i);
++    SDL_GameControllerClose(pads[i].gc);
++    memset(&pads[i], 0, sizeof pads[i]);
++    encore_pad_connect(i, false, NULL);     /* pads[i].on_mac is now false */
++    write_status();
++}
++
++bool encore_pads_event(SDL_Event *ev)
++{
++    int slot;
++    Pad *p;
++
++    switch (ev->type) {
++    case SDL_CONTROLLERDEVICEADDED:
++        pad_added(ev->cdevice.which);
++        return true;
++    case SDL_CONTROLLERDEVICEREMOVED:
++        pad_removed(ev->cdevice.which);
++        return true;
++    case SDL_CONTROLLERBUTTONDOWN:
++    case SDL_CONTROLLERBUTTONUP:
++        slot = slot_of(ev->cbutton.which);
++        if (slot < 0 || ev->cbutton.button >= SDL_CONTROLLER_BUTTON_MAX) {
++            return true;
++        }
++        p = &pads[slot];
++        p->button[ev->cbutton.button] = ev->type == SDL_CONTROLLERBUTTONDOWN;
++        if (g_getenv("ENCOREOS_PADS_DEBUG")) {
++            fprintf(stderr, "pad %d button %d %d\n", slot, ev->cbutton.button,
++                    p->button[ev->cbutton.button]);
++        }
++        if (ev->cbutton.button < ENCORE_PAD_BUTTONS) {
++            encore_pad_button(slot, tuned_button(p, ev->cbutton.button),
++                              mac_sees_pads() && p->button[ev->cbutton.button]);
++        }
++        map_keys(slot);
++        return true;
++    case SDL_CONTROLLERAXISMOTION:
++        slot = slot_of(ev->caxis.which);
++        if (slot < 0 || ev->caxis.axis >= ENCORE_PAD_AXES) {
++            return true;
++        }
++        p = &pads[slot];
++        p->axis[ev->caxis.axis] = ev->caxis.value;
++        if (g_getenv("ENCOREOS_PADS_DEBUG")) {
++            fprintf(stderr, "pad %d axis %d %d\n", slot, ev->caxis.axis, ev->caxis.value);
++        }
++        encore_pad_axis(slot, ev->caxis.axis,
++                        mac_sees_pads() ? tuned_axis(p, ev->caxis.axis) : 0);
++        map_keys(slot);
++        return true;
++    default:
++        return false;
++    }
++}
++
++/*
++ * Tests: "connect 1" plugs in an SDL virtual controller (shown as an Xbox
++ * pad by SDL's virtual driver) in place of a real one; "button N 0|1" and
++ * "axis N VALUE" move it. Its events then take the same way a real pad's
++ * do (tuning, the front-window rule, keys).
++ */
++static SDL_Joystick *test_js[ENCORE_PAD_MAX];
++
++static bool test_hook(int index, const char *op, int a, int b)
++{
++    if (index < 0 || index >= ENCORE_PAD_MAX) {
++        return false;
++    }
++    if (!strcmp(op, "connect")) {
++        if (a && !test_js[index]) {
++            SDL_VirtualJoystickDesc d = { .version = SDL_VIRTUAL_JOYSTICK_DESC_VERSION };
++            int di;
++            d.type = SDL_JOYSTICK_TYPE_GAMECONTROLLER;
++            d.naxes = SDL_CONTROLLER_AXIS_MAX;
++            d.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
++            d.name = "EncoreOS Test Controller";
++            di = SDL_JoystickAttachVirtualEx(&d);
++            if (di >= 0) {
++                test_js[index] = SDL_JoystickOpen(di);
++            }
++        } else if (!a && test_js[index]) {
++            int i, di = -1;
++            for (i = 0; i < SDL_NumJoysticks(); i++) {
++                if (SDL_JoystickGetDeviceInstanceID(i) ==
++                    SDL_JoystickInstanceID(test_js[index])) {
++                    di = i;
++                }
++            }
++            SDL_JoystickClose(test_js[index]);
++            test_js[index] = NULL;
++            if (di >= 0) {
++                SDL_JoystickDetachVirtual(di);
++            }
++        }
++        return true;
++    }
++    if (!test_js[index]) {
++        return false;
++    }
++    if (!strcmp(op, "button")) {
++        SDL_JoystickSetVirtualButton(test_js[index], a, b ? 1 : 0);
++    } else if (!strcmp(op, "axis")) {
++        SDL_JoystickSetVirtualAxis(test_js[index], a, (Sint16)b);
++    } else {
++        return false;
++    }
++    return true;
++}
++
++void encore_pads_init(void)
++{
++    g_autofree char *mp = pads_file("mappings");
++
++    /* controllers keep working while a Linux app's window has the focus;
++       without the subsystem the Mac simply sees no pads */
++    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
++    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER)) {
++        warn_report("SDL: no game controller support: %s", SDL_GetError());
++        return;
++    }
++    if (file_mtime(mp)) {
++        SDL_GameControllerAddMappingsFromFile(mp);
++    }
++    g_mkdir_with_parents(pads_dir(), 0755);
++    write_status();
++    encore_pad_test_hook = test_hook;
++    pads_ready = true;
++}
+diff --git a/ui/sdl2.c b/ui/sdl2.c
+index 1c6b07a..1fff26a 100644
+--- a/ui/sdl2.c
++++ b/ui/sdl2.c
+@@ -33,6 +33,7 @@
+ #include "system/runstate-action.h"
+ #include "system/system.h"
+ #include "qemu/log.h"
++#include "qemu/error-report.h"
+ #include "qemu-main.h"
+ 
+ static int sdl2_num_outputs;
+@@ -738,10 +739,15 @@ void sdl2_poll_events(struct sdl2_console *scon)
+             handle_windowevent(ev);
+             break;
+         default:
++            if (encore_pads_event(ev)) {
++                idle = 0;
++            }
+             break;
+         }
+     }
+ 
++    encore_pads_tick();
++
+     if (idle) {
+         if (scon->idle_counter < SDL2_MAX_IDLE_COUNT) {
+             scon->idle_counter++;
+@@ -890,6 +896,7 @@ static void sdl2_display_init(DisplayState *ds, DisplayOptions *o)
+                 SDL_GetError());
+         exit(1);
+     }
++    encore_pads_init();
+ #ifdef SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR /* only available since SDL 2.0.8 */
+     SDL_SetHint(SDL_HINT_VIDEO_X11_NET_WM_BYPASS_COMPOSITOR, "0");
+ #endif
+-- 
+2.43.0
+
