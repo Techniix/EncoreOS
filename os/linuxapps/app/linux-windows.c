@@ -181,6 +181,17 @@ static void Place(Win *x, Boolean force)
     if (!force && p.h == x->placed.h && p.v == x->placed.v) return;
     x->placed = p;
     Out("place %u %d %d", x->id, p.h, p.v);
+    /* its open popups (a menu, a list) move with it, at the same offset */
+    if (!x->popup) {
+        int i;
+        for (i = 0; i < kMaxWins; i++) {
+            Win *c = &gWins[i];
+            if (c->used && c->popup && c->parent == x->id && c->shown) {
+                MoveWindow(c->w, (short)(p.h + c->px), (short)(p.v + c->py), false);
+                Place(c, false);
+            }
+        }
+    }
 }
 
 static void Forget(Win *x)
