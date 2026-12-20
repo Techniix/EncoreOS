@@ -66,6 +66,9 @@ pascal OSErr GetFrontProcess(ProcessSerialNumber *psn);
 #define kFileMenu    129
 #define kAppsMenu    130
 #define kEditMenu    131
+/* File menu items */
+enum { kFileNew = 1, kFileOpen, kFileSep1, kFileClose, kFileSave, kFileSaveAs, kFileSep2, kFilePrint,
+       kFileSep3, kFileGetApps, kFileSep4, kFileQuit };
 #define kMaxApps     60
 #define kBTN_LEFT    272
 #define kBTN_RIGHT   273
@@ -819,11 +822,25 @@ static void Menu(long m)
             if (ctrl) Out("key 29 0");
         }
     } else if (menu == kFileMenu) {
-        if (item == 1) {
+        /* New, Open..., Save, Save As..., Print... are the app's own
+           shortcuts (Control-N, O, S, Shift-Control-S, P); Close closes
+           the window as its close box does */
+        static const short keys[] = { 0, 49, 24, 0, 0, 31, 31, 0, 25 };
+        Win *x = ForWindow(FrontDoc());
+        if (item == kFileClose) CloseFront();
+        else if (item == kFileGetApps) {
             GetLinuxApps(&gBridge);
             LoadApps();
-        } else if (item == 3) CloseFront();
-        else if (item == 4) gQuit = true;
+        } else if (item == kFileQuit) gQuit = true;
+        else if (x && item > 0 && item < (short)(sizeof keys / sizeof keys[0]) && keys[item]) {
+            Boolean shift = item == kFileSaveAs;
+            Out("key 29 1");
+            if (shift) Out("key 42 1");
+            Out("key %d 1", keys[item]);
+            Out("key %d 0", keys[item]);
+            if (shift) Out("key 42 0");
+            Out("key 29 0");
+        }
     }
     HiliteMenu(0);
 }
@@ -991,7 +1008,9 @@ int main(void)
     AppendMenu(gApple, "\pAbout Linux Windows\311");
     AppendResMenu(gApple, 'DRVR');
     file = NewMenu(kFileMenu, "\pFile");
-    AppendMenu(file, "\pGet Linux Apps\311;(-;Close/W;Quit/Q");
+    /* as Mac applications have it; the items that are the app's own go to
+       it as its shortcuts (see Menu) */
+    AppendMenu(file, "\pNew/N;Open\311/O;(-;Close/W;Save/S;Save As\311;(-;Print\311/P;(-;Get Linux Apps\311;(-;Quit/Q");
     /* Edit, as every Mac application has it: each item is the Linux app's
        own shortcut (Command-C is already the app's Control-C) */
     edit = NewMenu(kEditMenu, "\pEdit");
