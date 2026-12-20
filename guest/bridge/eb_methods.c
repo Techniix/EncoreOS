@@ -1095,6 +1095,53 @@ int eb_power_status(eb_conn *c, uint32_t *ac, uint32_t *batteries, uint32_t *per
     return EB_OK;
 }
 
+int eb_power_brightness(eb_conn *c, uint32_t *available, uint32_t *percent)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "power.brightness", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "available", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (available) *available = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "percent", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (percent) *percent = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
+struct eb_power_set_brightness_args {
+    uint32_t percent;
+};
+static CborError eb_power_set_brightness_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_power_set_brightness_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "percent");
+    e |= cbor_encode_uint(m, a->percent);
+    return e;
+}
+int eb_power_set_brightness(eb_conn *c, uint32_t percent, uint32_t *now)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_power_set_brightness_args a = { percent };
+    int r = eb_call(c, "power.set_brightness", eb_power_set_brightness_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "now", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (now) *now = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
 int eb_power_sleep(eb_conn *c)
 {
     CborParser p;

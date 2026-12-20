@@ -20,7 +20,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
-    ("power", 1, &["status", "sleep"]),
+    ("power", 1, &["status", "sleep", "brightness", "set_brightness"]),
     ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
 ];
@@ -496,6 +496,15 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 Err(e) => reply_err(&id, "failed", &format!("The startup system could not be changed. {e}")),
             }
         }
+        "power.brightness" => {
+            let b = crate::power::brightness(&st.sysfs);
+            reply_ok(&id, map(vec![("available", Value::Integer(u64::from(b.is_some()).into())),
+                                   ("percent", Value::Integer(b.unwrap_or(100).into()))]))
+        }
+        "power.set_brightness" => match crate::power::set_brightness(&st.sysfs, uint_arg(&args, "percent")) {
+            Ok(p) => reply_ok(&id, map(vec![("now", Value::Integer(p.into()))])),
+            Err((code, message)) => reply_err(&id, &code, &message),
+        },
         "power.sleep" => match crate::power::sleep() {
             Ok(()) => reply_ok(&id, map(vec![])),
             Err((code, message)) => reply_err(&id, &code, &message),

@@ -83,6 +83,10 @@ jobs:
               -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
             cmake --build /tmp/pws >/dev/null &&
             cp /tmp/pws/PowerStrip.bin "out/guest/mac/System Folder/Control Strip Modules/EncoreOS Power.bin" &&
+            cmake -S os/power/brightness -B /tmp/brs \
+              -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
+            cmake --build /tmp/brs >/dev/null &&
+            cp /tmp/brs/BrightnessStrip.bin "out/guest/mac/System Folder/Control Strip Modules/EncoreOS Brightness.bin" &&
             cmake -S os/linuxapps/app -B /tmp/lwa \
               -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
             cmake --build /tmp/lwa >/dev/null &&

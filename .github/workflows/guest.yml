@@ -66,6 +66,10 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           cmake --build build/powerstrip
           test -s build/powerstrip/PowerStrip.bin
+          cmake -S os/power/brightness -B build/brightnessstrip \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake --build build/brightnessstrip
+          test -s build/brightnessstrip/BrightnessStrip.bin
       - name: Build Linux Windows (Linux apps in Mac windows)
         run: |
           cmake -S os/linuxapps/app -B build/linuxwindows \

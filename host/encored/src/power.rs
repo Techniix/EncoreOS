@@ -270,6 +270,39 @@ fn systemctl() -> String {
     std::env::var("ENCORED_SYSTEMCTL").unwrap_or_else(|_| "systemctl".into())
 }
 
+/// The display's backlight (laptops; /sys/class/backlight): the device
+/// desktop Linux would use, firmware first, then platform, then raw (as
+/// systemd-backlight orders them).
+fn backlight(sysfs: &Path) -> Option<std::path::PathBuf> {
+    let dir = sysfs.join("class/backlight");
+    let mut devs: Vec<(u8, std::path::PathBuf)> = fs::read_dir(&dir).ok()?.flatten().map(|e| {
+        let kind = fs::read_to_string(e.path().join("type")).unwrap_or_default();
+        let rank = match kind.trim() { "firmware" => 0, "platform" => 1, _ => 2 };
+        (rank, e.path())
+    }).filter(|(_, p)| num(p, "max_brightness").is_some_and(|m| m > 0)).collect();
+    devs.sort();
+    devs.into_iter().next().map(|(_, p)| p)
+}
+
+/// The backlight's brightness, 0-100 %; None without a backlight.
+pub fn brightness(sysfs: &Path) -> Option<u64> {
+    let b = backlight(sysfs)?;
+    let max = num(&b, "max_brightness")?;
+    let now = num(&b, "brightness").unwrap_or(max);
+    Some(((now * 100 + max / 2) / max).min(100))
+}
+
+/// Sets the backlight to a percentage (at least 5 %, so the screen never
+/// goes black from here).
+pub fn set_brightness(sysfs: &Path, percent: u64) -> Result<u64, (String, String)> {
+    let b = backlight(sysfs).ok_or(("unavailable".to_string(), "This computer's display has no brightness control.".to_string()))?;
+    let max = num(&b, "max_brightness").unwrap_or(1);
+    let p = percent.clamp(5, 100);
+    let raw = ((p * max + 50) / 100).max(1);
+    fs::write(b.join("brightness"), format!("{raw}\n")).map_err(|e| ("io".to_string(), e.to_string()))?;
+    Ok(p)
+}
+
 pub fn sleep() -> Result<(), (String, String)> {
     match Command::new(systemctl()).arg("suspend").output() {
         Ok(o) if o.status.success() => Ok(()),
@@ -334,6 +367,27 @@ pub mod tests {
         let s = status(&t);
         assert_eq!(s, Status { ac: 0, batteries: 1, percent: 60, state: "discharging".into(), minutes: 180,
             health: 88, cycles: 212, limit: 80, can_limit: 1, profile: String::new() });
+    }
+
+    #[test]
+    fn backlight_brightness() {
+        let t = std::env::temp_dir().join(format!("encored-bl-{}", std::process::id()));
+        let raw = t.join("class/backlight/acpi_video0");
+        let fw = t.join("class/backlight/intel_backlight");
+        for (d, kind, max, now) in [(&raw, "raw", "15", "15"), (&fw, "firmware", "19393", "9696")] {
+            fs::create_dir_all(d).unwrap();
+            fs::write(d.join("type"), format!("{kind}\n")).unwrap();
+            fs::write(d.join("max_brightness"), max).unwrap();
+            fs::write(d.join("brightness"), now).unwrap();
+        }
+        assert_eq!(brightness(&t), Some(50));                  // the firmware one
+        assert_eq!(set_brightness(&t, 80), Ok(80));
+        assert_eq!(fs::read_to_string(fw.join("brightness")).unwrap(), "15514\n");
+        assert_eq!(set_brightness(&t, 0), Ok(5));               // never black
+        let none = t.join("none");
+        assert_eq!(brightness(&none), None);
+        assert!(set_brightness(&none, 50).is_err());
+        fs::remove_dir_all(&t).unwrap();
     }
 
     #[test]

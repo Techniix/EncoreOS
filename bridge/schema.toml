@@ -197,6 +197,14 @@ version = 1
 doc = "Mains power (ac 1/0; 1 on a PC without a battery), number of the PC's own batteries (not mice or gamepads), charge 0-100 across them, state (charging, discharging, full, not-charging, none), minutes to empty or to full (0 when unknown), health = full capacity against design 0-100 (0 when unknown), charge cycles, the charge limit in force (0 when off), whether a limit is possible, and the power profile (quiet, balanced, performance, or empty)"
 args = {}
 returns = { ac = "uint", batteries = "uint", percent = "uint", state = "text", minutes = "uint", health = "uint", cycles = "uint", limit = "uint", can_limit = "uint", profile = "text" }
+[services.power.methods.brightness]
+doc = "The display's backlight (laptops): available (0 on PCs without one) and the brightness in percent"
+args = {}
+returns = { available = "uint", percent = "uint" }
+[services.power.methods.set_brightness]
+doc = "Set the backlight's brightness in percent (5-100: never black); returns what was set"
+args = { percent = "uint" }
+returns = { now = "uint" }
 [services.power.methods.sleep]
 doc = "Put the PC to sleep now (Mac OS pauses with it and carries on when it wakes)"
 args = {}

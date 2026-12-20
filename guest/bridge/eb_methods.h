@@ -124,6 +124,12 @@ int eb_library_job(eb_conn *c, char *state, size_t state_size, uint32_t *percent
 /* Mains power (ac 1/0; 1 on a PC without a battery), number of the PC's own batteries (not mice or gamepads), charge 0-100 across them, state (charging, discharging, full, not-charging, none), minutes to empty or to full (0 when unknown), health = full capacity against design 0-100 (0 when unknown), charge cycles, the charge limit in force (0 when off), whether a limit is possible, and the power profile (quiet, balanced, performance, or empty) */
 int eb_power_status(eb_conn *c, uint32_t *ac, uint32_t *batteries, uint32_t *percent, char *state, size_t state_size, uint32_t *minutes, uint32_t *health, uint32_t *cycles, uint32_t *limit, uint32_t *can_limit, char *profile, size_t profile_size);
 
+/* The display's backlight (laptops): available (0 on PCs without one) and the brightness in percent */
+int eb_power_brightness(eb_conn *c, uint32_t *available, uint32_t *percent);
+
+/* Set the backlight's brightness in percent (5-100: never black); returns what was set */
+int eb_power_set_brightness(eb_conn *c, uint32_t percent, uint32_t *now);
+
 /* Put the PC to sleep now (Mac OS pauses with it and carries on when it wakes) */
 int eb_power_sleep(eb_conn *c);
 #define EB_LINUX_VERSION 1
