@@ -1599,3 +1599,95 @@ int eb_pads_add_mapping(eb_conn *c, const char *line)
     (void)v;
     return EB_OK;
 }
+
+int eb_install_disks(eb_conn *c, uint32_t *live, void (*lines_each)(void *user, const char *item), void *lines_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "install.disks", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "live", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (live) *live = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "lines", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (lines_each) lines_each(lines_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_install_plan_args {
+    const char *disk;
+    const char *mode;
+    const char *serial;
+    const char *size;
+    uint32_t mac_gb;
+    const char *name;
+};
+static CborError eb_install_plan_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_install_plan_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "disk");
+    e |= cbor_encode_text_stringz(m, a->disk);
+    e |= cbor_encode_text_stringz(m, "mode");
+    e |= cbor_encode_text_stringz(m, a->mode);
+    e |= cbor_encode_text_stringz(m, "serial");
+    e |= cbor_encode_text_stringz(m, a->serial);
+    e |= cbor_encode_text_stringz(m, "size");
+    e |= cbor_encode_text_stringz(m, a->size);
+    e |= cbor_encode_text_stringz(m, "mac_gb");
+    e |= cbor_encode_uint(m, a->mac_gb);
+    e |= cbor_encode_text_stringz(m, "name");
+    e |= cbor_encode_text_stringz(m, a->name);
+    return e;
+}
+int eb_install_plan(eb_conn *c, const char *disk, const char *mode, const char *serial, const char *size, uint32_t mac_gb, const char *name, void (*lines_each)(void *user, const char *item), void *lines_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_install_plan_args a = { disk, mode, serial, size, mac_gb, name };
+    int r = eb_call(c, "install.plan", eb_install_plan_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "lines", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (lines_each) lines_each(lines_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+int eb_install_schedule(eb_conn *c)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "install.schedule", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+int eb_install_cancel(eb_conn *c)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "install.cancel", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}

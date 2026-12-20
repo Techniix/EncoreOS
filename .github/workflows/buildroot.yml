@@ -109,7 +109,14 @@ jobs:
             cp /tmp/sya/EncoreOSUpdate.bin "out/guest/mac/EncoreOS/EncoreOS Update.bin" &&
             cp /tmp/sya/WebBrowser.bin "out/guest/mac/EncoreOS/Web Browser.bin" &&
             cp /tmp/sya/StartupSystem.bin "out/guest/mac/System Folder/Control Panels/Startup System.bin" &&
-            cp /tmp/sya/GameControllers.bin "out/guest/mac/System Folder/Control Panels/Game Controllers.bin"'
+            cp /tmp/sya/GameControllers.bin "out/guest/mac/System Folder/Control Panels/Game Controllers.bin" &&
+            # Install EncoreOS: installs the live system, with its Mac OS,
+            # on the PC (encored'"'"'s install service; says so when EncoreOS
+            # is already installed)
+            cmake -S os/installer -B /tmp/ins \
+              -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
+            cmake --build /tmp/ins >/dev/null &&
+            cp /tmp/ins/InstallEncoreOS.bin "out/guest/mac/Install EncoreOS.bin"'
           # EncoreOS Web: Archaic (WRP's own browser) built for PowerPC, with
           # its options file pointing at the PC's WRP (encoreos-web.socket)
           docker run --rm -v "$PWD":/src -w /src ghcr.io/autc04/retro68:latest sh -c '

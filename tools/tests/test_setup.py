@@ -476,3 +476,48 @@ def test_live_format_only_the_empty_partition_left_for_it(tmp_path, monkeypatch)
     plain = make_disk(tmp_path / "x" if (tmp_path / "x").mkdir() is None else tmp_path, 1, [(1, 100, "EF00")])
     with pytest.raises(S.SetupError, match="no partition"):
         S.live_format(plain)
+
+
+def test_carry_copies_the_mac_os_tried_and_grows_it(tmp_path, monkeypatch, capsys):
+    src, dst = tmp_path / "live", tmp_path / "pc"
+    src.mkdir()
+    dst.mkdir()
+    img = src / "macos.img"
+    with open(img, "wb") as f:              # sparse, with data at both ends
+        f.write(b"ER" + bytes(510))
+        f.seek(64 * S.MIB - 4)
+        f.write(b"tail")
+    (src / "macos-rom.bin").write_bytes(b"rom")
+    (src / "maclocale").write_text("en_US\n")
+    (src / "settings.conf").write_text("net-mode=wifi\nmac-disk-size=2048\n")
+    (dst / "settings.conf").write_text("mac-disk-size=20480\ncomputer-name=Den\n")
+    (src / "linux-home").mkdir()
+    (src / "linux-home" / "note").write_text("x")
+    grown = []
+    assert S.carry_into(str(src), str(dst), installed=lambda p: True,
+                        grow=lambda p, mb: grown.append(mb) or True)
+    out = dst / "macos.img"
+    assert out.read_bytes() == img.read_bytes()
+    assert os.stat(out).st_blocks * 512 < 16 * S.MIB         # holes kept
+    assert (dst / "macos-rom.bin").read_bytes() == b"rom" and not (dst / "macos.img.part").exists()
+    assert (dst / "linux-home" / "note").read_text() == "x" and (dst / "maclocale").exists()
+    # Setup's choices win over the live system's; the rest comes along
+    conf = (dst / "settings.conf").read_text().splitlines()
+    assert "net-mode=wifi" in conf and "mac-disk-size=20480" in conf and "mac-disk-size=2048" not in conf
+    free_mb = os.statvfs(dst).f_bavail * os.statvfs(dst).f_frsize // S.MIB
+    assert grown == [max(64, min(20480, 64 + free_mb - 1024))]
+    assert "progress 100" in capsys.readouterr().out
+
+
+def test_carry_leaves_out_a_mac_os_not_installed(tmp_path):
+    src, dst = tmp_path / "live", tmp_path / "pc"
+    src.mkdir()
+    dst.mkdir()
+    (src / "macos.img").write_bytes(bytes(4096))
+    (src / "macos-rom.bin").write_bytes(b"rom")
+    assert not S.carry_into(str(src), str(dst), installed=lambda p: False, grow=lambda p, mb: True)
+    assert not (dst / "macos.img").exists()
+    # and an EncoreOS partition that already has a Mac OS disk keeps it
+    (dst / "macos.img").write_bytes(b"mine")
+    assert not S.carry_into(str(src), str(dst), installed=lambda p: True, grow=lambda p, mb: True)
+    assert (dst / "macos.img").read_bytes() == b"mine"

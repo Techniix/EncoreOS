@@ -57,19 +57,39 @@ installs of Mac OS for one result.
    free space: the wrapper's block count, embedded extent and bad-block
    record, the HFS Plus block and free counts and its bitmap change, and
    the alternate headers move to the new end. Nothing Mac OS wrote moves.
-6. **Next steps**
-   - An *Install EncoreOS* app inside the live Mac OS (over the Bridge)
-     that runs Setup's steps, so installing does not need a restart into
-     Setup.
+6. **Installing from Mac OS.** *Install EncoreOS* sits at the top of the
+   live system's Macintosh HD. The person picks the disk and the option
+   Setup offers for it (free space, replace, erase), agrees to the licence,
+   sees Setup's summary and chooses the Mac OS disk size, all in Mac OS;
+   nothing is written yet. encored's install service (`install.disks`,
+   `install.plan`, `install.schedule`) only asks Setup and stores the plan.
+   Restart schedules it and asks the Finder to restart. Once Mac OS has
+   stopped, the session runs `encoreos-setup --apply PLAN --carry DATA`:
+   Setup's window shows only the progress while it partitions, copies
+   EncoreOS, then copies this Mac OS disk (`setup.py carry`: sparse copy,
+   ROM file, settings merged with Setup's choices winning, Linux apps'
+   files) and grows it. Mac OS then starts from the PC's disk. Copying
+   while Mac OS is stopped is what makes the copy whole; the PC itself does
+   not restart. If anything fails, Setup says so and the live system goes
+   on unchanged. The same carry runs when installing from Setup at startup
+   with a Mac OS already on the stick, so its progress is shown there too.
+7. **Next steps**
    - A live start that uses the PC's own disk for nothing at all, made
      visible: a menu-bar note "Live: nothing is saved to this PC".
+   - Advanced partitioning from Mac OS (deleting partitions needs PC Disks
+     to let go of them first).
 
 ## Checks
 
 `tools/tests/test_setup.py`: the partition is added after the image on a
 stick image file larger than the image, the image's own entries are
 unchanged field by field, no second one is offered, a stick with too
-little room and a CD are refused. `os/session-tools/test.sh`: a -G volume
+little room and a CD are refused. `tools/tests/test_setup.py` also checks the carry: the copy is identical
+and sparse, Setup's settings win over the live ones, the disk grows to the
+chosen size, and a Mac OS that is not installed, or a partition that has
+its own, is left alone. `host/encored` tests the install service: nothing
+on an installed EncoreOS, Advanced and odd disk paths refused, no schedule
+without a plan, cancel forgets both. `os/session-tools/test.sh`: a -G volume
 with files grows from 16 to 64 GB and fsck_hfs finds it clean; one made
 without -G is refused. The ISO workflow writes a 12 GB stick image with
 the Media Creator's test tool and checks the new partition and the GPT. To do on hardware: the whole flow on a

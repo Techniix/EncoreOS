@@ -1,234 +1,235 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
- * Install EncoreOS: the Mac OS 9 style installer (docs/design/
- * boot-experience.md, "Installing EncoreOS"). It runs inside Mac OS 9 in
- * the live session, so it is a real Mac application with the system's
- * own Appearance (Platinum push buttons, progress bar, fonts), laid out
- * like the installers Mac users know: one window, a pane title, the
- * pane's content, and Go Back / Continue at the bottom right.
+ * Install EncoreOS: installs EncoreOS on the PC from inside the live Mac OS
+ * (docs/design/live-session.md, "Installing from Mac OS"). A real Mac OS 9
+ * application with the system's own Appearance, laid out like the
+ * installers Mac users know: one window, a pane title, the pane's content,
+ * Go Back / Continue at the bottom right.
  *
- * Panes: Welcome, Important Information, Select Destination, License
- * (with the Agree/Disagree alert), Install Software (with Customize...,
- * a checkbox list of components as in Apple's installers), Installing
- * (progress), Done (Restart).
+ * Panes: Welcome, Important Information, Select Destination (the PC's
+ * disks and what can be done on the selected one), the licence (the
+ * Agree/Disagree alert), Install Software (what will happen, in one
+ * sentence from Setup, and the size of the Mac OS disk).
  *
- * Text and layout are EncoreOS's own; nothing is taken from Apple's
- * installer. The PC side (listing disks, partitioning, copying) belongs
- * to `encored` through the Bridge (M5/M6). Until the Bridge exists the
- * Select Destination list and the Install pane run in demonstration
- * mode, shown as such, and nothing is written anywhere.
+ * Nothing here touches a disk. The PC side is EncoreOS Setup's
+ * (tools/encoreos/setup.py), reached through encored's install service:
+ *   install.disks     the disks and the choices Setup offers on each
+ *   install.plan      Setup's plan for the choice, checked again there
+ *   install.schedule  install it once Mac OS has stopped
+ * Clicking Restart schedules the plan and asks the Finder to restart.
+ * While Mac OS is stopped, Setup partitions the disk, copies EncoreOS and
+ * then this very Mac OS disk onto it (so Apple's installer does not run
+ * again), with its progress on screen; Mac OS then starts from the PC's
+ * disk. The Mac OS disk is copied only while Mac OS is stopped, so the
+ * copy is whole and consistent.
+ *
+ * Advanced partitioning (deleting partitions) is left to Setup at startup,
+ * where the PC's disks are not in use by PC Disks.
  *
  * Documented Toolbox calls only (Inside Macintosh: Macintosh Toolbox
  * Essentials, Text; Mac OS 8 Toolbox Reference for Appearance controls).
+ * Text and layout are EncoreOS's own.
  *
  * Keyboard: Return/Enter = default button, Cmd-. or Esc = Go Back,
- * Cmd-Q = Quit (asks while installing).
+ * arrow keys move in the disk list, Cmd-Q = Quit.
  */
-#include <Multiverse.h>   /* Multiversal: Toolbox interfaces in one header */
+#include "../sysapps/sysapp.h"
+
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-#include "appearance_compat.h"
 #include "../../guest/bridge/eb_methods.h"
 
 /* Appearance control definitions (Mac OS 8 Toolbox Reference) */
-enum { kProcPushButton = 368, kProcProgressBar = 80 };
-enum { kTagProgressIndeterminate = 'inde' };
+enum { kProcPushButton = 368, kProcRadio = 370, kProcPopup = 400, kPopupFixedWidth = 1 };
+enum { kSizeMenu = 200 };
 
-enum Pane { kWelcome, kInfo, kDestination, kLicense, kReady, kInstall, kDone, kPaneCount };
+enum Pane { kWelcome, kInfo, kDestination, kReady, kUnavailable, kPaneCount };
 
 static const char *const kPaneTitles[kPaneCount] = {
-    "Welcome", "Important Information", "Select Destination",
-    "Software License Agreement", "Install Software", "Installing EncoreOS",
-    "Installation Complete"
+    "Welcome", "Important Information", "Select Destination", "Install Software", "Install EncoreOS"
 };
 
 static const char *const kWelcomeText =
     "Welcome to the EncoreOS Installer.\r\r"
-    "This program installs EncoreOS on this computer: Mac OS 9 from your own "
-    "install disc, running on this PC with its graphics, sound, network and "
-    "disks.\r\r"
-    "You will be asked where to install EncoreOS and to agree to the license. "
-    "Nothing is changed on your disks until you click Install.\r\r"
+    "This program installs EncoreOS on this computer, together with the Mac OS "
+    "you are using now: your files, programs and settings come along, and "
+    "Apple's installer does not need to run again.\r\r"
+    "You will be asked where to install EncoreOS. Nothing is changed on any "
+    "disk until you click Restart at the end.\r\r"
     "Click Continue to go on.";
 
 static const char *const kInfoText =
     "Before you install:\r\r"
-    "\xA5 EncoreOS needs at least 8 GB of free space.\r"
-    "\xA5 Your Mac OS 9 install disc stays yours: EncoreOS copies what it needs "
-    "from it onto this computer and never shares it.\r"
-    "\xA5 Windows and Linux on this computer are kept. They appear in the "
-    "Startup Disk control panel and when you hold Option at startup.\r"
+    "\xA5 EncoreOS needs a disk, or free space on one, of at least 8 GB.\r"
+    "\xA5 Windows and Linux on this computer are kept. They appear in Startup "
+    "System and in the computer's own boot menu.\r"
+    "\xA5 To install, Mac OS restarts. While it is stopped, EncoreOS is copied "
+    "onto the disk with this Mac OS; then Mac OS starts again from the disk.\r"
     "\xA5 Back up anything important first, as with any installation.";
 
 static const char *const kLicenseText =
-    "EncoreOS is free software: you can redistribute it and modify it under "
-    "the terms of the GNU General Public License, version 2 or later, as "
-    "published by the Free Software Foundation. Some parts carry other free "
-    "licenses, listed in the EncoreOS Read Me.\r\r"
-    "EncoreOS comes with ABSOLUTELY NO WARRANTY.\r\r"
-    "Mac OS 9 is not part of EncoreOS. It is installed from your own disc, "
-    "under Apple's license for that disc, which Apple's installer shows you "
-    "during installation.";
+    "\pEncoreOS is free software under the GNU General Public License, version 2 or later. It comes with ABSOLUTELY NO WARRANTY.";
 
-/* Components, as in Apple's installers' Customize list. The first is
- * required. Until the Bridge exists only the choice is recorded. */
-struct Component { const char *name; const char *about; Boolean on, required; ControlHandle box; };
-static struct Component gComponents[] = {
-    { "EncoreOS System", "Mac OS 9 on this PC: graphics, sound, network, disks", true, true, NULL },
-    { "Linux Applications", "Run Linux applications in Mac OS windows", true, false, NULL },
-    { "Repertoire", "Find and install applications from Flathub", true, false, NULL },
-    { "Prompter", "A terminal for the Linux side of EncoreOS", false, false, NULL },
-    { "ZeroTier Networking", "Play network games with friends over the Internet", false, false, NULL },
-};
-enum { kComponentCount = sizeof gComponents / sizeof gComponents[0] };
+/* --- what Setup reported (install.disks) --------------------------------- */
 
-/* Destinations: the PC's disks from encored over the Bridge (disks.list,
- * disks.info). A disk that already holds another system (Windows, Linux,
- * Mac) is shown dimmed and cannot be chosen: EncoreOS never erases it.
- * Without the Bridge (running outside EncoreOS) a fixed demonstration list,
- * marked as such. Installing itself is still a demonstration. */
-struct Destination {
-    char name[64];        /* what the user sees */
-    char detail[96];      /* size and what is on it */
-    Boolean usable;       /* empty, not another OS's system */
-};
-enum { kMaxDest = 8 };
-static struct Destination gDest[kMaxDest] = {
-    { "Free space on Disk 1", "120 GB available (demonstration)", true },
-    { "Windows (Disk 1)", "Windows is installed here and is kept (demonstration)", false },
-    { "Disk 2", "500 GB, empty (demonstration)", true },
-};
-static short kDestCount = 3;
-static Boolean gDemo = true;
+enum { kMaxDisks = 8, kMaxOpts = 3, kMaxLosing = 3 };
 
-/* --- the Encore Bridge (guest/bridge), as in the EncoreOS control panel --- */
-static short gBridgeRef;
+typedef struct {
+    char path[32], name[64], size_text[16], size[24], serial[64];
+    char systems[64], contents[64], note[200];
+    Boolean removable, bootMedia;
+    short nopt;
+    char optMode[kMaxOpts][8];
+    char optText[kMaxOpts][120];
+    short nlosing[kMaxOpts];
+    char losing[kMaxOpts][kMaxLosing][80];
+} Disk;
 
-static int BridgeSend(void *ctx, const void *buf, uint32_t len)
-{
-    ParamBlockRec pb;
-    (void)ctx;
-    memset(&pb, 0, sizeof pb);
-    pb.ioParam.ioRefNum = gBridgeRef;
-    pb.ioParam.ioBuffer = (Ptr)buf;
-    pb.ioParam.ioReqCount = (long)len;
-    return PBWriteSync(&pb) || pb.ioParam.ioActCount != (long)len ? -1 : 0;
-}
-
-static int BridgeRecv(void *ctx, void *buf, uint32_t len)
-{
-    ParamBlockRec pb;
-    (void)ctx;
-    memset(&pb, 0, sizeof pb);
-    pb.ioParam.ioRefNum = gBridgeRef;
-    pb.ioParam.ioBuffer = (Ptr)buf;
-    pb.ioParam.ioReqCount = (long)len;
-    return PBReadSync(&pb) || pb.ioParam.ioActCount != (long)len ? -1 : 0;
-}
-
-static char gDiskNames[kMaxDest][32];
+static Disk gDisks[kMaxDisks];
 static short gDiskCount;
-static char gSystems[64];
+static Boolean gLive, gAnswered, gSecureBoot, gScheduled;
+static char gGlobal[200];
 
-static void AddDisk(void *user, const char *name)
-{
-    (void)user;
-    if (gDiskCount < kMaxDest && strlen(name) < sizeof gDiskNames[0])
-        strcpy(gDiskNames[gDiskCount++], name);
-}
-
-static void AddSystem(void *user, const char *sys)
-{
-    (void)user;
-    if (strcmp(sys, "EncoreOS") == 0) return;      /* an earlier EncoreOS: replaceable */
-    if (gSystems[0] && strlen(gSystems) + 7 < sizeof gSystems) strcat(gSystems, " and ");
-    if (strlen(gSystems) + strlen(sys) < sizeof gSystems) strcat(gSystems, sys);
-}
-
-/* sizes the way the Finder shows them */
-static void SizeText(uint32_t mb, char *out)
-{
-    unsigned long v = mb >= 1024 ? (mb + 512) / 1024 : mb;
-    char digits[12];
-    short n = 0;
-    do { digits[n++] = (char)('0' + v % 10); v /= 10; } while (v && n < 11);
-    while (n) *out++ = digits[--n];
-    strcpy(out, mb >= 1024 ? " GB" : " MB");
-}
-
-static void LoadDestinations(void)
-{
-    static uint8_t buf[4096];
-    eb_conn c;
-    short i, n = 0;
-    if (OpenDriver("\p.EncoreBridge", &gBridgeRef) != noErr) return;
-    eb_init(&c, (eb_transport){ BridgeSend, BridgeRecv, NULL }, buf, sizeof buf);
-    c.next_id = (uint32_t)TickCount() << 8;      /* apart from other programs' ids (eb.h) */
-    gDiskCount = 0;
-    if (eb_disks_list(&c, AddDisk, NULL) != EB_OK || !gDiskCount) return;
-    for (i = 0; i < gDiskCount && n < kMaxDest; i++) {
-        uint32_t mb = 0, removable = 0, free_mb = 0;
-        char model[48] = "", size[16], label[64];
-        struct Destination *d = &gDest[n];
-        gSystems[0] = 0;
-        if (eb_disks_info(&c, gDiskNames[i], &mb, model, sizeof model, &removable,
-                          AddSystem, NULL, &free_mb) != EB_OK)
-            continue;
-        if (mb < 1024) continue;            /* too small to show (EncoreOS needs a few GB) */
-        strcpy(label, model[0] ? model : (removable ? "USB disk" : "Disk"));
-        if (strlen(label) + strlen(gDiskNames[i]) + 4 < sizeof label) {
-            strcat(label, " (");
-            strcat(label, gDiskNames[i]);
-            strcat(label, ")");
-        }
-        if (gSystems[0]) {
-            /* another system: the disk itself is kept; its free space, if
-               there is enough, is a destination of its own */
-            Boolean two = strstr(gSystems, " and ") != NULL;
-            strcpy(d->name, label);
-            SizeText(mb, size);
-            strcpy(d->detail, size);
-            strcat(d->detail, two ? "; " : "; ");
-            strcat(d->detail, gSystems);
-            strcat(d->detail, two ? " are here and are kept" : " is here and is kept");
-            d->usable = false;
-            n++;
-            if (free_mb >= 8192 && n < kMaxDest) {
-                d = &gDest[n];
-                strcpy(d->name, "Free space on ");
-                if (strlen(d->name) + strlen(label) < sizeof d->name) strcat(d->name, label);
-                SizeText(free_mb, size);
-                strcpy(d->detail, size);
-                strcat(d->detail, " available; ");
-                strcat(d->detail, gSystems);
-                strcat(d->detail, two ? " stay as they are" : " stays as it is");
-                d->usable = true;
-                n++;
-            }
-            continue;
-        }
-        strcpy(d->name, label);
-        SizeText(mb, size);
-        strcpy(d->detail, size);
-        if (removable) strcat(d->detail, ", removable");
-        strcat(d->detail, mb >= 8192 ? ", no other system found" : ", too small (8 GB needed)");
-        d->usable = mb >= 8192;     /* room for Mac OS, apps and Linux apps */
-        n++;
-    }
-    if (n) { kDestCount = n; gDemo = false; }
-}
+/* the plan (install.plan) */
+static char gSummary[300], gFailed[300];
+static char gDeleting[4][90];
+static short gDeletingCount;
 
 static WindowPtr gWin;
-static ControlHandle gBack, gContinue, gProgress, gCustomize;
+static ControlHandle gBack, gContinue, gSize, gRadio[kMaxOpts];
 static enum Pane gPane = kWelcome;
-static short gSelected = 0;
-static short gTop = 0;      /* first row shown in the destination list */
-static short gProgressValue;
-static Boolean gQuit;
+static short gSelected = -1, gTop, gMode = -1;
+static Rect gContent, gList;
+enum { kRowHeight = 40, kListRows = 4 };
 
-static Rect gContent;    /* the pane's content area */
-static Rect gList;       /* destination list */
-enum { kRowHeight = 40 };
+static const short kSizes[] = { 0, 16, 32, 64, 128 };
+
+/* tab-separated fields of one line, in place */
+static short Split(char *line, char **f, short max)
+{
+    short n = 0;
+    while (n < max) {
+        char *t = strchr(line, '\t');
+        f[n++] = line;
+        if (!t) break;
+        *t = 0;
+        line = t + 1;
+    }
+    return n;
+}
+
+static void Mac(const char *utf8, char *out, size_t cap)
+{
+    wc_utf8_to_mac(utf8, out, cap);
+}
+
+static void AddDiskLine(void *user, const char *item)
+{
+    static char line[600];
+    char *f[14];
+    short n;
+    Disk *d = gDiskCount ? &gDisks[gDiskCount - 1] : NULL;
+    (void)user;
+    strncpy(line, item, sizeof line - 1);
+    line[sizeof line - 1] = 0;
+    n = Split(line, f, 14);
+    if (!strcmp(f[0], "disk") && n >= 13) {
+        if (gDiskCount >= kMaxDisks) return;
+        d = &gDisks[gDiskCount++];
+        memset(d, 0, sizeof *d);
+        snprintf(d->path, sizeof d->path, "%s", f[1]);
+        Mac(f[2], d->name, sizeof d->name);
+        Mac(f[3], d->size_text, sizeof d->size_text);
+        snprintf(d->size, sizeof d->size, "%s", f[4]);
+        d->removable = f[5][0] == '1';
+        Mac(f[6], d->systems, sizeof d->systems);
+        Mac(f[9], d->contents, sizeof d->contents);
+        snprintf(d->serial, sizeof d->serial, "%s", f[10]);
+        d->bootMedia = f[12][0] == '1';
+    } else if (!strcmp(f[0], "option") && n >= 3 && d && d->nopt < kMaxOpts) {
+        snprintf(d->optMode[d->nopt], sizeof d->optMode[0], "%s", f[1]);
+        Mac(f[2], d->optText[d->nopt], sizeof d->optText[0]);
+        d->nopt++;
+    } else if (!strcmp(f[0], "losing") && n >= 3 && d) {
+        short i;
+        for (i = 0; i < d->nopt; i++)
+            if (!strcmp(d->optMode[i], f[1]) && d->nlosing[i] < kMaxLosing)
+                Mac(f[2], d->losing[i][d->nlosing[i]++], sizeof d->losing[0][0]);
+    } else if (!strcmp(f[0], "note") && n >= 2 && d && !d->note[0]) {
+        Mac(f[1], d->note, sizeof d->note);
+    } else if (!strcmp(f[0], "global") && n >= 2) {
+        Mac(f[1], gGlobal, sizeof gGlobal);
+    } else if (!strcmp(f[0], "secureboot")) {
+        gSecureBoot = true;
+    }
+}
+
+static void LoadDisks(void)
+{
+    eb_conn *c;
+    uint32_t live = 0;
+    short i;
+    SetCursor(*GetCursor(watchCursor));
+    gDiskCount = 0;
+    gGlobal[0] = 0;
+    gSecureBoot = false;
+    gAnswered = false;
+    if ((c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_install_disks(c, &live, AddDiskLine, NULL)) == EB_OK)
+        gAnswered = true;
+    gLive = live != 0;
+    /* the stick EncoreOS runs from is never a destination */
+    for (i = 0; i < gDiskCount; i++)
+        if (gDisks[i].bootMedia) gDisks[i].nopt = 0;
+    gSelected = -1;
+    for (i = 0; i < gDiskCount && gSelected < 0; i++)
+        if (gDisks[i].nopt) gSelected = i;
+    if (gSelected < 0 && gDiskCount) gSelected = 0;
+    gMode = gSelected >= 0 && gDisks[gSelected].nopt ? 0 : -1;
+    InitCursor();
+}
+
+static void AddPlanLine(void *user, const char *item)
+{
+    static char line[600];
+    char *f[4];
+    short n;
+    (void)user;
+    strncpy(line, item, sizeof line - 1);
+    line[sizeof line - 1] = 0;
+    n = Split(line, f, 4);
+    if (!strcmp(f[0], "summary") && n >= 2) Mac(f[1], gSummary, sizeof gSummary);
+    else if (!strcmp(f[0], "failed") && n >= 2) Mac(f[1], gFailed, sizeof gFailed);
+    else if ((!strcmp(f[0], "deleting") || !strcmp(f[0], "deleting-system")) && n >= 2 && gDeletingCount < 4)
+        Mac(f[1], gDeleting[gDeletingCount++], sizeof gDeleting[0]);
+}
+
+/* Setup's plan for the chosen disk and option; false with gFailed set */
+static Boolean MakePlan(void)
+{
+    eb_conn *c;
+    const Disk *d = &gDisks[gSelected];
+    short size = gSize ? GetControlValue(gSize) : 1;
+    int r;
+    gSummary[0] = gFailed[0] = 0;
+    gDeletingCount = 0;
+    if (size < 1 || size > (short)(sizeof kSizes / sizeof kSizes[0])) size = 1;
+    SetCursor(*GetCursor(watchCursor));
+    c = wm_conn(&gBridge);
+    r = c ? wm_done(&gBridge, eb_install_plan(c, d->path, d->optMode[gMode], d->serial, d->size,
+                                               (uint32_t)kSizes[size - 1], "", AddPlanLine, NULL))
+          : EB_ERR_TRANSPORT;
+    InitCursor();
+    if (r != EB_OK && !gFailed[0])
+        strcpy(gFailed, r == EB_ERR_HOST && !strcmp(c->error, "installed")
+               ? "EncoreOS is already installed on this computer."
+               : "EncoreOS could not reach the PC side to plan the installation.");
+    if (!gFailed[0] && !gSummary[0]) strcpy(gFailed, "The plan for this disk could not be made.");
+    return gFailed[0] == 0;
+}
+
+/* --- drawing --------------------------------------------------------------- */
 
 static void SetButtonTitle(ControlHandle c, const char *s)
 {
@@ -237,11 +238,6 @@ static void SetButtonTitle(ControlHandle c, const char *s)
     p[0] = (unsigned char)n;
     memcpy(p + 1, s, n);
     SetControlTitle(c, p);
-}
-
-static void DrawCString(const char *s)
-{
-    DrawText((Ptr)s, 0, (short)strlen(s));
 }
 
 static void DrawPaneText(const char *text, Rect *r)
@@ -297,25 +293,32 @@ static void DrawDiskIcon(short left, short top, Boolean dimmed)
     }
 }
 
-static void DrawDestinations(void)
+static void DiskDetail(const Disk *d, char *out, size_t cap)
+{
+    const char *what = d->bootMedia ? "EncoreOS is running from this disk"
+                     : d->systems[0] ? d->systems : d->contents[0] ? d->contents : "Empty";
+    snprintf(out, cap, "%s%s; %s", d->size_text, d->removable ? ", removable" : "", what);
+}
+
+static void DrawDisks(void)
 {
     RGBColor white = { 0xFFFF, 0xFFFF, 0xFFFF }, hilite = { 0xCCCC, 0xCCCC, 0xFFFF },
              grey = { 0x7777, 0x7777, 0x7777 }, black = { 0, 0, 0 };
     Rect frame = gList, row;
     short i;
+    char detail[160];
 
     InsetRect(&frame, -1, -1);
     DrawThemeListBoxFrame(&frame, kThemeStateActive);
     RGBForeColor(&white);
     PaintRect(&gList);
-    {   /* keep the selection in view; rows past the box scroll */
-        short rows = (short)((gList.bottom - gList.top) / kRowHeight);
+    if (gSelected >= 0) {   /* keep the selection in view */
         if (gSelected < gTop) gTop = gSelected;
-        if (gSelected >= gTop + rows) gTop = (short)(gSelected - rows + 1);
+        if (gSelected >= gTop + kListRows) gTop = (short)(gSelected - kListRows + 1);
     }
     ClipRect(&gList);
-    for (i = gTop; i < kDestCount; i++) {
-        const struct Destination *d = &gDest[i];
+    for (i = gTop; i < gDiskCount; i++) {
+        const Disk *d = &gDisks[i];
         SetRect(&row, gList.left, gList.top + (i - gTop) * kRowHeight, gList.right,
                 gList.top + (i - gTop + 1) * kRowHeight);
         if (row.top >= gList.bottom) break;
@@ -323,16 +326,17 @@ static void DrawDestinations(void)
             RGBForeColor(&hilite);
             PaintRect(&row);
         }
-        DrawDiskIcon(row.left + 8, row.top + 4, !d->usable);
-        RGBForeColor(d->usable ? &black : &grey);
+        DrawDiskIcon(row.left + 8, row.top + 4, d->nopt == 0);
+        RGBForeColor(d->nopt ? &black : &grey);
         TextFont(0);    /* system font */
         TextSize(12);
         MoveTo(row.left + 50, row.top + 17);
-        DrawCString(d->name);
+        sa_draw(d->name);
         TextFont(1);
         TextSize(10);
         MoveTo(row.left + 50, row.top + 32);
-        DrawCString(d->detail);
+        DiskDetail(d, detail, sizeof detail);
+        sa_draw(detail);
     }
     {
         Rect all = { -32768, -32768, 32767, 32767 };
@@ -347,12 +351,11 @@ static void DrawPane(void)
 
     SetPort(gWin);
     EraseRect(&gWin->portRect);
-    /* pane title, then a separator, as in Mac OS installers */
     TextFont(0);
     TextSize(12);
     TextFace(bold);
     MoveTo(gContent.left, gContent.top + 12);
-    DrawCString(kPaneTitles[gPane]);
+    sa_draw(kPaneTitles[gPane]);
     TextFace(0);
     SetRect(&title, gContent.left, gContent.top + 20, gContent.right, gContent.top + 22);
     DrawThemeSeparator(&title, kThemeStateActive);
@@ -366,45 +369,63 @@ static void DrawPane(void)
     case kInfo:
         DrawPaneText(kInfoText, &body);
         break;
-    case kDestination:
+    case kDestination: {
         body.bottom = body.top + 32;
-        DrawPaneText("Select where to install EncoreOS. Disks with another "
-                     "operating system are shown dimmed and are not changed.", &body);
-        DrawDestinations();
-        break;
-    case kLicense:
-        DrawPaneText(kLicenseText, &body);
-        break;
-    case kReady: {
-        char line[200];
-        short n = 0, i;
-        body.bottom = body.top + 48;
-        strcpy(line, "Click Start to install EncoreOS on \xD2");
-        strcat(line, gDest[gSelected].name);
-        strcat(line, "\xD3 (demonstration). Click Customize to choose what is installed.");
-        DrawPaneText(line, &body);
-        TextFont(1); TextSize(12);
-        for (i = 0; i < kComponentCount; i++) {
-            if (!gComponents[i].on) continue;
-            MoveTo(gContent.left + 16, gContent.top + 100 + n * 18);
-            strcpy(line, "\xA5 ");
-            strcat(line, gComponents[i].name);
-            DrawCString(line);
-            n++;
+        DrawPaneText("Select where to install EncoreOS. Disks with another operating system are "
+                     "kept; only their free space can be used.", &body);
+        DrawDisks();
+        if (gSelected >= 0) {
+            const Disk *d = &gDisks[gSelected];
+            body.top = gList.bottom + 12 + (d->nopt ? d->nopt * 20 + 4 : 0);
+            body.bottom = gContent.bottom;
+            TextFont(1); TextSize(10);
+            if (d->bootMedia)
+            {
+                static const char kRunning[] = "EncoreOS is running from this disk.";
+                TETextBox((Ptr)kRunning, (long)strlen(kRunning), &body, teFlushDefault);
+            }
+            else if (d->note[0])
+                TETextBox((Ptr)d->note, (long)strlen(d->note), &body, teFlushDefault);
+        }
+        if (gGlobal[0]) {
+            body.top = gContent.bottom - 26;
+            body.bottom = gContent.bottom;
+            TextFont(1); TextSize(10);
+            TETextBox((Ptr)gGlobal, (long)strlen(gGlobal), &body, teFlushDefault);
         }
         break;
     }
-    case kInstall:
-        body.bottom = body.top + 40;
-        DrawPaneText(gProgressValue < 100
-                     ? "Copying EncoreOS to \xD2" "Free space on Disk 1\xD3" " (demonstration: "
-                       "nothing is written)."
-                     : "EncoreOS has been installed (demonstration).", &body);
+    case kReady: {
+        short i, y;
+        char line[160];
+        body.bottom = body.top + 48;
+        DrawPaneText(gSummary, &body);
+        y = body.bottom + 6;
+        for (i = 0; i < gDeletingCount; i++) {
+            if (!i) {
+                MoveTo(gContent.left, y + 10);
+                TextFace(bold);
+                sa_draw("Everything on these will be lost:");
+                TextFace(0);
+                y += 16;
+            }
+            snprintf(line, sizeof line, "\xA5 %s", gDeleting[i]);
+            MoveTo(gContent.left + 12, y + 10);
+            sa_draw(line);
+            y += 16;
+        }
+        TextFont(0); TextSize(12);
+        MoveTo(gContent.left, gContent.top + 186);
+        sa_draw("Mac OS disk size:");
+        body.top = gContent.top + 210;
+        body.bottom = gContent.bottom;
+        DrawPaneText("When you click Restart, Mac OS shuts down and EncoreOS is installed, with "
+                     "the Mac OS you are using now. Then Mac OS starts again from this computer's "
+                     "disk. Save your work in other programs first.", &body);
         break;
-    case kDone:
-        DrawPaneText("EncoreOS is installed.\r\rClick Restart to start up from "
-                     "it. Apple's Mac OS Setup Assistant will then ask a few "
-                     "questions to finish setting up.", &body);
+    }
+    case kUnavailable:
+        DrawPaneText(gFailed, &body);
         break;
     default:
         break;
@@ -412,180 +433,182 @@ static void DrawPane(void)
     DrawControls(gWin);
 }
 
+static void ShowRadios(void)
+{
+    short i;
+    const Disk *d = gPane == kDestination && gSelected >= 0 ? &gDisks[gSelected] : NULL;
+    for (i = 0; i < kMaxOpts; i++) {
+        if (d && i < d->nopt) {
+            Str255 t;
+            size_t n = strlen(d->optText[i]);
+            if (n > 250) n = 250;
+            t[0] = (unsigned char)n;
+            memcpy(t + 1, d->optText[i], n);
+            SetControlTitle(gRadio[i], t);
+            SetControlValue(gRadio[i], i == gMode);
+            ShowControl(gRadio[i]);
+        } else
+            HideControl(gRadio[i]);
+    }
+}
+
 static void ShowPane(enum Pane p)
 {
     gPane = p;
-    if (p == kWelcome || p == kDone) HideControl(gBack); else ShowControl(gBack);
-    if (p == kReady) ShowControl(gCustomize); else HideControl(gCustomize);
-    if (p == kInstall) {
-        ShowControl(gProgress);
-        HiliteControl(gContinue, gProgressValue < 100 ? 255 : 0);
-        HiliteControl(gBack, 255);
-    } else {
-        HideControl(gProgress);
-        HiliteControl(gContinue, 0);
-        HiliteControl(gBack, 0);
-    }
-    SetButtonTitle(gContinue, p == kDestination ? "Select"
-                              : p == kLicense ? "Agree..."
-                              : p == kReady ? "Start"
-                              : p == kDone ? "Restart" : "Continue");
-    if (p == kDestination && !gDest[gSelected].usable)
-        HiliteControl(gContinue, 255);
+    if (p == kWelcome || p == kUnavailable) HideControl(gBack); else ShowControl(gBack);
+    if (p == kReady) ShowControl(gSize); else HideControl(gSize);
+    ShowRadios();
+    SetButtonTitle(gContinue, p == kDestination ? "Select" : p == kReady ? "Restart"
+                              : p == kUnavailable ? "Quit" : "Continue");
+    HiliteControl(gContinue, p == kDestination && (gSelected < 0 || gMode < 0) ? 255 : 0);
     SetPort(gWin);
     InvalRect(&gWin->portRect);
 }
 
-/* License: the classic Agree / Disagree alert */
-static Boolean AskAgree(void)
+static void Unavailable(const char *why)
+{
+    snprintf(gFailed, sizeof gFailed, "%s", why);
+    ShowPane(kUnavailable);
+}
+
+/* --- alerts ---------------------------------------------------------------- */
+
+static Boolean Ask(AlertType type, ConstStr255Param msg, ConstStr255Param more,
+                   ConstStr255Param ok, ConstStr255Param cancel, Boolean cancelDefault)
 {
     AlertStdAlertParamRec p;
     SInt16 item = 0;
     memset(&p, 0, sizeof p);
     p.movable = true;
-    p.defaultText = (ConstStringPtr)"\pAgree";
-    p.cancelText = (ConstStringPtr)"\pDisagree";
-    p.defaultButton = kAlertStdAlertOKButton;
-    p.cancelButton = kAlertStdAlertCancelButton;
+    p.defaultText = (ConstStringPtr)ok;
+    p.cancelText = (ConstStringPtr)cancel;
+    p.defaultButton = cancelDefault ? kAlertStdAlertCancelButton : kAlertStdAlertOKButton;
+    p.cancelButton = cancelDefault ? kAlertStdAlertOKButton : kAlertStdAlertCancelButton;
     p.position = kWindowDefaultPosition;
-    StandardAlert(kAlertNoteAlert,
-        "\pTo continue installing EncoreOS, you must agree to the terms of the software license agreement.",
-        "\pClick Agree to continue, or Disagree to cancel the installation.",
-        &p, &item);
+    StandardAlert(type, msg, more, &p, &item);
     return item == kAlertStdAlertOKButton;
+}
+
+static void CToP(const char *c, Str255 p)
+{
+    size_t n = strlen(c);
+    if (n > 255) n = 255;
+    p[0] = (unsigned char)n;
+    memcpy(p + 1, c, n);
+}
+
+static void Note(const char *msg)
+{
+    Str255 m;
+    CToP(msg, m);
+    Ask(kAlertCautionAlert, m, NULL, "\pOK", NULL, false);
+}
+
+/* --- actions --------------------------------------------------------------- */
+
+static void RestartToInstall(void)
+{
+    AppleEvent ev, reply;
+    AEAddressDesc finder;
+    OSType sig = 'MACS';
+    eb_conn *c = wm_conn(&gBridge);
+    int r = c ? wm_done(&gBridge, eb_install_schedule(c)) : EB_ERR_TRANSPORT;
+    if (r != EB_OK) {
+        Note("EncoreOS could not be set to install. Choose the destination again.");
+        ShowPane(kDestination);
+        return;
+    }
+    gScheduled = true;
+    /* the Finder restarts as the Special menu does: programs are asked to
+       quit (and to save their documents) first */
+    if (AECreateDesc(typeApplSignature, &sig, sizeof sig, &finder) == noErr) {
+        if (AECreateAppleEvent('FNDR', 'rest', &finder, kAutoGenerateReturnID,
+                               kAnyTransactionID, &ev) == noErr) {
+            AESend(&ev, &reply, kAENoReply, kAENormalPriority, kAEDefaultTimeout, NULL, NULL);
+            AEDisposeDesc(&ev);
+        }
+        AEDisposeDesc(&finder);
+    }
+    gQuit = true;
 }
 
 static void Continue(void)
 {
     switch (gPane) {
-    case kWelcome: ShowPane(kInfo); break;
-    case kInfo: ShowPane(kDestination); break;
-    case kDestination:
-        if (gDest[gSelected].usable) ShowPane(kLicense);
+    case kWelcome:
+        ShowPane(kInfo);
         break;
-    case kLicense:
-        if (AskAgree()) ShowPane(kReady);
+    case kInfo:
+        LoadDisks();
+        if (!gAnswered) { Unavailable("EncoreOS could not reach the PC side to list the disks. Restart and try again."); break; }
+        if (!gLive) { Unavailable("EncoreOS is already installed on this computer. To install it on another disk, start the computer from the EncoreOS stick."); break; }
+        if (!gDiskCount) { Unavailable("No disk was found to install EncoreOS on. Connect the disk, then open Install EncoreOS again."); break; }
+        if (gSecureBoot)
+            Note("Secure Boot is on in this computer's firmware settings. EncoreOS may not start after "
+                 "installing until it is turned off there.");
+        ShowPane(kDestination);
         break;
-    case kReady:
-        gProgressValue = 0;
-        SetControlValue(gProgress, 0);
-        ShowPane(kInstall);
+    case kDestination: {
+        if (gSelected < 0 || gMode < 0) break;
+        if (!Ask(kAlertNoteAlert,
+                 "\pTo continue installing EncoreOS, you must agree to the terms of the software license agreement.",
+                 kLicenseText, "\pAgree", "\pDisagree", false))
+            break;
+        if (!MakePlan()) { Note(gFailed); LoadDisks(); ShowPane(kDestination); break; }
+        ShowPane(kReady);
         break;
-    case kInstall:
-        if (gProgressValue >= 100) ShowPane(kDone);
+    }
+    case kReady: {
+        const Disk *d = &gDisks[gSelected];
+        if (!strcmp(d->optMode[gMode], "erase")) {
+            char msg[200];
+            Str255 m;
+            snprintf(msg, sizeof msg, "Erase \xD2%s\xD3? All files on it will be lost.", d->name);
+            CToP(msg, m);
+            if (!Ask(kAlertCautionAlert, m, "\pThis cannot be undone.", "\pErase", "\pCancel", true))
+                break;
+        }
+        RestartToInstall();
         break;
-    case kDone:
-        gQuit = true;    /* the real installer asks encored to restart */
+    }
+    case kUnavailable:
+        gQuit = true;
         break;
     default:
         break;
     }
 }
 
-/* Customize: a movable modal window with one checkbox per component */
-static void Customize(void)
-{
-    Rect r, b;
-    WindowPtr w;
-    ControlHandle ok, cancel;
-    short h = 70 + kComponentCount * 40, i;
-    Boolean done = false, accept = false;
-    Rect screen = qd.screenBits.bounds;
-
-    SetRect(&r, 0, 0, 440, h);
-    OffsetRect(&r, (screen.right - 440) / 2, (screen.bottom - h) / 2);
-    w = NewCWindow(NULL, &r, "\pCustom Installation", true, kWindowMovableModalDialogProc,
-                   (WindowPtr)-1, false, 0);
-    SetPort(w);
-    SetThemeWindowBackground(w, kThemeBrushDialogBackgroundActive, false);
-    for (i = 0; i < kComponentCount; i++) {
-        Str255 t;
-        size_t n = strlen(gComponents[i].name);
-        t[0] = (unsigned char)n;
-        memcpy(t + 1, gComponents[i].name, n);
-        SetRect(&b, 20, 16 + i * 40, 420, 34 + i * 40);
-        gComponents[i].box = NewControl(w, &b, t, true, gComponents[i].on, 0, 1, 369, i);
-        if (gComponents[i].required) HiliteControl(gComponents[i].box, 255);
-    }
-    SetRect(&b, 440 - 20 - 80, h - 36, 440 - 20, h - 16);
-    ok = NewControl(w, &b, "\pOK", true, 0, 0, 1, kProcPushButton, 0);
-    {
-        Boolean yes = true;
-        SetControlData(ok, kControlEntireControl, kControlPushButtonDefaultTag, sizeof yes, &yes);
-    }
-    OffsetRect(&b, -92, 0);
-    cancel = NewControl(w, &b, "\pCancel", true, 0, 0, 1, kProcPushButton, 0);
-
-    while (!done) {
-        EventRecord ev;
-        if (!WaitNextEvent(everyEvent, &ev, 30, NULL)) continue;
-        if (ev.what == updateEvt && (WindowPtr)ev.message == w) {
-            BeginUpdate(w);
-            EraseRect(&w->portRect);
-            DrawControls(w);
-            TextFont(1); TextSize(10);
-            for (i = 0; i < kComponentCount; i++) {
-                MoveTo(38, 46 + i * 40);
-                DrawCString(gComponents[i].about);
-            }
-            EndUpdate(w);
-        } else if (ev.what == updateEvt) {
-            BeginUpdate((WindowPtr)ev.message);
-            DrawPane();
-            EndUpdate((WindowPtr)ev.message);
-            SetPort(w);
-        } else if (ev.what == mouseDown) {
-            WindowPtr hit;
-            short part = FindWindow(ev.where, &hit);
-            if (part == inDrag && hit == w) DragWindow(w, ev.where, &qd.screenBits.bounds);
-            else if (part == inContent && hit == w) {
-                ControlHandle c;
-                Point p = ev.where;
-                GlobalToLocal(&p);
-                if (FindControl(p, w, &c) && TrackControl(c, p, NULL)) {
-                    if (c == ok) { accept = true; done = true; }
-                    else if (c == cancel) done = true;
-                    else SetControlValue(c, !GetControlValue(c));
-                }
-            }
-        } else if (ev.what == keyDown) {
-            char ch = ev.message & charCodeMask;
-            if (ch == '\r' || ch == 3) { accept = true; done = true; }
-            else if (ch == 27 || ((ev.modifiers & cmdKey) && ch == '.')) done = true;
-        }
-    }
-    if (accept)
-        for (i = 0; i < kComponentCount; i++)
-            gComponents[i].on = GetControlValue(gComponents[i].box) != 0;
-    DisposeWindow(w);
-    SetPort(gWin);
-    InvalRect(&gWin->portRect);
-}
-
 static void GoBack(void)
 {
-    if (gPane > kWelcome && gPane != kInstall && gPane != kDone)
-        ShowPane(gPane == kReady ? kLicense : gPane - 1);
+    switch (gPane) {
+    case kInfo: ShowPane(kWelcome); break;
+    case kDestination: ShowPane(kInfo); break;
+    case kReady: ShowPane(kDestination); break;
+    default: break;
+    }
+}
+
+static void Select(short row)
+{
+    if (row < 0 || row >= gDiskCount) return;
+    gSelected = row;
+    gMode = gDisks[row].nopt ? 0 : -1;
+    ShowPane(kDestination);
 }
 
 static void ClickList(Point where)
 {
-    short row;
     if (!PtInRect(where, &gList)) return;
-    row = (short)((where.v - gList.top) / kRowHeight + gTop);
-    if (row >= 0 && row < kDestCount) {
-        gSelected = row;
-        HiliteControl(gContinue, gDest[row].usable ? 0 : 255);
-        SetPort(gWin);
-        InvalRect(&gList);
-    }
+    Select((short)((where.v - gList.top) / kRowHeight + gTop));
 }
 
 static void SetupWindow(void)
 {
     Rect r, b;
-    short w = 560, h = 400;
+    short w = 560, h = 420, i;
     Rect screen = qd.screenBits.bounds;
+    MenuHandle sizes;
 
     SetRect(&r, 0, 0, w, h);
     OffsetRect(&r, (screen.right - w) / 2, (screen.bottom - h) / 2 + 10);
@@ -594,8 +617,8 @@ static void SetupWindow(void)
     SetPort(gWin);
     SetThemeWindowBackground(gWin, kThemeBrushDialogBackgroundActive, false);
     SetRect(&gContent, 24, 16, w - 24, h - 60);
-    SetRect(&gList, gContent.left + 2, gContent.top + 80, gContent.right - 2,
-            gContent.top + 80 + kDestCount * kRowHeight);
+    SetRect(&gList, gContent.left + 2, gContent.top + 74, gContent.right - 2,
+            gContent.top + 74 + kListRows * kRowHeight);
 
     SetRect(&b, w - 24 - 90, h - 40, w - 24, h - 20);
     gContinue = NewControl(gWin, &b, "\pContinue", true, 0, 0, 1, kProcPushButton, 0);
@@ -606,82 +629,63 @@ static void SetupWindow(void)
     }
     OffsetRect(&b, -102, 0);
     gBack = NewControl(gWin, &b, "\pGo Back", false, 0, 0, 1, kProcPushButton, 0);
-    SetRect(&b, gContent.left, gContent.top + 90, gContent.right, gContent.top + 106);
-    gProgress = NewControl(gWin, &b, "\p", false, 0, 0, 100, kProcProgressBar, 0);
-    SetRect(&b, 24, h - 40, 24 + 100, h - 20);
-    gCustomize = NewControl(gWin, &b, "\pCustomize...", false, 0, 0, 1, kProcPushButton, 0);
-}
-
-static void SetupMenus(void)
-{
-    MenuHandle apple = NewMenu(128, "\p\x14"), file = NewMenu(129, "\pFile");
-    AppendMenu(apple, "\pAbout Install EncoreOS...");
-    AppendResMenu(apple, 'DRVR');
-    AppendMenu(file, "\pQuit/Q");
-    InsertMenu(apple, 0);
-    InsertMenu(file, 0);
-    DrawMenuBar();
-}
-
-static void DoMenu(long choice)
-{
-    short menu = (short)(choice >> 16), item = (short)(choice & 0xFFFF);
-    if (menu == 129 && item == 1) gQuit = true;
-    if (menu == 128 && item > 1) {
-        Str255 name;
-        GetMenuItemText(GetMenuHandle(128), item, name);
-        OpenDeskAcc(name);
+    for (i = 0; i < kMaxOpts; i++) {
+        SetRect(&b, gContent.left + 4, gList.bottom + 10 + i * 20, gContent.right, gList.bottom + 28 + i * 20);
+        gRadio[i] = NewControl(gWin, &b, "\p", false, 0, 0, 1, kProcRadio, i);
     }
-    HiliteMenu(0);
+    sizes = NewMenu(kSizeMenu, "\pSize");
+    AppendMenu(sizes, "\pAs large as the space allows;16 GB;32 GB;64 GB;128 GB");
+    InsertMenu(sizes, -1);
+    SetRect(&b, gContent.left + 130, gContent.top + 172, gContent.left + 360, gContent.top + 192);
+    gSize = NewControl(gWin, &b, "\p", false, 0, kSizeMenu, 0, kProcPopup + kPopupFixedWidth, 0);
+    SetControlMaximum(gSize, 5);
+    SetControlValue(gSize, 1);
 }
 
 int main(void)
 {
     EventRecord ev;
 
-    InitGraf(&qd.thePort);
-    InitFonts();
-    InitWindows();
-    InitMenus();
-    TEInit();
-    InitDialogs(NULL);
-    InitCursor();
-    RegisterAppearanceClient();
-    SetupMenus();
+    sa_start("\pAbout Install EncoreOS\311");
     SetupWindow();
-    LoadDestinations();
     ShowPane(kWelcome);
 
     while (!gQuit) {
-        if (!WaitNextEvent(everyEvent, &ev, gPane == kInstall ? 6 : 30, NULL)) {
-            /* demonstration install: advance the bar */
-            if (gPane == kInstall && gProgressValue < 100) {
-                gProgressValue += 1;
-                SetControlValue(gProgress, gProgressValue);
-                if (gProgressValue >= 100) ShowPane(kInstall);
-            }
-            continue;
-        }
+        if (!WaitNextEvent(everyEvent, &ev, 30, NULL)) continue;
         switch (ev.what) {
         case updateEvt:
             BeginUpdate((WindowPtr)ev.message);
             DrawPane();
             EndUpdate((WindowPtr)ev.message);
             break;
+        case kHighLevelEvent:
+            AEProcessAppleEvent(&ev);
+            break;
         case mouseDown: {
             WindowPtr w;
             short part = FindWindow(ev.where, &w);
-            if (part == inMenuBar) DoMenu(MenuSelect(ev.where));
-            else if (part == inDrag) DragWindow(w, ev.where, &qd.screenBits.bounds);
+            if (part == inMenuBar) {
+                if (sa_menu(MenuSelect(ev.where), gWin))
+                    Note("Install EncoreOS puts EncoreOS and the Mac OS you are using on this computer.");
+            } else if (part == inDrag) DragWindow(w, ev.where, &qd.screenBits.bounds);
             else if (part == inContent && w == gWin) {
                 ControlHandle c;
                 Point p = ev.where;
+                short i;
                 SetPort(gWin);
                 GlobalToLocal(&p);
-                if (FindControl(p, gWin, &c) && TrackControl(c, p, NULL)) {
+                if (FindControl(p, gWin, &c)) {
+                    short hit = TrackControl(c, p, (ControlActionUPP)-1);
+                    if (!hit) break;
                     if (c == gContinue) Continue();
                     else if (c == gBack) GoBack();
-                    else if (c == gCustomize) Customize();
+                    else if (c == gSize) {
+                        /* another size: Setup plans it again */
+                        if (!MakePlan()) { Note(gFailed); ShowPane(kDestination); }
+                        else InvalRect(&gWin->portRect);
+                    } else
+                        for (i = 0; i < kMaxOpts; i++)
+                            if (c == gRadio[i]) { gMode = i; ShowPane(kDestination); }
                 } else if (gPane == kDestination) ClickList(p);
             }
             break;
@@ -690,22 +694,24 @@ int main(void)
             char ch = ev.message & charCodeMask;
             if (ev.modifiers & cmdKey) {
                 if (ch == '.') GoBack();
-                else DoMenu(MenuKey(ch));
+                else sa_menu(MenuKey(ch), gWin);
             } else if (ch == '\r' || ch == 3) {
                 if ((**gContinue).contrlHilite != 255) Continue();
             } else if (ch == 27) {
                 GoBack();
-            } else if (gPane == kDestination && (ch == 30 || ch == 31)) {
-                gSelected = (gSelected + (ch == 31 ? 1 : kDestCount - 1)) % kDestCount;
-                HiliteControl(gContinue, gDest[gSelected].usable ? 0 : 255);
-                SetPort(gWin);
-        InvalRect(&gList);
+            } else if (gPane == kDestination && gDiskCount && (ch == 30 || ch == 31)) {
+                Select((short)((gSelected + (ch == 31 ? 1 : gDiskCount - 1)) % gDiskCount));
             }
             break;
         }
         default:
             break;
         }
+    }
+    /* nothing stays planned when the person quits before Restart */
+    if (!gScheduled) {
+        eb_conn *c = wm_conn(&gBridge);
+        if (c) wm_done(&gBridge, eb_install_cancel(c));
     }
     return 0;
 }

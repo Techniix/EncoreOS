@@ -24,6 +24,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "add_mapping"]),
+    ("install", 1, &["disks", "plan", "schedule", "cancel"]),
 ];
 
 /// Settings that take effect at once on the host; the rest wait for the
@@ -454,6 +455,40 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             },
             _ => reply_err(&id, "bad-args", "text must be text"),
         },
+        "install.disks" => {
+            let live = crate::install::is_live(&st.run);
+            match crate::install::disks(&st.run) {
+                Ok(l) => reply_ok(&id, map(vec![
+                    ("live", Value::Integer(u64::from(live).into())),
+                    ("lines", Value::Array(l.iter().map(|s| text(s)).collect())),
+                ])),
+                Err((code, message)) => reply_err(&id, &code, &message),
+            }
+        }
+        "install.plan" => {
+            let t = |k: &str| match get(args, k) { Some(Value::Text(s)) => Some(s.clone()), _ => None };
+            let mac_gb = match get(args, "mac_gb") {
+                Some(Value::Integer(n)) => u64::try_from(*n).unwrap_or(0),
+                _ => 0,
+            };
+            let (Some(disk), Some(mode), Some(size)) = (t("disk"), t("mode"), t("size")) else {
+                return reply_err(&id, "bad-args", "disk, mode and size must be text");
+            };
+            let serial = t("serial").unwrap_or_default();
+            let name = t("name").unwrap_or_default();
+            match crate::install::plan(&st.run, &disk, &mode, &serial, &size, mac_gb, &name) {
+                Ok(l) => reply_ok(&id, map(vec![("lines", Value::Array(l.iter().map(|s| text(s)).collect()))])),
+                Err((code, message)) => reply_err(&id, &code, &message),
+            }
+        }
+        "install.schedule" => match crate::install::schedule(&st.run) {
+            Ok(()) => reply_ok(&id, map(vec![])),
+            Err((code, message)) => reply_err(&id, &code, &message),
+        },
+        "install.cancel" => {
+            crate::install::cancel(&st.run);
+            reply_ok(&id, map(vec![]))
+        }
         "boot.systems" => {
             let efi = st.sysfs.join("firmware/efi/efivars");
             let lines: Vec<Value> = if efi.exists() {
@@ -824,6 +859,37 @@ mod tests {
         assert_eq!(std::fs::read_to_string(st.run.join("after-mac")).unwrap(), "reboot");
         call(&mut st, "system.shutdown_pc", Value::Map(vec![]));
         assert_eq!(std::fs::read_to_string(st.run.join("after-mac")).unwrap(), "poweroff");
+    }
+
+    #[test]
+    fn install_only_on_a_live_system_and_after_a_plan() {
+        let mut st = tmp_state("inst");
+        st.run = st.dir.join("run");
+        std::fs::create_dir_all(&st.run).unwrap();
+        // an installed EncoreOS: no disks offered, nothing planned
+        let r = call(&mut st, "install.disks", Value::Map(vec![]));
+        assert_eq!(get(get(&r, "ok").unwrap(), "live"), Some(&Value::Integer(0.into())));
+        let args = || map(vec![("disk", text("/dev/sdz")), ("mode", text("free")), ("serial", text("X")),
+                               ("size", text("1000")), ("mac_gb", Value::Integer(0.into())), ("name", text(""))]);
+        let r = call(&mut st, "install.plan", args());
+        assert_eq!(get(get(&r, "error").unwrap(), "code"), Some(&text("installed")));
+        // live: Advanced and odd paths are refused before Setup is asked
+        std::fs::write(st.run.join("live"), "").unwrap();
+        let r = call(&mut st, "install.plan", map(vec![("disk", text("/dev/sdz")), ("mode", text("advanced")),
+            ("size", text("1000"))]));
+        assert_eq!(get(get(&r, "error").unwrap(), "code"), Some(&text("bad-args")));
+        let r = call(&mut st, "install.plan", map(vec![("disk", text("/tmp/../dev/sda")), ("mode", text("free")),
+            ("size", text("1000"))]));
+        assert_eq!(get(get(&r, "error").unwrap(), "code"), Some(&text("bad-args")));
+        // no plan yet: nothing to schedule
+        let r = call(&mut st, "install.schedule", Value::Map(vec![]));
+        assert_eq!(get(get(&r, "error").unwrap(), "code"), Some(&text("no-plan")));
+        std::fs::write(st.run.join("install-plan.json"), "{}").unwrap();
+        let r = call(&mut st, "install.schedule", Value::Map(vec![]));
+        assert!(get(&r, "ok").is_some());
+        assert_eq!(std::fs::read_to_string(st.run.join("after-mac")).unwrap(), "install");
+        call(&mut st, "install.cancel", Value::Map(vec![]));
+        assert!(!st.run.join("after-mac").exists() && !st.run.join("install-plan.json").exists());
     }
 
     #[test]

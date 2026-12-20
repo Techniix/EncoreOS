@@ -195,5 +195,18 @@ int eb_pads_rumble(eb_conn *c, uint32_t slot);
 
 /* Save an SDL mapping line for a controller SDL does not know; used by Mac OS and Linux apps alike */
 int eb_pads_add_mapping(eb_conn *c, const char *line);
+#define EB_INSTALL_VERSION 1
+
+/* Whether this is a live EncoreOS (live 1: installing is possible) and the disks Setup can install on, as setup.py probe --lines gives them (disk, part, free, option, losing, note, global, secureboot lines) */
+int eb_install_disks(eb_conn *c, uint32_t *live, void (*lines_each)(void *user, const char *item), void *lines_user);
+
+/* Plan installing on a disk listed by disks: mode free, replace or erase; serial and size (bytes, decimal text) as listed, so a changed disk is refused; mac_gb (0 = as large as the space allows) and the computer's name. Returns setup.py plan's lines (summary, identity, deleting, deleting-system, new), or one line "failed TAB reason" when Setup refuses. Nothing is written to any disk */
+int eb_install_plan(eb_conn *c, const char *disk, const char *mode, const char *serial, const char *size, uint32_t mac_gb, const char *name, void (*lines_each)(void *user, const char *item), void *lines_user);
+
+/* Install the last plan once Mac OS has stopped (Restart): EncoreOS Setup shows the progress, then Mac OS starts from the PC's disk with the Mac OS tried here copied onto it */
+int eb_install_schedule(eb_conn *c);
+
+/* Forget a scheduled installation */
+int eb_install_cancel(eb_conn *c);
 
 #endif

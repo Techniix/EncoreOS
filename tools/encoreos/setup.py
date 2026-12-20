@@ -24,6 +24,12 @@ live-session.md):
     python3 -m encoreos.setup live-data     ("done PARTITION" or "failed TEXT")
     python3 -m encoreos.setup live-format   (formats the partition the Media
                                              Creator left for it: "done PARTITION")
+    python3 -m encoreos.setup carry LIVE-DIR DATA-PARTITION
+                                            (after apply, with Mac OS stopped: the
+                                             live system's Mac OS disk, ROM file and
+                                             settings onto the new partition, the disk
+                                             grown to the size chosen; "progress" lines,
+                                             then "carried 1" or "carried 0")
 
 `live-data` only ever adds one ENCOREOS-DATA partition in the empty space
 after the last partition of the disk EncoreOS started from, never touches
@@ -1201,6 +1207,139 @@ def keep_record(data: str, work: str, settings: dict | None = None) -> None:
         os.rmdir(mnt)
 
 
+# --- carrying the live system onto the PC ------------------------------------------
+#
+# A live EncoreOS (memory, or kept on the stick) already has Mac OS installed
+# from the person's disc. Installing copies that Mac OS disk onto the PC's
+# new EncoreOS partition, so Apple's installer does not run a second time
+# and the PC starts the Mac OS that was tried. Mac OS must not be running.
+
+CARRY_CHUNK = 4 * MIB
+MAC_DISK_MAX_MB = 131072      # as the session's mac_disk_mb
+
+
+def read_settings(path: str) -> list[str]:
+    try:
+        with open(path) as f:
+            return [ln for ln in f.read().splitlines() if ln.strip()]
+    except OSError:
+        return []
+
+
+def merge_settings(live: str, pc: str) -> None:
+    """The live system's settings come along; what Setup chose (the Mac
+    OS disk size, the computer's name, already in the PC's file) wins."""
+    mine = read_settings(pc)
+    chosen = {ln.split("=", 1)[0].strip() for ln in mine if "=" in ln and not ln.startswith("#")}
+    keep = [ln for ln in read_settings(live)
+            if not ln.startswith("#") and "=" in ln and ln.split("=", 1)[0].strip() not in chosen]
+    if keep or mine:
+        with open(pc, "w") as f:
+            f.write("\n".join(keep + [ln for ln in mine if not ln.startswith("#")]) + "\n")
+
+
+def mac_installed(img: str) -> bool:
+    try:
+        return subprocess.run(["macdisc", "--installed", img], capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+def grow_mac_disk(img: str, mb: int) -> bool:
+    """mkhfs -g: refuses (and changes nothing) for a disk made without room."""
+    try:
+        return subprocess.run(["mkhfs", "-g", "-r", img, str(mb)], capture_output=True).returncode == 0
+    except OSError:
+        return False
+
+
+def mac_disk_target_mb(dst: str, now_mb: int) -> int:
+    """The size the copied Mac OS disk grows to: Setup's mac-disk-size, or
+    the partition's free space less 4 GB, at most 128 GB; never smaller."""
+    want = 0
+    for ln in read_settings(os.path.join(dst, "settings.conf")):
+        k, _, v = ln.partition("=")
+        if k.strip() == "mac-disk-size" and v.strip().isdigit():
+            want = int(v.strip())
+    st = os.statvfs(dst)
+    free_mb = st.f_bavail * st.f_frsize // MIB
+    if not want:
+        want = min(free_mb + now_mb - 4096, MAC_DISK_MAX_MB)
+    want = min(want, now_mb + free_mb - 1024)          # 1 GB stays free
+    return max(want, now_mb)
+
+
+def sparse_copy(src: str, dst: str, pct0: int, pct1: int, text: str) -> None:
+    """Copies a disk image, leaving zero-filled chunks as holes (the Mac OS
+    disk is mostly empty), with progress between pct0 and pct1."""
+    size = os.path.getsize(src)
+    done = 0
+    last = -1
+    zero = bytes(CARRY_CHUNK)
+    with open(src, "rb") as fi, open(dst, "wb") as fo:
+        while True:
+            b = fi.read(CARRY_CHUNK)
+            if not b:
+                break
+            if b == zero[:len(b)]:
+                fo.seek(len(b), os.SEEK_CUR)
+            else:
+                fo.write(b)
+            done += len(b)
+            pct = pct0 + (pct1 - pct0) * done // max(size, 1)
+            if pct != last:
+                say(pct, text)
+                last = pct
+        fo.truncate(size)
+        fo.flush()
+        os.fsync(fo.fileno())
+
+
+def carry_into(src: str, dst: str, installed=mac_installed, grow=grow_mac_disk) -> bool:
+    """The live system's files (src) onto the PC's new EncoreOS partition
+    (dst, mounted). Returns whether an installed Mac OS was carried."""
+    say(1, "Bringing your settings along")
+    merge_settings(os.path.join(src, "settings.conf"), os.path.join(dst, "settings.conf"))
+    for f in ("gamepads.conf", "maclocale"):
+        if os.path.isfile(os.path.join(src, f)) and not os.path.exists(os.path.join(dst, f)):
+            shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
+    img, rom = os.path.join(src, "macos.img"), os.path.join(src, "macos-rom.bin")
+    if os.path.exists(os.path.join(dst, "macos.img")) or not (os.path.isfile(img) and os.path.isfile(rom)) \
+            or not installed(img):
+        return False
+    now_mb = os.path.getsize(img) // MIB
+    part = os.path.join(dst, "macos.img.part")
+    try:
+        sparse_copy(img, part, 2, 95, "Copying the Mac OS you tried")
+        shutil.copy2(rom, os.path.join(dst, "macos-rom.bin"))
+        os.rename(part, os.path.join(dst, "macos.img"))
+    except OSError as e:
+        for f in (part, os.path.join(dst, "macos-rom.bin")):
+            if os.path.exists(f):
+                os.remove(f)
+        raise SetupError(f"the Mac OS disk could not be copied ({e.strerror or e}). EncoreOS is installed; "
+                         "Mac OS will be installed from your disc at its first start instead.", "carry")
+    say(96, "Making the Mac OS disk the size you chose")
+    target = mac_disk_target_mb(dst, now_mb)
+    if target > now_mb:
+        grow(os.path.join(dst, "macos.img"), target)
+    if os.path.isdir(os.path.join(src, "linux-home")) and not os.path.exists(os.path.join(dst, "linux-home")):
+        say(98, "Copying your Linux applications' files")
+        shutil.copytree(os.path.join(src, "linux-home"), os.path.join(dst, "linux-home"), symlinks=True)
+    say(100, "The Mac OS you tried is on this computer")
+    return True
+
+
+def carry(src: str, data: str) -> bool:
+    mnt = tempfile.mkdtemp(prefix="encoreos-data-")
+    run(["mount", data, mnt])
+    try:
+        return carry_into(src, mnt)
+    finally:
+        run(["umount", mnt], check=False)
+        os.rmdir(mnt)
+
+
 # --- command line -----------------------------------------------------------------
 
 def clean(t) -> str:
@@ -1299,6 +1438,8 @@ def main(argv=None) -> int:
             print(f"done {live_data()}", flush=True)
         elif argv[0] == "live-format":
             print(f"done {live_format()}", flush=True)
+        elif argv[0] == "carry" and len(argv) == 3:
+            print(f"carried {1 if carry(argv[1], argv[2]) else 0}", flush=True)
         elif argv[0] == "apply" and len(argv) == 2:
             with open(argv[1]) as f:
                 p = json.load(f)

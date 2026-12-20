@@ -18,6 +18,7 @@ mod bridge;
 mod disks;
 mod hardware;
 mod infinitehd;
+mod install;
 mod library;
 mod pcdisks;
 mod report;

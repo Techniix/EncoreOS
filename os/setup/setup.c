@@ -20,7 +20,16 @@
  *   encoreos-setup                   run (exit 0 and "install DATA-PARTITION"
  *                                    on stdout when step 1 is done, 3 to try
  *                                    EncoreOS without installing, 4 to shut down)
- *   encoreos-setup --shot OUT.bmp PANE [--probe FILE] [--alert N]
+ *   encoreos-setup --carry LIVE-DIR  as above; after step 1 the live system's
+ *                                    Mac OS disk (LIVE-DIR/macos.img) is copied
+ *                                    onto the new partition (setup.py carry), so
+ *                                    Apple's installer does not run again
+ *   encoreos-setup --apply PLAN [--carry LIVE-DIR]
+ *                                    only the progress: a plan the person already
+ *                                    confirmed in Mac OS (Install EncoreOS, over
+ *                                    the Bridge); exit 0 with "install DATA", or
+ *                                    5 when it failed (the live system goes on)
+ *   encoreos-setup --shot OUT.bmp PANE [--probe FILE] [--alert N] [--carried] [--apply-only]
  *                                    draw one pane to a file (tests, CI, review)
  *
  * Keyboard: Return = the default button, Esc = Go Back / Cancel, Tab moves
@@ -109,6 +118,9 @@ static int adv_size_gb;              /* 0 = all of it */
 static SDL_mutex *job_lock;
 static int job_pct, job_done, job_failed;
 static char job_line[200], job_stage[16], job_note[400];
+/* the live system to carry onto the PC (--carry), the plan given (--apply) */
+static const char *carry_src;
+static int apply_only, job_carried, carried;
 
 static int inside(pt_rect r, int x, int y)
 {
@@ -268,10 +280,42 @@ static int make_plan(void)
     return rc == 0 && summary[0] ? 0 : -1;
 }
 
+/* setup.py carry after apply: progress continues from 40 % to 100 %; a
+ * failure here is not a failed installation (EncoreOS is on the disk), so
+ * it becomes the note on the last pane and Mac OS comes from the disc */
+static void carry_job(void)
+{
+    char cmd[700], line[600], fail[400] = "";
+    snprintf(cmd, sizeof cmd, "%s carry '%s' '%s' 2>&1", tool(), carry_src, result_data);
+    FILE *p = popen(cmd, "r");
+    if (!p) return;
+    while (fgets(line, sizeof line, p)) {
+        line[strcspn(line, "\r\n")] = 0;
+        SDL_LockMutex(job_lock);
+        if (!strncmp(line, "progress ", 9)) {
+            char *sp = strchr(line + 9, ' ');
+            job_pct = 40 + atoi(line + 9) * 60 / 100;
+            if (sp) copy(job_line, sizeof job_line, sp + 1);
+        } else if (!strncmp(line, "carried ", 8)) {
+            job_carried = line[8] == '1';
+        } else if (!strncmp(line, "failed ", 7)) {
+            copy(fail, sizeof fail, line + 7);
+        }
+        SDL_UnlockMutex(job_lock);
+    }
+    pclose(p);
+    if (fail[0]) {
+        SDL_LockMutex(job_lock);
+        copy(job_note, sizeof job_note, fail);
+        SDL_UnlockMutex(job_lock);
+    }
+}
+
 static int apply_thread(void *unused)
 {
     (void)unused;
     char cmd[600], line[600];
+    int done = 0;
     snprintf(cmd, sizeof cmd, "%s apply '%s' 2>&1", tool(), plan_file);
     FILE *p = popen(cmd, "r");
     if (!p) {
@@ -288,10 +332,11 @@ static int apply_thread(void *unused)
         if (!strncmp(line, "progress ", 9)) {
             char *sp = strchr(line + 9, ' ');
             job_pct = atoi(line + 9);
+            if (carry_src) job_pct = job_pct * 40 / 100;
             if (sp) copy(job_line, sizeof job_line, sp + 1);
         } else if (!strncmp(line, "done ", 5)) {
             copy(result_data, sizeof result_data, line + 5);
-            job_done = 1;
+            done = 1;
         } else if (!strncmp(line, "stage ", 6)) {
             copy(job_stage, sizeof job_stage, line + 6);
         } else if (!strncmp(line, "note\t", 5)) {
@@ -303,7 +348,9 @@ static int apply_thread(void *unused)
         SDL_UnlockMutex(job_lock);
     }
     int rc = pclose(p);
+    if (done && carry_src && !job_failed) carry_job();
     SDL_LockMutex(job_lock);
+    if (done && !job_failed) job_done = 1;
     if (!job_done && !job_failed) {
         job_failed = 1;
         copy(job_stage, sizeof job_stage, "partial");
@@ -459,7 +506,7 @@ static const char *continue_label(void)
     case P_WELCOME: return install_choice ? "Continue" : "Try EncoreOS";
     case P_SUMMARY: return sel_mode == M_ERASE ? "Erase and Install" : "Install";
     case P_STEP2: return "Continue";
-    case P_FAILED: return "Try Again";
+    case P_FAILED: return apply_only ? "Continue" : "Try Again";
     default: return "Continue";
     }
 }
@@ -474,8 +521,10 @@ static int continue_enabled(void)
 
 static void draw_heading(void)
 {
-    pt_text(&cv, content.x + 16, content.y + 12, headings[pane], pt_bold, PT_BLACK);
-    if (pane == P_INSTALL || pane == P_STEP2) {
+    const char *h = pane == P_STEP2 && carried ? "Installation Complete" : headings[pane];
+    pt_text(&cv, content.x + 16, content.y + 12, h, pt_bold, PT_BLACK);
+    /* carrying the Mac OS tried: there is no second step */
+    if ((pane == P_INSTALL || pane == P_STEP2) && !carry_src) {
         const char *step = pane == P_INSTALL ? "Step 1 of 2" : "Step 2 of 2";
         pt_text(&cv, content.x + content.w - 16 - pt_text_width(step, pt_regular), content.y + 12,
                 step, pt_regular, PT_TEXT_GREY);
@@ -750,6 +799,17 @@ static void draw_install(void)
 static void draw_step2(void)
 {
     int x = content.x + 16, y = content.y + 52, w = content.w - 32;
+    if (carried) {
+        y += pt_paragraph(&cv, x, y, w,
+            "EncoreOS is installed on this computer, with the Mac OS you tried: its files, programs and "
+            "settings are all there. Apple's installer does not need to run again.", pt_regular, PT_BLACK) + 12;
+        y += pt_paragraph(&cv, x, y, w,
+            "Click Continue to start Mac OS from this computer's disk.", pt_bold, PT_BLACK) + 12;
+        pt_paragraph(&cv, x, y, w,
+            "When Mac OS has started, you can remove the EncoreOS stick. Keep it to reinstall EncoreOS later.",
+            pt_regular, PT_TEXT_GREY);
+        return;
+    }
     y += pt_paragraph(&cv, x, y, w,
         "EncoreOS is on the disk. Next, Mac OS 9 is installed from the copy of your Mac OS disc on "
         "this stick. Apple's installer appears and runs by itself.", pt_regular, PT_BLACK) + 12;
@@ -778,7 +838,10 @@ static void draw_failed(void)
         snprintf(t, sizeof t, "\"%s\" was changed, but EncoreOS is not finished on it. Click Try "
                  "Again and choose \"Finish installing EncoreOS on this disk\".", disks[sel_disk].name);
         what = t;
-    } else
+    } else if (!strcmp(fail_stage, "partial"))
+        what = "The disk was changed, but EncoreOS is not finished on it. Restart from the EncoreOS "
+               "stick and choose \"Finish installing EncoreOS on this disk\" in Setup.";
+    else
         what = "Nothing was written to the disk.";
     pt_paragraph(&cv, x, y, w, what, pt_regular, PT_BLACK);
 }
@@ -946,7 +1009,7 @@ static void draw(void)
         pt_button(&cv, r_cont, continue_label(), !alert, pressed == 1, continue_enabled());
         if (pane == P_DEST || pane == P_ADVANCED || pane == P_SUMMARY)
             pt_button(&cv, r_back, "Go Back", 0, pressed == 2, 1);
-        else if (pane == P_WELCOME || pane == P_FAILED)
+        else if (pane == P_WELCOME || (pane == P_FAILED && !apply_only))
             pt_button(&cv, r_back, "Shut Down", 0, pressed == 2, 1);
         else
             r_back = (pt_rect){ 0, 0, 0, 0 };
@@ -963,7 +1026,7 @@ static int quit_code = -1;
 static void start_install(void)
 {
     job_pct = 0;
-    job_done = job_failed = 0;
+    job_done = job_failed = job_carried = 0;
     job_line[0] = job_stage[0] = job_note[0] = 0;
     pane = P_INSTALL;
     SDL_Thread *t = SDL_CreateThread(apply_thread, "apply", NULL);
@@ -1025,6 +1088,7 @@ static void go_continue(void)
         quit_code = 0;
         break;
     case P_FAILED:
+        if (apply_only) { quit_code = 5; return; }      /* back to the live Mac OS */
         probe();
         pane = P_DEST;
         break;
@@ -1033,6 +1097,7 @@ static void go_continue(void)
 
 static void go_back(void)
 {
+    if (pane == P_FAILED && apply_only) return;
     if (pane == P_WELCOME || pane == P_FAILED) { quit_code = 4; return; }
     if (pane == P_DEST) pane = P_WELCOME;
     else if (pane == P_ADVANCED) { pane = P_DEST; sel_mode = -1; }
@@ -1251,6 +1316,7 @@ static void poll_job(void)
         copy(fail_stage, sizeof fail_stage, job_stage[0] ? job_stage : "partial");
     }
     copy(done_note, sizeof done_note, job_note);
+    carried = job_carried;
     SDL_UnlockMutex(job_lock);
     if (done) pane = P_STEP2;
     else if (failed) pane = P_FAILED;
@@ -1322,8 +1388,17 @@ int main(int argc, char **argv)
         for (int i = 4; i < argc; i++) {
             if (!strcmp(argv[i], "--probe") && i + 1 < argc) probe_file = argv[++i];
             else if (!strcmp(argv[i], "--alert") && i + 1 < argc) which = atoi(argv[++i]);
+            else if (!strcmp(argv[i], "--carried")) { carried = 1; carry_src = "/"; }
+            else if (!strcmp(argv[i], "--apply-only")) apply_only = 1;
         }
         return shot(argv[2], atoi(argv[3]), probe_file, which);
+    }
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "--carry") && i + 1 < argc) carry_src = argv[++i];
+        else if (!strcmp(argv[i], "--apply") && i + 1 < argc) {
+            copy(plan_file, sizeof plan_file, argv[++i]);
+            apply_only = 1;
+        }
     }
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_TIMER)) {
         fprintf(stderr, "encoreos-setup: %s\n", SDL_GetError());
@@ -1351,10 +1426,11 @@ int main(int argc, char **argv)
     if (!tex || !px) return 2;
     cv = (pt_canvas){ px, cw, ch, cw };
     SDL_ShowCursor(SDL_ENABLE);
+    if (apply_only) start_install();
     while (quit_code < 0) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
-            if (e.type == SDL_QUIT) quit_code = pane == P_INSTALL ? -1 : 4;
+            if (e.type == SDL_QUIT) quit_code = pane == P_INSTALL ? -1 : apply_only ? 5 : 4;
             else if (e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT)
                 click(e.button.x, e.button.y, 1);
             else if (e.type == SDL_MOUSEBUTTONUP && e.button.button == SDL_BUTTON_LEFT)

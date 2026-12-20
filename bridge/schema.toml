@@ -306,3 +306,26 @@ returns = {}
 doc = "Save an SDL mapping line for a controller SDL does not know; used by Mac OS and Linux apps alike"
 args = { line = "text" }
 returns = {}
+
+# Install EncoreOS inside the live Mac OS (docs/design/live-session.md,
+# os/installer): the person chooses in Mac OS; the disk work is Setup's
+# (tools/encoreos/setup.py) and runs once Mac OS has stopped, so the Mac OS
+# disk tried is copied whole and unchanged onto the PC.
+[services.install]
+version = 1
+[services.install.methods.disks]
+doc = "Whether this is a live EncoreOS (live 1: installing is possible) and the disks Setup can install on, as setup.py probe --lines gives them (disk, part, free, option, losing, note, global, secureboot lines)"
+args = {}
+returns = { live = "uint", lines = "array<text>" }
+[services.install.methods.plan]
+doc = "Plan installing on a disk listed by disks: mode free, replace or erase; serial and size (bytes, decimal text) as listed, so a changed disk is refused; mac_gb (0 = as large as the space allows) and the computer's name. Returns setup.py plan's lines (summary, identity, deleting, deleting-system, new), or one line \"failed TAB reason\" when Setup refuses. Nothing is written to any disk"
+args = { disk = "text", mode = "text", serial = "text", size = "text", mac_gb = "uint", name = "text" }
+returns = { lines = "array<text>" }
+[services.install.methods.schedule]
+doc = "Install the last plan once Mac OS has stopped (Restart): EncoreOS Setup shows the progress, then Mac OS starts from the PC's disk with the Mac OS tried here copied onto it"
+args = {}
+returns = {}
+[services.install.methods.cancel]
+doc = "Forget a scheduled installation"
+args = {}
+returns = {}
