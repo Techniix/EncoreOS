@@ -982,6 +982,12 @@ def install_boot(boot: str, dev: str, p: dict, source: str, work: str, data: str
         shutil.copytree(os.path.join(source, "boot", "grub", "theme"), theme)
         shutil.copyfile(os.path.join(source, "boot", "grub", "grub.cfg"),
                         os.path.join(mnt, "boot", "grub", "grub.cfg"))
+        # GRUB's environment block, for updates tried once (update.py)
+        env = os.path.join(mnt, "boot", "grub", "grubenv")
+        if not os.path.exists(env):
+            head = "# GRUB Environment Block\n"
+            with open(env, "w") as f:
+                f.write(head + "#" * (1024 - len(head)))
         with open(os.path.join(enc, "installed"), "w") as f:
             f.write("EncoreOS installed by EncoreOS Setup\n")
         # which partition holds this installation's data: mounted by

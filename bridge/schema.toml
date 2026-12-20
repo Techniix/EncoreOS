@@ -135,6 +135,19 @@ returns = { cpu = "uint", cores = "array<text>", mem_used_mb = "uint", mem_total
 # The Software Library (os/sysapps/library.c): classic Mac software from the
 # Macintosh Garden through Infinite Mac's catalogue and proxy
 # (tools/encoreos/library.py). Downloads go to the "Downloads" disk.
+[services.system.methods.update_check]
+doc = "Look for a newer EncoreOS: state (not-installed, up-to-date, available, ready-to-restart, undone), the current and available versions, and a line about it"
+args = {}
+returns = { state = "text", current = "text", available = "text", notes = "text" }
+[services.system.methods.update_install]
+doc = "Download, check and stage the newest EncoreOS in the background; it is tried at the next start and kept once Mac OS has run (tools/encoreos/update.py). Progress in update_job"
+args = {}
+returns = {}
+[services.system.methods.update_job]
+doc = "The update: state (none, downloading, checking, installing, ready, failed, kept, undone), percent, message"
+args = {}
+returns = { state = "text", percent = "uint", message = "text" }
+
 [services.library]
 version = 1
 [services.library.methods.search]

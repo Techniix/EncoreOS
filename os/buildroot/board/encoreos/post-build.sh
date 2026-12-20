@@ -10,6 +10,10 @@ ln -sf /usr/lib/systemd/system/multi-user.target "$TARGET/etc/systemd/system/def
 rm -f "$TARGET/etc/systemd/system/getty.target.wants/getty@tty1.service"
 ln -sf /dev/null "$TARGET/etc/systemd/system/serial-getty@.service"
 ln -sf /dev/null "$TARGET/etc/systemd/system/getty@.service"
+# which EncoreOS this is (About EncoreOS, updates): "COMMIT DATE" from CI
+echo "${ENCOREOS_VERSION:-development}" > "$TARGET/etc/encoreos-release"
+# Control-Alt-Delete restarts a frozen Mac OS (zapkey), never the whole PC
+ln -sf /dev/null "$TARGET/etc/systemd/system/ctrl-alt-del.target"
 # EncoreOS data (installed Mac OS disk, its ROM file, settings): the ext4
 # partition labelled ENCOREOS-DATA when the PC has one (internal-disk
 # installs); without it (live media) /var/lib/encoreos stays in the RAM

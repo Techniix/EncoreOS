@@ -372,10 +372,23 @@ run_macrt() {
         -serial none -parallel none -monitor none \
         -qmp "unix:$qmp,server,wait=off" \
         ${autoqmp:+-qmp unix:$autoqmp,server,wait=off} \
+        -qmp "unix:/run/encoreos/zap-qmp.sock,server,wait=off" \
         ${keys:+-fw_cfg name=opt/encoreos/startup-keys,string=$keys} \
         -display "$display" -full-screen ${ENCOREOS_EXTRA:-} >&2 &
     qpid=$!
+    # Control-Alt-Delete (held 2 s) or Control-Command-Power restarts a
+    # frozen Mac OS, as Control-Command-Power did on a real Mac (zapkey)
+    zpid=""
+    # an update being tried is kept once Mac OS has run for two minutes
+    # (tools/encoreos/update.py confirm); a restart before that goes back
+    (sleep 120 && kill -0 "$qpid" 2>/dev/null &&
+        PYTHONPATH=/usr/lib/encoreos/python python3 -m encoreos.update confirm >&2) &
+    if command -v zapkey >/dev/null; then
+        zapkey /run/encoreos/zap-qmp.sock >&2 &
+        zpid=$!
+    fi
     reason=$(qmpwatch "$qmp")
+    [ -n "$zpid" ] && kill "$zpid" 2>/dev/null
     wait "$qpid"
     status=$?
     [ -n "$reason" ] || reason="exit-$status"
@@ -554,6 +567,7 @@ while :; do
     case "$reason" in
         guest-shutdown) exec systemctl poweroff ;;
         guest-reset) ;;                      # Restart: start Mac OS again
+        host-qmp-system-reset) ;;            # the restart keys (zapkey): Mac OS again
         guest-reset-pc) exec systemctl reboot ;;  # an alert's Restart
         *) exit 1 ;;                         # crash: systemd restarts the session
     esac

@@ -77,7 +77,7 @@ jobs:
           cmake -S os/sysapps -B build/sysapps \
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           cmake --build build/sysapps
-          test -s build/sysapps/AboutEncoreOS.bin && test -s build/sysapps/PCMonitor.bin && test -s build/sysapps/NetworkShares.bin && test -s build/sysapps/SoftwareLibrary.bin
+          test -s build/sysapps/AboutEncoreOS.bin && test -s build/sysapps/PCMonitor.bin && test -s build/sysapps/NetworkShares.bin && test -s build/sysapps/SoftwareLibrary.bin && test -s build/sysapps/EncoreOSUpdate.bin
       - name: Build EncoreOS Disks (the PC's disks in the Finder)
         run: |
           cmake -S os/pcdisks -B build/pcdisks \

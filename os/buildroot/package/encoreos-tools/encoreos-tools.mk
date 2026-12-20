@@ -24,6 +24,7 @@ define ENCOREOS_TOOLS_BUILD_CMDS
 		$(ENCOREOS_TOOLS_REPO)/guest/firmware/font_sys.c
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -std=gnu17 -Wall -o $(@D)/touchpad $(@D)/touchpad.c -linput -lm
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -std=gnu17 -Wall -o $(@D)/smbshares $(@D)/smbshares.c -lsmb2
+	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -std=gnu17 -Wall -o $(@D)/zapkey $(@D)/zapkey.c
 	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) -std=gnu17 -Wall \
 		-I$(ENCOREOS_TOOLS_REPO)/os/mediacreator/platinum \
 		$$($(PKG_CONFIG_HOST_BINARY) --cflags sdl2) \
@@ -34,7 +35,7 @@ define ENCOREOS_TOOLS_BUILD_CMDS
 endef
 
 define ENCOREOS_TOOLS_INSTALL_TARGET_CMDS
-	for p in mkhfs qmpwatch macdisc alert touchpad encoreos-setup smbshares; do \
+	for p in mkhfs qmpwatch macdisc alert touchpad encoreos-setup smbshares zapkey; do \
 		$(INSTALL) -D -m 0755 $(@D)/$$p $(TARGET_DIR)/usr/bin/$$p || exit 1; \
 	done
 endef

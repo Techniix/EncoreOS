@@ -82,6 +82,15 @@ int eb_system_about(eb_conn *c, void (*lines_each)(void *user, const char *item)
 
 /* One reading for PC Monitor, as the difference from the previous call: CPU use (per mille, overall; cores as decimal text), memory, network and disk bytes per second, temperature (tenths of a degree C, 0 unknown), uptime, and the busiest processes as "name TAB cpu per mille TAB memory MB TAB pid" */
 int eb_system_monitor(eb_conn *c, uint32_t *cpu, void (*cores_each)(void *user, const char *item), void *cores_user, uint32_t *mem_used_mb, uint32_t *mem_total_mb, uint32_t *net_rx, uint32_t *net_tx, uint32_t *disk_read, uint32_t *disk_write, uint32_t *temp, uint32_t *uptime, void (*procs_each)(void *user, const char *item), void *procs_user);
+
+/* Look for a newer EncoreOS: state (not-installed, up-to-date, available, ready-to-restart, undone), the current and available versions, and a line about it */
+int eb_system_update_check(eb_conn *c, char *state, size_t state_size, char *current, size_t current_size, char *available, size_t available_size, char *notes, size_t notes_size);
+
+/* Download, check and stage the newest EncoreOS in the background; it is tried at the next start and kept once Mac OS has run (tools/encoreos/update.py). Progress in update_job */
+int eb_system_update_install(eb_conn *c);
+
+/* The update: state (none, downloading, checking, installing, ready, failed, kept, undone), percent, message */
+int eb_system_update_job(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size);
 #define EB_LIBRARY_VERSION 1
 
 /* Software for Mac OS 9 matching some words: item TAB title TAB year TAB systems TAB category (item is apps/N or games/N). Error updating while the catalogue is first fetched (try again in a few seconds) */

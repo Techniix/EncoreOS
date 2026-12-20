@@ -83,7 +83,7 @@ jobs:
           ls -la sys win
       - name: EncoreOS base image from the system image
         run: |
-          ROOTFS=sys/rootfs.squashfs DISC_PARTITION_MB=1024 iso/build-proto.sh encoreos-base.img sys/bzImage
+          ROOTFS=sys/rootfs.squashfs DISC_PARTITION_MB=1024 UPDATE_TAR=encoreos-update.tar iso/build-proto.sh encoreos-base.img sys/bzImage
           ls -la encoreos-base.img
       - name: Boot it once (BIOS, no disc) and see the hand-over to the system
         run: |
@@ -114,6 +114,8 @@ jobs:
           xz -T0 -6 -c encoreos-base.img > out/encoreos-base.img.xz
           mc9=$(find apps -name EncoreOSMediaCreator.bin | head -n 1)
           [ -n "$mc9" ] && cp "$mc9" "out/EncoreOS-Media-Creator-MacOS9.bin"
+          # the update bundle installed EncoreOS systems fetch (tools/encoreos/update.py)
+          cp encoreos-update.tar out/
           (cd out && sha256sum * > SHA256SUMS)
           ls -la out
       - name: Publish the pre-release

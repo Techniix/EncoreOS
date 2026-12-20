@@ -167,7 +167,13 @@ done
 if [ -n "$sysdev" ]; then
     echo "EncoreOS system on $sysdev" > /dev/ttyS0
     mkdir -p /lower /rw /newroot
-    mount -t squashfs -o ro,loop /media/encoreos/rootfs.squashfs /lower
+    # an update being tried (encoreos.system=next from GRUB)
+    sysimg=/media/encoreos/rootfs.squashfs
+    case " $(cat /proc/cmdline) " in *" encoreos.system=next "*)
+        [ -f /media/encoreos/next/encoreos/rootfs.squashfs ] && sysimg=/media/encoreos/next/encoreos/rootfs.squashfs ;;
+    esac
+    echo "EncoreOS system image: $sysimg" > /dev/ttyS0
+    mount -t squashfs -o ro,loop "$sysimg" /lower
     mount -t tmpfs -o mode=0755 tmpfs /rw
     mkdir -p /rw/upper /rw/work
     mount -t overlay -o lowerdir=/lower,upperdir=/rw/upper,workdir=/rw/work overlay /newroot

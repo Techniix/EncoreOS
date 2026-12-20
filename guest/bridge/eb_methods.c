@@ -705,6 +705,77 @@ int eb_system_monitor(eb_conn *c, uint32_t *cpu, void (*cores_each)(void *user, 
     return EB_OK;
 }
 
+int eb_system_update_check(eb_conn *c, char *state, size_t state_size, char *current, size_t current_size, char *available, size_t available_size, char *notes, size_t notes_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "system.update_check", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "state", &v) == CborNoError) {
+        size_t l = state_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (state && cbor_value_copy_text_string(&v, state, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "current", &v) == CborNoError) {
+        size_t l = current_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (current && cbor_value_copy_text_string(&v, current, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "available", &v) == CborNoError) {
+        size_t l = available_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (available && cbor_value_copy_text_string(&v, available, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "notes", &v) == CborNoError) {
+        size_t l = notes_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (notes && cbor_value_copy_text_string(&v, notes, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
+int eb_system_update_install(eb_conn *c)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "system.update_install", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+int eb_system_update_job(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "system.update_job", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "state", &v) == CborNoError) {
+        size_t l = state_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (state && cbor_value_copy_text_string(&v, state, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "percent", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (percent) *percent = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "message", &v) == CborNoError) {
+        size_t l = message_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (message && cbor_value_copy_text_string(&v, message, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
 struct eb_library_search_args {
     const char *words;
 };

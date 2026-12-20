@@ -151,3 +151,57 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 }
+
+/// EncoreOS updates (tools/encoreos/update.py): check now, install in the
+/// background (one at a time), the last job's progress.
+pub struct Updates {
+    job: Mutex<Option<Child>>,
+}
+
+impl Updates {
+    pub fn new() -> Updates {
+        Updates { job: Mutex::new(None) }
+    }
+
+    pub fn check(&self) -> Result<Vec<String>, (String, String)> {
+        let out = pytool("encoreos.update", &["check"]).output().map_err(|e| ("failed".to_string(), e.to_string()))?;
+        if !out.status.success() {
+            return Err(("offline".into(), "EncoreOS could not check for updates. Check that the computer is connected to the Internet.".into()));
+        }
+        let line = String::from_utf8_lossy(&out.stdout).trim_end().to_string();
+        Ok(line.split('\t').map(String::from).collect())
+    }
+
+    pub fn install(&self) -> Result<(), (String, String)> {
+        let mut g = self.job.lock().unwrap();
+        if let Some(c) = g.as_mut() {
+            if let Ok(None) = c.try_wait() {
+                return Err(("busy".into(), "An update is already being installed.".into()));
+            }
+        }
+        let child = pytool("encoreos.update", &["install"])
+            .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+            .spawn().map_err(|e| ("failed".to_string(), e.to_string()))?;
+        *g = Some(child);
+        Ok(())
+    }
+}
+
+/// The update job's state (none, downloading, checking, installing, ready,
+/// failed, kept, undone), percent and message
+pub fn update_status(state_dir: &Path) -> (String, u64, String) {
+    let text = std::fs::read_to_string(state_dir.join("update.json")).unwrap_or_default();
+    if text.is_empty() {
+        return ("none".into(), 0, String::new());
+    }
+    let v: Vec<&str> = text.splitn(2, "\"message\": ").collect();
+    let msg = v.get(1).and_then(|r| r.strip_prefix('"')).map(|r| r.trim_end_matches(['}', ' ', '\n']).trim_end_matches('"').to_string()).unwrap_or_default();
+    let field = |k: &str| -> String {
+        let key = format!("\"{k}\": ");
+        text.find(&key).map(|i| {
+            let rest = &text[i + key.len()..];
+            rest.trim_start_matches('"').split(['"', ',', '}']).next().unwrap_or("").to_string()
+        }).unwrap_or_default()
+    };
+    (field("state"), field("percent").parse().unwrap_or(0), msg)
+}

@@ -99,7 +99,8 @@ jobs:
             cp /tmp/sya/AboutEncoreOS.bin "out/guest/mac/System Folder/Apple Menu Items/About EncoreOS.bin" &&
             cp /tmp/sya/PCMonitor.bin "out/guest/mac/System Folder/Apple Menu Items/PC Monitor.bin" &&
             cp /tmp/sya/NetworkShares.bin "out/guest/mac/System Folder/Apple Menu Items/Network Shares.bin" &&
-            cp /tmp/sya/SoftwareLibrary.bin "out/guest/mac/System Folder/Apple Menu Items/Software Library.bin"'
+            cp /tmp/sya/SoftwareLibrary.bin "out/guest/mac/System Folder/Apple Menu Items/Software Library.bin" &&
+            cp /tmp/sya/EncoreOSUpdate.bin "out/guest/mac/System Folder/Apple Menu Items/EncoreOS Update.bin"'
           # EncoreOS Web: Archaic (WRP's own browser) built for PowerPC, with
           # its options file pointing at the PC's WRP (encoreos-web.socket)
           docker run --rm -v "$PWD":/src -w /src ghcr.io/autc04/retro68:latest sh -c '
@@ -191,6 +192,7 @@ jobs:
           done
       - name: Build
         run: |
+          ENCOREOS_VERSION="$(git rev-parse --short HEAD) $(git log -1 --format=%cs)" \
           make -C "$RUNNER_TEMP/out" -j"$(nproc)" \
             BR2_DL_DIR="$HOME/.buildroot-dl" BR2_CCACHE_DIR="$HOME/.buildroot-ccache" \
             MACRT_SRC="$RUNNER_TEMP/macrt-src" 2>&1 | tail -n 200

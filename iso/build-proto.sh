@@ -48,5 +48,10 @@ if [ -n "${DISC_PARTITION_MB:-}" ]; then
     truncate -s "${DISC_PARTITION_MB}M" "$work/disc-partition.img"
     extra="-append_partition 4 0x83 $work/disc-partition.img"
 fi
+# UPDATE_TAR=FILE: also the system as an update bundle (boot files and
+# rootfs.squashfs, as tools/encoreos/update.py installs them)
+if [ -n "${UPDATE_TAR:-}" ]; then
+    tar -C "$work/root" -cf "$UPDATE_TAR" boot encoreos
+fi
 grub-mkrescue -o "$out" "$work/root" -- -volid ENCOREOS $extra >/dev/null 2>&1
 echo "built $out"

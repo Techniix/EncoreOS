@@ -18,7 +18,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("icons", 1, &["for_app"]),
     ("disks", 1, &["list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
-    ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "about", "monitor"]),
+    ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep"]),
     ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job"]),
@@ -64,6 +64,8 @@ pub struct State {
     pub monitor: crate::hardware::Monitor,
     /// the Software Library's background work
     pub library: crate::library::Library,
+    /// EncoreOS updates
+    pub updates: crate::library::Updates,
 }
 
 impl State {
@@ -89,7 +91,8 @@ impl State {
                 linux: crate::linuxwin::LinuxWin::new(),
                 jobs: crate::linuxwin::Jobs::new(),
                 monitor: crate::hardware::Monitor::new(),
-                library: crate::library::Library::new() }
+                library: crate::library::Library::new(),
+                updates: crate::library::Updates::new() }
     }
 
     pub fn dir_path(&self) -> PathBuf {
@@ -194,6 +197,22 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             },
             _ => reply_err(&id, "bad-args", "item and file must be text"),
         },
+        "system.update_check" => match st.updates.check() {
+            Ok(f) => {
+                let g = |i: usize| text(f.get(i).map(String::as_str).unwrap_or(""));
+                reply_ok(&id, map(vec![("state", g(0)), ("current", g(1)), ("available", g(2)), ("notes", g(3))]))
+            }
+            Err((c, m)) => reply_err(&id, &c, &m),
+        },
+        "system.update_install" => match st.updates.install() {
+            Ok(()) => reply_ok(&id, map(vec![])),
+            Err((c, m)) => reply_err(&id, &c, &m),
+        },
+        "system.update_job" => {
+            let (state, percent, message) = crate::library::update_status(&st.dir);
+            reply_ok(&id, map(vec![("state", text(&state)), ("percent", Value::Integer(percent.into())),
+                                   ("message", text(&message))]))
+        }
         "library.job" => {
             let (state, percent, message, file) = crate::library::status(&st.dir);
             reply_ok(&id, map(vec![("state", text(&state)), ("percent", Value::Integer(percent.into())),
