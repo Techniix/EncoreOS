@@ -269,11 +269,52 @@ static void SaveMode(State *st)
     if ((c = wm_conn(&st->bridge))) wm_done(&st->bridge, eb_prefs_set(c, k, v, 1, NULL, NULL, NULL, NULL));
 }
 
+/* "Power Settings...": the EncoreOS control panel (its Power section has
+ * the lid, power button, performance and charge limit), opened by the
+ * Finder as if double-clicked. */
+#ifndef kOnSystemDisk
+#define kOnSystemDisk (-32768)
+#endif
+#ifndef kControlPanelFolderType
+#define kControlPanelFolderType 'ctrl'
+#endif
+
+static void OpenPowerSettings(void)
+{
+    short vRef;
+    long dir;
+    FSSpec spec;
+    AliasHandle alias = NULL;
+    AEAddressDesc finder;
+    AEDescList list;
+    AppleEvent ev, reply;
+    OSType sig = 'MACS';
+    if (FindFolder(kOnSystemDisk, kControlPanelFolderType, false, &vRef, &dir) != noErr ||
+        FSMakeFSSpec(vRef, dir, "\pEncoreOS", &spec) != noErr || NewAliasMinimal(&spec, &alias) != noErr)
+        return;
+    if (AECreateDesc(typeApplSignature, &sig, sizeof sig, &finder) == noErr) {
+        if (AECreateList(NULL, 0, false, &list) == noErr) {
+            HLock((Handle)alias);
+            AEPutPtr(&list, 1, typeAlias, *alias, GetHandleSize((Handle)alias));
+            HUnlock((Handle)alias);
+            if (AECreateAppleEvent(kCoreEventClass, kAEOpenDocuments, &finder, kAutoGenerateReturnID,
+                                   kAnyTransactionID, &ev) == noErr) {
+                AEPutParamDesc(&ev, keyDirectObject, &list);
+                AESend(&ev, &reply, kAENoReply, kAENormalPriority, kAEDefaultTimeout, NULL, NULL);
+                AEDisposeDesc(&ev);
+            }
+            AEDisposeDesc(&list);
+        }
+        AEDisposeDesc(&finder);
+    }
+    DisposeHandle((Handle)alias);
+}
+
 /* Returns true when the cell's width may have changed. */
 static Boolean Click(State *st, const Rect *cell)
 {
     MenuHandle m;
-    short chosen, showPct, showTime, showNone, sleep;
+    short chosen, showPct, showTime, showNone, sleep, settings;
     char line[96];
     eb_conn *c;
 
@@ -294,6 +335,7 @@ static Boolean Click(State *st, const Rect *cell)
                 sdevMenuItemMark);
     AppendMenu(m, "\p(-");
     sleep = AddLine(m, "Sleep", st->have);
+    settings = AddLine(m, "Power Settings\311", true);
 
     InsertMenu(m, -1);
     chosen = SBTrackPopupMenu(cell, m);
@@ -305,6 +347,10 @@ static Boolean Click(State *st, const Rect *cell)
         st->mode = chosen == showPct ? PC_SHOW_PERCENT : chosen == showTime ? PC_SHOW_TIME : PC_SHOW_NOTHING;
         SaveMode(st);
         return true;
+    }
+    if (chosen == settings) {
+        OpenPowerSettings();
+        return false;
     }
     if (chosen == sleep && (c = wm_conn(&st->bridge))) {
         if (wm_done(&st->bridge, eb_power_sleep(c)) != EB_OK) SysBeep(1);
