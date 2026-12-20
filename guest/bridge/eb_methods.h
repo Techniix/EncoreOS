@@ -45,5 +45,12 @@ int eb_wifi_forget(eb_conn *c, const char *ssid, uint32_t *removed);
 
 /* Turn the Wi-Fi radio on (on=1) or off (on=0) */
 int eb_wifi_power(eb_conn *c, uint32_t on);
+#define EB_SYSTEM_VERSION 1
+
+/* After Mac OS next stops, restart the whole PC instead of starting Mac OS again */
+int eb_system_restart_pc(eb_conn *c);
+
+/* After Mac OS next stops, turn the PC off */
+int eb_system_shutdown_pc(eb_conn *c);
 
 #endif

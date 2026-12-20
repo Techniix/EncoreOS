@@ -377,3 +377,23 @@ int eb_wifi_power(eb_conn *c, uint32_t on)
     (void)v;
     return EB_OK;
 }
+
+int eb_system_restart_pc(eb_conn *c)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "system.restart_pc", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+int eb_system_shutdown_pc(eb_conn *c)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "system.shutdown_pc", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}

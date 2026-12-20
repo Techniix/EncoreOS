@@ -135,7 +135,7 @@ enum { kSettingCount = sizeof gSettings / sizeof gSettings[0] };
 static WindowPtr gWin;
 static Boolean gQuit, gDirty, gNeedsRestart;
 static short gSection;
-static ControlHandle gGroup, gRestart;
+static ControlHandle gGroup, gRestart, gPcRestart, gPcOff;
 static const char kPrefsName[] = "EncoreOS Preferences";
 
 /* window layout */
@@ -322,6 +322,8 @@ static void ShowSection(short sec)
         ShowControl(s->ctl);
         row++;
     }
+    if (sec == kSecStartup) { ShowControl(gPcRestart); ShowControl(gPcOff); }
+    else { HideControl(gPcRestart); HideControl(gPcOff); }
     InvalRect(&gWin->portRect);
 }
 
@@ -340,6 +342,11 @@ static void Setup(void)
     SetRect(&r, kWinW - 120, kWinH - 36, kWinW - 16, kWinH - 16);
     gRestart = NewControl(gWin, &r, "\pRestart Now", true, 0, 0, 1, kProcPushButton, 0);
     HiliteControl(gRestart, 255);
+    /* Startup: the whole PC (PcPower) */
+    SetRect(&r, kPaneL + 14, kPaneB - 64, kPaneL + 164, kPaneB - 44);
+    gPcRestart = NewControl(gWin, &r, "\pRestart the PC\311", false, 0, 0, 1, kProcPushButton, 0);
+    SetRect(&r, kPaneL + 174, kPaneB - 64, kPaneL + 324, kPaneB - 44);
+    gPcOff = NewControl(gWin, &r, "\pShut Down the PC\311", false, 0, 0, 1, kProcPushButton, 0);
 
     short menu_id = 200;
     for (int i = 0; i < kSettingCount; i++) {
@@ -399,7 +406,7 @@ static int BridgeRecv(void *ctx, void *buf, uint32_t len)
 
 /* Send one setting to encored. Without the Bridge (an older EncoreOS, or
  * Mac OS on a real Mac) the preferences file still holds it. */
-static void BridgeSet(const char *key, const char *value)
+static eb_conn *BridgeConn(void)
 {
     static uint8_t buf[4096];
     static eb_conn c;            /* one connection: request ids keep rising (eb.h) */
@@ -411,9 +418,48 @@ static void BridgeSet(const char *key, const char *value)
             c.next_id = (uint32_t)TickCount() << 8;   /* apart from other programs' ids */
         }
     }
-    if (!gBridgeRef) return;
-    if (eb_prefs_set(&c, &key, &value, 1, NULL, NULL, NULL, NULL) == EB_ERR_TRANSPORT)
+    return gBridgeRef ? &c : NULL;
+}
+
+static void BridgeSet(const char *key, const char *value)
+{
+    eb_conn *c = BridgeConn();
+    if (!c) return;
+    if (eb_prefs_set(c, &key, &value, 1, NULL, NULL, NULL, NULL) == EB_ERR_TRANSPORT)
         gBridgeRef = 0;   /* encored not answering: stop trying this session */
+}
+
+/* Restart or turn off the whole PC from Mac OS: encored is told what to do
+ * once Mac OS has stopped, then Mac OS shuts down the usual way, so its
+ * disks are put away cleanly first. (Special > Shut Down already turns the
+ * PC off; Special > Restart restarts Mac OS alone, which is quick.) */
+static void PcPower(Boolean restart)
+{
+    eb_conn *c = BridgeConn();
+    Str255 a, b;
+    AlertStdAlertParamRec p;
+    short hit = 0;
+    PStr(a, restart ? "Restart the PC?" : "Shut down the PC?");
+    PStr(b, restart ? "Mac OS shuts down, then the whole computer restarts, for example to start another system."
+                    : "Mac OS shuts down, then the computer turns off.");
+    memset(&p, 0, sizeof p);
+    p.movable = true;
+    p.defaultText = restart ? "\pRestart" : "\pShut Down";
+    p.cancelText = (ConstStringPtr)-1;
+    p.defaultButton = kAlertStdAlertOKButton;
+    p.cancelButton = kAlertStdAlertCancelButton;
+    p.position = kWindowDefaultPosition;
+    StandardAlert(kAlertCautionAlert, a, b, &p, &hit);
+    if (hit != kAlertStdAlertOKButton) return;
+    if (!c || (restart ? eb_system_restart_pc(c) : eb_system_shutdown_pc(c)) != EB_OK) {
+        PStr(a, "EncoreOS is not answering.");
+        PStr(b, "Choose Shut Down from the Special menu to turn the PC off.");
+        p.cancelText = NULL;
+        p.defaultText = (ConstStringPtr)-1;
+        StandardAlert(kAlertStopAlert, a, b, &p, &hit);
+        return;
+    }
+    ShutDwnPower();
 }
 
 static void Changed(struct Setting *s)
@@ -446,6 +492,10 @@ static void Click(Point where)
     if (!part) return;
     if (c == gRestart) {
         ShutDwnStart();              /* Special > Restart, as Apple's panels do */
+        return;
+    }
+    if (c == gPcRestart || c == gPcOff) {
+        PcPower(c == gPcRestart);
         return;
     }
     for (int i = 0; i < kSettingCount; i++) {

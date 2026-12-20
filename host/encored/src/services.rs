@@ -18,6 +18,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("icons", 1, &["for_app"]),
     ("disks", 1, &["list", "info"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
+    ("system", 1, &["restart_pc", "shutdown_pc"]),
 ];
 
 /// Settings that take effect at once on the host; the rest wait for the
@@ -44,6 +45,8 @@ pub struct State {
     pub dev: PathBuf,
     /// Wi-Fi through NetworkManager (a recorded nmcli in tests)
     pub wifi: crate::wifi::Wifi,
+    /// where the session looks for what to do after Mac OS stops
+    pub run: PathBuf,
 }
 
 impl State {
@@ -59,7 +62,8 @@ impl State {
             }
         }
         State { dir, settings, sysfs: PathBuf::from("/sys"), dev: PathBuf::from("/dev"),
-                wifi: crate::wifi::Wifi::new(std::sync::Arc::new(crate::wifi::Nmcli)) }
+                wifi: crate::wifi::Wifi::new(std::sync::Arc::new(crate::wifi::Nmcli)),
+                run: std::env::var_os("ENCORED_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/encoreos")) }
     }
 
     fn save(&self) -> std::io::Result<()> {
@@ -122,6 +126,14 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             _ => reply_err(&id, "bad-args", "disk must be text"),
         },
         m if m.starts_with("wifi.") => wifi(st, &id, m, args),
+        "system.restart_pc" | "system.shutdown_pc" => {
+            // read by the session when macrt stops (os/buildroot ... /session)
+            let what = if method == "system.restart_pc" { "reboot" } else { "poweroff" };
+            match std::fs::create_dir_all(&st.run).and_then(|_| std::fs::write(st.run.join("after-mac"), what)) {
+                Ok(()) => reply_ok(&id, map(vec![])),
+                Err(e) => reply_err(&id, "io", &e.to_string()),
+            }
+        }
         _ => reply_err(&id, "unknown", "no such method"),
     }
 }
@@ -370,6 +382,17 @@ mod tests {
         let r = call(&mut st, "wifi.power", map(vec![("on", Value::Integer(0.into()))]));
         assert!(get(&r, "ok").is_some());
         assert!(fake.calls.lock().unwrap().iter().any(|c| *c == ["radio", "wifi", "off"]));
+    }
+
+    #[test]
+    fn pc_power_leaves_word_for_the_session() {
+        let mut st = tmp_state("sys");
+        st.run = st.dir.join("run");
+        let r = call(&mut st, "system.restart_pc", Value::Map(vec![]));
+        assert!(get(&r, "ok").is_some());
+        assert_eq!(std::fs::read_to_string(st.run.join("after-mac")).unwrap(), "reboot");
+        call(&mut st, "system.shutdown_pc", Value::Map(vec![]));
+        assert_eq!(std::fs::read_to_string(st.run.join("after-mac")).unwrap(), "poweroff");
     }
 
     #[test]

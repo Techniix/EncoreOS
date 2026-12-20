@@ -415,6 +415,13 @@ while :; do
         reason=$(install_from_disc)
     fi
     log "Mac OS stopped: $reason"
+    # "Restart the PC" / "Shut Down the PC" in the EncoreOS control panel
+    # (encored's system service) said what to do once Mac OS stopped
+    after=$(cat /run/encoreos/after-mac 2>/dev/null); rm -f /run/encoreos/after-mac
+    case "$reason:$after" in
+        guest-shutdown:reboot|guest-reset:reboot) exec systemctl reboot ;;
+        guest-shutdown:poweroff|guest-reset:poweroff) exec systemctl poweroff ;;
+    esac
     case "$reason" in
         guest-shutdown) exec systemctl poweroff ;;
         guest-reset) ;;                      # Restart: start Mac OS again

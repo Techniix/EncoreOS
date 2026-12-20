@@ -75,3 +75,16 @@ returns = { removed = "uint" }
 doc = "Turn the Wi-Fi radio on (on=1) or off (on=0)"
 args = { on = "uint" }
 returns = {}
+
+# The whole PC, from Mac OS (EncoreOS control panel, Startup). Mac OS then
+# shuts down the usual way; the session acts once macrt has stopped.
+[services.system]
+version = 1
+[services.system.methods.restart_pc]
+doc = "After Mac OS next stops, restart the whole PC instead of starting Mac OS again"
+args = {}
+returns = {}
+[services.system.methods.shutdown_pc]
+doc = "After Mac OS next stops, turn the PC off"
+args = {}
+returns = {}
