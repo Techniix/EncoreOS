@@ -608,7 +608,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Bridge driver: fail writes at once while a previous transmit is still outstanding (no 10 s waits with the Toolbox held); a flush control call to drop stale bytes
   - [x] Put "EncoreOS Wi-Fi" in Control Strip Modules at first start, with the other pre-placed Mac programs (buildroot workflow; 2026-12-19)
   - [x] Wi-Fi control panel (`os/wifi/panel`, Control Panels:Wi-Fi, pre-placed): status (connected network, signal in words, band, security, address), Turn Wi-Fi Off/On, the networks in range with icons, band and Connected/Saved/security, Join (double-click, Return), Forget (with a caution alert), Other Network..., Refresh (waits for a new scan); a failed join comes back as a stop alert. The join dialog, glyphs and Bridge connection are shared with the strip (`os/wifi/core/wifimac.c`); the strip now reports only failures of its own joins. Checked in Mac OS 9.2.2 under macrt with the stand-in nmcli (2026-12-19)
-  - [ ] Wi-Fi: hidden-network and preferred-order settings; captive portals (open the sign-in page in the browser)
+  - [x] Owner's first real-PC install (Acer Nitro 5, 2026-12-19, preview d62ff11): started in under 5 minutes, Apple's installer ran (about 5 minutes), USB mouse smooth, picture sharp. Follow-ups done the same day: laptop touchpads (I2C HID, PS/2 SMBus, pinctrl in the kernel; `touchpad` helper turning the pad into a mouse through libinput and uinput, started by udev), "Size of items" with an EDID-based automatic choice (the 15.6" 1080p panel gets 150%), Mac memory Automatic = 1 GB where the PC has it (was 512 MB), and an alert before the automatic install so the self-clicking installer is expected
+  - [ ] Touchpad helper: check on real touchpads (not testable in the build workspace: no uinput, no touchpad)
+- [ ] Wi-Fi: hidden-network and preferred-order settings; captive portals (open the sign-in page in the browser)
 - [ ] **Gate:** Classilla browses; an OpenGL game runs accelerated
 
 ### M8 Native Toolbox overlay

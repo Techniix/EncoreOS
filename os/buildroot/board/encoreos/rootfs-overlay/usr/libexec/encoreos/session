@@ -79,6 +79,32 @@ display_connector() {
     [ -n "$first" ] && echo "$first"
 }
 
+# "Size of items" (display-scale) in percent: 100, 125, 150, 175 or 200.
+# Automatic sizes Mac OS so its text and menus look about as big as on
+# the Macs it was made for (72-100 dots per inch): from the monitor's own
+# size in its EDID, a 15.6" 1920x1080 laptop panel (141 dpi) gets 150%
+# (a 1280x720 Mac screen), a 27" 2560x1440 monitor (109 dpi) 125%, a 24"
+# 1920x1080 monitor (92 dpi) 100%. Without a size in the EDID: 200% from
+# 1440 lines, else 100%. "Double the size of everything" off (the older
+# setting) means 100%.
+item_scale() {
+    s=$(setting display-scale)
+    case "$s" in 100|125|150|175|200) echo "$s"; return ;; esac
+    if [ "$(setting display-double)" = 0 ]; then echo 100; return; fi
+    cm=0
+    [ -n "$1" ] && [ -r "$1/edid" ] && cm=$(od -An -tu1 -j21 -N1 "$1/edid" 2>/dev/null | tr -d ' ')
+    case "$cm" in ''|*[!0-9]*) cm=0 ;; esac
+    if [ "$cm" -gt 0 ]; then
+        dpi=$(($2 * 254 / (cm * 100)))
+        if [ "$dpi" -ge 170 ]; then echo 200
+        elif [ "$dpi" -ge 150 ]; then echo 175
+        elif [ "$dpi" -ge 128 ]; then echo 150
+        elif [ "$dpi" -ge 104 ]; then echo 125
+        else echo 100; fi
+    elif [ "$3" -ge 1440 ]; then echo 200
+    else echo 100; fi
+}
+
 mac_screen() {
     limit=$((${1:-16} * 1048576)); maxw=8192
     if [ "${2:-}" = radeon ]; then limit=$((limit / 2)); maxw=2048; fi
@@ -98,9 +124,11 @@ mac_screen() {
     [ -n "$c" ] && mode=$(head -n 1 "$c/modes" 2>/dev/null)
     w=${mode%%x*}; h=${mode#*x}; h=${h%%[!0-9]*}
     case "$w$h" in ''|*[!0-9]*) echo 1024x768; return ;; esac
-    # double on high-density monitors (1440 lines and more: 2560x1440,
-    # 3440x1440, 3840x2160), not on a 2560x1080 ultrawide
-    if [ "$(setting display-double)" != 0 ] && [ "$h" -ge 1440 ]; then w=$((w / 2)); h=$((h / 2)); fi
+    # the size of everything (control panel, Display: "Size of items"):
+    # the Mac screen is the monitor's size divided by it, and scaled back
+    # up to the full screen
+    scale=$(item_scale "$c" "$w" "$h")
+    w=$((w * 100 / scale)); h=$((h * 100 / scale))
     while [ "$w" -gt "$maxw" ]; do       # too wide for the card's driver
         if [ $((h / 2)) -ge 720 ]; then w=$((w / 2)); h=$((h / 2)); else h=$((h * maxw / w)); w=$maxw; fi
     done
@@ -195,7 +223,9 @@ run_macrt() {
     mem=$(sed -n 's/^mac-memory-mb=//p' "$data/settings.conf" 2>/dev/null)
     cpu=$(sed -n 's/^mac-processor=//p' "$data/settings.conf" 2>/dev/null)
     half=$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) / 2048 ))
-    case "$mem" in ''|*[!0-9]*) mem=512 ;; esac
+    # Automatic (unset or "auto"): 1 GB where the PC has 2 GB to spare for
+    # it, else half the PC's memory (the limits below)
+    case "$mem" in ''|*[!0-9]*) mem=1024 ;; esac
     [ "$mem" -gt "$half" ] && mem=$half
     [ "$mem" -gt 1536 ] && mem=1536
     [ "$mem" -lt 128 ] && mem=128
@@ -342,6 +372,11 @@ install_from_disc() {
     # it stops and the installer is simply left on screen to finish by hand.
     autoqmp=""
     if command -v python3 >/dev/null && command -v tesseract >/dev/null; then
+        # say so first: buttons clicking by themselves look like a fault
+        # (owner's first real install, 2026-12-19)
+        stop_splash
+        alert -b "Continue" "EncoreOS will install Mac OS for you." \
+            "Apple's installer opens and EncoreOS clicks through it. You only need to read Apple's licence and click Agree. Please leave the mouse and keyboard alone until Mac OS starts from Macintosh HD by itself (about 10 minutes). If the installer is left waiting, finish it yourself, then choose Shut Down from the Special menu: EncoreOS then starts the new Mac OS."
         autoqmp=/run/encoreos/install-qmp.sock
         rm -f "$autoqmp"
         PYTHONPATH=/usr/lib/encoreos/python python3 -m encoreos.oracle.install "$autoqmp" >&2 &

@@ -29,7 +29,7 @@ const APPLY_NOW: &[&str] = &["classic-linux-icons", "linux-badge", "disks-pc", "
 /// outside this list is refused rather than stored.
 const KNOWN_KEYS: &[&str] = &[
     "mac-memory-mb", "mac-processor", "mac-translation", "mac-mp-all-cores",
-    "display-double", "display-gpu", "net-mode", "net-appletalk", "disks-pc", "disks-home",
+    "display-double", "display-scale", "display-gpu", "net-mode", "net-appletalk", "disks-pc", "disks-home",
     "classic-linux-icons", "linux-badge", "always-show-chooser", "startup-sound",
     "net-protoweb", "net-protoweb-server", "net-gateway", "net-web",
     "display-vram-mb", "display-size", "display-refresh", "display-hw-cursor", "display-advanced",

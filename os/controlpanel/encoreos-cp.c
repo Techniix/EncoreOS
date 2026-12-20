@@ -73,7 +73,7 @@ static const char *const kNotes[kSectionCount] = {
 
 static struct Setting gSettings[] = {
     { kSecMacOS, kKindPopup, "mac-memory-mb", "Memory:",
-      "256 MB;512 MB;768 MB;1 GB;1.5 GB", "256;512;768;1024;1536", 2, true, NULL },
+      "Automatic;256 MB;512 MB;768 MB;1 GB;1.5 GB", "auto;256;512;768;1024;1536", 1, true, NULL },
     { kSecMacOS, kKindPopup, "mac-processor", "Processor:",
       "PowerPC G4 (with AltiVec);PowerPC G3", "g4;g3", 1, true, NULL },
     { kSecMacOS, kKindPopup, "mac-translation", "Translation:",
@@ -93,8 +93,8 @@ static struct Setting gSettings[] = {
       "60 Hz;75 Hz;85 Hz;100 Hz;120 Hz;144 Hz", "60;75;85;100;120;144", 1, true, NULL },
     { kSecDisplay, kKindPopup, "display-filter", "Scaling:",
       "Sharp and smooth;Sharp (square pixels);Smooth", "sharp-smooth;sharp;smooth", 1, true, NULL },
-    { kSecDisplay, kKindCheck, "display-double", "Double the size of everything on large displays",
-      NULL, NULL, 1, false, NULL },
+    { kSecDisplay, kKindPopup, "display-scale", "Size of items:",
+      "Automatic;Actual size;125%;150%;175%;200%", "auto;100;125;150;175;200", 1, true, NULL },
     { kSecDisplay, kKindCheck, "display-integer-scale", "Scale by whole multiples only (borders)",
       NULL, NULL, 0, true, NULL },
     { kSecGraphics, kKindPopup, "display-gpu", "Graphics card:",

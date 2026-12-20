@@ -1,0 +1,8 @@
+[Unit]
+Description=EncoreOS touchpad as a mouse (%I)
+BindsTo=dev-input-%i.device
+After=dev-input-%i.device
+
+[Service]
+ExecStart=/usr/bin/touchpad /dev/input/%I
+Restart=on-failure

@@ -41,6 +41,8 @@ to change how EncoreOS behaves.
 | Network | Connect: through the PC's connection / directly to the PC's network | `net-mode` | nat | macrt network backend (NAT, or bridged for AppleTalk and AFP) | next start |
 | Network | AppleTalk with Macs on the network | `net-appletalk` | off | L2 bridge for AppleTalk (M7) | next start |
 | Network | Web pages: Automatic / Simple / Full | `net-web` | auto | Simple: webgate (Protoweb, HTTPS gateway); Full: WRP drawing every page in headless Chromium (`encoreos-web.socket`, port 8086); Automatic: Full with 3.5 GB of RAM or more | next start |
+| Display | Size of items: Automatic / Actual size / 125% / 150% / 175% / 200% | `display-scale` | auto | Mac screen = monitor size / scale, scaled back up; Automatic from the EDID's physical size (about 72-100 dpi for Mac OS), 200% from 1440 lines without one; replaces "Double the size of everything" (`display-double`=0 still means 100%) | next start |
+| Mac OS | Memory: Automatic (1 GB, at most half the PC's memory) / 256 MB ... 1.5 GB | `mac-memory-mb` | auto | macrt -m | next start |
 | PC Disks | Show the PC's disks in the Finder | `disks-pc` | on | encored mounts and bridges them | at once |
 | PC Disks | Show my Linux home folder as a disk | `disks-home` | on | filesystem bridge (`platform-roadmap.md` §7) | at once |
 | Linux Apps | Use classic icons for Linux applications | `classic-linux-icons` | on | icon conversion (`linux-integration-extras.md` §1) | at once |

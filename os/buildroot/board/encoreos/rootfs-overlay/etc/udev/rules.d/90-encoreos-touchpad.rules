@@ -1,0 +1,3 @@
+# A laptop touchpad becomes an ordinary mouse for Mac OS: the touchpad
+# helper takes it and drives a virtual mouse (os/session-tools/touchpad.c)
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="systemd", ENV{SYSTEMD_WANTS}+="encoreos-touchpad@%k.service"
