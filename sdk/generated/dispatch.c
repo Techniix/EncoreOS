@@ -5992,6 +5992,89 @@ int ah_dispatch_generated(uint32_t fn, AHIn *in, AHOut *out)
         ah_put32(out, (uint32_t)(int32_t)SndDisposeChannel((SndChannelPtr)(uintptr_t)a0, (Boolean)a1));
         return 0;
     }
+    case 1132: { /* SFPPutFile */
+        Point a0; memcpy(&a0, ah_take(in, 4), sizeof a0);
+        const unsigned char *a1 = ah_take_pstr(in);
+        const unsigned char *a2 = ah_take_pstr(in);
+        (void)ah_get32(in);
+        uint8_t a4_b[76]; int a4_p = (int)ah_get32(in);
+        if (a4_p) memcpy(a4_b, ah_take(in, 76), 76);
+        uint32_t a5 = ah_get32(in);
+        uint32_t a6 = ah_get32(in);
+        if (in->bad || out->bad) return -2;
+        SFPPutFile(a0, (ConstStringPtr)a1, (ConstStringPtr)a2, (DlgHookUPP)NULL, a4_p ? (SFReply*)(void *)a4_b : NULL, (INTEGER)a5, ah_cb_ModalFilterUPP(a6));
+        if (a4_p) ah_put(out, a4_b, 76);
+        return 0;
+    }
+    case 1133: { /* SFPutFile */
+        Point a0; memcpy(&a0, ah_take(in, 4), sizeof a0);
+        const unsigned char *a1 = ah_take_pstr(in);
+        const unsigned char *a2 = ah_take_pstr(in);
+        (void)ah_get32(in);
+        uint8_t a4_b[76]; int a4_p = (int)ah_get32(in);
+        if (a4_p) memcpy(a4_b, ah_take(in, 76), 76);
+        if (in->bad || out->bad) return -2;
+        SFPutFile(a0, (ConstStringPtr)a1, (ConstStringPtr)a2, (DlgHookUPP)NULL, a4_p ? (SFReply*)(void *)a4_b : NULL);
+        if (a4_p) ah_put(out, a4_b, 76);
+        return 0;
+    }
+    case 1136: { /* SFPGetFile */
+        Point a0; memcpy(&a0, ah_take(in, 4), sizeof a0);
+        const unsigned char *a1 = ah_take_pstr(in);
+        (void)ah_get32(in);
+        uint32_t a3 = ah_get32(in);
+        uint32_t a4_b[64]; uint32_t a4_n = ah_get32(in);
+        if (a4_n > 64) a4_n = 64;
+        for (uint32_t i_ = 0; i_ < a4_n; i_++) a4_b[i_] = ah_get32(in);
+        (void)ah_get32(in);
+        uint8_t a6_b[76]; int a6_p = (int)ah_get32(in);
+        if (a6_p) memcpy(a6_b, ah_take(in, 76), 76);
+        uint32_t a7 = ah_get32(in);
+        uint32_t a8 = ah_get32(in);
+        if (in->bad || out->bad) return -2;
+        SFPGetFile(a0, (ConstStringPtr)a1, (FileFilterUPP)NULL, (INTEGER)a3, (OSType *)a4_b, (DlgHookUPP)NULL, a6_p ? (SFReply*)(void *)a6_b : NULL, (INTEGER)a7, ah_cb_ModalFilterUPP(a8));
+        if (a6_p) ah_put(out, a6_b, 76);
+        return 0;
+    }
+    case 1135: { /* SFGetFile */
+        Point a0; memcpy(&a0, ah_take(in, 4), sizeof a0);
+        const unsigned char *a1 = ah_take_pstr(in);
+        (void)ah_get32(in);
+        uint32_t a3 = ah_get32(in);
+        uint32_t a4_b[64]; uint32_t a4_n = ah_get32(in);
+        if (a4_n > 64) a4_n = 64;
+        for (uint32_t i_ = 0; i_ < a4_n; i_++) a4_b[i_] = ah_get32(in);
+        (void)ah_get32(in);
+        uint8_t a6_b[76]; int a6_p = (int)ah_get32(in);
+        if (a6_p) memcpy(a6_b, ah_take(in, 76), 76);
+        if (in->bad || out->bad) return -2;
+        SFGetFile(a0, (ConstStringPtr)a1, (FileFilterUPP)NULL, (INTEGER)a3, (OSType *)a4_b, (DlgHookUPP)NULL, a6_p ? (SFReply*)(void *)a6_b : NULL);
+        if (a6_p) ah_put(out, a6_b, 76);
+        return 0;
+    }
+    case 1137: { /* StandardGetFile */
+        (void)ah_get32(in);
+        uint32_t a1 = ah_get32(in);
+        uint32_t a2_b[64]; uint32_t a2_n = ah_get32(in);
+        if (a2_n > 64) a2_n = 64;
+        for (uint32_t i_ = 0; i_ < a2_n; i_++) a2_b[i_] = ah_get32(in);
+        uint8_t a3_b[88]; int a3_p = (int)ah_get32(in);
+        if (a3_p) memcpy(a3_b, ah_take(in, 88), 88);
+        if (in->bad || out->bad) return -2;
+        StandardGetFile((FileFilterUPP)NULL, (INTEGER)a1, (OSType *)a2_b, a3_p ? (StandardFileReply*)(void *)a3_b : NULL);
+        if (a3_p) ah_put(out, a3_b, 88);
+        return 0;
+    }
+    case 1134: { /* StandardPutFile */
+        const unsigned char *a0 = ah_take_pstr(in);
+        const unsigned char *a1 = ah_take_pstr(in);
+        uint8_t a2_b[88]; int a2_p = (int)ah_get32(in);
+        if (a2_p) memcpy(a2_b, ah_take(in, 88), 88);
+        if (in->bad || out->bad) return -2;
+        StandardPutFile((ConstStringPtr)a0, (ConstStringPtr)a1, a2_p ? (StandardFileReply*)(void *)a2_b : NULL);
+        if (a2_p) ah_put(out, a2_b, 88);
+        return 0;
+    }
     case 988: { /* TESetText */
         uint32_t a0 = ah_get32(in);
         uint32_t a1 = ah_get32(in);

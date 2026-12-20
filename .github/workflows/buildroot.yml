@@ -153,6 +153,11 @@ jobs:
           cmake --build build/fractals
           mkdir -p "out/guest/mac/Applications (Mac OS 9)"
           cp build/fractals/Fractals.bin "out/guest/mac/Applications (Mac OS 9)/Fractals.bin"
+          # Firmament, the god game (docs/design/firmament.md)
+          cmake -S apps/firmament -B build/firmament \
+            -DCMAKE_TOOLCHAIN_FILE=$PWD/sdk/cmake/encore.toolchain.cmake -DENCORE_APPHOST=$PWD/out/EncoreAppHost.bin
+          cmake --build build/firmament
+          cp build/firmament/Firmament.bin "out/guest/mac/Applications (Mac OS 9)/Firmament.bin"
       - name: Finder icons for EncoreOS's own Mac programs
         run: |
           PYTHONPATH=tools python3 -m encoreos.addicon --map os/icons/icons.txt out/guest/mac

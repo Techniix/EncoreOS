@@ -220,6 +220,10 @@ class Model:
             return ("bufout", t, note[7:])
         if note and note.startswith("bufin:"):
             return ("bufin", t, note[6:])
+        if note and note.startswith("u32in:"):
+            # an array of 32-bit values (OSTypes) read by the call: each is
+            # sent big-endian, at most 64
+            return ("u32in", t, note[6:])
         if note == "pstr_out":
             return ("pstr", t, "out")
         sc = self.scalar(t)
@@ -635,6 +639,8 @@ def gen_native(model, calls, reg):
         cbs = {n: i + 1 for i, n in enumerate(model.notes.get("callbacks", []))}
         reply = (r[0] != "void" or outs or any(p[0] == "cb" for _, p in plan) or
                  name in model.notes.get("callback_calls", []))
+        if name in model.notes.get("local", []):
+            continue          # computed in the program (libencore/local.c)
         proto = prototype(model, f, plan)
         if name in model.notes.get("chunked", []):
             # libencore's own FSRead/FSWrite split large buffers and call this
@@ -673,6 +679,10 @@ def gen_native(model, calls, reg):
                     w("    if (%s) encore_put_bytes(&c_, %s, 256);" % (an, an))
             elif k == "bufin":
                 w("    encore_put_buf(&c_, %s, (uint32_t)(%s));" % (an, p[2]))
+            elif k == "u32in":
+                w("    { int n_ = %s ? (int)(%s) : 0; if (n_ < 0) n_ = 0; if (n_ > 64) n_ = 64;" % (an, p[2]))
+                w("      encore_put32(&c_, (uint32_t)n_);")
+                w("      for (int i_ = 0; i_ < n_; i_++) encore_put32(&c_, (uint32_t)%s[i_]); }" % an)
             elif k == "bufout":
                 w("    uint32_t %s_n_ = (uint32_t)(%s);" % (an, p[2]))
                 w("    encore_put32(&c_, %s_n_);" % an)
@@ -1008,6 +1018,11 @@ def gen_dispatch(model, calls, reg):
             elif k == "bufin":
                 w("        uint32_t %s_n; const void *%s = ah_take_buf(in, &%s_n);" % (v, v, v))
                 callargs.append("(%s)%s" % (t, v))
+            elif k == "u32in":
+                w("        uint32_t %s_b[64]; uint32_t %s_n = ah_get32(in);" % (v, v))
+                w("        if (%s_n > 64) %s_n = 64;" % (v, v))
+                w("        for (uint32_t i_ = 0; i_ < %s_n; i_++) %s_b[i_] = ah_get32(in);" % (v, v))
+                callargs.append("(%s)%s_b" % ("OSType *" if t == "SFTypeList" else t, v))
             elif k == "bufout":
                 w("        uint32_t %s_n = ah_get32(in); void *%s = ah_out_space(out, %s_n);" % (v, v, v))
                 callargs.append("(%s)%s" % (t, v))

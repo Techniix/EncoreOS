@@ -70,6 +70,7 @@ function(encore_library)
     add_library(encore STATIC
         "${ENCORE_SDK}/libencore/encore.c"
         "${ENCORE_SDK}/libencore/pseudo.c"
+        "${ENCORE_SDK}/libencore/local.c"
         "${ENCORE_SDK}/generated/toolbox_calls.c")
     target_include_directories(encore PUBLIC "${ENCORE_SDK}/include"
         PRIVATE "${ENCORE_SDK}/libencore")

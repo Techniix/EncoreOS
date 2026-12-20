@@ -874,3 +874,9 @@
 1129 NewDialog
 1130 GetNewWindow
 1131 NewWindow
+1132 SFPPutFile
+1133 SFPutFile
+1134 StandardPutFile
+1135 SFGetFile
+1136 SFPGetFile
+1137 StandardGetFile

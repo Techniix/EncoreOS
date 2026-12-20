@@ -28,6 +28,7 @@ managers:
   - ListMgr
   - ScriptMgr
   - DeskMgr
+  - StdFilePkg
 
 # Mac objects: the native side only holds them and passes them back.
 opaque:
@@ -94,6 +95,9 @@ args:
   GetDialogItemText.text: pstr_out
   NumToString.s: pstr_out
   FSRead.buffp: bufout:*count
+  StandardGetFile.tl: u32in:numt
+  SFGetFile.tl: u32in:numt
+  SFPGetFile.tl: u32in:numt
   FSWrite.buffp: bufin:*count
 
 # Callback types native code may pass (CALLBACK frames). The order gives
@@ -125,6 +129,24 @@ callback_calls:
 chunked:
   - FSRead
   - FSWrite
+
+# Pure arithmetic on rectangles and points: computed in the program
+# (sdk/libencore/local.c) instead of a round trip to Mac OS. Their
+# results are the Toolbox's, as documented (Inside Macintosh: Imaging
+# With QuickDraw).
+local:
+  - SetRect
+  - OffsetRect
+  - InsetRect
+  - EmptyRect
+  - SectRect
+  - UnionRect
+  - PtInRect
+  - EqualRect
+  - SetPt
+  - AddPt
+  - SubPt
+  - EqualPt
 
 # Calls that change the menu bar. Until the program makes one, the app
 # host shows a menu bar of its own (Apple menu, File with Quit), so a

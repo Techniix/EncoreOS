@@ -443,6 +443,26 @@ static void get_ReqListRec(ReqListRec *h, const uint8_t *m)
     }
     (void)m; (void)h;
 }
+static void put_SFReply(uint8_t *m, const SFReply *h)
+{
+    ew8(m + 0, (uint8_t)(h->good));
+    ew8(m + 1, (uint8_t)(h->copy));
+    ew32(m + 2, (uint32_t)(h->fType));
+    ew16(m + 6, (uint16_t)(h->vRefNum));
+    ew16(m + 8, (uint16_t)(h->version));
+    memcpy(m + 10, h->fName, 64);
+    (void)m; (void)h;
+}
+static void get_SFReply(SFReply *h, const uint8_t *m)
+{
+    h->good = (int8_t)er8(m + 0);
+    h->copy = (int8_t)er8(m + 1);
+    h->fType = (int32_t)er32(m + 2);
+    h->vRefNum = (int16_t)er16(m + 6);
+    h->version = (int16_t)er16(m + 8);
+    memcpy(h->fName, m + 10, 64);
+    (void)m; (void)h;
+}
 static void put_SndCommand(uint8_t *m, const SndCommand *h)
 {
     ew16(m + 0, (uint16_t)(h->cmd));
@@ -455,6 +475,34 @@ static void get_SndCommand(SndCommand *h, const uint8_t *m)
     h->cmd = (int16_t)er16(m + 0);
     h->param1 = (int16_t)er16(m + 2);
     h->param2 = (int32_t)er32(m + 4);
+    (void)m; (void)h;
+}
+static void put_StandardFileReply(uint8_t *m, const StandardFileReply *h)
+{
+    ew8(m + 0, (uint8_t)(h->sfGood));
+    ew8(m + 1, (uint8_t)(h->sfReplacing));
+    ew32(m + 2, (uint32_t)(h->sfType));
+    put_FSSpec(m + 6, &h->sfFile);
+    ew16(m + 76, (uint16_t)(h->sfScript));
+    ew16(m + 78, (uint16_t)(h->sfFlags));
+    ew8(m + 80, (uint8_t)(h->sfIsFolder));
+    ew8(m + 81, (uint8_t)(h->sfIsVolume));
+    ew32(m + 82, (uint32_t)(h->sfReserved1));
+    ew16(m + 86, (uint16_t)(h->sfReserved2));
+    (void)m; (void)h;
+}
+static void get_StandardFileReply(StandardFileReply *h, const uint8_t *m)
+{
+    h->sfGood = (int8_t)er8(m + 0);
+    h->sfReplacing = (int8_t)er8(m + 1);
+    h->sfType = (int32_t)er32(m + 2);
+    get_FSSpec(&h->sfFile, m + 6);
+    h->sfScript = (int16_t)er16(m + 76);
+    h->sfFlags = (int16_t)er16(m + 78);
+    h->sfIsFolder = (int8_t)er8(m + 80);
+    h->sfIsVolume = (int8_t)er8(m + 81);
+    h->sfReserved1 = (int32_t)er32(m + 82);
+    h->sfReserved2 = (int16_t)er16(m + 86);
     (void)m; (void)h;
 }
 static void put_SysEnvRec(uint8_t *m, const SysEnvRec *h)
@@ -6193,55 +6241,6 @@ void KillPicture(PicHandle pic)
     encore_send(&c_);
 }
 
-void AddPt(Point src, Point* dst)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 258, 1);
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &src); }
-    encore_put32(&c_, dst != NULL);
-    if (dst) { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, dst); }
-    encore_call(&c_);
-    if (dst) get_Point(dst, encore_take(&c_, 4));
-    encore_end(&c_);
-}
-
-void SubPt(Point src, Point* dst)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 952, 1);
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &src); }
-    encore_put32(&c_, dst != NULL);
-    if (dst) { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, dst); }
-    encore_call(&c_);
-    if (dst) get_Point(dst, encore_take(&c_, 4));
-    encore_end(&c_);
-}
-
-void SetPt(Point* pt, INTEGER h, INTEGER v)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 885, 1);
-    encore_put32(&c_, pt != NULL);
-    if (pt) { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, pt); }
-    encore_put32(&c_, (uint32_t)(int32_t)h);
-    encore_put32(&c_, (uint32_t)(int32_t)v);
-    encore_call(&c_);
-    if (pt) get_Point(pt, encore_take(&c_, 4));
-    encore_end(&c_);
-}
-
-Boolean EqualPt(Point p1, Point p2)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 389, 1);
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &p1); }
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &p2); }
-    encore_call(&c_);
-    Boolean r_ = (Boolean)(int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
 void LocalToGlobal(Point* pt)
 {
     EncoreCall c_;
@@ -6299,104 +6298,6 @@ void OffsetPoly(PolyHandle poly, INTEGER dh, INTEGER dv)
     encore_send(&c_);
 }
 
-void SetRect(Rect* r, INTEGER left, INTEGER top, INTEGER right, INTEGER bottom)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 887, 1);
-    encore_put32(&c_, r != NULL);
-    if (r) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, r); }
-    encore_put32(&c_, (uint32_t)(int32_t)left);
-    encore_put32(&c_, (uint32_t)(int32_t)top);
-    encore_put32(&c_, (uint32_t)(int32_t)right);
-    encore_put32(&c_, (uint32_t)(int32_t)bottom);
-    encore_call(&c_);
-    if (r) get_Rect(r, encore_take(&c_, 8));
-    encore_end(&c_);
-}
-
-void OffsetRect(Rect* r, INTEGER dh, INTEGER dv)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 703, 1);
-    encore_put32(&c_, r != NULL);
-    if (r) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, r); }
-    encore_put32(&c_, (uint32_t)(int32_t)dh);
-    encore_put32(&c_, (uint32_t)(int32_t)dv);
-    encore_call(&c_);
-    if (r) get_Rect(r, encore_take(&c_, 8));
-    encore_end(&c_);
-}
-
-void InsetRect(Rect* r, INTEGER dh, INTEGER dv)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 615, 1);
-    encore_put32(&c_, r != NULL);
-    if (r) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, r); }
-    encore_put32(&c_, (uint32_t)(int32_t)dh);
-    encore_put32(&c_, (uint32_t)(int32_t)dv);
-    encore_call(&c_);
-    if (r) get_Rect(r, encore_take(&c_, 8));
-    encore_end(&c_);
-}
-
-Boolean EmptyRect(const Rect* r)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 383, 1);
-    encore_put32(&c_, r != NULL);
-    if (r) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, r); }
-    encore_call(&c_);
-    Boolean r_ = (Boolean)(int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
-Boolean SectRect(const Rect* s1, const Rect* s2, Rect* dest)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 823, 1);
-    encore_put32(&c_, s1 != NULL);
-    if (s1) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, s1); }
-    encore_put32(&c_, s2 != NULL);
-    if (s2) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, s2); }
-    encore_put32(&c_, dest != NULL);
-    if (dest) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, dest); }
-    encore_call(&c_);
-    Boolean r_ = (Boolean)(int32_t)encore_get32(&c_);
-    if (dest) get_Rect(dest, encore_take(&c_, 8));
-    encore_end(&c_);
-    return r_;
-}
-
-void UnionRect(const Rect* s1, const Rect* s2, Rect* dest)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 1015, 1);
-    encore_put32(&c_, s1 != NULL);
-    if (s1) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, s1); }
-    encore_put32(&c_, s2 != NULL);
-    if (s2) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, s2); }
-    encore_put32(&c_, dest != NULL);
-    if (dest) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, dest); }
-    encore_call(&c_);
-    if (dest) get_Rect(dest, encore_take(&c_, 8));
-    encore_end(&c_);
-}
-
-Boolean PtInRect(Point p, const Rect* r)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 758, 1);
-    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &p); }
-    encore_put32(&c_, r != NULL);
-    if (r) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, r); }
-    encore_call(&c_);
-    Boolean r_ = (Boolean)(int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
-}
-
 void Pt2Rect(Point p1, Point p2, Rect* dest)
 {
     EncoreCall c_;
@@ -6422,20 +6323,6 @@ void PtToAngle(const Rect* rp, Point p, INTEGER* angle)
     encore_call(&c_);
     if (angle) *angle = (int16_t)encore_get32(&c_);
     encore_end(&c_);
-}
-
-Boolean EqualRect(const Rect* r1, const Rect* r2)
-{
-    EncoreCall c_;
-    encore_begin(&c_, 390, 1);
-    encore_put32(&c_, r1 != NULL);
-    if (r1) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, r1); }
-    encore_put32(&c_, r2 != NULL);
-    if (r2) { uint8_t *m_ = encore_space(&c_, 8); put_Rect(m_, r2); }
-    encore_call(&c_);
-    Boolean r_ = (Boolean)(int32_t)encore_get32(&c_);
-    encore_end(&c_);
-    return r_;
 }
 
 RgnHandle NewRgn(void)
@@ -8913,6 +8800,114 @@ OSErr SndDisposeChannel(SndChannelPtr chanp, Boolean quitnow)
     OSErr r_ = (OSErr)(int32_t)encore_get32(&c_);
     encore_end(&c_);
     return r_;
+}
+
+void SFPPutFile(Point p, ConstStringPtr prompt, ConstStringPtr name, DlgHookUPP dh, SFReply* rep, INTEGER dig, ModalFilterUPP fp)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1132, 1);
+    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &p); }
+    encore_put_pstr(&c_, prompt);
+    encore_put_pstr(&c_, name);
+    if (dh) encore_unsupported("SFPPutFile: callbacks of type DlgHookUPP are not available");
+    encore_put32(&c_, 0);
+    encore_put32(&c_, rep != NULL);
+    if (rep) { uint8_t *m_ = encore_space(&c_, 76); put_SFReply(m_, rep); }
+    encore_put32(&c_, (uint32_t)(int32_t)dig);
+    encore_put32(&c_, encore_cb_ref(1, (void (*)(void))fp));
+    encore_call(&c_);
+    if (rep) get_SFReply(rep, encore_take(&c_, 76));
+    encore_end(&c_);
+}
+
+void SFPutFile(Point p, ConstStringPtr prompt, ConstStringPtr name, DlgHookUPP dh, SFReply* rep)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1133, 1);
+    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &p); }
+    encore_put_pstr(&c_, prompt);
+    encore_put_pstr(&c_, name);
+    if (dh) encore_unsupported("SFPutFile: callbacks of type DlgHookUPP are not available");
+    encore_put32(&c_, 0);
+    encore_put32(&c_, rep != NULL);
+    if (rep) { uint8_t *m_ = encore_space(&c_, 76); put_SFReply(m_, rep); }
+    encore_call(&c_);
+    if (rep) get_SFReply(rep, encore_take(&c_, 76));
+    encore_end(&c_);
+}
+
+void SFPGetFile(Point p, ConstStringPtr prompt, FileFilterUPP filef, INTEGER numt, SFTypeList tl, DlgHookUPP dh, SFReply* rep, INTEGER dig, ModalFilterUPP fp)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1136, 1);
+    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &p); }
+    encore_put_pstr(&c_, prompt);
+    if (filef) encore_unsupported("SFPGetFile: callbacks of type FileFilterUPP are not available");
+    encore_put32(&c_, 0);
+    encore_put32(&c_, (uint32_t)(int32_t)numt);
+    { int n_ = tl ? (int)(numt) : 0; if (n_ < 0) n_ = 0; if (n_ > 64) n_ = 64;
+      encore_put32(&c_, (uint32_t)n_);
+      for (int i_ = 0; i_ < n_; i_++) encore_put32(&c_, (uint32_t)tl[i_]); }
+    if (dh) encore_unsupported("SFPGetFile: callbacks of type DlgHookUPP are not available");
+    encore_put32(&c_, 0);
+    encore_put32(&c_, rep != NULL);
+    if (rep) { uint8_t *m_ = encore_space(&c_, 76); put_SFReply(m_, rep); }
+    encore_put32(&c_, (uint32_t)(int32_t)dig);
+    encore_put32(&c_, encore_cb_ref(1, (void (*)(void))fp));
+    encore_call(&c_);
+    if (rep) get_SFReply(rep, encore_take(&c_, 76));
+    encore_end(&c_);
+}
+
+void SFGetFile(Point p, ConstStringPtr prompt, FileFilterUPP filef, INTEGER numt, SFTypeList tl, DlgHookUPP dh, SFReply* rep)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1135, 1);
+    { uint8_t *m_ = encore_space(&c_, 4); put_Point(m_, &p); }
+    encore_put_pstr(&c_, prompt);
+    if (filef) encore_unsupported("SFGetFile: callbacks of type FileFilterUPP are not available");
+    encore_put32(&c_, 0);
+    encore_put32(&c_, (uint32_t)(int32_t)numt);
+    { int n_ = tl ? (int)(numt) : 0; if (n_ < 0) n_ = 0; if (n_ > 64) n_ = 64;
+      encore_put32(&c_, (uint32_t)n_);
+      for (int i_ = 0; i_ < n_; i_++) encore_put32(&c_, (uint32_t)tl[i_]); }
+    if (dh) encore_unsupported("SFGetFile: callbacks of type DlgHookUPP are not available");
+    encore_put32(&c_, 0);
+    encore_put32(&c_, rep != NULL);
+    if (rep) { uint8_t *m_ = encore_space(&c_, 76); put_SFReply(m_, rep); }
+    encore_call(&c_);
+    if (rep) get_SFReply(rep, encore_take(&c_, 76));
+    encore_end(&c_);
+}
+
+void StandardGetFile(FileFilterUPP filef, INTEGER numt, SFTypeList tl, StandardFileReply* replyp)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1137, 1);
+    if (filef) encore_unsupported("StandardGetFile: callbacks of type FileFilterUPP are not available");
+    encore_put32(&c_, 0);
+    encore_put32(&c_, (uint32_t)(int32_t)numt);
+    { int n_ = tl ? (int)(numt) : 0; if (n_ < 0) n_ = 0; if (n_ > 64) n_ = 64;
+      encore_put32(&c_, (uint32_t)n_);
+      for (int i_ = 0; i_ < n_; i_++) encore_put32(&c_, (uint32_t)tl[i_]); }
+    encore_put32(&c_, replyp != NULL);
+    if (replyp) { uint8_t *m_ = encore_space(&c_, 88); put_StandardFileReply(m_, replyp); }
+    encore_call(&c_);
+    if (replyp) get_StandardFileReply(replyp, encore_take(&c_, 88));
+    encore_end(&c_);
+}
+
+void StandardPutFile(ConstStringPtr prompt, ConstStringPtr defaultname, StandardFileReply* replyp)
+{
+    EncoreCall c_;
+    encore_begin(&c_, 1134, 1);
+    encore_put_pstr(&c_, prompt);
+    encore_put_pstr(&c_, defaultname);
+    encore_put32(&c_, replyp != NULL);
+    if (replyp) { uint8_t *m_ = encore_space(&c_, 88); put_StandardFileReply(m_, replyp); }
+    encore_call(&c_);
+    if (replyp) get_StandardFileReply(replyp, encore_take(&c_, 88));
+    encore_end(&c_);
 }
 
 void TESetText(Ptr p, LONGINT ln, TEHandle teh)

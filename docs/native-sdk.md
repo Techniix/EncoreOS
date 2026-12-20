@@ -117,6 +117,11 @@ consequences worth knowing from the start:
   `LineTo`, `DrawString`) is batched and costs almost nothing on your
   side. Draw in bursts, compute natively. Measured costs are in section
   10.
+- **Some calls never leave your program.** Pure arithmetic on
+  rectangles and points (`SetRect`, `OffsetRect`, `InsetRect`,
+  `SectRect`, `UnionRect`, `PtInRect`, `EqualRect`, `EmptyRect`, `SetPt`,
+  `AddPt`, `SubPt`, `EqualPt`) is computed by the SDK itself, at the
+  PC's speed.
 - **Mac addresses are 32-bit.** Convert an event's `message` to a window
   with `EncoreEventWindow(&event)`, not a plain cast, or windows above
   2 GB in Mac memory will not compare equal.
@@ -315,6 +320,10 @@ add_application(Life life.cpp CREATOR "EnLf" ICON icon.png)
 
 `sdk/samples/life` is a C++17 example (classes, `std::vector`,
 `std::thread`, `<chrono>`).
+
+**A whole application.** `apps/firmament`, the god game bundled with
+EncoreOS, is the largest example: menus, a toolbar drawn in pixels,
+Standard File, documents, a simulation on every core.
 
 **Samples.** `hello` (the smallest), `fractals` (the bundled demo:
 menus, all cores, pixels), `colormixer` (dialogs and callbacks),

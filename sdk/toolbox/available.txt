@@ -729,6 +729,12 @@ SoundMgr SndRecordToFile
 SoundMgr SndSetSysBeepState
 SoundMgr SndSoundManagerVersion
 SoundMgr SndStopFilePlay
+StdFilePkg SFGetFile
+StdFilePkg SFPGetFile
+StdFilePkg SFPPutFile
+StdFilePkg SFPutFile
+StdFilePkg StandardGetFile
+StdFilePkg StandardPutFile
 TextEdit TEActivate
 TextEdit TEAutoView
 TextEdit TECalText

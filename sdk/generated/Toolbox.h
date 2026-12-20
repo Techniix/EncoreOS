@@ -111,6 +111,7 @@ typedef int32_t LONGINT;
 typedef void (*DeviceLoopDrawingProcPtr)(INTEGER depth, INTEGER deviceFlags, GDHandle targetDevice, LONGINT userData);
 typedef DeviceLoopDrawingProcPtr DeviceLoopDrawingUPP;
 typedef uint32_t DeviceLoopFlags;
+typedef struct EncoreUPP_DlgHookUPP *DlgHookUPP;
 typedef struct EventRecord {
     INTEGER what;
     LONGINT message;
@@ -141,6 +142,7 @@ typedef struct FSSpec {
     Str63 name;
 } FSSpec;
 typedef FSSpec* FSSpecPtr;
+typedef struct EncoreUPP_FileFilterUPP *FileFilterUPP;
 typedef struct FontInfo {
     INTEGER ascent;
     INTEGER descent;
@@ -260,6 +262,15 @@ typedef struct _SCSTATUS {
     LONGINT scCPULoad;
 } _SCSTATUS;
 typedef _SCSTATUS* SCStatusPtr;
+typedef struct SFReply {
+    Boolean good;
+    Boolean copy;
+    OSType fType;
+    INTEGER vRefNum;
+    INTEGER version;
+    Str63 fName;
+} SFReply;
+typedef OSType SFTypeList[4];
 typedef INTEGER ScriptCode;
 typedef int16_t ScriptRunStatus;
 typedef struct EncoreUPP_SelectorFunctionUPP *SelectorFunctionUPP;
@@ -271,6 +282,18 @@ typedef struct SndCommand {
     LONGINT param2;
 } SndCommand;
 typedef struct EncoreUPP_SoundUPP *SoundUPP;
+typedef struct StandardFileReply {
+    Boolean sfGood;
+    Boolean sfReplacing;
+    OSType sfType;
+    FSSpec sfFile;
+    ScriptCode sfScript;
+    INTEGER sfFlags;
+    Boolean sfIsFolder;
+    Boolean sfIsVolume;
+    LONGINT sfReserved1;
+    INTEGER sfReserved2;
+} StandardFileReply;
 typedef Byte Str255[256];
 typedef INTEGER String2DateStatus;
 typedef Byte* StringPtr;
@@ -3260,6 +3283,12 @@ OSErr SndDoCommand(SndChannelPtr chanp, SndCommand* cmdp, Boolean nowait);
 OSErr SndDoImmediate(SndChannelPtr chanp, SndCommand* cmdp);
 OSErr SndControl(INTEGER id, SndCommand* cmdp);
 OSErr SndDisposeChannel(SndChannelPtr chanp, Boolean quitnow);
+void SFPPutFile(Point p, ConstStringPtr prompt, ConstStringPtr name, DlgHookUPP dh, SFReply* rep, INTEGER dig, ModalFilterUPP fp);
+void SFPutFile(Point p, ConstStringPtr prompt, ConstStringPtr name, DlgHookUPP dh, SFReply* rep);
+void SFPGetFile(Point p, ConstStringPtr prompt, FileFilterUPP filef, INTEGER numt, SFTypeList tl, DlgHookUPP dh, SFReply* rep, INTEGER dig, ModalFilterUPP fp);
+void SFGetFile(Point p, ConstStringPtr prompt, FileFilterUPP filef, INTEGER numt, SFTypeList tl, DlgHookUPP dh, SFReply* rep);
+void StandardGetFile(FileFilterUPP filef, INTEGER numt, SFTypeList tl, StandardFileReply* replyp);
+void StandardPutFile(ConstStringPtr prompt, ConstStringPtr defaultname, StandardFileReply* replyp);
 void TESetText(Ptr p, LONGINT ln, TEHandle teh);
 CharsHandle TEGetText(TEHandle teh);
 void TESetAlignment(INTEGER j, TEHandle teh);
