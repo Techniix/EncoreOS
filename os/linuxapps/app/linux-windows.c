@@ -22,6 +22,7 @@
  */
 #include <Multiverse.h>
 #include <string.h>
+#include <strings.h>
 #include <stdio.h>
 #include <stdarg.h>
 
@@ -83,6 +84,7 @@ typedef struct {
     short cw, ch;          /* the Linux size, points */
     Boolean shown;
     Boolean dialog;        /* a toplevel's dialog: a movable modal window */
+    char app[64];          /* the app's own name for itself (Wayland app_id, X11 class) */
     Point placed;          /* content origin last sent */
 } Win;
 
@@ -220,7 +222,37 @@ static void WriteStub(const char *id, const unsigned char *menuName)
     if (StubFolder(&vRef, &dir) != noErr) return;
     name[0] = (unsigned char)n;
     for (i = 1; i <= n; i++) name[i] = menuName[i] == ':' ? '-' : menuName[i];
-    if (FSMakeFSSpec(vRef, dir, name, &spec) == noErr) return;      /* there already */
+    if (FSMakeFSSpec(vRef, dir, name, &spec) == noErr) {
+        /* there already: its code brought up to date (a newer Linux
+           Windows carries a newer stub), its name, icon and place kept */
+        FInfo old;
+        if (FSpGetFInfo(&spec, &old) == noErr && old.fdCreator == 'EnLA' && (code = OwnResource('STUB', 128))) {
+            long want = GetHandleSize(code), have = 0;
+            Boolean same = false;
+            if (FSpOpenDF(&spec, fsRdWrPerm, &ref) == noErr) {
+                GetEOF(ref, &have);
+                if (have == want) {
+                    Handle cur = NewHandle(have);
+                    if (cur) {
+                        SetFPos(ref, fsFromStart, 0);
+                        FSRead(ref, &have, *cur);
+                        same = !memcmp(*cur, *code, (size_t)want);
+                        DisposeHandle(cur);
+                    }
+                }
+                if (!same) {
+                    SetFPos(ref, fsFromStart, 0);
+                    HLock(code);
+                    FSWrite(ref, &want, *code);
+                    HUnlock(code);
+                    SetEOF(ref, want);
+                }
+                FSClose(ref);
+            }
+            DisposeHandle(code);
+        }
+        return;
+    }
     if (!(code = OwnResource('STUB', 128))) return;
     if (FSpCreate(&spec, 'EnLA', 'APPL', smSystemScript) != noErr) { DisposeHandle(code); return; }
     if (FSpOpenDF(&spec, fsWrPerm, &ref) == noErr) {
@@ -320,6 +352,69 @@ static pascal OSErr LaunchEvent(const AppleEvent *e, AppleEvent *r, long refcon)
     if (got >= (Size)sizeof id) got = sizeof id - 1;
     id[got] = 0;
     Out("launch %s", id);
+    return noErr;
+}
+
+static void SelfToFront(void);
+
+/* Whether window x belongs to the app with this desktop ID: its app_id or
+   class is the ID itself (Flatpak apps), or the ID's last part
+   ("org.gnome.TextEditor" and "TextEditor", "xterm" and "XTerm"), case
+   ignored. */
+static Boolean OfApp(const Win *x, const char *id)
+{
+    const char *last = strrchr(id, '.');
+    if (!x->used || !x->app[0]) return false;
+    if (!strcasecmp(x->app, id)) return true;
+    return last && !strcasecmp(x->app, last + 1);
+}
+
+static Boolean StubID(const AppleEvent *e, char *id, size_t cap)
+{
+    DescType t;
+    Size got = 0;
+    if (AEGetParamPtr((AppleEvent *)e, keyDirectObject, typeChar, &t, id, (Size)cap - 1, &got) != noErr) return false;
+    if (got >= (Size)cap) got = (Size)cap - 1;
+    id[got] = 0;
+    return true;
+}
+
+/* 'runs': does the app have windows? (the stub stays while it does) */
+static pascal OSErr RunsEvent(const AppleEvent *e, AppleEvent *r, long refcon)
+{
+    char id[128];
+    Boolean yes = false;
+    int i;
+    (void)refcon;
+    if (!StubID(e, id, sizeof id)) return errAEDescNotFound;
+    for (i = 0; i < kMaxWins; i++)
+        if (!gWins[i].popup && OfApp(&gWins[i], id)) yes = true;
+    return AEPutParamPtr(r, keyDirectObject, typeBoolean, &yes, sizeof yes);
+}
+
+/* 'frnt': the person chose the app in the Application menu: its windows
+   come forward, with this program in front (it draws them) */
+static pascal OSErr FrontEvent(const AppleEvent *e, AppleEvent *r, long refcon)
+{
+    char id[128];
+    int i;
+    (void)r; (void)refcon;
+    if (!StubID(e, id, sizeof id)) return errAEDescNotFound;
+    for (i = 0; i < kMaxWins; i++)
+        if (!gWins[i].popup && gWins[i].shown && OfApp(&gWins[i], id)) SelectWindow(gWins[i].w);
+    SelfToFront();
+    return noErr;
+}
+
+/* 'quit': Quit from the app's own entry: its windows are asked to close */
+static pascal OSErr AppQuitEvent(const AppleEvent *e, AppleEvent *r, long refcon)
+{
+    char id[128];
+    int i;
+    (void)r; (void)refcon;
+    if (!StubID(e, id, sizeof id)) return errAEDescNotFound;
+    for (i = 0; i < kMaxWins; i++)
+        if (!gWins[i].popup && OfApp(&gWins[i], id)) Out("close %u", gWins[i].id);
     return noErr;
 }
 
@@ -670,6 +765,9 @@ static void Event(void *user, const char *line)
         break;
     case LA_DIALOG:
         MakeDialog(&e);
+        break;
+    case LA_APP:
+        if ((x = Find(e.id))) snprintf(x->app, sizeof x->app, "%.63s", e.text);
         break;
     case LA_FAILED: {
         int i;
@@ -1233,6 +1331,9 @@ int main(void)
     DrawMenuBar();
     AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, NewAEEventHandlerUPP(QuitEvent), 0, false);
     AEInstallEventHandler('EnLW', 'lnch', NewAEEventHandlerUPP(LaunchEvent), 0, false);
+    AEInstallEventHandler('EnLW', 'runs', NewAEEventHandlerUPP(RunsEvent), 0, false);
+    AEInstallEventHandler('EnLW', 'frnt', NewAEEventHandlerUPP(FrontEvent), 0, false);
+    AEInstallEventHandler('EnLW', 'quit', NewAEEventHandlerUPP(AppQuitEvent), 0, false);
     gOwnRes = CurResFile();
     SetEventMask(everyEvent);   /* key-ups too: Linux apps want releases */
     wm_bridge_init(&gBridge, gBuf, sizeof gBuf);
