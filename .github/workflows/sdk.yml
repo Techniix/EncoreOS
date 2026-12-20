@@ -9,6 +9,10 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: write       # releases for sdk-v* tags
+  packages: write       # the SDK's container image
+
 jobs:
   apphost:
     runs-on: ubuntu-latest
@@ -29,16 +33,25 @@ jobs:
   samples:
     needs: apphost
     runs-on: ubuntu-latest
+    # Retro68's image for Rez (samples with resource files), plus Clang
+    container: ghcr.io/autc04/retro68:latest
+    env:
+      ENCORE_REZ: /Retro68-build/toolchain/bin/Rez
+      ENCORE_RINCLUDES: /Retro68-build/toolchain/RIncludes
     steps:
+      - name: Tools
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+            clang lld python3-yaml python3-pil git ca-certificates
+          git config --global --add safe.directory '*'
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0        # tags, for the package's version
       - uses: actions/download-artifact@v4
         with:
           name: apphost
           path: sdk/prebuilt
-      - name: Tools
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q clang cmake python3-yaml python3-pil
       - name: Generated Toolbox is current
         run: |
           PYTHONPATH=tools python3 -m encoreos.toolboxgen sdk/third_party/multiversal/defs sdk/toolbox /tmp/gen
@@ -66,10 +79,62 @@ jobs:
           echo "$out"
           echo "$out" | grep -q "Color Mixer: OK"
           echo "$out" | grep -q " 1 callbacks"
+      - name: Package the SDK
+        run: |
+          v=$(git describe --tags --match 'sdk-v*' 2>/dev/null | sed 's/^sdk-v//' || true)
+          [ -n "$v" ] || v="0.1.0-dev-$(echo $GITHUB_SHA | cut -c1-7)"
+          sdk/package.sh "$v" sdk/prebuilt/EncoreAppHost.bin dist
+          # the package alone builds an application
+          mkdir /tmp/pk && tar xzf dist/encoreos-sdk-*.tar.gz -C /tmp/pk
+          cmake -S sdk/samples/wordcount -B /tmp/pkb \
+            -DCMAKE_TOOLCHAIN_FILE=$(echo /tmp/pk/encoreos-sdk-*/sdk/cmake/encore.toolchain.cmake)
+          cmake --build /tmp/pkb
       - uses: actions/upload-artifact@v4
         with:
           name: encoreos-sdk
           path: |
-            sdk
-            tools/encoreos
+            dist/encoreos-sdk-*.tar.gz
             build/*/*.bin
+
+  image:
+    # the SDK as a container image, ghcr.io/techniix/encoreos-sdk
+    needs: samples
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/sdk-v'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: encoreos-sdk
+          path: art
+      - name: Build and push
+        run: |
+          cp art/dist/encoreos-sdk-*.tar.gz .
+          pkg=$(ls encoreos-sdk-*.tar.gz)
+          img=ghcr.io/techniix/encoreos-sdk
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker build -f sdk/docker/Dockerfile --build-arg SDK="$pkg" -t $img:latest .
+          docker run --rm -v $PWD:/src -w /src $img:latest sh -c \
+            'cmake -S sdk/samples/hello -B /tmp/b -DCMAKE_TOOLCHAIN_FILE=$ENCORE_TOOLCHAIN && cmake --build /tmp/b'
+          docker push $img:latest
+          case "$GITHUB_REF" in refs/tags/sdk-v*)
+            t=${GITHUB_REF#refs/tags/sdk-v}; docker tag $img:latest $img:$t; docker push $img:$t;;
+          esac
+
+  release:
+    # a tag sdk-vX.Y.Z publishes the SDK package as a GitHub release
+    needs: samples
+    if: startsWith(github.ref, 'refs/tags/sdk-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: encoreos-sdk
+          path: art
+      - name: Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF#refs/tags/}" art/dist/encoreos-sdk-*.tar.gz \
+            -R "$GITHUB_REPOSITORY" --prerelease --title "EncoreOS SDK ${GITHUB_REF#refs/tags/sdk-v}" \
+            --notes "The EncoreOS native SDK: see README.md and docs/native-sdk.md inside."

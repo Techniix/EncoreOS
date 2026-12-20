@@ -34,10 +34,23 @@ write an app, but it explains the costs mentioned below.
 
 ## 1. What you need
 
-- A Linux PC (or EncoreOS's own Terminal) with CMake 3.13 or later and a
-  C compiler for x86-64 (GCC or Clang).
-- The EncoreOS SDK (`sdk/` in the EncoreOS repository).
-- Retro68's `Rez` for resources. The SDK's Docker image has everything.
+- A Linux PC (or EncoreOS's own Terminal) with CMake 3.13 or later,
+  Clang for x86-64, and Python 3 with Pillow (for icons).
+- The EncoreOS SDK: the `encoreos-sdk-VERSION.tar.gz` package (GitHub
+  releases tagged `sdk-v...`, or the `encoreos-sdk` artifact of the
+  `sdk` workflow), or `sdk/` in the EncoreOS repository. The package has
+  the app host prebuilt; from the repository, build it with Retro68
+  (`sdk/apphost`) or set `ENCORE_APPHOST` to a prebuilt one.
+- Retro68's `Rez` for applications with resource files (`ENCORE_REZ`,
+  and `ENCORE_RINCLUDES` for its includes).
+- Or, instead of all of the above, the SDK's container image, which has
+  everything, Rez included:
+
+  ```sh
+  docker run --rm -v $PWD:/src -w /src ghcr.io/techniix/encoreos-sdk \
+      sh -c 'cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=$ENCORE_TOOLCHAIN && cmake --build build'
+  ```
+
 - EncoreOS to run the result (a PC, or `macrt` on a development machine).
 
 ## 2. Your first application
@@ -110,7 +123,9 @@ consequences worth knowing from the start:
 
 ## 4. Resources
 
-Write resources in Rez (`.r` files) and list them in `add_application`;
+Write resources in Rez (`.r` files) and list them in `add_application`
+(`RESOURCES app.r`); Word Count keeps its texts (`'STR#'`) and its
+version for Get Info (`'vers'`) that way;
 they go into the application's resource fork and Mac OS uses them
 directly: `GetNewCWindow(128, ...)`, `GetMenu(128)`, `GetNewDialog`,
 `GetIndString`, icons and `'BNDL'` for the Finder, `'SIZE'` for memory.

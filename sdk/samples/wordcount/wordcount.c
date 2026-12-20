@@ -7,7 +7,8 @@
  * It reads each file whole with FSRead, however large; the SDK splits
  * the read into pieces the connection to Mac OS can carry. Counting runs
  * at the PC's speed. It installs no menus, so EncoreOS gives it the Apple
- * menu and File > Quit.
+ * menu and File > Quit. Its texts and version are resources
+ * (wordcount.r, compiled by Retro68's Rez).
  *
  * SPDX-License-Identifier: MIT
  */
@@ -23,6 +24,8 @@ typedef struct Doc {
     OSErr err;
     struct Doc *next;
 } Doc;
+
+enum { kTexts = 128 };       /* 'STR#' 128 in wordcount.r */
 
 static Doc *gDocs;
 static WindowPtr gHelp;
@@ -100,18 +103,26 @@ static void draw(WindowPtr w)
     GetWindowPortBounds(w, &r);
     EraseRect(&r);
     if (w == gHelp) {
+        Str255 s;
+        GetIndString(s, kTexts, 1);             /* the texts are resources (wordcount.r) */
         MoveTo(20, 40);
-        DrawString("\pDrop text files on Word Count's icon,");
+        DrawString(s);
+        GetIndString(s, kTexts, 2);
         MoveTo(20, 58);
-        DrawString("\por choose Word Count to open them with.");
+        DrawString(s);
         return;
     }
     for (d = gDocs; d; d = d->next)
         if (d->window == w) {
             if (d->err) {
+                Str255 fmt;
+                char cfmt[256];
                 unsigned char s[64];
+                GetIndString(fmt, kTexts, 3);
+                memcpy(cfmt, fmt + 1, fmt[0]);
+                cfmt[fmt[0]] = 0;
                 MoveTo(20, 40);
-                s[0] = (unsigned char)snprintf((char *)s + 1, 63, "Could not read it (error %d).", d->err);
+                s[0] = (unsigned char)snprintf((char *)s + 1, 63, cfmt, d->err);
                 DrawString(s);
                 return;
             }

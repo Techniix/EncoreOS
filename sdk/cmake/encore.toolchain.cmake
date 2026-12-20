@@ -102,7 +102,9 @@ function(add_application name)
         if(NOT ENCORE_REZ)
             message(FATAL_ERROR "add_application: ${name} has resources; set ENCORE_REZ to Retro68's Rez")
         endif()
-        set(rsrc "${CMAKE_CURRENT_BINARY_DIR}/${name}.rsrc")
+        # Rez writes MacBinary for a .bin name (for others, a Basilisk II
+        # style .rsrc folder); the packer takes the resource fork out
+        set(rsrc "${CMAKE_CURRENT_BINARY_DIR}/${name}.rsrc.bin")
         set(srcs "")
         foreach(r ${A_RESOURCES})
             get_filename_component(r "${r}" ABSOLUTE)

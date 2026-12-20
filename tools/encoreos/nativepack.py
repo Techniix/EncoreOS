@@ -69,6 +69,14 @@ def icon_resources(png_path, creator: bytes, ftype: bytes, credit: str, opens=()
     return res
 
 
+def _is_macbinary(b: bytes) -> bool:
+    try:
+        macbinary.decode(b)
+        return b[0] == 0 and 1 <= b[1] <= 63
+    except Exception:
+        return False
+
+
 def pack(host_bin: bytes, program: bytes, resources: bytes, name: str, creator: bytes,
          ftype: bytes = b"APPL", icon: str | None = None, opens=()) -> bytes:
     if program[:4] != b"\x7fELF" or program[4:6] != b"\x02\x01":
@@ -79,6 +87,8 @@ def pack(host_bin: bytes, program: bytes, resources: bytes, name: str, creator: 
     merged = {}
     for r in ResourceFork(host.rsrc):
         merged[(r.type, r.id)] = (r.type, r.id, r.name, r.data)
+    if resources and _is_macbinary(resources):
+        resources = macbinary.decode(resources).rsrc      # Rez's output (Retro68)
     if resources:
         for r in ResourceFork(resources):
             if r.type == "cfrg" or (r.type, r.id) == ("ELF ", 128):
