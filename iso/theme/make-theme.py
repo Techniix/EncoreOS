@@ -119,7 +119,24 @@ def list_pieces(out):
         Image.new("RGB", (1, 1), HILITE).save(os.path.join(out, f"select_{name}.png"))
 
 
-def drive_icon(path, size=32, cd=False):
+def chip_icon(path, size=32):
+    """The PC's firmware settings: a chip with legs, our own drawing."""
+    s = size * 4
+    im = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for k in range(5):
+        y = s * (.26 + k * .12)
+        d.rectangle((s * .12, y, s * .26, y + s * .05), fill=(0x88, 0x88, 0x88), outline=BLACK)
+        d.rectangle((s * .74, y, s * .88, y + s * .05), fill=(0x88, 0x88, 0x88), outline=BLACK)
+    d.rectangle((s * .24, s * .18, s * .76, s * .86), fill=(0x44, 0x44, 0x55), outline=BLACK, width=4)
+    d.ellipse((s * .30, s * .24, s * .38, s * .32), fill=(0x99, 0x99, 0xAA))
+    small = im.resize((size, size), Image.LANCZOS)
+    small.save(path)
+    with open(path[:-4] + ".bgra", "wb") as f:
+        f.write(small.tobytes("raw", "BGRA"))
+
+
+def drive_icon(path, size=32, cd=False, badge=None):
     """An original classic-style drive icon: a bevelled grey case seen
     slightly from above, with a status light; or a disc for CDs."""
     s = size * 4
@@ -139,6 +156,13 @@ def drive_icon(path, size=32, cd=False):
         for k in range(4):
             x = s * (.34 + k * .08)
             d.line((x, s * .5, x, s * .66), fill=(0x88, 0x88, 0x88), width=4)
+        if badge:
+            # EncoreOS's own disk: a round badge in EncoreOS's colour with
+            # a smile, standing for "this one starts the Mac"
+            d.ellipse((s * .52, s * .02, s * .98, s * .48), fill=badge, outline=BLACK, width=4)
+            d.arc((s * .62, s * .14, s * .88, s * .38), 20, 160, fill=(0xFF, 0xFF, 0xFF), width=6)
+            d.ellipse((s * .65, s * .14, s * .70, s * .20), fill=(0xFF, 0xFF, 0xFF))
+            d.ellipse((s * .80, s * .14, s * .85, s * .20), fill=(0xFF, 0xFF, 0xFF))
     small = im.resize((size, size), Image.LANCZOS)
     small.save(path)
     with open(path[:-4] + ".bgra", "wb") as f:
@@ -192,8 +216,12 @@ def main():
     font = ImageFont.truetype(FONT_TTF, 14)
     background(out, font)
     list_pieces(out)
-    for cls in ("encoreos", "harddisk"):
+    drive_icon(os.path.join(out, "icons", "encoreos.png"), badge=(0x66, 0x66, 0xCC))
+    # other systems are disks, named the way the person knows them, as the
+    # Mac's Startup Disk shows every system as a disk (no brand logos)
+    for cls in ("harddisk", "windows", "linux"):
         drive_icon(os.path.join(out, "icons", f"{cls}.png"))
+    chip_icon(os.path.join(out, "icons", "firmware.png"))
     drive_icon(os.path.join(out, "icons", "cd.png"), cd=True)
     theme_txt(out)
     fonts(out)
