@@ -65,6 +65,7 @@ pascal OSErr GetFrontProcess(ProcessSerialNumber *psn);
 #define kAppleMenu   128
 #define kFileMenu    129
 #define kAppsMenu    130
+#define kEditMenu    131
 #define kMaxApps     60
 #define kBTN_LEFT    272
 #define kBTN_RIGHT   273
@@ -806,6 +807,17 @@ static void Menu(long m)
             GetLinuxApps(&gBridge);
             LoadApps();
         }
+    } else if (menu == kEditMenu) {
+        /* Linux key codes: Z 44, X 45, C 46, V 47, A 30, Delete 111 */
+        static const short keys[] = { 0, 44, 0, 45, 46, 47, 111, 0, 30 };
+        Win *x = ForWindow(FrontDoc());
+        if (x && item > 0 && item < (short)(sizeof keys / sizeof keys[0]) && keys[item]) {
+            Boolean ctrl = keys[item] != 111;
+            if (ctrl) Out("key 29 1");
+            Out("key %d 1", keys[item]);
+            Out("key %d 0", keys[item]);
+            if (ctrl) Out("key 29 0");
+        }
     } else if (menu == kFileMenu) {
         if (item == 1) {
             GetLinuxApps(&gBridge);
@@ -961,7 +973,7 @@ static void FollowKeyboard(void)
 int main(void)
 {
     EventRecord ev;
-    MenuHandle file;
+    MenuHandle file, edit;
     RgnHandle mouseRgn = NewRgn();
     unsigned long nextPoll = 0;
 
@@ -980,9 +992,14 @@ int main(void)
     AppendResMenu(gApple, 'DRVR');
     file = NewMenu(kFileMenu, "\pFile");
     AppendMenu(file, "\pGet Linux Apps\311;(-;Close/W;Quit/Q");
+    /* Edit, as every Mac application has it: each item is the Linux app's
+       own shortcut (Command-C is already the app's Control-C) */
+    edit = NewMenu(kEditMenu, "\pEdit");
+    AppendMenu(edit, "\pUndo/Z;(-;Cut/X;Copy/C;Paste/V;Clear;(-;Select All/A");
     gApps = NewMenu(kAppsMenu, "\pApplications");
     InsertMenu(gApple, 0);
     InsertMenu(file, 0);
+    InsertMenu(edit, 0);
     InsertMenu(gApps, 0);
     DrawMenuBar();
     AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, NewAEEventHandlerUPP(QuitEvent), 0, false);
