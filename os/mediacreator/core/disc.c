@@ -214,6 +214,7 @@ static int system_version(const volume *v, const fork *rsrc, mc_disc_info *info)
             if (len > sizeof d - 4) len = sizeof d - 4;
             if (fork_read(v, rsrc, at + 4, d + 4, len)) return -1;
             info->major = bcd(d[4]);
+            info->region = (int)be16(d + 8);
             info->minor = d[5] >> 4;
             info->bugfix = d[5] & 15;
             uint8_t n = d[10];
@@ -321,6 +322,7 @@ static int open_volume(mc_read_fn read, void *ctx, volume *v, fork *cat, uint32_
 void mc_disc_check(mc_read_fn read, void *ctx, mc_disc_info *info)
 {
     memset(info, 0, sizeof *info);
+    info->region = -1;
     volume v;
     fork cat;
     uint32_t blessed;

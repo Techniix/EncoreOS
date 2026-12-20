@@ -35,6 +35,7 @@ typedef struct {
     char volume[32];         /* volume name, Mac Roman, NUL-terminated */
     char version[32];        /* System file's short version ("9.2.2"), or "" */
     int major, minor, bugfix;
+    int region;              /* the System's 'vers' region code (0 US, 3 Germany, 14 Japan...), -1 unknown */
     uint64_t volume_offset;  /* where the HFS volume starts in the image */
 } mc_disc_info;
 

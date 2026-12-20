@@ -63,7 +63,9 @@ static int check(const char *dev)
             mc_disc_info info;
             mc_disc_check(rd, &s, &info);
             if (info.status == MC_DISC_OK) {
-                printf("%s %llu %s\t%s\n", dev, (unsigned long long)s.base, info.volume, info.version);
+                /* the volume name may hold spaces: version and region follow a tab */
+                printf("%s %llu %s\t%s\t%d\n", dev, (unsigned long long)s.base, info.volume, info.version,
+                       info.region);
                 found = 1;
             }
         }
