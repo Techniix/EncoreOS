@@ -929,6 +929,7 @@ void villages(FwWorld *w)
             if (t->building < BL_COUNT && gHas[v - 1][t->building] < 255) gHas[v - 1][t->building]++;
             if (t->terrain == T_FARM) g[TE_FARMS]++;
             if (t->terrain == T_GRASS || t->terrain == T_SWAMP) g[TE_FERTILE]++;
+            if (t->flags & TF_RIVER) g[TE_FERTILE] += 3;    /* river land is rich */
             if (t->terrain == T_FOREST) g[TE_FOREST]++;
             if (t->terrain == T_HILLS || t->terrain == T_MOUNTAIN || t->terrain == T_ROCK) g[TE_STONE]++;
             if (t->flags & (TF_ORE | TF_STAR)) g[TE_ORE]++;

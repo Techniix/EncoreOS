@@ -885,16 +885,24 @@ static const FwTile *hd_tile(const FwWorld *w, int ax, int ay)
     return fw_ctile(w, clampi(ax >> 4, 0, w->w - 1), clampi(ay >> 4, 0, w->h - 1));
 }
 
-/* is (ax, ay) on a path? roads run between the centres of road tiles */
-static int hd_path(const FwWorld *w, int ax, int ay, int *edge)
+/* is (ax, ay) on a path or a river? both run between the centres of the
+   tiles that carry them (rivers also into the sea) */
+static int hd_link(const FwWorld *w, int ax, int ay, int flag, int width, int *edge)
 {
     int tx = ax >> 4, ty = ay >> 4, best = 1 << 20, any = 0;
     int px = (ax & 15) * 16 + 8, py = (ay & 15) * 16 + 8;          /* 1/16 art pixel inside the tile */
     for (int dy = -1; dy <= 1; dy++)
         for (int dx = -1; dx <= 1; dx++) {
             int nx = tx + dx, ny = ty + dy, d;
-            if ((!dx && !dy) || !fw_in(w, nx, ny) || !(fw_ctile(w, nx, ny)->flags & TF_ROAD))
+            if ((!dx && !dy) || !fw_in(w, nx, ny))
                 continue;
+            if (flag == TF_RIVER) {
+                const FwTile *n = fw_ctile(w, nx, ny);
+                if ((dx && dy) || !((n->flags & TF_RIVER) || is_wet(n->terrain)))
+                    continue;
+            } else if (!(fw_ctile(w, nx, ny)->flags & flag)) {
+                continue;
+            }
             {
                 /* distance from the segment centre -> neighbour centre, in 1/16 px */
                 int ex = dx * 256, ey = dy * 256, qx = px - 128, qy = py - 128;
@@ -910,7 +918,7 @@ static int hd_path(const FwWorld *w, int ax, int ay, int *edge)
         best = qx * qx + qy * qy;
     }
     {
-        int r = 56 + (vnoise(ax * 24, ay * 24, 19) - 128) / 6;        /* about 3.5 art px, wobbling */
+        int r = width + (vnoise(ax * 24, ay * 24, 19) - 128) / 6;        /* in 1/16 art px, wobbling */
         if (best <= r * r) { *edge = best > (r - 16) * (r - 16); return 1; }
         if (best <= (r + 14) * (r + 14)) { *edge = 2; return 0; }
     }
@@ -946,7 +954,7 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
     int wy = ay + (vnoise(ax * 12, ay * 12, 12) - 128) * 6 / 128;
     const FwTile *t = hd_tile(w, ax, ay), *tw = hd_tile(w, wx, wy);
     uint32_t h = fh(ax, ay, 7), c;
-    int patch = vnoise(ax * 10, ay * 10, 41), edge = 0;
+    int patch = vnoise(ax * 10, ay * 10, 41), edge = 0, river = 0;
     if (t->building || (t->flags & TF_ROAD) || t->terrain == T_FARM)
         tw = t;
     *emit = 0;
@@ -1056,9 +1064,22 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
     }
     }
     /* paths */
+    if ((t->flags & TF_RIVER) && !hd_is_water(t->terrain)) {
+        int re = 0;
+        if (hd_link(w, ax, ay, TF_RIVER, 84, &re)) {
+            int fl = ((ax * 3 + ay * 5 - (int)frame * 2) / 4) % 9;
+            river = 1;
+            c = re ? 0x3b96aa : fl == 0 ? 0x9ad4dc : fl == 4 ? 0x6cbcb4 : 0x51a8aa;
+            *emit = 0;
+        } else if (re == 2) {
+            c = (h & 3) ? 0xdcc08c : 0xc8ae78;                          /* its sandy banks */
+        }
+    }
     if (t->flags & TF_ROAD) {
-        if (hd_path(w, ax, ay, &edge)) {
+        if (hd_link(w, ax, ay, TF_ROAD, 56, &edge)) {
             c = edge ? 0xc8ac78 : ((h % 13 == 0) ? 0xb78d52 : (h % 7 == 0) ? 0xebddb3 : 0xdcc08c);
+            if (river)   /* a bridge of planks */
+                c = edge ? HD_OUTLINE : ((ax + ay) % 3 == 0 ? 0x6e4a2c : (ay & 1) ? 0xa87a48 : 0x9a6a3c);
         } else if (edge == 2 && !hd_is_water(tw->terrain)) {
             c = shade(c, -24);
         }
@@ -1078,7 +1099,11 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
             static const uint32_t sandst[5] = { 0x6a3e26, 0x9a5a36, 0xb46e44, 0xc8875a, 0xdca070 };
             static const uint32_t rock[5] = { 0x4a4448, 0x605c5e, 0x776c6b, 0x8b8b87, 0x9e9a96 };
             const uint32_t *r = stone ? rock : desert ? sandst : earth;
-            if (hit == 1) c = HD_OUTLINE;                                /* the dark lip under the grass */
+            if (river) {
+                /* a waterfall: falling streaks, foam at its foot */
+                int st = (ax * 5 + (ay - (int)frame) / 2 * 3) % 7;
+                c = hit >= depth - 1 ? ((h + frame / 3) & 1 ? 0xf4fafa : 0xcfe8ec) : st < 2 ? 0xf0f8f8 : st < 4 ? 0x9ad4dc : 0x6cbcd0;
+            } else if (hit == 1) c = HD_OUTLINE;                         /* the dark lip under the grass */
             else if (hit == depth) c = r[0];                             /* its foot, in shadow */
             else {
                 int f = (hit - 2) * 4 / (depth - 1);
@@ -1275,6 +1300,16 @@ static void draw_band(const Band *b)
                     int hs = height_at(Xw, Yw - d - 40);
                     if (hs >= 97 && (hs - 97) / 13 + 1 > l0) c = shade(c, -26);
                 }
+            }
+            if ((t->flags & TF_RIVER) && z >= 2 && !is_wet(t->terrain)) {
+                int re = 0;
+                if (hd_link(w, X >> 4, Y >> 4, TF_RIVER, z >= 6 ? 64 : 96, &re))
+                    c = mix(0x3a8ab8, 0x6cbcd0, tri((X + Y) / 4 - (int)b->frame * 6) / 3);
+            }
+            if ((t->flags & TF_ROAD) && z >= 2) {
+                int edge = z >= 4 && (lx == 0 || ly == 0 || lx == z - 1 || ly == z - 1);
+                c = mix(c, edge ? 0x5a4026 : 0x8a6a40, z < 3 ? 120 : edge ? 140 : 200);
+                if (z >= 6 && (fh(tx * z + lx, ty * z + ly, 19) & 7) == 0) c = shade(c, -10);
             }
             if (t->fire) {
                 int f = tri((int)(hash2(tx, ty, 3) & 511) + (int)b->frame * 40 + ly * 60 / (z ? z : 1));

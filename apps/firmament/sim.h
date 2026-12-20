@@ -68,6 +68,7 @@ extern const char *const fw_building_names[BL_COUNT];
 #define TF_STAR   0x08     /* star metal, from a meteor */
 #define TF_CRATER 0x10
 #define TF_HOLY   0x20     /* consecrated ground, round a temple */
+#define TF_RIVER  0x40     /* a river runs through it, down to the sea */
 
 /* creature kinds, by group (the FW_IS_ macros rely on the order) */
 enum {

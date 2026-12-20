@@ -105,6 +105,58 @@ void fw_generate(FwWorld *w, uint64_t seed, int size)
                 if (r % 151 == 0) t->flags |= TF_GOLD;
             }
         }
+    /* rivers: from high ground to the sea. Each step goes to a neighbour
+       nearer the water (a breadth-first distance over the land), the
+       lowest such, with a little wander, so every river reaches water */
+    {
+        int *dist = malloc(sizeof *dist * (size_t)W * (size_t)H), *q = malloc(sizeof *q * (size_t)W * (size_t)H);
+        int qh = 0, qt = 0;
+        if (dist && q) {
+            for (int k = 0; k < W * H; k++) {
+                int tt = w->tiles[k].terrain;
+                dist[k] = tt == T_DEEP || tt == T_SHALLOW ? 0 : -1;
+                if (!dist[k]) q[qt++] = k;
+            }
+            while (qh < qt) {
+                int k = q[qh++], x = k % W, y = k / W;
+                for (int d = 0; d < 4; d++) {
+                    int nx = x + (d == 0) - (d == 1), ny = y + (d == 2) - (d == 3);
+                    if (nx < 0 || ny < 0 || nx >= W || ny >= H || dist[ny * W + nx] >= 0)
+                        continue;
+                    dist[ny * W + nx] = dist[k] + 1;
+                    q[qt++] = ny * W + nx;
+                }
+            }
+            for (int i = 0, made = 0; i < W * H / 40 && made < W * H / 4000; i++) {
+                uint32_t r = (uint32_t)fw_mix(seed + 5000 + (uint64_t)i);
+                int x = (int)(r % (uint32_t)W), y = (int)((r >> 16) % (uint32_t)H);
+                if (fw_tile(w, x, y)->height < 150 || (fw_tile(w, x, y)->flags & TF_RIVER) || dist[y * W + x] < 12)
+                    continue;
+                made++;
+                while (dist[y * W + x] > 0) {
+                    int bx = -1, by = -1, best = 1 << 30;
+                    fw_tile(w, x, y)->flags |= TF_RIVER;
+                    for (int d = 0; d < 4; d++) {
+                        int nx = x + (d == 0) - (d == 1), ny = y + (d == 2) - (d == 3), s;
+                        if (nx < 0 || ny < 0 || nx >= W || ny >= H || dist[ny * W + nx] < 0 ||
+                            dist[ny * W + nx] >= dist[y * W + x])
+                            continue;
+                        s = fw_tile(w, nx, ny)->height * 4 +
+                            (int)(fw_mix(seed ^ ((uint64_t)nx << 20) ^ (uint64_t)ny ^ 0x7177) & 63);
+                        if (s < best) best = s, bx = nx, by = ny;
+                    }
+                    if (bx < 0)
+                        break;
+                    /* joining another river: they flow on together */
+                    if (fw_tile(w, bx, by)->flags & TF_RIVER)
+                        break;
+                    x = bx, y = by;
+                }
+            }
+        }
+        free(dist);
+        free(q);
+    }
     /* animals to start with, where each likes to live */
     for (int i = 0; i < W * H / 160; i++) {
         uint32_t r = (uint32_t)fw_mix(seed + 1000 + (uint64_t)i);
@@ -164,7 +216,7 @@ void fw_describe(const FwWorld *w, int x, int y, char *out, int cap)
     n = snprintf(out, (size_t)cap, "%s%s%s%s%s%s%s", tn[t->terrain], bn[t->biome], t->building ? ", " : "",
                  fw_building_names[t->building < BL_COUNT ? t->building : 0],
                  t->flags & TF_GOLD ? ", gold" : t->flags & TF_ORE ? ", ore" : "",
-                 t->flags & TF_ROAD ? ", a road" : "", t->fire ? ", burning" : "");
+                 t->flags & TF_ROAD ? ", a road" : t->flags & TF_RIVER ? ", a river" : "", t->fire ? ", burning" : "");
     if (t->village && n < cap) {
         const FwVillage *v = &w->vil[t->village - 1];
         const FwKingdom *k = v->kingdom ? &w->kin[v->kingdom - 1] : NULL;
