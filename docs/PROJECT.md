@@ -695,8 +695,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] "hello" from the Mac side replays every window and the Linux clipboard, so Mac OS restarting while encored and encore-ws run on picks everything up again (2026-12-20)
   - [ ] 16-bit Mac screens (the key is exact only at millions of colours): switch Mac OS to millions while Linux windows are open, or key in 16-bit
   - [x] Mouse wheel (2026-12-20): macrt patch 0021 sends the PC mouse's wheel over a visible Linux window to encore-ws ("axis DX DY" on the display socket, the only command it takes from there); elsewhere it reaches Mac OS as before. Checked: gtk3-demo's list scrolls from the display socket; the macrt side builds, untested with a real wheel (SDL offscreen has none)
-  - [x] Cursor shapes from the app as Mac OS theme cursors (I-beam, pointing hand, open/closed hand, watch, cross, plus, left-right resize; hidden for "none"), only over the app's content while Linux Windows is in front (2026-12-20). Apps using cursor-shape-v1 (GTK 4, Qt 6, Firefox) get them; GTK 3 sends cursor images, which show as the arrow
-  - [ ] Cursor images (GTK 3, games' own cursors) as Mac colour cursors
+  - [x] Cursor shapes from the app as Mac OS theme cursors (I-beam, pointing hand, open/closed hand, watch, cross, plus, left-right resize; hidden for "none"), only over the app's content while Linux Windows is in front (2026-12-20). Checked with gtk3-demo: the I-beam over its text view. Apps that send a cursor image instead of a name show the arrow
+  - [ ] Cursor images (apps' and games' own cursors) as Mac colour cursors
   - [ ] One Mac process per Linux app (menus, Application menu, Command-Tab), replacing the single "Linux Windows" app
 - [ ] Stub applications in `Applications (Linux)`; Application menu presence
 - [ ] Clipboard bridge (text, styled text, pictures, file references, both ways); file-chooser portal → Navigation Services
