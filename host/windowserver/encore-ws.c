@@ -333,6 +333,15 @@ static bool map_frames(struct win *w, int pw, int ph) {
 	w->map = NULL;
 	if (ftruncate(w->fd, len) < 0)
 		return false;
+	/* Reserve the pages now: on a full /dev/shm a write into a sparse
+	 * frame file would kill the window server with SIGBUS (found with
+	 * stale test files); without the room the window is just not
+	 * shown. File systems that cannot reserve are taken as they are. */
+	int fe = posix_fallocate(w->fd, 0, (off_t)len);
+	if (fe != 0 && fe != EOPNOTSUPP && fe != EINVAL) {
+		fprintf(stderr, "encore-ws: no room for window %u's frames (%s)\n", w->id, strerror(fe));
+		return false;
+	}
 	w->map = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_SHARED, w->fd, 0);
 	if (w->map == MAP_FAILED) {
 		w->map = NULL;
