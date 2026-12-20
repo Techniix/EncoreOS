@@ -688,7 +688,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Popups placed relative to the parent as it moves
   - [x] Size box drawn over the content's bottom-right corner (only the box, clipped, so no scroll-bar lines cross the app), redrawn on activation; dragging it resizes the Linux window (2026-12-20). Live resizing is not Mac OS 9 behaviour (it drags an outline), so it stays as is
   - [ ] Check at 150 % and 200 % on a real high-DPI panel (Linux pixels 1:1, Mac pixels scaled)
-  - [ ] Key presses in quick succession: one of two arrow presses was lost in the first test; find out where (typing "Hello Mac" later lost nothing)
+  - [x] Key presses in quick succession: checked again on 9.2.2 (2026-12-20): 26 letters at 20 ms each, then ten Left arrows and Shift-X, all arrived in a GTK text view in order ("…opXqrs…"); the earlier lost arrow is not reproducible
   - [x] Linux Windows had Retro68's default SIZE (cannot run in the background), so the window server's events were taken in only while it was in front; now its own SIZE (background and foreground, suspend/resume events, high-level events, 2 MB), MaxApplZone at start, and the front check on idle passes too (2026-12-20)
   - [x] A window whose toplevel role is destroyed before its surface (wl-clipboard does this) crashed encore-ws on a wlroots assertion; the role's listeners are now removed with the role (2026-12-20)
   - [x] Linux Windows called the Bridge (the app list) from inside the poll callback while the poll's reply was still being read from the same buffer, so events after a "hello" in one reply were lost (no windows after a Mac OS restart); the call now waits until the poll is done (2026-12-20)
