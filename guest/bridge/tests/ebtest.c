@@ -65,7 +65,7 @@ int main(int argc, char **argv)
     uint32_t proto = 0;
     int r = eb_bridge_version(&c, &proto, svc, NULL);
     printf("bridge.version: %d protocol %u\n", r, proto);
-    bad |= r != EB_OK || proto != EB_PROTOCOL_VERSION || services != 10;
+    bad |= r != EB_OK || proto != EB_PROTOCOL_VERSION || services != 11;
 
     const char *k[] = { "linux-badge", "mac-memory-mb" }, *v[] = { "1", "1024" };
     r = eb_prefs_set(&c, k, v, 2, item, "applied", item, "at restart");
@@ -139,6 +139,20 @@ int main(int argc, char **argv)
     printf("power.status: %d, ac %u, %u batteries, %u%% %s, profile \"%s\"\n", r, ac, bats, pct, pstate,
            profile);
     bad |= r != EB_OK || ac > 1 || !pstate[0] || (bats == 0) != !strcmp(pstate, "none");
+    /* game controllers: settings round trip through the grammar check */
+    static char padtext[4096];
+    r = eb_pads_set_settings(&c, "front-only 1\nkeys 1\nmap * button a spc\n");
+    printf("pads.set_settings: %d\n", r);
+    bad |= r != EB_OK;
+    r = eb_pads_settings(&c, padtext, sizeof padtext);
+    printf("pads.settings: %d, %zu bytes\n", r, strlen(padtext));
+    bad |= r != EB_OK || !strstr(padtext, "map * button a spc");
+    r = eb_pads_set_settings(&c, "map * button a $(reboot)\n");
+    printf("pads.set_settings outside the grammar: %d (%s)\n", r, c.error);
+    bad |= r != EB_ERR_HOST || strcmp(c.error, "invalid");
+    r = eb_pads_front(&c, "mac:4d414353");
+    printf("pads.front: %d\n", r);
+    bad |= r != EB_OK;
     /* bad values are refused before they are stored */
     const char *pk[] = { "power-lid" }, *pv[] = { "hibernate" };
     r = eb_prefs_set(&c, pk, pv, 1, NULL, NULL, NULL, NULL);

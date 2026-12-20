@@ -76,7 +76,7 @@ jobs:
             vendor/tinycbor/cborparser.c vendor/tinycbor/cborparser_dup_string.c vendor/tinycbor/cborerrorstrings.c
           # Wi-Fi through tests/fake-nmcli.sh: no radio on the runner
           mkdir -p $RUNNER_TEMP/nm
-          ENCORED_STATE=$RUNNER_TEMP/state ENCORED_NMCLI=$PWD/tests/fake-nmcli.sh ENCORED_NM_DIR=$RUNNER_TEMP/nm \
+          ENCORED_STATE=$RUNNER_TEMP/state ENCORED_RUN=$RUNNER_TEMP/run ENCORED_NMCLI=$PWD/tests/fake-nmcli.sh ENCORED_NM_DIR=$RUNNER_TEMP/nm \
             ../../host/encored/target/release/encored --unix $RUNNER_TEMP/eb.sock &
           sleep 1
           ./ebtest $RUNNER_TEMP/eb.sock noicons fakewifi
