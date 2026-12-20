@@ -18,7 +18,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("icons", 1, &["for_app"]),
     ("disks", 1, &["list", "info", "pc", "infinite_hd"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
-    ("system", 1, &["restart_pc", "shutdown_pc", "save_report"]),
+    ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "about", "monitor"]),
     ("power", 1, &["status", "sleep"]),
     ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
@@ -59,6 +59,8 @@ pub struct State {
     pub linux: crate::linuxwin::LinuxWin,
     /// installing Linux apps
     pub jobs: crate::linuxwin::Jobs,
+    /// PC Monitor's readings
+    pub monitor: crate::hardware::Monitor,
 }
 
 impl State {
@@ -82,7 +84,8 @@ impl State {
                 logind: std::env::var_os("ENCORED_LOGIND_DIR").map(PathBuf::from)
                     .unwrap_or_else(|| PathBuf::from("/run/systemd/logind.conf.d")),
                 linux: crate::linuxwin::LinuxWin::new(),
-                jobs: crate::linuxwin::Jobs::new() }
+                jobs: crate::linuxwin::Jobs::new(),
+                monitor: crate::hardware::Monitor::new() }
     }
 
     pub fn dir_path(&self) -> PathBuf {
@@ -177,6 +180,23 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             Ok((device, file)) => reply_ok(&id, map(vec![("device", text(&device)), ("file", text(&file))])),
             Err((code, message)) => reply_err(&id, &code, &message),
         },
+        "system.about" => {
+            let lines = crate::hardware::about(&st.sysfs);
+            reply_ok(&id, map(vec![("lines", Value::Array(lines.iter().map(|l| text(l)).collect()))]))
+        }
+        "system.monitor" => {
+            let s = st.monitor.sample(&st.sysfs);
+            let u = |n: u64| Value::Integer(n.into());
+            reply_ok(&id, map(vec![
+                ("cpu", u(s.cpu as u64)),
+                ("cores", Value::Array(s.cores.iter().map(|c| text(&c.to_string())).collect())),
+                ("mem_used_mb", u(s.mem_used >> 20)), ("mem_total_mb", u(s.mem_total >> 20)),
+                ("net_rx", u(s.net_rx)), ("net_tx", u(s.net_tx)),
+                ("disk_read", u(s.disk_read)), ("disk_write", u(s.disk_write)),
+                ("temp", u(s.temp as u64)), ("uptime", u(s.uptime)),
+                ("procs", Value::Array(s.procs.iter().map(|l| text(l)).collect())),
+            ]))
+        }
         "system.restart_pc" | "system.shutdown_pc" => {
             // read by the session when macrt stops (os/buildroot ... /session)
             let what = if method == "system.restart_pc" { "reboot" } else { "poweroff" };

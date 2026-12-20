@@ -15,6 +15,7 @@
 mod boot;
 mod bridge;
 mod disks;
+mod hardware;
 mod infinitehd;
 mod pcdisks;
 mod report;

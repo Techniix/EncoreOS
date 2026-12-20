@@ -467,6 +467,101 @@ int eb_system_save_report(eb_conn *c, char *device, size_t device_size, char *fi
     return EB_OK;
 }
 
+int eb_system_about(eb_conn *c, void (*lines_each)(void *user, const char *item), void *lines_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "system.about", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "lines", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[128];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (lines_each) lines_each(lines_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+int eb_system_monitor(eb_conn *c, uint32_t *cpu, void (*cores_each)(void *user, const char *item), void *cores_user, uint32_t *mem_used_mb, uint32_t *mem_total_mb, uint32_t *net_rx, uint32_t *net_tx, uint32_t *disk_read, uint32_t *disk_write, uint32_t *temp, uint32_t *uptime, void (*procs_each)(void *user, const char *item), void *procs_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "system.monitor", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "cpu", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (cpu) *cpu = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "cores", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[128];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (cores_each) cores_each(cores_user, k);
+        }
+    }
+    if (eb_map_find(&ok, "mem_used_mb", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (mem_used_mb) *mem_used_mb = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "mem_total_mb", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (mem_total_mb) *mem_total_mb = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "net_rx", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (net_rx) *net_rx = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "net_tx", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (net_tx) *net_tx = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "disk_read", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (disk_read) *disk_read = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "disk_write", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (disk_write) *disk_write = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "temp", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (temp) *temp = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "uptime", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (uptime) *uptime = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "procs", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[128];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (procs_each) procs_each(procs_user, k);
+        }
+    }
+    return EB_OK;
+}
+
 int eb_power_status(eb_conn *c, uint32_t *ac, uint32_t *batteries, uint32_t *percent, char *state, size_t state_size, uint32_t *minutes, uint32_t *health, uint32_t *cycles, uint32_t *limit, uint32_t *can_limit, char *profile, size_t profile_size)
 {
     CborParser p;

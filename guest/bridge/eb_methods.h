@@ -61,6 +61,12 @@ int eb_system_shutdown_pc(eb_conn *c);
 
 /* Save a text report (hardware, drivers, system log, EncoreOS settings; nothing of the person's) as a new file on the first free USB stick with FAT, exFAT or NTFS; returns the stick and the file name, or error no-stick */
 int eb_system_save_report(eb_conn *c, char *device, size_t device_size, char *file, size_t file_size);
+
+/* The PC's real hardware for About EncoreOS: "Label TAB Value" lines (Computer, Processor, Memory, Graphics, Display, Storage, Network, Battery, Firmware, EncoreOS, Linux kernel) */
+int eb_system_about(eb_conn *c, void (*lines_each)(void *user, const char *item), void *lines_user);
+
+/* One reading for PC Monitor, as the difference from the previous call: CPU use (per mille, overall; cores as decimal text), memory, network and disk bytes per second, temperature (tenths of a degree C, 0 unknown), uptime, and the busiest processes as "name TAB cpu per mille TAB memory MB TAB pid" */
+int eb_system_monitor(eb_conn *c, uint32_t *cpu, void (*cores_each)(void *user, const char *item), void *cores_user, uint32_t *mem_used_mb, uint32_t *mem_total_mb, uint32_t *net_rx, uint32_t *net_tx, uint32_t *disk_read, uint32_t *disk_write, uint32_t *temp, uint32_t *uptime, void (*procs_each)(void *user, const char *item), void *procs_user);
 #define EB_POWER_VERSION 1
 
 /* Mains power (ac 1/0; 1 on a PC without a battery), number of the PC's own batteries (not mice or gamepads), charge 0-100 across them, state (charging, discharging, full, not-charging, none), minutes to empty or to full (0 when unknown), health = full capacity against design 0-100 (0 when unknown), charge cycles, the charge limit in force (0 when off), whether a limit is possible, and the power profile (quiet, balanced, performance, or empty) */

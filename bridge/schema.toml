@@ -102,6 +102,14 @@ returns = {}
 doc = "Save a text report (hardware, drivers, system log, EncoreOS settings; nothing of the person's) as a new file on the first free USB stick with FAT, exFAT or NTFS; returns the stick and the file name, or error no-stick"
 args = {}
 returns = { device = "text", file = "text" }
+[services.system.methods.about]
+doc = "The PC's real hardware for About EncoreOS: \"Label TAB Value\" lines (Computer, Processor, Memory, Graphics, Display, Storage, Network, Battery, Firmware, EncoreOS, Linux kernel)"
+args = {}
+returns = { lines = "array<text>" }
+[services.system.methods.monitor]
+doc = "One reading for PC Monitor, as the difference from the previous call: CPU use (per mille, overall; cores as decimal text), memory, network and disk bytes per second, temperature (tenths of a degree C, 0 unknown), uptime, and the busiest processes as \"name TAB cpu per mille TAB memory MB TAB pid\""
+args = {}
+returns = { cpu = "uint", cores = "array<text>", mem_used_mb = "uint", mem_total_mb = "uint", net_rx = "uint", net_tx = "uint", disk_read = "uint", disk_write = "uint", temp = "uint", uptime = "uint", procs = "array<text>" }
 
 # The PC's power, reachable from Mac OS 9 (docs/design/host-settings-map.md):
 # the battery Control Strip module and the Energy Saver companion. Settings
