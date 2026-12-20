@@ -99,13 +99,15 @@ jobs:
             cmake -S os/sysapps -B /tmp/sya \
               -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
             cmake --build /tmp/sya >/dev/null &&
-            mkdir -p "out/guest/mac/System Folder/Apple Menu Items" &&
+            mkdir -p "out/guest/mac/System Folder/Apple Menu Items" "out/guest/mac/EncoreOS" &&
             cp /tmp/sya/AboutEncoreOS.bin "out/guest/mac/System Folder/Apple Menu Items/About EncoreOS.bin" &&
-            cp /tmp/sya/PCMonitor.bin "out/guest/mac/System Folder/Apple Menu Items/PC Monitor.bin" &&
-            cp /tmp/sya/NetworkShares.bin "out/guest/mac/System Folder/Apple Menu Items/Network Shares.bin" &&
-            cp /tmp/sya/SoftwareLibrary.bin "out/guest/mac/System Folder/Apple Menu Items/Software Library.bin" &&
-            cp /tmp/sya/EncoreOSUpdate.bin "out/guest/mac/System Folder/Apple Menu Items/EncoreOS Update.bin" &&
-            cp /tmp/sya/WebBrowser.bin "out/guest/mac/System Folder/Apple Menu Items/Web Browser.bin" &&
+            # EncoreOS'"'"'s own programs: one folder at the top of the disk
+            # (owner request 2026-12-20), not loose in the Apple menu
+            cp /tmp/sya/PCMonitor.bin "out/guest/mac/EncoreOS/PC Monitor.bin" &&
+            cp /tmp/sya/NetworkShares.bin "out/guest/mac/EncoreOS/Network Shares.bin" &&
+            cp /tmp/sya/SoftwareLibrary.bin "out/guest/mac/EncoreOS/Software Library.bin" &&
+            cp /tmp/sya/EncoreOSUpdate.bin "out/guest/mac/EncoreOS/EncoreOS Update.bin" &&
+            cp /tmp/sya/WebBrowser.bin "out/guest/mac/EncoreOS/Web Browser.bin" &&
             cp /tmp/sya/StartupSystem.bin "out/guest/mac/System Folder/Control Panels/Startup System.bin" &&
             cp /tmp/sya/GameControllers.bin "out/guest/mac/System Folder/Control Panels/Game Controllers.bin"'
           # EncoreOS Web: Archaic (WRP's own browser) built for PowerPC, with
@@ -113,12 +115,12 @@ jobs:
           docker run --rm -v "$PWD":/src -w /src ghcr.io/autc04/retro68:latest sh -c '
             (command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git >/dev/null)) &&
             sh guest/web/archaic/build.sh /tmp/arch &&
-            mkdir -p "out/guest/mac/EncoreOS Web" &&
-            cp /tmp/arch/Archaic.bin "out/guest/mac/EncoreOS Web/EncoreOS Web.bin"'
+            mkdir -p "out/guest/mac/EncoreOS/EncoreOS Web" &&
+            cp /tmp/arch/Archaic.bin "out/guest/mac/EncoreOS/EncoreOS Web/EncoreOS Web.bin"'
           sudo env PYTHONPATH=tools python3 -c '
           from encoreos.mac import macbinary
           blob = macbinary.encode("Archaic Options", b"TEXT", b"ttxt", b"10.0.2.2:8086\r", b"")
-          open("out/guest/mac/EncoreOS Web/Archaic Options.bin", "wb").write(blob)'
+          open("out/guest/mac/EncoreOS/EncoreOS Web/Archaic Options.bin", "wb").write(blob)'
           # EncoreOS Display needs Apple's Universal Interfaces (Displays.h)
           if [ -n "$INTERFACESFILE" ]; then
             curl -fsSL --retry 3 "$INTERFACESFILE" -o "$RUNNER_TEMP/interfaces.img.bin"
