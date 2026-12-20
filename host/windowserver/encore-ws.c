@@ -1453,11 +1453,46 @@ static int split_exec(char *s, char **argv, int max) {
 	return n;
 }
 
+/* Apps started with "launch", so a crash can be reported by name. */
+#define MAX_LAUNCHED 64
+static struct { pid_t pid; char id[128]; } launched[MAX_LAUNCHED];
+static struct server *reap_server;
+
+/* How a launched app ended: the fatal signal of a crash (segmentation
+ * fault, bus error, illegal instruction, arithmetic error, abort), else 0.
+ * Started through the Linux system's wrapper (bwrap and the shells in
+ * between), a crash arrives as exit status 128 + the signal. */
+static int crash_signal(int status) {
+	int sig = 0;
+	if (WIFSIGNALED(status))
+		sig = WTERMSIG(status);
+	else if (WIFEXITED(status) && WEXITSTATUS(status) > 128)
+		sig = WEXITSTATUS(status) - 128;
+	switch (sig) {
+	case SIGSEGV: case SIGBUS: case SIGILL: case SIGFPE: case SIGABRT:
+		return sig;
+	default:
+		return 0;
+	}
+}
+
 static int reap(int sig, void *data) {
 	(void)sig;
 	(void)data;
-	while (waitpid(-1, NULL, WNOHANG) > 0)
-		;
+	int status;
+	pid_t pid;
+	while ((pid = waitpid(-1, &status, WNOHANG)) > 0) {
+		for (int i = 0; i < MAX_LAUNCHED; i++) {
+			if (launched[i].pid != pid)
+				continue;
+			int fatal = crash_signal(status);
+			/* "crashed ID SIGNAL": Mac OS says the application
+			 * unexpectedly quit */
+			if (fatal && reap_server)
+				emit(reap_server, "crashed %s %d", launched[i].id, fatal);
+			launched[i].pid = 0;
+		}
+	}
 	return 0;
 }
 
@@ -1489,15 +1524,23 @@ static void launch(struct server *s, const char *id) {
 		execvp(run[0], run);
 		_exit(127);
 	}
-	if (pid < 0)
+	if (pid < 0) {
 		emit(s, "failed %s no-process", id);
+		return;
+	}
+	reap_server = s;
+	for (int i = 0; i < MAX_LAUNCHED; i++)
+		if (!launched[i].pid) {
+			launched[i].pid = pid;
+			snprintf(launched[i].id, sizeof launched[i].id, "%s", id);
+			break;
+		}
 }
 
 /* -------------------------------------------------------- control socket */
 
 static void greet(struct server *s);
 
-/* Wheel steps (positive: right, down) to the app under the pointer. */
 /* The keyboard layout Linux applications see: Mac OS sends key positions
  * (Linux key codes), and this layout turns them into characters, so it
  * must be the one chosen in Mac OS's Keyboard control panel ("keymap fr",
@@ -1523,6 +1566,7 @@ static void set_keymap(struct server *s, const char *spec) {
 		xkb_context_unref(xc);
 }
 
+/* Wheel steps (positive: right, down) to the app under the pointer. */
 static void scroll(struct server *s, double x, double y) {
 	uint32_t t = now_ms();
 	if (y != 0)

@@ -71,6 +71,9 @@ la_kind la_parse(const char *line, la_event *ev)
         ev->kind = LA_GONE;
     } else if (!strcmp(word, "clip") && sscanf(line, "clip %u", &ev->id) == 1) {
         ev->kind = LA_CLIP;
+    } else if (!strcmp(word, "crashed") &&
+               sscanf(line, "crashed %200s %d", ev->text, &ev->x) == 2 && ev->x > 0) {
+        ev->kind = LA_CRASHED;
     } else if (!strcmp(word, "notify") && strlen(line) > 7) {
         ev->kind = LA_NOTIFY;
         strncpy(ev->text, line + 7, sizeof ev->text - 1);
@@ -90,6 +93,17 @@ static const unsigned char kMacToLinux[128] = {
     /* 0x60 */ 63, 64, 65, 61, 66, 67, 0, 87, 0, 183, 0, 184, 0, 68, 0, 88,
     /* 0x70 */ 0, 185, 110, 102, 104, 111, 62, 107, 60, 109, 59, 105, 106, 108, 103, 0,
 };
+
+int la_crash_type(int sig)
+{
+    switch (sig) {
+    case 11: return 1;   /* SIGSEGV */
+    case 7:  return 2;   /* SIGBUS */
+    case 4:  return 3;   /* SIGILL */
+    case 8:  return 4;   /* SIGFPE */
+    default: return 10;  /* SIGABRT and the rest */
+    }
+}
 
 size_t la_notice(const char *fields, char *mac, size_t cap)
 {

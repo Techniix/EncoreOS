@@ -13,7 +13,8 @@ typedef enum {
     LA_NONE, LA_HELLO, LA_DOWN, LA_NEW, LA_TITLE, LA_APP, LA_SIZE, LA_CURSOR, LA_WANTS, LA_GONE,
     LA_FAILED,           /* a launch did not start: text = desktop ID, reason in text after a NUL */
     LA_CLIP,             /* a Linux app copied text: id = its serial (fetch with linux.clip_get) */
-    LA_NOTIFY            /* a Linux app's notification: text = "APP TAB SUMMARY TAB BODY" (UTF-8) */
+    LA_NOTIFY,           /* a Linux app's notification: text = "APP TAB SUMMARY TAB BODY" (UTF-8) */
+    LA_CRASHED           /* a launched app crashed: text = desktop ID, x = its fatal signal */
 } la_kind;
 
 typedef struct {
@@ -48,6 +49,12 @@ size_t la_clip_to_linux(const char *mac, size_t len, char *out, size_t cap);
  * next line (CR), in Mac OS Roman, at most cap - 1 bytes (a Str255 needs
  * 256). Returns the length. */
 size_t la_notice(const char *fields, char *mac, size_t cap);
+
+/* Mac OS's "error of type N" for a Linux app's fatal signal: bus error 1
+ * (segmentation fault: the closest), address error 2 (bus error), illegal
+ * instruction 3, zero divide 4, and 10 (unimplemented trap, as Mac OS
+ * called an abort-like stop) for an abort. */
+int la_crash_type(int sig);
 
 /* The Linux (evdev) key code for a Mac virtual key code, 0 for none. */
 int la_linux_key(int mac);

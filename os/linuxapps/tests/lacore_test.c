@@ -77,6 +77,16 @@ int main(void)
         CHECK(la_parse("notify", &ev) == LA_NONE);
     }
 
+    /* crashes */
+    {
+        la_event ev;
+        CHECK(la_parse("crashed org.mozilla.firefox 11", &ev) == LA_CRASHED &&
+              !strcmp(ev.text, "org.mozilla.firefox") && ev.x == 11);
+        CHECK(la_parse("crashed org.x.y", &ev) == LA_NONE);
+        CHECK(la_crash_type(11) == 1 && la_crash_type(7) == 2 && la_crash_type(4) == 3 &&
+              la_crash_type(8) == 4 && la_crash_type(6) == 10);
+    }
+
     /* keyboard layouts */
     CHECK(!strcmp(la_xkb_layout(0), "us") && !strcmp(la_xkb_layout(1), "fr"));
     CHECK(!strcmp(la_xkb_layout(18), "ch:fr") && !strcmp(la_xkb_layout(16300), "us:dvorak"));

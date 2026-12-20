@@ -717,7 +717,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Drag and drop between the Finder, Mac apps and Linux apps (files, text, pictures)
   - [ ] Menus in the Mac menu bar (DBusMenu; generated File/Edit menus otherwise) — required, no longer a stretch goal
   - [ ] Keyboard: Command as the app's Ctrl for shortcuts, Option as Alt, Mac layout and dead keys in Linux apps
-  - [ ] Process Manager presence: Application menu, Command-Tab, About This Computer, Force Quit; "unexpectedly quit" alert on crash
+  - [x] "Unexpectedly quit" alert when a Linux app crashes (2026-12-20): encore-ws remembers the apps it launched and reports "crashed ID SIGNAL" for a fatal signal (segmentation fault, bus error, illegal instruction, arithmetic error, abort; through the Linux system's wrapper they arrive as exit status 128 + signal); Linux Windows shows Mac OS's own wording, "The application “NAME” has unexpectedly quit, because an error of type N occurred." (SIGSEGV 1, SIGBUS 2, SIGILL 3, SIGFPE 4, else 10). Checked: tests/crash-smoke.sh; on 9.2.2 a launched app killed by SIGSEGV brought up the alert
+  - [ ] Process Manager presence: Application menu, Command-Tab, About This Computer, Force Quit
   - [x] Shut Down and Restart ask Linux apps to close and wait for them (2026-12-20): Linux Windows answers Quit only when its Linux windows are gone (AESuspendTheCurrentEvent), so an app can ask about unsaved work in its Mac window; after 30 s with windows still open the Quit is answered "cancelled" and the shut-down stops, as when a Mac app's Save dialog is cancelled. Checked on 9.2.2: an app refusing to close stopped Shut Down after 30 s with Mac OS still usable; with an xterm, Mac OS shut down after about 10 s
   - [ ] Required Apple events (open app, open documents, print) for Linux apps
   - [ ] One Trash, one set of mounted volumes (eject for both), one set of printers and fonts

@@ -101,6 +101,7 @@ static short gScrapSeen = -1;
 static Boolean gGiveClip;
 static Boolean gLoadApps;
 static char gAlert[320];   /* a launch failure to report after the poll */
+static char gCrash[320];   /* a crash, likewise */
 static unsigned long gGiveAt; /* not before this tick */
 static short gGiveTries;
 static char gClipU[kClipMax + 1], gClipM[kClipMax + 1];
@@ -473,6 +474,23 @@ static void Event(void *user, const char *line)
         /* shown after the poll: a modal alert inside the poll's callback
            left its own clicks unanswered (found on 9.2.2) */
         snprintf(gAlert, sizeof gAlert, "%s", msg);
+        break;
+    }
+    case LA_CRASHED: {
+        /* as Mac OS says it of its own applications */
+        int i;
+        const char *name = e.text;
+        static char n[64];
+        for (i = 0; i < gAppCount; i++)
+            if (!strcmp(gAppIds[i], e.text)) {
+                Str255 s;
+                GetMenuItemText(gApps, (short)(i + 1), s);
+                memcpy(n, s + 1, s[0]);
+                n[s[0]] = 0;
+                name = n;
+            }
+        snprintf(gCrash, sizeof gCrash, "The application \322%.150s\323 has unexpectedly quit, "
+                 "because an error of type %d occurred.", name, la_crash_type(e.x));
         break;
     }
     case LA_CURSOR:
@@ -986,6 +1004,12 @@ int main(void)
         }
         if (gLoadApps) { gLoadApps = false; LoadApps(); }
         FinishQuit();
+        if (gCrash[0]) {
+            char msg[sizeof gCrash];
+            strcpy(msg, gCrash);
+            gCrash[0] = 0;
+            LaunchAlert(msg, "Its unsaved work may be lost. You can open it again from the Applications menu.");
+        }
         if (gAlert[0]) {
             char msg[sizeof gAlert];
             strcpy(msg, gAlert);
