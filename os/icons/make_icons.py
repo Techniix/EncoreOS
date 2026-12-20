@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Draws the Finder icons of EncoreOS's own Mac programs (os/icons/*.png)
+in a Mac OS 9 spirit: solid shapes, a dark outline, Platinum greys with a
+little colour, readable at 32 and 16 pixels. All original artwork, drawn
+here so it can be redrawn and changed. The image build adds them to the
+programs with encoreos.addicon and icons.txt (owner remark 2026-12-20:
+every program needs its own icon).
+
+  python3 os/icons/make_icons.py
+"""
+import math
+import os
+
+from PIL import Image, ImageDraw, ImageFont
+
+S = 512
+HERE = os.path.dirname(os.path.abspath(__file__))
+INK = (24, 24, 28)
+GREY = (214, 214, 220)
+DARK = (150, 150, 160)
+BLUE = (60, 90, 200)
+PURPLE = (110, 80, 190)
+W = 14          # outline width at 512 px (about 1 px at 32)
+
+
+def font(size):
+    for f in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+              "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf"):
+        if os.path.exists(f):
+            return ImageFont.truetype(f, size)
+    return ImageFont.load_default()
+
+
+def new():
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    return img, ImageDraw.Draw(img)
+
+
+def save(img, name):
+    img.resize((256, 256), Image.LANCZOS).save(os.path.join(HERE, name + ".png"))
+
+
+def text(d, xy, s, size, fill=INK, anchor="mm"):
+    d.text(xy, s, font=font(size), fill=fill, anchor=anchor)
+
+
+def screen(d, box, fill=(70, 110, 210)):
+    """A Platinum-era monitor."""
+    x0, y0, x1, y1 = box
+    d.rounded_rectangle(box, radius=30, fill=GREY, outline=INK, width=W)
+    d.rectangle([x0 + 40, y0 + 36, x1 - 40, y1 - 70], fill=fill, outline=INK, width=W // 2)
+    d.rectangle([(x0 + x1) / 2 - 70, y1, (x0 + x1) / 2 + 70, y1 + 40], fill=DARK, outline=INK, width=W // 2)
+    d.rounded_rectangle([(x0 + x1) / 2 - 130, y1 + 36, (x0 + x1) / 2 + 130, y1 + 66], radius=10, fill=GREY,
+                        outline=INK, width=W // 2)
+
+
+def e_badge(d, cx, cy, r, fill=PURPLE):
+    """EncoreOS's mark: a rounded square with an E."""
+    d.rounded_rectangle([cx - r, cy - r, cx + r, cy + r], radius=r // 3, fill=fill, outline=INK, width=W)
+    text(d, (cx, cy + 4), "E", int(r * 1.45), fill=(255, 255, 255))
+
+
+def about():
+    img, d = new()
+    screen(d, (60, 60, 452, 380), fill=(235, 235, 240))
+    e_badge(d, 256, 190, 90)
+    save(img, "about-encoreos")
+
+
+def pc_monitor():
+    img, d = new()
+    screen(d, (60, 60, 452, 380), fill=(20, 30, 40))
+    for i, h in enumerate((90, 150, 70, 120)):
+        d.rectangle([118 + i * 72, 300 - h, 160 + i * 72, 300], fill=(240, 190, 60))
+    pts = [(110, 230), (160, 200), (200, 215), (240, 120), (285, 180), (330, 110), (370, 150), (400, 120)]
+    d.line(pts, fill=(80, 230, 120), width=16, joint="curve")
+    save(img, "pc-monitor")
+
+
+def network_shares():
+    img, d = new()
+    d.polygon([(70, 150), (200, 150), (230, 120), (440, 120), (440, 390), (70, 390)], fill=(140, 150, 230), outline=INK)
+    d.line([(70, 150), (200, 150), (230, 120), (440, 120), (440, 390), (70, 390), (70, 150)], fill=INK, width=W)
+    d.rectangle([70, 180, 440, 390], fill=(170, 180, 245), outline=INK, width=W)
+    # cable to a second computer
+    d.line([(256, 390), (256, 450), (420, 450)], fill=INK, width=18)
+    d.rounded_rectangle([380, 420, 470, 480], radius=10, fill=GREY, outline=INK, width=10)
+    d.ellipse([226, 420, 286, 480], fill=(240, 190, 60), outline=INK, width=10)
+    save(img, "network-shares")
+
+
+def software_library():
+    img, d = new()
+    colours = [(200, 70, 70), (70, 130, 200), (230, 180, 60), (90, 170, 100), (140, 90, 190)]
+    x = 70
+    for i, c in enumerate(colours):
+        h = [300, 340, 280, 320, 300][i]
+        d.rectangle([x, 440 - h, x + 66, 440], fill=c, outline=INK, width=W // 2 + 2)
+        d.line([x + 10, 440 - h + 40, x + 56, 440 - h + 40], fill=(255, 255, 255), width=8)
+        x += 74
+    d.rectangle([50, 440, 462, 470], fill=DARK, outline=INK, width=W // 2)
+    save(img, "software-library")
+
+
+def update():
+    img, d = new()
+    d.rounded_rectangle([90, 150, 422, 450], radius=20, fill=(200, 170, 120), outline=INK, width=W)
+    d.polygon([(90, 150), (150, 80), (362, 80), (422, 150)], fill=(225, 200, 150), outline=INK)
+    d.line([(90, 150), (150, 80), (362, 80), (422, 150)], fill=INK, width=W)
+    # circular arrow
+    cx, cy, r = 256, 300, 95
+    d.arc([cx - r, cy - r, cx + r, cy + r], 200, 520, fill=BLUE, width=34)
+    a = math.radians(160)
+    ax, ay = cx + r * math.cos(a), cy + r * math.sin(a)
+    d.polygon([(ax - 48, ay - 6), (ax + 30, ay - 30), (ax + 10, ay + 52)], fill=BLUE)
+    e_badge(d, 400, 410, 52)
+    save(img, "encoreos-update")
+
+
+def web_browser():
+    img, d = new()
+    cx, cy, r = 256, 256, 190
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(90, 150, 230), outline=INK, width=W)
+    d.ellipse([cx - 80, cy - r, cx + 80, cy + r], outline=INK, width=8)
+    d.line([(cx, cy - r), (cx, cy + r)], fill=INK, width=8)
+    for dy in (-110, 0, 110):
+        hw = math.sqrt(max(r * r - dy * dy, 0))
+        d.line([(cx - hw, cy + dy), (cx + hw, cy + dy)], fill=INK, width=8)
+    d.polygon([(150, 140), (230, 120), (250, 190), (190, 230), (130, 200)], fill=(90, 180, 100))
+    d.polygon([(280, 260), (360, 240), (380, 330), (300, 380), (270, 320)], fill=(90, 180, 100))
+    save(img, "web-browser")
+
+
+def control_panel():
+    img, d = new()
+    d.rounded_rectangle([60, 80, 452, 432], radius=30, fill=GREY, outline=INK, width=W)
+    for i, v in enumerate((0.3, 0.7, 0.5)):
+        x = 140 + i * 110
+        d.line([(x, 130), (x, 380)], fill=INK, width=12)
+        y = 380 - v * 250
+        d.rounded_rectangle([x - 34, y - 20, x + 34, y + 20], radius=8, fill=PURPLE, outline=INK, width=10)
+    e_badge(d, 410, 410, 55)
+    save(img, "encoreos-panel")
+
+
+def game_controllers():
+    img, d = new()
+    d.rounded_rectangle([50, 170, 462, 360], radius=90, fill=GREY, outline=INK, width=W)
+    d.ellipse([40, 250, 200, 430], fill=GREY, outline=INK, width=W)
+    d.ellipse([312, 250, 472, 430], fill=GREY, outline=INK, width=W)
+    d.rectangle([70, 200, 440, 330], fill=GREY)
+    d.rounded_rectangle([50, 170, 462, 360], radius=90, outline=INK, width=W)
+    # d-pad and buttons
+    d.rectangle([110, 240, 190, 270], fill=INK)
+    d.rectangle([135, 215, 165, 295], fill=INK)
+    for (x, y, c) in ((360, 225, (90, 170, 100)), (400, 260, (200, 70, 70)), (320, 260, (70, 130, 200)),
+                      (360, 295, (230, 180, 60))):
+        d.ellipse([x - 22, y - 22, x + 22, y + 22], fill=c, outline=INK, width=8)
+    save(img, "game-controllers")
+
+
+def startup_system():
+    img, d = new()
+    d.rounded_rectangle([70, 150, 442, 380], radius=24, fill=GREY, outline=INK, width=W)
+    d.rectangle([110, 300, 400, 330], fill=DARK, outline=INK, width=8)
+    d.ellipse([360, 190, 400, 230], fill=(80, 200, 110), outline=INK, width=8)
+    # power symbol
+    cx, cy, r = 200, 235, 55
+    d.arc([cx - r, cy - r, cx + r, cy + r], 300, 600, fill=BLUE, width=22)
+    d.line([(cx, cy - r - 10), (cx, cy)], fill=BLUE, width=22)
+    save(img, "startup-system")
+
+
+def wifi():
+    img, d = new()
+    cx, cy = 256, 400
+    for r in (300, 210, 120):
+        d.arc([cx - r, cy - r, cx + r, cy + r], 225, 315, fill=INK, width=60)
+        d.arc([cx - r + 14, cy - r + 14, cx + r - 14, cy + r - 14], 228, 312, fill=BLUE, width=32)
+    d.ellipse([cx - 40, cy - 40, cx + 40, cy + 40], fill=BLUE, outline=INK, width=W)
+    save(img, "wi-fi")
+
+
+def linux_windows():
+    img, d = new()
+    d.rectangle([60, 70, 452, 400], fill=(240, 240, 240), outline=INK, width=W)
+    d.rectangle([60, 70, 452, 130], fill=GREY, outline=INK, width=W)
+    for i in range(4):
+        d.line([(150, 88 + i * 10), (430, 88 + i * 10)], fill=DARK, width=3)
+    # a penguin
+    cx, cy = 256, 300
+    d.ellipse([cx - 90, cy - 120, cx + 90, cy + 130], fill=INK)
+    d.ellipse([cx - 60, cy - 50, cx + 60, cy + 120], fill=(250, 250, 250))
+    d.ellipse([cx - 40, cy - 95, cx - 12, cy - 67], fill=(250, 250, 250))
+    d.ellipse([cx + 12, cy - 95, cx + 40, cy - 67], fill=(250, 250, 250))
+    d.polygon([(cx - 22, cy - 55), (cx + 22, cy - 55), (cx, cy - 30)], fill=(240, 180, 40))
+    d.ellipse([cx - 90, cy + 110, cx - 20, cy + 145], fill=(240, 180, 40))
+    d.ellipse([cx + 20, cy + 110, cx + 90, cy + 145], fill=(240, 180, 40))
+    save(img, "linux-windows")
+
+
+def extension(name, symbol):
+    """An extension: the classic puzzle-piece outline with a symbol."""
+    img, d = new()
+    d.rectangle([90, 140, 420, 420], fill=GREY, outline=INK, width=W)
+    d.ellipse([200, 70, 310, 180], fill=GREY, outline=INK, width=W)
+    d.rectangle([214, 140, 296, 170], fill=GREY)
+    d.ellipse([370, 225, 480, 335], fill=GREY, outline=INK, width=W)
+    d.rectangle([400, 239, 420, 321], fill=GREY)
+    symbol(d)
+    save(img, name)
+
+
+def sym_disks(d):
+    d.rounded_rectangle([150, 220, 360, 360], radius=16, fill=(150, 160, 230), outline=INK, width=10)
+    d.rectangle([180, 320, 330, 340], fill=INK)
+    d.ellipse([310, 240, 340, 270], fill=(80, 200, 110))
+
+
+def sym_display(d):
+    d.rectangle([150, 210, 360, 340], fill=(70, 110, 210), outline=INK, width=10)
+    d.rectangle([220, 340, 290, 380], fill=DARK, outline=INK, width=8)
+
+
+def sym_proxy(d):
+    cx, cy, r = 255, 285, 85
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(90, 150, 230), outline=INK, width=10)
+    d.line([(cx - r, cy), (cx + r, cy)], fill=INK, width=6)
+    d.ellipse([cx - 35, cy - r, cx + 35, cy + r], outline=INK, width=6)
+
+
+if __name__ == "__main__":
+    about()
+    pc_monitor()
+    network_shares()
+    software_library()
+    update()
+    web_browser()
+    control_panel()
+    game_controllers()
+    startup_system()
+    wifi()
+    linux_windows()
+    extension("encoreos-disks", sym_disks)
+    extension("encoreos-display", sym_display)
+    extension("encoreos-web-proxy", sym_proxy)

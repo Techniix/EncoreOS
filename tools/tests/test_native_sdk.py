@@ -112,3 +112,24 @@ def test_pack_icon(tmp_path):
     assert bndl[:4] == b"DeMo" and b"ICN#" in bndl and b"FREF" in bndl
     assert fork.get("FREF", 128).data[:4] == b"APPL"
     assert out.finder_flags & nativepack.HAS_BUNDLE
+
+
+def test_addicon(tmp_path):
+    pytest.importorskip("PIL")
+    from PIL import Image
+    from encoreos import addicon
+    png = tmp_path / "i.png"
+    Image.new("RGBA", (256, 256), (200, 40, 40, 255)).save(png)
+    app = macbinary.encode("PC Monitor", b"APPL", b"EnPM", b"pef",
+                           build_resource_fork([("cfrg", 0, None, b"c"), ("ICN#", 128, None, b"mine")]))
+    out = macbinary.decode(addicon.add_icon(app, str(png)))
+    fork = ResourceFork(out.rsrc)
+    assert fork.get("ICN#", 128).data == b"mine"          # its own icon wins
+    assert fork.get("icns", 128) is not None and fork.get("BNDL", 128).data[:4] == b"EnPM"
+    assert fork.get("cfrg", 0).data == b"c"
+    assert out.finder_flags & nativepack.HAS_BUNDLE
+    # the image build's map names programs that exist
+    root = os.path.join(ROOT, "os", "icons")
+    for line in open(os.path.join(root, "icons.txt")):
+        if line.strip() and not line.startswith("#"):
+            assert os.path.exists(os.path.join(root, line.rstrip("\n").split("\t")[1])), line

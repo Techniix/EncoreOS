@@ -1,0 +1,16 @@
+# EncoreOS's own Mac programs and their Finder icons (encoreos.addicon --map).
+# Paths are relative to out/guest/mac; icons to this folder.
+System Folder/Apple Menu Items/About EncoreOS.bin	about-encoreos.png
+System Folder/Apple Menu Items/EncoreOS Update.bin	encoreos-update.png
+System Folder/Apple Menu Items/Network Shares.bin	network-shares.png
+System Folder/Apple Menu Items/PC Monitor.bin	pc-monitor.png
+System Folder/Apple Menu Items/Software Library.bin	software-library.png
+System Folder/Apple Menu Items/Web Browser.bin	web-browser.png
+System Folder/Control Panels/EncoreOS.bin	encoreos-panel.png
+System Folder/Control Panels/Game Controllers.bin	game-controllers.png
+System Folder/Control Panels/Startup System.bin	startup-system.png
+System Folder/Control Panels/Wi-Fi.bin	wi-fi.png
+System Folder/Startup Items/Linux Windows.bin	linux-windows.png
+System Folder/Extensions/EncoreOS Disks.bin	encoreos-disks.png
+System Folder/Extensions/EncoreOS Display.bin	encoreos-display.png
+System Folder/Extensions/EncoreOS Web Proxy.bin	encoreos-web-proxy.png
