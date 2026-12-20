@@ -1,0 +1,151 @@
+From dbb69a86d2c44114d91f734091de6443b79bf128 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 13:52:16 -0500
+Subject: [PATCH] hw/display/ati: QuickDraw's accelerated CopyBits from 32-bit
+ sources
+
+Mac OS's ATI driver accelerates CopyBits from a 32-bit offscreen
+source in system memory (a GWorld) by uploading the source rows with
+HOST_DATA blits into a staging area of VRAM, then drawing a textured
+rectangle from it with the 3D engine. Under macrt these copies drew
+nothing, so EncoreOS's native-application host had to use QuickDraw's
+own blitter (ditherCopy). Three bugs, found by tracing the copies:
+
+1. RB3D_PLANEMASK came out of reset as 0. The driver enables
+   PLANE_MASK_ENABLE in RB3D_CNTL for these draws without ever writing
+   the mask, so no plane was written. It now resets to 0xffffffff
+   (every plane writable).
+
+2. Rect lists took the fourth corner as v1 + v2 - v0, i.e. treated v0 as
+   the corner adjacent to the two others. The three vertices go around
+   the rectangle (X.org's R100 code sends top-left, bottom-left,
+   bottom-right; the Mac driver the same), so v1 is that corner and the
+   fourth is v0 + v2 - v1. Each rectangle was drawn as two slivers.
+
+3. A NON_POWER2 texture is addressed in texels (as GL rectangle
+   textures, which Mesa's R100 driver maps onto it), but the texture
+   coordinates went to GL as if normalised, so every rectangle showed
+   one texel. ATITexUnit gains texel_coords, and draw() scales those
+   coordinates by the texture's size.
+
+Checked on Mac OS 9.2.2 with a native application drawing 640x400
+32-bit pixels per frame with plain srcCopy: the picture is now right
+(it was blank). The accelerated path runs at about a third of the speed
+of QuickDraw's software blitter under emulation (HOST_DATA packets and
+the GL readback), so the app host keeps ditherCopy for speed; other Mac
+programs that copy from 32-bit GWorlds now draw.
+
+Games that draw rect lists should be rechecked (fix 2 changes their
+geometry, to what the hardware does).
+---
+ hw/display/ati.c    |  8 ++++++++
+ hw/display/ati_3d.c | 42 +++++++++++++++++++++++++++++++++---------
+ hw/display/ati_3d.h |  1 +
+ 3 files changed, 42 insertions(+), 9 deletions(-)
+
+diff --git a/hw/display/ati.c b/hw/display/ati.c
+index 059562d..cad0ae2 100644
+--- a/hw/display/ati.c
++++ b/hw/display/ati.c
+@@ -1539,6 +1539,14 @@ static void ati_vga_reset(DeviceState *dev)
+          * glFinish. Hand off an idle engine with both cache-clean waits
+          * selected; a zero mask makes every finish reach its retry timeout. */
+         s->regfile[WAIT_UNTIL / 4] = BIT(16) | BIT(17);
++        /*
++         * EncoreOS: the 3D plane mask comes out of reset with every plane
++         * writable. Mac OS's ATI driver turns PLANE_MASK_ENABLE on for
++         * QuickDraw's accelerated CopyBits (a textured rectangle from a
++         * staging copy of the source) without ever writing the mask, so
++         * with a zero mask those copies drew nothing.
++         */
++        s->regfile[0x1d84 / 4] = 0xffffffff;    /* RB3D_PLANEMASK */
+     }
+ }
+ 
+diff --git a/hw/display/ati_3d.c b/hw/display/ati_3d.c
+index 3f09659..8f3926c 100644
+--- a/hw/display/ati_3d.c
++++ b/hw/display/ati_3d.c
+@@ -1392,6 +1392,7 @@ static void decode_texture(ATIVGAState *s, int u, ATITexUnit *tu)
+         w = (sz & 0x7ff) + 1;
+         h = ((sz >> 16) & 0x7ff) + 1;
+         maxl = 0;
++        tu->texel_coords = true;
+     } else {
+         w = 1u << ((fmt >> 8) & 15);
+         h = 1u << ((fmt >> 12) & 15);
+@@ -1861,20 +1862,28 @@ static unsigned expand_prim(unsigned type, const ATIVertex *in, unsigned n,
+     case 6: *glprim = 0x0005; *out = (ATIVertex *)in; return n;  /* strip */
+     case 12: *glprim = 0x0002; *out = (ATIVertex *)in; return n; /* loop */
+     case 15: *glprim = 0x0006; *out = (ATIVertex *)in; return n; /* polygon */
+-    case 8:     /* rect list: v0 v1 v2 give three corners, v3 = v1+v2-v0 */
++    case 8:
++        /*
++         * Rect list: three corners per rectangle in order around it (X.org's
++         * R100 code sends top-left, bottom-left, bottom-right; Mac OS's ATI
++         * driver the same for QuickDraw's accelerated CopyBits), so v1 is
++         * the corner next to both others and the fourth is v0 + v2 - v1.
++         * EncoreOS: the fourth used to be taken as v1 + v2 - v0, which drew
++         * each rectangle as two slivers.
++         */
+         o = g_new(ATIVertex, n / 3 * 6);
+         for (unsigned i = 0; i + 2 < n; i += 3) {
+-            ATIVertex v3 = in[i + 2];
+-            v3.x = in[i + 1].x + in[i + 2].x - in[i].x;
+-            v3.y = in[i + 1].y + in[i + 2].y - in[i].y;
++            ATIVertex v3 = in[i];
++            v3.x = in[i].x + in[i + 2].x - in[i + 1].x;
++            v3.y = in[i].y + in[i + 2].y - in[i + 1].y;
+             for (int c = 0; c < 3; c++) {
+-                v3.tc[c][0] = in[i + 1].tc[c][0] + in[i + 2].tc[c][0] -
+-                              in[i].tc[c][0];
+-                v3.tc[c][1] = in[i + 1].tc[c][1] + in[i + 2].tc[c][1] -
+-                              in[i].tc[c][1];
++                v3.tc[c][0] = in[i].tc[c][0] + in[i + 2].tc[c][0] -
++                              in[i + 1].tc[c][0];
++                v3.tc[c][1] = in[i].tc[c][1] + in[i + 2].tc[c][1] -
++                              in[i + 1].tc[c][1];
+             }
+             o[k++] = in[i]; o[k++] = in[i + 1]; o[k++] = in[i + 2];
+-            o[k++] = in[i + 1]; o[k++] = v3; o[k++] = in[i + 2];
++            o[k++] = in[i]; o[k++] = in[i + 2]; o[k++] = v3;
+         }
+         *glprim = 0x0004;
+         *out = o;
+@@ -1924,6 +1933,21 @@ static void draw(ATIVGAState *s, uint32_t vfmt, uint32_t vfcntl,
+     if (!decode_state(s, &st)) {
+         return;
+     }
++    /*
++     * EncoreOS: a NON_POWER2 texture is addressed in texels (as GL's
++     * rectangle textures, which Mesa's R100 driver maps onto it); GL is
++     * given 0..1. Mac OS's ATI driver draws QuickDraw's accelerated
++     * CopyBits with one.
++     */
++    for (int u = 0; u < 3; u++) {
++        if (st.tex[u].enabled && st.tex[u].texel_coords && st.tex[u].img.w && st.tex[u].img.h) {
++            float sw = 1.0f / st.tex[u].img.w, sh = 1.0f / st.tex[u].img.h;
++            for (unsigned i = 0; i < n; i++) {
++                v[i].tc[u][0] *= sw;
++                v[i].tc[u][1] *= sh;
++            }
++        }
++    }
+     en = expand_prim(vfcntl & 15, v, n, &ev, &glprim);
+     trace_ati_3d_draw(st.color.mc, st.depth_mc, st.z_test, st.z_func, st.z_write,
+                       st.blend, st.blend_src, st.blend_dst, vfcntl & 15, n);
+diff --git a/hw/display/ati_3d.h b/hw/display/ati_3d.h
+index 5ae0a83..80cbed9 100644
+--- a/hw/display/ati_3d.h
++++ b/hw/display/ati_3d.h
+@@ -55,6 +55,7 @@ typedef struct ATITexUnit {
+     uint32_t gen;              /* content generation */
+     uint16_t slot;             /* device-assigned GL slot [0, ATI_TEX_SLOTS) */
+     bool chroma_key;
++    bool texel_coords;         /* NON_POWER2: s and t count texels, not 0..1 */
+     bool opaque;               /* no alpha in the map: texel alpha reads 1 */
+     bool alpha_mask;           /* texels whose alpha is 0 are not drawn */
+     float mask_below;          /* the mask's threshold on filtered alpha */
+-- 
+2.43.0
+

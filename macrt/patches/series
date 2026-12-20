@@ -21,3 +21,4 @@
 0021-ui-sdl2-the-PC-mouse-s-wheel-scrolls-Linux-app-windows.patch
 0022-hw-usb-EncoreOS-game-pad-a-USB-HID-game-pad-per-PC-controller.patch
 0023-ui-sdl2-EncoreOS-game-controllers-set-from-Mac-OS-9.patch
+0024-hw-display-ati-QuickDraw-s-accelerated-CopyBits-from.patch

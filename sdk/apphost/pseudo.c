@@ -158,13 +158,19 @@ int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out)
         RGBBackColor(&white);
         /*
          * srcCopy plus ditherCopy: QuickDraw's own blitter. With plain
-         * srcCopy, Mac OS's ATI driver hands the copy to the graphics
-         * card, and macrt's emulated Radeon draws nothing for a 32-bit
-         * source in system memory (PROJECT.md M11, to fix in macrt).
-         * Dithering changes nothing on a thousands- or millions-of-colours
-         * screen.
+         * srcCopy, Mac OS's ATI driver hands the copy to the graphics card
+         * (a staging upload and a textured rectangle), which under macrt
+         * is about three times slower (measured with the Life sample, 24
+         * against 73 frames a second at 640x400; macrt patch 0024 made that
+         * path draw correctly). Dithering changes nothing on a thousands-
+         * or millions-of-colours screen. -DENCORE_DIRECT_COPY builds the
+         * app host with plain srcCopy, for testing the card's path.
          */
+#ifdef ENCORE_DIRECT_COPY
+        CopyBits((BitMap *)*pm, &w->portBits, &src, &dst, srcCopy, NULL);     /* macrt Radeon test */
+#else
         CopyBits((BitMap *)*pm, &w->portBits, &src, &dst, srcCopy + 64 /* ditherCopy */, NULL);
+#endif
         {
             OSErr e = QDError();
             UnlockPixels(pm);
