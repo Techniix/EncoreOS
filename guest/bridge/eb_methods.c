@@ -397,3 +397,25 @@ int eb_system_shutdown_pc(eb_conn *c)
     (void)v;
     return EB_OK;
 }
+
+int eb_system_save_report(eb_conn *c, char *device, size_t device_size, char *file, size_t file_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "system.save_report", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "device", &v) == CborNoError) {
+        size_t l = device_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (device && cbor_value_copy_text_string(&v, device, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "file", &v) == CborNoError) {
+        size_t l = file_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (file && cbor_value_copy_text_string(&v, file, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}

@@ -53,4 +53,7 @@ int eb_system_restart_pc(eb_conn *c);
 /* After Mac OS next stops, turn the PC off */
 int eb_system_shutdown_pc(eb_conn *c);
 
+/* Save a text report (hardware, drivers, system log, EncoreOS settings; nothing of the person's) as a new file on the first free USB stick with FAT, exFAT or NTFS; returns the stick and the file name, or error no-stick */
+int eb_system_save_report(eb_conn *c, char *device, size_t device_size, char *file, size_t file_size);
+
 #endif

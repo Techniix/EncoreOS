@@ -1,8 +1,8 @@
 [Unit]
 WantsMountsFor=/var/lib/encoreos
 Description=EncoreOS: Mac OS 9 on this PC
-After=systemd-user-sessions.service encored.service sound.target network.target
-Wants=encored.service
+After=systemd-user-sessions.service encored.service sound.target network.target pipewire.socket wireplumber.service
+Wants=encored.service pipewire.socket wireplumber.service
 Conflicts=getty@tty1.service
 
 [Service]

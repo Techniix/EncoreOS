@@ -28,6 +28,10 @@ share=${ENCOREOS_SHARE:-/usr/share/encoreos}
 qemu=${ENCOREOS_QEMU:-qemu-system-ppc}
 display=${ENCOREOS_DISPLAY:-sdl,show-cursor=off}
 audio=${ENCOREOS_AUDIO:-pipewire}
+# macrt plays Mac OS's sound through the system PipeWire (pipewire and
+# wireplumber system services; no user login exists to start a per-user
+# one, which is why there was no sound in the owner's first test)
+export PIPEWIRE_RUNTIME_DIR=/run/pipewire
 disk=$data/macos.img
 rom=$data/macos-rom.bin
 newdisk=$data/macos-new.img

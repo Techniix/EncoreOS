@@ -88,3 +88,7 @@ returns = {}
 doc = "After Mac OS next stops, turn the PC off"
 args = {}
 returns = {}
+[services.system.methods.save_report]
+doc = "Save a text report (hardware, drivers, system log, EncoreOS settings; nothing of the person's) as a new file on the first free USB stick with FAT, exFAT or NTFS; returns the stick and the file name, or error no-stick"
+args = {}
+returns = { device = "text", file = "text" }

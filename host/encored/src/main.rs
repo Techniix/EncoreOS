@@ -14,6 +14,7 @@
 
 mod bridge;
 mod disks;
+mod report;
 mod services;
 mod wifi;
 

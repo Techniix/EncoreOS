@@ -135,7 +135,7 @@ enum { kSettingCount = sizeof gSettings / sizeof gSettings[0] };
 static WindowPtr gWin;
 static Boolean gQuit, gDirty, gNeedsRestart;
 static short gSection;
-static ControlHandle gGroup, gRestart, gPcRestart, gPcOff;
+static ControlHandle gGroup, gRestart, gPcRestart, gPcOff, gReport;
 static const char kPrefsName[] = "EncoreOS Preferences";
 
 /* window layout */
@@ -322,8 +322,8 @@ static void ShowSection(short sec)
         ShowControl(s->ctl);
         row++;
     }
-    if (sec == kSecStartup) { ShowControl(gPcRestart); ShowControl(gPcOff); }
-    else { HideControl(gPcRestart); HideControl(gPcOff); }
+    if (sec == kSecStartup) { ShowControl(gPcRestart); ShowControl(gPcOff); ShowControl(gReport); }
+    else { HideControl(gPcRestart); HideControl(gPcOff); HideControl(gReport); }
     InvalRect(&gWin->portRect);
 }
 
@@ -347,6 +347,8 @@ static void Setup(void)
     gPcRestart = NewControl(gWin, &r, "\pRestart the PC\311", false, 0, 0, 1, kProcPushButton, 0);
     SetRect(&r, kPaneL + 174, kPaneB - 64, kPaneL + 324, kPaneB - 44);
     gPcOff = NewControl(gWin, &r, "\pShut Down the PC\311", false, 0, 0, 1, kProcPushButton, 0);
+    SetRect(&r, kPaneL + 14, kPaneB - 92, kPaneL + 324, kPaneB - 72);
+    gReport = NewControl(gWin, &r, "\pSave a Report to a USB Stick", false, 0, 0, 1, kProcPushButton, 0);
 
     short menu_id = 200;
     for (int i = 0; i < kSettingCount; i++) {
@@ -433,6 +435,44 @@ static void BridgeSet(const char *key, const char *value)
  * once Mac OS has stopped, then Mac OS shuts down the usual way, so its
  * disks are put away cleanly first. (Special > Shut Down already turns the
  * PC off; Special > Restart restarts Mac OS alone, which is quick.) */
+/* A report about the PC for whoever is helping with a problem: encored
+ * writes it to a USB stick (host/encored/src/report.rs). */
+static void SaveReport(void)
+{
+    eb_conn *c = BridgeConn();
+    char device[64] = "", file[96] = "", text[200];
+    Str255 a, b;
+    AlertStdAlertParamRec p;
+    short hit;
+    CursHandle watch = GetCursor(watchCursor);
+    int r;
+    memset(&p, 0, sizeof p);
+    p.movable = true;
+    p.defaultText = (ConstStringPtr)-1;
+    p.defaultButton = kAlertStdAlertOKButton;
+    p.position = kWindowDefaultPosition;
+    if (!c) {
+        PStr(a, "EncoreOS is not answering.");
+        PStr(b, "The report could not be saved.");
+        StandardAlert(kAlertStopAlert, a, b, &p, &hit);
+        return;
+    }
+    if (watch) SetCursor(*watch);
+    r = eb_system_save_report(c, device, sizeof device, file, sizeof file);
+    InitCursor();
+    if (r == EB_OK) {
+        PStr(a, "The report is saved.");
+        snprintf(text, sizeof text, "\322%s\323 is on the USB stick. You can remove the stick now.", file);
+        PStr(b, text);
+        StandardAlert(kAlertNoteAlert, a, b, &p, &hit);
+    } else {
+        PStr(a, "The report could not be saved.");
+        PStr(b, !strcmp(c->error, "no-stick") ? "Plug in a USB stick formatted as FAT, exFAT or NTFS (most are), then try again."
+                                              : "The USB stick could not be written to. Try another stick.");
+        StandardAlert(kAlertStopAlert, a, b, &p, &hit);
+    }
+}
+
 static void PcPower(Boolean restart)
 {
     eb_conn *c = BridgeConn();
@@ -492,6 +532,10 @@ static void Click(Point where)
     if (!part) return;
     if (c == gRestart) {
         ShutDwnStart();              /* Special > Restart, as Apple's panels do */
+        return;
+    }
+    if (c == gReport) {
+        SaveReport();
         return;
     }
     if (c == gPcRestart || c == gPcOff) {

@@ -18,7 +18,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("icons", 1, &["for_app"]),
     ("disks", 1, &["list", "info"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
-    ("system", 1, &["restart_pc", "shutdown_pc"]),
+    ("system", 1, &["restart_pc", "shutdown_pc", "save_report"]),
 ];
 
 /// Settings that take effect at once on the host; the rest wait for the
@@ -126,6 +126,10 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             _ => reply_err(&id, "bad-args", "disk must be text"),
         },
         m if m.starts_with("wifi.") => wifi(st, &id, m, args),
+        "system.save_report" => match crate::report::save(&st.sysfs, &st.dev, &st.dir, &st.run) {
+            Ok((device, file)) => reply_ok(&id, map(vec![("device", text(&device)), ("file", text(&file))])),
+            Err((code, message)) => reply_err(&id, &code, &message),
+        },
         "system.restart_pc" | "system.shutdown_pc" => {
             // read by the session when macrt stops (os/buildroot ... /session)
             let what = if method == "system.restart_pc" { "reboot" } else { "poweroff" };
