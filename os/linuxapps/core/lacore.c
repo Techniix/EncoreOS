@@ -64,6 +64,8 @@ la_kind la_parse(const char *line, la_event *ev)
     } else if ((!strcmp(word, "cursor") || !strcmp(word, "wants")) &&
                sscanf(line, "%*s %u %200s", &ev->id, ev->text) == 2) {
         ev->kind = word[0] == 'c' ? LA_CURSOR : LA_WANTS;
+    } else if (!strcmp(word, "failed") && sscanf(line, "failed %200s", ev->text) == 1) {
+        ev->kind = LA_FAILED;
     } else if (!strcmp(word, "gone") && sscanf(line, "gone %u", &ev->id) == 1) {
         ev->kind = LA_GONE;
     }
@@ -101,4 +103,17 @@ int la_mod_changes(unsigned old, unsigned now, int keys[4], int down[4])
             n++;
         }
     return n;
+}
+
+int la_parse_app(const char *line, char *id, size_t idcap, char *name, size_t namecap)
+{
+    const char *tab = strchr(line, '\t');
+    size_t n;
+    if (!tab || tab == line || !tab[1]) return -1;
+    n = (size_t)(tab - line);
+    if (n >= idcap) return -1;
+    memcpy(id, line, n);
+    id[n] = 0;
+    snprintf(name, namecap, "%s", tab + 1);
+    return 0;
 }

@@ -39,6 +39,8 @@
 #ifndef suspendResumeMessage
 #define suspendResumeMessage 1
 #endif
+/* Process Manager (InterfaceLib), missing from Multiversal */
+pascal OSErr GetFrontProcess(ProcessSerialNumber *psn);
 #ifndef resumeFlag
 #define resumeFlag 1
 #endif
@@ -49,6 +51,8 @@
 #define kOutMax      32
 #define kAppleMenu   128
 #define kFileMenu    129
+#define kAppsMenu    130
+#define kMaxApps     60
 #define kBTN_LEFT    272
 #define kBTN_RIGHT   273
 
@@ -73,6 +77,9 @@ static int gOutN;
 static unsigned gMods;
 static unsigned gPointerWin;
 static short gStagger;
+static MenuHandle gApps;
+static char gAppIds[kMaxApps][96];
+static int gAppCount;
 
 /* --- talking to the window server ------------------------------------------ */
 
@@ -96,6 +103,8 @@ static void Out(const char *fmt, ...)
     vsnprintf(gOut[gOutN++], sizeof gOut[0], fmt, ap);
     va_end(ap);
 }
+
+static void SelfToFront(void);
 
 static Win *Find(unsigned id)
 {
@@ -208,10 +217,79 @@ static void SizeWin(const la_event *e)
             MoveWindow(x->w, l, t, false);
         }
         ShowWindow(x->w);
-        if (!x->popup) SelectWindow(x->w);
+        if (!x->popup) {
+            SelectWindow(x->w);
+            if (!gInFront) SelfToFront();
+        }
         x->shown = true;
     }
     Place(x, true);
+}
+
+/* --- staying out of the way ----------------------------------------------- */
+
+/* Started from Startup Items, this program would come up in front of the
+ * Finder with no windows; it hands the front to the Finder and comes
+ * forward itself when a Linux app opens a window. */
+static void FinderToFront(void)
+{
+    ProcessSerialNumber psn = { 0, kNoProcess };
+    ProcessInfoRec info;
+    while (GetNextProcess(&psn) == noErr) {
+        memset(&info, 0, sizeof info);
+        info.processInfoLength = sizeof info;
+        if (GetProcessInformation(&psn, &info) == noErr && info.processSignature == 'MACS') {
+            SetFrontProcess(&psn);
+            return;
+        }
+    }
+}
+
+static void SelfToFront(void)
+{
+    ProcessSerialNumber me;
+    if (GetCurrentProcess(&me) == noErr) SetFrontProcess(&me);
+}
+
+/* --- the Applications menu: installed Linux apps -------------------------- */
+
+static void AddApp(void *user, const char *line)
+{
+    char id[96], name[160], mac[160];
+    Str255 s;
+    (void)user;
+    if (gAppCount >= kMaxApps || la_parse_app(line, id, sizeof id, name, sizeof name)) return;
+    wc_utf8_to_mac(name, mac, sizeof mac);
+    AppendMenu(gApps, "\px");               /* text set below: no metacharacters */
+    wm_pstr(s, mac);
+    SetMenuItemText(gApps, (short)(gAppCount + 1), s);
+    strcpy(gAppIds[gAppCount++], id);
+}
+
+static void LoadApps(void)
+{
+    eb_conn *c;
+    while (CountMItems(gApps)) DeleteMenuItem(gApps, 1);
+    gAppCount = 0;
+    if ((c = wm_conn(&gBridge))) wm_done(&gBridge, eb_linux_apps(c, AddApp, NULL));
+    if (!gAppCount) {
+        AppendMenu(gApps, "\pNo Linux Applications");
+        DisableItem(gApps, 1);
+    }
+}
+
+static void LaunchAlert(const char *title, const char *text)
+{
+    Str255 a, b;
+    AlertStdAlertParamRec p;
+    short hit;
+    wm_pstr(a, title);
+    wm_pstr(b, text);
+    memset(&p, 0, sizeof p);
+    p.movable = true;
+    p.defaultText = (ConstStringPtr)-1;
+    p.defaultButton = kAlertStdAlertOKButton;
+    StandardAlert(kAlertStopAlert, a, b, &p, &hit);
 }
 
 /* One event from the window server. */
@@ -225,6 +303,7 @@ static void Event(void *user, const char *line)
         /* a fresh window server: start afresh */
         ForgetAll();
         gUp = true;
+        LoadApps();
         Out("screen %d %d", qd.screenBits.bounds.right, qd.screenBits.bounds.bottom);
         break;
     case LA_DOWN:
@@ -240,6 +319,23 @@ static void Event(void *user, const char *line)
     case LA_SIZE:
         SizeWin(&e);
         break;
+    case LA_FAILED: {
+        int i;
+        char msg[320];
+        const char *name = e.text;
+        for (i = 0; i < gAppCount; i++)
+            if (!strcmp(gAppIds[i], e.text)) {
+                Str255 s;
+                static char n[64];
+                GetMenuItemText(gApps, (short)(i + 1), s);
+                memcpy(n, s + 1, s[0]);
+                n[s[0]] = 0;
+                name = n;
+            }
+        snprintf(msg, sizeof msg, "The application \322%s\323 could not be opened.", name);
+        LaunchAlert(msg, "It may have been removed. Choose it again from the Applications menu after reinstalling it.");
+        break;
+    }
     case LA_GONE:
         if ((x = Find(e.id))) Forget(x);
         if (gPointerWin == e.id) gPointerWin = 0;
@@ -348,9 +444,23 @@ static void ContentClick(Win *x, const EventRecord *ev)
     Send();
 }
 
+/* Whether this program is the frontmost process. Asked rather than
+ * followed through suspend/resume events, which only arrive with the
+ * right SIZE flags. */
+static Boolean IsFront(void)
+{
+    ProcessSerialNumber me, front;
+    Boolean same = false;
+    if (GetCurrentProcess(&me) || GetFrontProcess(&front)) return gInFront;
+    SameProcess(&me, &front, &same);
+    return same;
+}
+
 static void Focus(void)
 {
-    Win *x = gInFront ? ForWindow(FrontWindow()) : NULL;
+    Win *x;
+    gInFront = IsFront();
+    x = gInFront ? ForWindow(FrontWindow()) : NULL;
     Out("focus %u", x && !x->popup ? x->id : 0);
 }
 
@@ -397,6 +507,8 @@ static void Menu(long m)
             GetMenuItemText(gApple, item, name);
             OpenDeskAcc(name);
         }
+    } else if (menu == kAppsMenu) {
+        if (item >= 1 && item <= gAppCount) Out("launch %s", gAppIds[item - 1]);
     } else if (menu == kFileMenu) {
         if (item == 1) CloseFront();
         else gQuit = true;
@@ -421,6 +533,7 @@ static void MouseDown(EventRecord *ev)
     x = ForWindow(w);
     switch (part) {
     case inMenuBar:
+        LoadApps();          /* apps installed or removed since */
         Menu(MenuSelect(ev->where));
         break;
     case inSysWindow:
@@ -485,12 +598,16 @@ int main(void)
     AppendResMenu(gApple, 'DRVR');
     file = NewMenu(kFileMenu, "\pFile");
     AppendMenu(file, "\pClose/W;Quit/Q");
+    gApps = NewMenu(kAppsMenu, "\pApplications");
     InsertMenu(gApple, 0);
     InsertMenu(file, 0);
+    InsertMenu(gApps, 0);
     DrawMenuBar();
     AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, NewAEEventHandlerUPP(QuitEvent), 0, false);
     SetEventMask(everyEvent);   /* key-ups too: Linux apps want releases */
     wm_bridge_init(&gBridge, gBuf, sizeof gBuf);
+    FinderToFront();
+    gInFront = false;
 
     while (!gQuit) {
         Boolean got;
@@ -557,6 +674,9 @@ int main(void)
             AEProcessAppleEvent(&ev);
             break;
         }
+        /* coming to the front or leaving it (Application menu,
+           Command-Tab, a click in another program) */
+        if (IsFront() != gInFront) Focus();
         /* windows moved by Mac OS itself (collapsing, a resolution change)
            are caught here; Place only sends what changed */
         {

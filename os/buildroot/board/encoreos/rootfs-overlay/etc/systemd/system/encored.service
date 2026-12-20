@@ -11,6 +11,7 @@ RuntimeDirectory=encoreos
 # live in the root's writable overlay until the PC is installed to.
 ExecStartPre=/bin/mkdir -p /var/lib/encoreos
 Environment=ENCORED_STATE=/var/lib/encoreos
+Environment=ENCORED_WS=/run/encoreos-linux/control.sock
 
 [Install]
 WantedBy=multi-user.target

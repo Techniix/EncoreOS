@@ -117,7 +117,11 @@ version = 1
 doc = "Window server events since the last poll, oldest first, at most 64 (new, title, app, size, cursor, wants, gone; hello = start afresh; down = no window server)"
 args = {}
 returns = { events = "array<text>" }
+[services.linux.methods.apps]
+doc = "Installed Linux applications that can be started: ID TAB Name, sorted by name (start one with linux.send \"launch ID\")"
+args = {}
+returns = { apps = "array<text>" }
 [services.linux.methods.send]
-doc = "Commands for the window server, one per line (screen, scale, place, configure, focus, close, motion, button, axis, key, leave)"
+doc = "Commands for the window server, one per line (screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch)"
 args = { lines = "array<text>" }
 returns = { sent = "uint" }

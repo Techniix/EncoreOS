@@ -78,7 +78,12 @@ jobs:
             cmake -S os/power/strip -B /tmp/bts \
               -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
             cmake --build /tmp/bts >/dev/null &&
-            cp /tmp/bts/BatteryStrip.bin "out/guest/mac/System Folder/Control Strip Modules/EncoreOS Battery.bin"'
+            cp /tmp/bts/BatteryStrip.bin "out/guest/mac/System Folder/Control Strip Modules/EncoreOS Battery.bin" &&
+            cmake -S os/linuxapps/app -B /tmp/lwa \
+              -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
+            cmake --build /tmp/lwa >/dev/null &&
+            mkdir -p "out/guest/mac/System Folder/Startup Items" &&
+            cp /tmp/lwa/LinuxWindows.bin "out/guest/mac/System Folder/Startup Items/Linux Windows.bin"'
           # EncoreOS Web: Archaic (WRP's own browser) built for PowerPC, with
           # its options file pointing at the PC's WRP (encoreos-web.socket)
           docker run --rm -v "$PWD":/src -w /src ghcr.io/autc04/retro68:latest sh -c '

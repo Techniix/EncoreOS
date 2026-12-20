@@ -1,0 +1,2 @@
+# Linux applications run as this user, never as root (encoreos-linux-apps.service)
+linux -1 linux -1 ! /var/lib/encoreos/linux-home /bin/sh video,input,audio Linux applications

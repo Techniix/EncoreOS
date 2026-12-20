@@ -1,0 +1,17 @@
+[Unit]
+Description=EncoreOS: the window server for Linux apps (encore-ws)
+WantsMountsFor=/var/lib/encoreos
+
+[Service]
+# Linux apps never run as root
+User=linux
+Group=linux
+RuntimeDirectory=encoreos-linux
+RuntimeDirectoryMode=0700
+# the scale ("Size of items", from the session): ENCORE_WS_SCALE
+EnvironmentFile=-/run/encoreos/linux-apps.env
+Environment=XDG_RUNTIME_DIR=/run/encoreos-linux HOME=/var/lib/encoreos/linux-home LANG=en_US.UTF-8 WLR_RENDERER=pixman
+ExecStartPre=+/bin/sh -c 'mkdir -p /var/lib/encoreos/linux-home && chown linux:linux /var/lib/encoreos/linux-home'
+ExecStart=/usr/bin/encore-ws -c /run/encoreos-linux/control.sock -d /run/encoreos-linux/display.sock
+Restart=on-failure
+RestartSec=1

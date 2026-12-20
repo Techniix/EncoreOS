@@ -220,6 +220,31 @@ make_mac_disk() {
     fi
 }
 
+# Linux apps' window server (encoreos-linux-apps.service, encore-ws): its
+# scale is the monitor's pixels per Mac pixel, so Linux apps draw at the
+# monitor's resolution inside Mac windows (docs/design/
+# seamless-linux-apps.md). Restarted only when that changes; Linux apps
+# keep running across Mac OS restarts otherwise. macrt finds it through
+# ENCOREOS_WS_DISPLAY and keeps trying until it is up.
+start_linux_apps() {
+    [ -x /usr/bin/encore-ws ] || return 0
+    macw=${1%x*}
+    mode=""
+    c=$(display_connector)
+    [ -n "$c" ] && mode=$(head -n 1 "$c/modes" 2>/dev/null)
+    monw=${mode%%x*}
+    case "$monw$macw" in ''|*[!0-9]*) monw=$macw ;; esac
+    scale=$(awk -v m="$monw" -v w="$macw" 'BEGIN { s = w > 0 ? m / w : 1; if (s < 1) s = 1; printf "%.3f", s }')
+    want="ENCORE_WS_SCALE=$scale"
+    if [ "$(cat /run/encoreos/linux-apps.env 2>/dev/null)" != "$want" ] ||
+       ! systemctl -q is-active encoreos-linux-apps.service; then
+        mkdir -p /run/encoreos
+        echo "$want" > /run/encoreos/linux-apps.env
+        systemctl restart encoreos-linux-apps.service || log "the Linux apps' window server did not start"
+    fi
+    export ENCOREOS_WS_DISPLAY=/run/encoreos-linux/display.sock
+}
+
 # start macrt with the given drives; print how Mac OS left it
 run_macrt() {
     # machine settings saved by the EncoreOS control panel (rule 10), the
@@ -280,6 +305,7 @@ run_macrt() {
     [ -n "${hold:-}" ] && keys=${keys:+$keys,}$hold
     res=$(mac_screen "$vram" "$card")
     edid="xres=${res%x*},yres=${res#*x},refresh_rate=${rate}000"
+    start_linux_apps "$res"
     if [ "$card" = radeon ]; then
         cursor=on; [ "$(setting display-hw-cursor)" = 0 ] && cursor=off
         # the card's EDID offers this exact mode, and EncoreOS Display

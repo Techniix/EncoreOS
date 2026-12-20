@@ -512,6 +512,26 @@ int eb_linux_poll(eb_conn *c, void (*events_each)(void *user, const char *item),
     return EB_OK;
 }
 
+int eb_linux_apps(eb_conn *c, void (*apps_each)(void *user, const char *item), void *apps_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "linux.apps", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "apps", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[128];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (apps_each) apps_each(apps_user, k);
+        }
+    }
+    return EB_OK;
+}
+
 struct eb_linux_send_args {
     const char *const *lines;
     int lines_count;

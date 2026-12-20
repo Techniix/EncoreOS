@@ -26,6 +26,14 @@ int main(void)
     CHECK(la_parse("", &e) == LA_NONE);
     CHECK(la_parse("new x toplevel", &e) == LA_NONE);
 
+    CHECK(la_parse("failed foot not-installed", &e) == LA_FAILED && !strcmp(e.text, "foot"));
+    {
+        char id[64], name[64];
+        CHECK(la_parse_app("org.codeberg.dnkl.foot\tFoot", id, sizeof id, name, sizeof name) == 0
+              && !strcmp(id, "org.codeberg.dnkl.foot") && !strcmp(name, "Foot"));
+        CHECK(la_parse_app("nofield", id, sizeof id, name, sizeof name) != 0);
+        CHECK(la_parse_app("\tName", id, sizeof id, name, sizeof name) != 0);
+    }
     CHECK(la_linux_key(0x00) == 30);    /* A */
     CHECK(la_linux_key(0x24) == 28);    /* Return */
     CHECK(la_linux_key(0x33) == 14);    /* Delete = Backspace */

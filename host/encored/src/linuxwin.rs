@@ -113,6 +113,64 @@ impl LinuxWin {
     }
 }
 
+/// Installed Linux apps that can be started from Mac OS: "ID TAB Name"
+/// for each desktop entry of Type=Application that is meant to be shown,
+/// sorted by name. The first file found for an ID wins, as in XDG.
+pub fn apps(dirs: &[PathBuf]) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut out: Vec<(String, String)> = Vec::new();
+    for d in dirs {
+        let Ok(rd) = std::fs::read_dir(d.join("applications")) else { continue };
+        let mut files: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+        files.sort();
+        for f in files {
+            let Some(id) = f.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".desktop")) else {
+                continue;
+            };
+            if !seen.insert(id.to_string()) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&f) else { continue };
+            let (mut entry, mut name, mut ok, mut app) = (false, String::new(), true, false);
+            for line in text.lines() {
+                if line.starts_with('[') {
+                    entry = line == "[Desktop Entry]";
+                    continue;
+                }
+                if !entry {
+                    continue;
+                }
+                match line.split_once('=') {
+                    Some(("Name", v)) if name.is_empty() => name = v.trim().to_string(),
+                    Some(("Type", v)) => app = v.trim() == "Application",
+                    Some(("NoDisplay" | "Hidden" | "Terminal", v)) if v.trim() == "true" => ok = false,
+                    _ => {}
+                }
+            }
+            let valid_id = !id.is_empty() && !id.starts_with('.')
+                && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+            if ok && app && !name.is_empty() && valid_id && !name.contains('\t') {
+                out.push((id.to_string(), name));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+    out.into_iter().map(|(id, n)| format!("{id}\t{n}")).collect()
+}
+
+/// Where apps are installed: the Linux user's own, then the system's and
+/// Flatpak's.
+pub fn app_dirs() -> Vec<PathBuf> {
+    let home = std::env::var_os("ENCORED_LINUX_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/var/lib/encoreos/linux-home"));
+    let mut v = vec![home.join(".local/share")];
+    let xdg = std::env::var("ENCORED_XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+    v.extend(xdg.split(':').filter(|s| !s.is_empty()).map(PathBuf::from));
+    v.push(PathBuf::from("/var/lib/flatpak/exports/share"));
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -153,6 +211,24 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(tail.contains(&"down".to_string()));
+    }
+
+    #[test]
+    fn lists_installed_apps() {
+        let root = std::env::temp_dir().join(format!("encored-apps-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (user, sys) = (root.join("user"), root.join("sys"));
+        std::fs::create_dir_all(user.join("applications")).unwrap();
+        std::fs::create_dir_all(sys.join("applications")).unwrap();
+        let w = |d: &PathBuf, f: &str, t: &str| std::fs::write(d.join("applications").join(f), t).unwrap();
+        w(&sys, "foot.desktop", "[Desktop Entry]\nType=Application\nName=Foot\nName[de]=Fuss\nExec=foot\n");
+        w(&sys, "footclient.desktop", "[Desktop Entry]\nType=Application\nName=Foot Client\nNoDisplay=true\n");
+        w(&sys, "htop.desktop", "[Desktop Entry]\nType=Application\nName=htop\nTerminal=true\n");
+        w(&sys, "gimp.desktop", "[Desktop Entry]\nType=Application\nName=GIMP\n[Desktop Action new]\nName=New\n");
+        w(&sys, "link.desktop", "[Desktop Entry]\nType=Link\nName=Web\n");
+        // the user's copy of an ID hides the system's
+        w(&user, "gimp.desktop", "[Desktop Entry]\nType=Application\nName=GIMP (mine)\n");
+        assert_eq!(apps(&[user, sys]), ["foot\tFoot", "gimp\tGIMP (mine)"]);
     }
 
     #[test]

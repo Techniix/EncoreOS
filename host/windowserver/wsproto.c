@@ -54,6 +54,7 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		{ "focus", WS_FOCUS }, { "close", WS_CLOSE },
 		{ "motion", WS_MOTION }, { "button", WS_BUTTON },
 		{ "axis", WS_AXIS }, { "key", WS_KEY }, { "leave", WS_LEAVE },
+		{ "launch", WS_LAUNCH },
 	};
 	memset(c, 0, sizeof *c);
 	size_t wl = strcspn(line, " ");
@@ -118,6 +119,24 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		break;
 	case WS_LEAVE:
 		break;
+	case WS_LAUNCH: {
+		/* a desktop file ID only: no paths, no arguments */
+		size_t n = 0;
+		while (*p == ' ')
+			p++;
+		while (*p && *p != ' ') {
+			char ch = *p++;
+			if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+					(ch >= '0' && ch <= '9') || ch == '.' || ch == '_' ||
+					ch == '-') || n + 1 >= sizeof c->name)
+				return false;
+			c->name[n++] = ch;
+		}
+		c->name[n] = 0;
+		if (!n || c->name[0] == '.')
+			return false;
+		break;
+	}
 	}
 	return at_end(p);
 }

@@ -13,7 +13,7 @@
 
 enum ws_op {
 	WS_SCREEN, WS_SCALE, WS_PLACE, WS_CONFIGURE, WS_FOCUS, WS_CLOSE,
-	WS_MOTION, WS_BUTTON, WS_AXIS, WS_KEY, WS_LEAVE,
+	WS_MOTION, WS_BUTTON, WS_AXIS, WS_KEY, WS_LEAVE, WS_LAUNCH,
 };
 
 struct ws_cmd {
@@ -22,6 +22,7 @@ struct ws_cmd {
 	int a, b;      /* integers: sizes, positions, codes, states */
 	double x, y;   /* motion position, scroll amounts */
 	double f;      /* scale */
+	char name[128]; /* launch: a desktop file ID (letters, digits, . _ -) */
 };
 
 /* Parses one command line (no newline). False for anything malformed,

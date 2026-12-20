@@ -20,7 +20,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report"]),
     ("power", 1, &["status", "sleep"]),
-    ("linux", 1, &["poll", "send"]),
+    ("linux", 1, &["poll", "send", "apps"]),
 ];
 
 /// Settings that take effect at once on the host; the rest wait for the
@@ -169,6 +169,9 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         }
         "linux.poll" => reply_ok(&id, map(vec![
             ("events", Value::Array(st.linux.poll().iter().map(|l| text(l)).collect())),
+        ])),
+        "linux.apps" => reply_ok(&id, map(vec![
+            ("apps", Value::Array(crate::linuxwin::apps(&crate::linuxwin::app_dirs()).iter().map(|l| text(l)).collect())),
         ])),
         "linux.send" => {
             let Some(Value::Array(items)) = get(args, "lines") else {

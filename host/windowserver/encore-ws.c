@@ -51,6 +51,7 @@
  *   cursor ID NAME                   a cursor-shape-v1 name, or "app"
  *   wants ID minimise|maximise|fullscreen|move|resize
  *   gone ID
+ *   failed DESKTOP-ID REASON         a launch did not start
  *
  * Commands (Mac -> server):
  *   screen W H                       Mac screen size in points
@@ -64,12 +65,15 @@
  *   axis DX DY                       scroll, in lines
  *   key CODE 0|1                     Linux key code (KEY_A = 30)
  *   leave                            pointer left all Linux windows
+ *   launch DESKTOP-ID                start an installed app (its
+ *                                    .desktop file's Exec=)
  */
 #define _GNU_SOURCE
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
+#include <signal.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -78,6 +82,7 @@
 #include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -786,6 +791,106 @@ static void relayout_all(struct server *s) {
 	}
 }
 
+/* --------------------------------------------------------- launching apps */
+
+/* The Exec= line of an installed app's desktop file, found by ID in the
+ * XDG data directories (Flatpak's exports included). Only installed apps
+ * can be started this way: the Mac side names an ID, never a command. */
+static bool desktop_exec(const char *id, char *out, size_t cap) {
+	char dirs[2048], path[1024], line[1024];
+	const char *home = getenv("HOME"), *xdg = getenv("XDG_DATA_DIRS");
+	snprintf(dirs, sizeof dirs, "%s/.local/share:%s:/var/lib/flatpak/exports/share",
+		home ? home : "/nonexistent",
+		xdg && *xdg ? xdg : "/usr/local/share:/usr/share");
+	for (char *save = NULL, *d = strtok_r(dirs, ":", &save); d;
+			d = strtok_r(NULL, ":", &save)) {
+		snprintf(path, sizeof path, "%s/applications/%s.desktop", d, id);
+		FILE *f = fopen(path, "r");
+		if (!f)
+			continue;
+		bool entry = false, found = false;
+		while (fgets(line, sizeof line, f)) {
+			line[strcspn(line, "\r\n")] = 0;
+			if (line[0] == '[')
+				entry = !strcmp(line, "[Desktop Entry]");
+			else if (entry && !strncmp(line, "Exec=", 5)) {
+				snprintf(out, cap, "%s", line + 5);
+				found = true;
+				break;
+			}
+		}
+		fclose(f);
+		if (found)
+			return true;
+	}
+	return false;
+}
+
+/* Splits an Exec= value into argv (desktop entry quoting: double quotes,
+ * backslash escapes), dropping field codes (%f %U ...) since nothing is
+ * opened yet; %% stays a percent sign. */
+static int split_exec(char *s, char **argv, int max) {
+	int n = 0;
+	char *o = s;
+	while (*s && n < max - 1) {
+		while (*s == ' ')
+			s++;
+		if (!*s)
+			break;
+		char *start = o;
+		bool quoted = false;
+		while (*s && (quoted || *s != ' ')) {
+			if (*s == '"') { quoted = !quoted; s++; continue; }
+			if (*s == '\\' && s[1]) { s++; *o++ = *s++; continue; }
+			if (*s == '%' && s[1]) {
+				if (s[1] == '%')
+					*o++ = '%';
+				s += 2;
+				continue;
+			}
+			*o++ = *s++;
+		}
+		if (*s)
+			s++;
+		*o++ = 0;
+		if (*start)
+			argv[n++] = start;
+	}
+	argv[n] = NULL;
+	return n;
+}
+
+static int reap(int sig, void *data) {
+	(void)sig;
+	(void)data;
+	while (waitpid(-1, NULL, WNOHANG) > 0)
+		;
+	return 0;
+}
+
+static void launch(struct server *s, const char *id) {
+	char exec[1024], *argv[64];
+	if (!desktop_exec(id, exec, sizeof exec)) {
+		emit(s, "failed %s not-installed", id);
+		return;
+	}
+	if (split_exec(exec, argv, 64) == 0) {
+		emit(s, "failed %s bad-entry", id);
+		return;
+	}
+	pid_t pid = fork();
+	if (pid == 0) {
+		setsid();
+		sigset_t none;
+		sigemptyset(&none);
+		sigprocmask(SIG_SETMASK, &none, NULL);
+		execvp(argv[0], argv);
+		_exit(127);
+	}
+	if (pid < 0)
+		emit(s, "failed %s no-process", id);
+}
+
 /* -------------------------------------------------------- control socket */
 
 static void command(struct server *s, char *line) {
@@ -859,6 +964,9 @@ static void command(struct server *s, char *line) {
 		wlr_seat_pointer_notify_frame(s->seat);
 		break;
 	}
+	case WS_LAUNCH:
+		launch(s, c.name);
+		break;
 	case WS_KEY: {
 		struct wlr_keyboard_key_event e = {
 			.time_msec = now_ms(),
@@ -1035,6 +1143,10 @@ int main(int argc, char **argv) {
 	struct server s = { .scale = 1, .client_fd = -1, .listen_fd = -1,
 		.dclient_fd = -1, .dlisten_fd = -1, .next_id = 1 };
 	const char *ctl = getenv("ENCORE_WS_CONTROL");
+	/* ENCORE_WS_SCALE: the default scale, so a service can be told it
+	 * without a command line of its own (-s wins) */
+	if (getenv("ENCORE_WS_SCALE"))
+		s.scale = strtof(getenv("ENCORE_WS_SCALE"), NULL);
 	const char *disp = getenv("ENCORE_WS_DISPLAY");
 	char ctlbuf[256], dispbuf[256];
 	int opt;
@@ -1165,9 +1277,16 @@ int main(int argc, char **argv) {
 	fprintf(stderr, "encore-ws: WAYLAND_DISPLAY=%s control=%s scale=%.2f\n",
 		sock, ctl, s.scale);
 
+	/* Apps started here are reaped as they exit. (Not SIG_IGN: that is
+	 * inherited across exec and breaks apps that wait for their own
+	 * children, e.g. GTK's image loaders.) */
+	wl_event_loop_add_signal(s.loop, SIGCHLD, reap, NULL);
 	if (optind < argc) {
 		pid_t pid = fork();
 		if (pid == 0) {
+			sigset_t none;
+			sigemptyset(&none);
+			sigprocmask(SIG_SETMASK, &none, NULL);
 			execvp(argv[optind], argv + optind);
 			_exit(127);
 		}

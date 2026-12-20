@@ -27,6 +27,13 @@ int main(void) {
 	CHECK(ws_parse("leave", &c) && c.op == WS_LEAVE);
 	CHECK(ws_parse("key 30 1  ", &c));
 
+	CHECK(ws_parse("launch org.codeberg.dnkl.foot", &c) && c.op == WS_LAUNCH &&
+		!strcmp(c.name, "org.codeberg.dnkl.foot"));
+	CHECK(!ws_parse("launch ../etc/passwd", &c));
+	CHECK(!ws_parse("launch foot --server", &c));
+	CHECK(!ws_parse("launch", &c));
+	CHECK(!ws_parse("launch .hidden", &c));
+
 	/* Rejected: unknown, malformed, trailing junk, out of range. */
 	CHECK(!ws_parse("", &c));
 	CHECK(!ws_parse("bogus 1", &c));

@@ -67,7 +67,10 @@ int eb_power_sleep(eb_conn *c);
 /* Window server events since the last poll, oldest first, at most 64 (new, title, app, size, cursor, wants, gone; hello = start afresh; down = no window server) */
 int eb_linux_poll(eb_conn *c, void (*events_each)(void *user, const char *item), void *events_user);
 
-/* Commands for the window server, one per line (screen, scale, place, configure, focus, close, motion, button, axis, key, leave) */
+/* Installed Linux applications that can be started: ID TAB Name, sorted by name (start one with linux.send "launch ID") */
+int eb_linux_apps(eb_conn *c, void (*apps_each)(void *user, const char *item), void *apps_user);
+
+/* Commands for the window server, one per line (screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch) */
 int eb_linux_send(eb_conn *c, const char *const *lines, int lines_count, uint32_t *sent);
 
 #endif

@@ -1,0 +1,7 @@
+config BR2_PACKAGE_ENCORE_WS
+	bool "encore-ws"
+	depends on BR2_PACKAGE_WLROOTS
+	help
+	  The EncoreOS window server for Linux apps
+	  (host/windowserver): a headless wlroots compositor whose
+	  windows Mac OS shows as its own windows and macrt draws.

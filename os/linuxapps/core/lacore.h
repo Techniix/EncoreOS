@@ -10,7 +10,8 @@
 #include <stddef.h>
 
 typedef enum {
-    LA_NONE, LA_HELLO, LA_DOWN, LA_NEW, LA_TITLE, LA_APP, LA_SIZE, LA_CURSOR, LA_WANTS, LA_GONE
+    LA_NONE, LA_HELLO, LA_DOWN, LA_NEW, LA_TITLE, LA_APP, LA_SIZE, LA_CURSOR, LA_WANTS, LA_GONE,
+    LA_FAILED            /* a launch did not start: text = desktop ID, reason in text after a NUL */
 } la_kind;
 
 typedef struct {
@@ -22,6 +23,10 @@ typedef struct {
     int w, h;            /* LA_SIZE: points */
     char text[256];      /* LA_TITLE, LA_APP (decoded UTF-8), LA_CURSOR, LA_WANTS */
 } la_event;
+
+/* An installed app (linux.apps line "ID TAB Name"): splits it, the name
+ * converted for the Mac by the caller. Returns 0 on success. */
+int la_parse_app(const char *line, char *id, size_t idcap, char *name, size_t namecap);
 
 /* Parses one event line from encore-ws. LA_NONE for anything else. */
 la_kind la_parse(const char *line, la_event *ev);

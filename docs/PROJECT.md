@@ -640,7 +640,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Wayland window server (`host/windowserver`, encore-ws; a separate process rather than inside `macrt`, see decision log):
   - [x] wlroots 0.20 headless compositor: one output per toplevel and per popup, cropped to the window geometry (CSD shadows cut away), scaled by "Size of items"; frames copied to shared memory with damage rectangles; line protocol for windows, titles, app ids, sizes, cursors and requests; pointer, buttons, scroll, keys, focus, resize, close; server-side decorations requested (xdg-decoration and KDE); popup placement kept on the Mac screen. Checked with gtk3-demo at 100% and 150%: list clicks, arrow keys, focus (active title), the Run button opening a second app (SSD, menu bar) and its Application menu as a popup window (2026-12-19)
   - [ ] Xwayland (X11 apps), with X11 window types mapped to Mac window kinds
-  - [ ] Buildroot package and session start (socket in /run/encoreos, started with Mac OS)
+  - [x] Buildroot package and session start: `encore-ws` package (wlroots 0.20 from Buildroot, its pixman renderer), `encoreos-linux-apps.service` running it as the locked `linux` user (home /var/lib/encoreos/linux-home, sockets in /run/encoreos-linux), started by the session with the scale = monitor pixels per Mac pixel and restarted only when that changes; macrt and encored pointed at its sockets; the foot terminal as the first Linux app; "Linux Windows" in Startup Items, handing the front to the Finder until a Linux window opens (2026-12-19)
+  - [x] Starting apps from Mac OS: `linux.apps` lists installed apps (desktop entries of Type=Application that are shown, the Linux user's first, then system and Flatpak; ID and name), "launch ID" makes encore-ws run that entry's Exec= (IDs only, never commands; field codes dropped; children reaped without SIG_IGN, which apps inherit); the Applications menu in Linux Windows lists them and reports one that cannot start. Checked on 9.2.2: Widget Factory started from the menu, a text field took "Hello Mac" with Shift and space (2026-12-19)
   - [ ] Clipboard and drag and drop through the seat (see the clipboard task)
   - [ ] Zero-copy frames: dmabuf to macrt's GPU output instead of a CPU copy; direct scan-out for windows without CSD
   - [ ] Cursor shapes → Mac cursors; app cursor images
@@ -649,7 +650,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Popups as floating windows that do not deactivate their parent (Window Manager floating class), placed relative to the parent as it moves
   - [ ] Grow box drawn over the content's corner; live resizing while dragging the grow box
   - [ ] Check at 150 % and 200 % on a real high-DPI panel (Linux pixels 1:1, Mac pixels scaled)
-  - [ ] Key presses in quick succession: one of two arrow presses was lost in the first test; find out where
+  - [ ] Key presses in quick succession: one of two arrow presses was lost in the first test; find out where (typing "Hello Mac" later lost nothing)
+  - [ ] Linux Windows must not need suspend/resume events: front-process state is now asked (GetFrontProcess); check the app's SIZE flags too
   - [ ] 16-bit Mac screens (the key is exact only at millions of colours): switch Mac OS to millions while Linux windows are open, or key in 16-bit
   - [ ] Mouse wheel (scroll events from the PC's mouse to the Linux window under the pointer)
   - [ ] Cursor shapes from the app (text I-beam, hand, resize) as Mac cursors
