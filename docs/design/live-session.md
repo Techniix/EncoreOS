@@ -44,13 +44,20 @@ installs of Mac OS for one result.
    The PC starts the same Mac OS the person tried.
 3. **In memory** (a DVD, an ISO in a virtual machine, a small stick, or
    *Memory Only*): as today, Mac OS is installed into memory at each start.
-4. **Next steps**
-   - The Media Creator offers the data partition when it writes a stick,
-     so the question is not asked at first start (it needs an ext4
-     formatter on Windows, macOS and Mac OS 9, or an empty partition
-     that the first start formats).
-   - Grow the copied Macintosh HD to the size chosen in Setup (an HFS
-     Plus grow in `mkhfs`), instead of keeping the stick's size.
+4. **Made by the Media Creator.** When the Media Creator writes a stick
+   of 8 GB or more, it adds an empty partition named ENCOREOS-DATA in the
+   free space after the image (GPT entry, both tables and their CRCs; no
+   formatter needed on Windows, macOS or Mac OS 9). The first start finds
+   exactly that partition with no filesystem on it, formats it ext4 and
+   uses it without asking (`setup.py live-format`).
+5. **Grown on the PC.** Mac OS Extended disks made on a stick leave room
+   to grow to 128 GB (`mkhfs -G`: the HFS wrapper's block size and the HFS
+   Plus allocation file are sized for it). Installing copies the disk and
+   grows it (`mkhfs -g`) to the size chosen in Setup, or most of the PC's
+   free space: the wrapper's block count, embedded extent and bad-block
+   record, the HFS Plus block and free counts and its bitmap change, and
+   the alternate headers move to the new end. Nothing Mac OS wrote moves.
+6. **Next steps**
    - An *Install EncoreOS* app inside the live Mac OS (over the Bridge)
      that runs Setup's steps, so installing does not need a restart into
      Setup.
@@ -62,6 +69,9 @@ installs of Mac OS for one result.
 `tools/tests/test_setup.py`: the partition is added after the image on a
 stick image file larger than the image, the image's own entries are
 unchanged field by field, no second one is offered, a stick with too
-little room and a CD are refused. To do on hardware: the whole flow on a
+little room and a CD are refused. `os/session-tools/test.sh`: a -G volume
+with files grows from 16 to 64 GB and fsck_hfs finds it clean; one made
+without -G is refused. The ISO workflow writes a 12 GB stick image with
+the Media Creator's test tool and checks the new partition and the GPT. To do on hardware: the whole flow on a
 real stick (Try, keep, Mac OS installed onto the stick, restart straight
 to the desktop, Install copying it onto a PC).

@@ -43,6 +43,19 @@
  * of the wrapper's System file, the startup code taken from the user's own
  * disc (write_wrapper says why).
  *
+ * -G MAX_MB (with -p) leaves room to grow the volume later to MAX_MB: the
+ * wrapper's allocation blocks and the HFS Plus allocation file are sized
+ * for that size. The live system kept on a stick makes its Macintosh HD
+ * this way, so installing on a PC can copy it and grow it there.
+ *
+ *   mkhfs -g [-r] IMAGE NEW_MB
+ *
+ * grows such a volume (unmounted) to NEW_MB: the image is extended, the
+ * wrapper's block count, embedded extent and bad-block record, the HFS
+ * Plus volume's block count, free count and allocation bitmap follow, and
+ * the alternate MDB and volume header move to the new end. Nothing a Mac
+ * OS wrote is moved. Refused for volumes made without room (-G).
+ *
  * -r reserves the image's space on the PC's disk (fallocate) instead of
  * leaving it sparse, so Mac OS never counts on free space the PC does not
  * have. Instant on ext4 (unwritten extents); refused where the file
@@ -58,6 +71,7 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 #define SECTOR 512
 #define NODE 512
@@ -72,6 +86,7 @@ static void put32(uint8_t *p, uint32_t v)
 
 static int fd;
 static int reserve;             /* -r */
+static uint64_t grow_max;       /* -G: room to grow to, bytes */
 static const uint8_t *wrap_rsrc; /* -w: the wrapper System file's resource fork */
 static size_t wrap_rsrc_len;
 
@@ -580,7 +595,8 @@ static int write_wrapper(uint64_t bytes, const char *name, uint32_t mac_now,
 {
     const uint32_t al_start = 24;
     uint64_t usable = bytes - (uint64_t)al_start * SECTOR - 2 * SECTOR;
-    uint64_t per = (usable + 65535ull * 4096 - 1) / (65535ull * 4096);
+    uint64_t room = grow_max > bytes ? grow_max - (uint64_t)al_start * SECTOR - 2 * SECTOR : usable;
+    uint64_t per = (room + 65535ull * 4096 - 1) / (65535ull * 4096);
     uint32_t bsize = (uint32_t)(per * 4096);
     uint32_t nblocks = (uint32_t)(usable / bsize);
     if (nblocks < 64 || nblocks > 65535) return -1;
@@ -782,7 +798,8 @@ static int make_hfsplus(const char *path, uint64_t disk_bytes, const char *vname
     uint64_t total = bytes / PB;
     if (total < 64 || total > 0xFFFFFFFFull) { fprintf(stderr, "mkhfs: bad HFS Plus size\n"); return 2; }
     uint32_t nb = (uint32_t)total;
-    uint32_t alloc_blocks = (nb / 8 + PB - 1) / PB;
+    uint64_t max_nb = grow_max > disk_bytes ? grow_max / PB : nb;
+    uint32_t alloc_blocks = (uint32_t)((max_nb / 8 + PB - 1) / PB);
     uint32_t ext_blocks = 64;                                   /* 256 KB */
     uint32_t cat_blocks = nb / 1024 < 1024 ? 1024 : (nb / 1024 > 16384 ? 16384 : nb / 1024);
     if (cat_blocks > nb / 4) cat_blocks = nb / 4;
@@ -934,14 +951,140 @@ static int make_hfsplus(const char *path, uint64_t disk_bytes, const char *vname
     return 0;
 }
 
+/* ---- growing an HFS Plus volume made with -G (see the top) ---- */
+
+static uint32_t g32(const uint8_t *p) { return (uint32_t)p[0] << 24 | p[1] << 16 | p[2] << 8 | p[3]; }
+static uint16_t g16(const uint8_t *p) { return (uint16_t)(p[0] << 8 | p[1]); }
+static uint64_t g64(const uint8_t *p) { return (uint64_t)g32(p) << 32 | g32(p + 4); }
+
+static int rd(uint64_t at, void *buf, size_t len)
+{
+    return pread(fd, buf, len, (off_t)at) == (ssize_t)len ? 0 : -1;
+}
+
+static int grow_hfsplus(const char *path, uint64_t new_bytes)
+{
+    uint8_t mdb[SECTOR], vh[512], node[NODE];
+    struct stat st;
+    fd = open(path, O_RDWR);
+    if (fd < 0 || fstat(fd, &st)) { perror(path); return 1; }
+    uint64_t old_bytes = (uint64_t)st.st_size;
+    if (new_bytes < old_bytes) { fprintf(stderr, "mkhfs: %s is already larger\n", path); return 2; }
+    if (new_bytes == old_bytes) return 0;
+    if (rd(2 * SECTOR, mdb, SECTOR) || g16(mdb) != 0x4244 || g16(mdb + 0x7C) != 0x482B) {
+        fprintf(stderr, "mkhfs: %s is not an HFS Plus volume in an HFS wrapper\n", path);
+        return 2;
+    }
+    uint32_t bsize = g32(mdb + 20), al_start = g16(mdb + 28), nblocks = g16(mdb + 18);
+    uint32_t emb_start = g16(mdb + 0x7E), emb_count = g16(mdb + 0x80);
+    uint64_t usable = new_bytes - (uint64_t)al_start * SECTOR - 2 * SECTOR, nb_new = usable / bsize;
+    if (!bsize || bsize % PB || emb_start + emb_count != nblocks) {
+        fprintf(stderr, "mkhfs: the wrapper's layout is not one mkhfs made\n");
+        return 2;
+    }
+    if (nb_new > 65535) {
+        fprintf(stderr, "mkhfs: this volume was made without room to grow to %llu MB (mkhfs -G)\n",
+                (unsigned long long)(new_bytes >> 20));
+        return 2;
+    }
+    uint64_t alloc = (uint64_t)al_start * SECTOR, emb_off = alloc + (uint64_t)emb_start * bsize;
+    if (rd(emb_off + 1024, vh, 512) || g16(vh) != 0x482B || g32(vh + 40) != PB) {
+        fprintf(stderr, "mkhfs: no HFS Plus volume header inside the wrapper\n");
+        return 2;
+    }
+    uint32_t nb = g32(vh + 44), freeb = g32(vh + 48);
+    uint64_t vbytes_new = (nb_new - emb_start) * (uint64_t)bsize;
+    uint32_t nb2 = (uint32_t)(vbytes_new / PB);
+    uint64_t alloc_logical = g64(vh + 112);
+    uint32_t a_start = g32(vh + 112 + 16), a_count = g32(vh + 112 + 20);
+    if (!(g32(vh + 4) & (1u << 8))) {
+        fprintf(stderr, "mkhfs: the volume was not unmounted cleanly; start and shut down Mac OS first\n");
+        return 2;
+    }
+    if (alloc_logical * 8 < nb2 || (uint64_t)a_count * PB < alloc_logical) {
+        fprintf(stderr, "mkhfs: this volume was made without room to grow to %llu MB (mkhfs -G)\n",
+                (unsigned long long)(new_bytes >> 20));
+        return 2;
+    }
+    /* the image first */
+    if (reserve ? fallocate(fd, 0, 0, (off_t)new_bytes) : ftruncate(fd, (off_t)new_bytes)) {
+        fprintf(stderr, "mkhfs: cannot extend %s to %llu MB: %s\n", path, (unsigned long long)(new_bytes >> 20),
+                strerror(errno));
+        return 1;
+    }
+    /* the HFS Plus allocation bitmap: the old alternate header's block is
+       free now, the new last block holds the new one, blocks between are free */
+    uint64_t bm = emb_off + (uint64_t)a_start * PB;
+    uint8_t byte;
+    uint32_t old_last = nb - 1, new_last = nb2 - 1;
+    if (rd(bm + old_last / 8, &byte, 1)) return 1;
+    byte &= (uint8_t)~(0x80 >> (old_last % 8));
+    if (wr(bm + old_last / 8, &byte, 1)) return 1;
+    {
+        /* bits past the old end: clear them (nothing may be there), then
+           mark the new last block */
+        uint8_t z[4096];
+        memset(z, 0, sizeof z);
+        uint64_t from = (uint64_t)nb, to = nb2;
+        while (from < to && (from % 8)) {
+            if (rd(bm + from / 8, &byte, 1)) return 1;
+            byte &= (uint8_t)~(0x80 >> (from % 8));
+            if (wr(bm + from / 8, &byte, 1)) return 1;
+            from++;
+        }
+        for (uint64_t at = from / 8; at < (to + 7) / 8;) {
+            size_t take = (size_t)((to + 7) / 8 - at);
+            if (take > sizeof z) take = sizeof z;
+            if (wr(bm + at, z, take)) return 1;
+            at += take;
+        }
+        if (rd(bm + new_last / 8, &byte, 1)) return 1;
+        byte |= (uint8_t)(0x80 >> (new_last % 8));
+        if (wr(bm + new_last / 8, &byte, 1)) return 1;
+    }
+    put32(vh + 44, nb2);
+    put32(vh + 48, freeb + (nb2 - nb));         /* +1 old last block, -1 new last block */
+    if (wr(emb_off + 1024, vh, 512) || wr(emb_off + vbytes_new - 1024, vh, 512)) return 1;
+    /* the wrapper: its blocks (all in use), the embedded extent, the
+       bad-block record that keeps HFS from touching the embedded volume */
+    {
+        uint32_t bitmap_sectors = (uint32_t)((nb_new + 4095) / 4096);
+        if (3 + bitmap_sectors > al_start) { fprintf(stderr, "mkhfs: the wrapper's bitmap does not fit\n"); return 2; }
+        uint8_t *wb = calloc(bitmap_sectors, SECTOR);
+        if (!wb) return 1;
+        for (uint32_t i = 0; i < nb_new; i++) wb[i / 8] |= (uint8_t)(0x80 >> (i % 8));
+        int r = wr(3 * SECTOR, wb, (size_t)bitmap_sectors * SECTOR);
+        free(wb);
+        if (r) return 1;
+    }
+    if (rd(alloc, node, NODE)) return 1;            /* the extents tree's header node */
+    {
+        uint32_t root = g32(node + 14 + 2);
+        if (!root || rd(alloc + (uint64_t)root * NODE, node, NODE) || (int8_t)node[8] != -1 || node[14] != 7 ||
+            g32(node + 16) != 5 || g16(node + 22) != emb_start || g16(node + 24) != emb_count) {
+            fprintf(stderr, "mkhfs: the wrapper's bad-block record is not where mkhfs put it\n");
+            return 2;
+        }
+        put16(node + 24, (uint32_t)(nb_new - emb_start));
+        if (wr(alloc + (uint64_t)root * NODE, node, NODE)) return 1;
+    }
+    put16(mdb + 18, (uint32_t)nb_new);
+    put16(mdb + 0x80, (uint32_t)(nb_new - emb_start));
+    if (wr(2 * SECTOR, mdb, SECTOR) || wr(new_bytes - 2 * SECTOR, mdb, SECTOR)) return 1;
+    if (fsync(fd) || close(fd)) { perror(path); return 1; }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *name = "Macintosh HD";
-    int a = 1, plus = 0;
+    int a = 1, plus = 0, grow = 0;
     for (;;) {
         if (argc - a > 2 && !strcmp(argv[a], "-l")) { name = argv[a + 1]; a += 2; }
         else if (argc - a > 2 && !strcmp(argv[a], "-p")) { plus = 1; a += 1; }
         else if (argc - a > 2 && !strcmp(argv[a], "-r")) { reserve = 1; a += 1; }
+        else if (argc - a > 2 && !strcmp(argv[a], "-g")) { grow = 1; a += 1; }
+        else if (argc - a > 3 && !strcmp(argv[a], "-G")) { grow_max = (uint64_t)atol(argv[a + 1]) << 20; a += 2; }
         else if (argc - a > 3 && !strcmp(argv[a], "-w")) {
             wrap_rsrc = read_all(argv[a + 1], &wrap_rsrc_len);
             if (!wrap_rsrc) { perror(argv[a + 1]); return 2; }
@@ -957,8 +1100,14 @@ int main(int argc, char **argv)
         } else break;
     }
     if (argc - a != 2) {
-        fprintf(stderr, "usage: mkhfs [-p [-w RSRC]] [-r] [-l NAME] [-a MAC:PATH=MACBINARY ...] IMAGE SIZE_MB\n");
+        fprintf(stderr, "usage: mkhfs [-p [-w RSRC] [-G MAX_MB]] [-r] [-l NAME] [-a MAC:PATH=MACBINARY ...] IMAGE SIZE_MB\n"
+                        "       mkhfs -g [-r] IMAGE NEW_MB\n");
         return 2;
+    }
+    if (grow) {
+        long mb = atol(argv[a + 1]);
+        if (mb < 8 || mb > 2 * 1024 * 1024) { fprintf(stderr, "mkhfs: -g size must be 8 MB to 2 TB\n"); return 2; }
+        return grow_hfsplus(argv[a], (uint64_t)mb << 20);
     }
     if (plus) {
         long mb = atol(argv[a + 1]);

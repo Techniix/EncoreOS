@@ -212,10 +212,14 @@ mac_disk_mb() {
 # mac_disk_mb; otherwise, or with mac-disk-format=hfs, Mac OS Standard,
 # 2 GB at most. On the data partition the space is reserved (-r), so Mac
 # OS never counts on space that is not there; in RAM it stays sparse.
+# On a live stick, Mac OS Extended disks are made with room to grow to
+# 128 GB (mkhfs -G), so installing can copy the disk onto a PC and grow it
+# there to the size the PC has room for (grow_mac_disk).
 make_mac_disk() {
     disk=$1 wrapsys=$2
-    reserve=
+    reserve= room=
     data_on_disk && reserve=-r
+    data_on_stick && room="-G 131072"
     set --
     mac=$share/mac
     if [ -d "$mac" ]; then
@@ -232,12 +236,27 @@ make_mac_disk() {
         mb=$(mac_disk_mb hfsplus)
         [ -n "$mb" ] || return 1
         log "Mac disk: Mac OS Extended, $mb MB"
-        mkhfs -p -w "$wrapsys" $reserve -l "Macintosh HD" "$@" "$disk" "$mb"
+        mkhfs -p -w "$wrapsys" $reserve $room -l "Macintosh HD" "$@" "$disk" "$mb"
     else
         mb=$(mac_disk_mb hfs)
         [ -n "$mb" ] || return 1
         log "Mac disk: Mac OS Standard, $mb MB"
         mkhfs $reserve -l "Macintosh HD" "$@" "$disk" "$mb"
+    fi
+}
+
+# Grows the Mac OS disk $1, copied from a live stick, to $2 MB (mkhfs -g):
+# Mac OS sees the larger disk at its next start. Disks made without room
+# to grow, Mac OS Standard ones and a target no larger than the disk are
+# left as they are; mkhfs changes nothing when it refuses.
+grow_mac_disk() {
+    [ -n "$2" ] || return 0
+    now=$(( $(stat -c %s "$1" 2>/dev/null || echo 0) / 1048576 ))
+    [ "$2" -gt "$now" ] || return 0
+    if mkhfs -g -r "$1" "$2"; then
+        log "Macintosh HD grown from $now MB to $2 MB"
+    else
+        log "Macintosh HD kept at $now MB"
     fi
 }
 
@@ -659,8 +678,12 @@ offer_setup() {
     if [ -f "$keep/live-stick" ] && [ -f "$keep/macos.img" ] && [ -f "$keep/$(basename "$rom")" ] &&
         macdisc --installed "$keep/macos.img" >/dev/null 2>&1; then
         log "copying the Mac OS tried on the stick onto the PC"
+        # the size the PC has room for, worked out before the copy takes
+        # its share (the setting chosen in Setup, or most of the free space)
+        grow_to=$(mac_disk_mb hfsplus)
         if cp --sparse=always "$keep/macos.img" "$data/macos.img.part" &&
             cp "$keep/$(basename "$rom")" "$data/" && mv "$data/macos.img.part" "$data/macos.img"; then
+            grow_mac_disk "$data/macos.img" "$grow_to"
             for f in maclocale linux-home; do
                 [ -e "$keep/$f" ] && [ ! -e "$data/$f" ] && cp -a "$keep/$f" "$data/$f"
             done

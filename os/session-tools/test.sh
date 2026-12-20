@@ -158,6 +158,35 @@ PY
         humount >/dev/null 2>&1
     fi
     rm -f "$t/p.img"
+    # -G then -g: made with room to grow (the live system on a stick), with
+    # files, then grown as when installing copies it onto a PC: clean, the
+    # wrapper still holds the whole volume, files still there, free space
+    # grown by the difference; refused without -G
+    rm -f "$t/g.img"
+    if "$t/mkhfs" -p -G 131072 -a "Read Me=$t/one.bin" "$t/g.img" 16384 \
+       && "$t/mkhfs" -g "$t/g.img" 65536 && [ "$(stat -c %s "$t/g.img")" = $((65536 * 1048576)) ] \
+       && fsck.hfsplus -n "$t/g.img" 2>&1 | grep -q "appears to be OK" \
+       && python3 - "$t/g.img" <<'PY'
+import struct, sys
+f = open(sys.argv[1], 'rb'); size = f.seek(0, 2); f.seek(1024); m = f.read(512)
+nblk, bsize = struct.unpack('>HI', m[18:24]); alst = struct.unpack('>H', m[28:30])[0]
+esig, est, ecnt = struct.unpack('>HHH', m[0x7C:0x82])
+off = alst * 512 + est * bsize
+f.seek(off + 1024); h = f.read(512)
+blk, total, free = struct.unpack('>III', h[40:52])
+f.seek(size - 1024); alt = f.read(512)
+f.seek(off + total * blk - 1024); valt = f.read(512)
+ok = (esig == 0x482B and est + ecnt == nblk and total * blk == ecnt * bsize and alt == m and valt == h
+      and free > total - 4096 * 4 and size > 60 << 30)
+sys.exit(0 if ok else 1)
+PY
+    then echo "ok   mkhfs -g: a -G volume with files grows from 16 to 64 GB, clean"
+    else echo "FAIL mkhfs -g"; fsck.hfsplus -n -d "$t/g.img" 2>&1 | tail -5; fail=1; fi
+    rm -f "$t/g.img"
+    if "$t/mkhfs" -p "$t/g.img" 2048 && ! "$t/mkhfs" -g "$t/g.img" 65536 2>/dev/null; then
+        echo "ok   mkhfs -g refuses a volume made without room to grow"
+    else echo "FAIL mkhfs -g without -G"; fail=1; fi
+    rm -f "$t/g.img"
     # -w: the wrapper System file's resource fork as given (the session
     # passes one built from the user's disc; here a fork of our own, 20 KB
     # so it takes more than one wrapper block on a small volume)
