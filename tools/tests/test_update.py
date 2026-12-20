@@ -88,3 +88,31 @@ def test_commit_of():
     assert U.commit_of("preview-20261220-abc1234") == "abc1234"
     assert U.commit_of("abc1234 2026-12-20") == "abc1234"
     assert U.commit_of("development") == ""
+
+
+def test_bios_systems_and_default(boot, monkeypatch):
+    monkeypatch.setattr(U, "windows_present", lambda: True)
+    assert [s[0] for s in U.bios_systems()] == ["encoreos", "windows"]
+    assert U.bios_systems()[0][4] is True          # EncoreOS is the default
+    U.set_bios("encoreos_default", "windows")
+    assert U.read_env()["encoreos_default"] == "windows"
+    assert [s[4] for s in U.bios_systems()] == [False, True]
+    U.set_bios("encoreos_once", "encoreos")
+    assert U.read_env()["encoreos_once"] == "encoreos"
+    U.set_bios("encoreos_default", "encoreos")      # back to no default at all
+    assert "encoreos_default" not in U.read_env()
+    with pytest.raises(U.UpdateError):
+        U.set_bios("encoreos_default", "../etc")
+    # an update in progress is kept beside it
+    U.write_env({"encoreos_try": "next"})
+    U.set_bios("encoreos_default", "windows")
+    assert U.read_env() == {"encoreos_try": "next", "encoreos_default": "windows"}
+
+
+def test_bios_systems_without_windows_or_install(boot, monkeypatch):
+    monkeypatch.setattr(U, "windows_present", lambda: False)
+    assert [s[0] for s in U.bios_systems()] == ["encoreos"]
+    with pytest.raises(U.UpdateError):
+        U.set_bios("encoreos_default", "windows")
+    (boot / "encoreos" / "installed").unlink()
+    assert U.bios_systems() == []

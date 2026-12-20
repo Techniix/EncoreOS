@@ -440,20 +440,37 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         },
         "boot.systems" => {
             let efi = st.sysfs.join("firmware/efi/efivars");
-            let list = crate::boot::systems(&efi);
+            let lines: Vec<Value> = if efi.exists() {
+                crate::boot::systems(&efi).iter().map(|s| text(&format!("{}\t{}\t{}\t{}\t{}",
+                    s.id, s.name, s.kind, u8::from(s.current), u8::from(s.default)))).collect()
+            } else {
+                // BIOS PCs: GRUB's environment block on an installed
+                // EncoreOS's boot partition (tools/encoreos/update.py)
+                crate::linuxwin::pytool("encoreos.update", &["bios-systems"]).output().ok()
+                    .filter(|o| o.status.success())
+                    .map(|o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| l.split('\t').count() == 5)
+                        .map(text).collect())
+                    .unwrap_or_default()
+            };
             reply_ok(&id, map(vec![
                 ("uefi", Value::Integer(u64::from(efi.exists()).into())),
-                ("systems", Value::Array(list.iter().map(|s| text(&format!("{}\t{}\t{}\t{}\t{}",
-                    s.id, s.name, s.kind, u8::from(s.current), u8::from(s.default)))).collect())),
+                ("systems", Value::Array(lines)),
             ]))
         }
         "boot.restart_into" | "boot.set_default" => {
             let Some(Value::Text(sys)) = get(args, "id") else { return reply_err(&id, "bad-args", "id must be text") };
             let efi = st.sysfs.join("firmware/efi/efivars");
+            let bios = |what: &str| -> Result<(), String> {
+                if !matches!(sys.as_str(), "encoreos" | "windows") {
+                    return Err("no such system".into());
+                }
+                let o = crate::linuxwin::pytool("encoreos.update", &[what, sys]).output().map_err(|e| e.to_string())?;
+                if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
+            };
             let r = if method == "boot.set_default" {
-                crate::boot::set_default(&efi, sys)
+                if efi.exists() { crate::boot::set_default(&efi, sys) } else { bios("bios-default") }
             } else {
-                crate::boot::set_next(&efi, sys).and_then(|()| {
+                (if efi.exists() { crate::boot::set_next(&efi, sys) } else { bios("bios-next") }).and_then(|()| {
                     // the PC restarts when Mac OS has shut down (the session)
                     std::fs::create_dir_all(&st.run).and_then(|_| std::fs::write(st.run.join("after-mac"), "reboot"))
                         .map_err(|e| e.to_string())

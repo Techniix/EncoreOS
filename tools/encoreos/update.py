@@ -22,6 +22,16 @@ tried once:
     python3 -m encoreos.update install    (progress in /var/lib/encoreos/update.json)
     python3 -m encoreos.update confirm
 
+The same environment block holds which system a BIOS PC starts (UEFI PCs
+keep that in the firmware; host/encored/src/boot.rs). GRUB reads
+``encoreos_once`` (one start, then cleared) or ``encoreos_default``; when
+it is ``windows`` and Windows' boot manager is found, GRUB starts it
+without showing anything, else EncoreOS (iso/grub.cfg):
+
+    python3 -m encoreos.update bios-systems      id TAB name TAB kind TAB current TAB default, a line each
+    python3 -m encoreos.update bios-default ID   encoreos or windows, from now on
+    python3 -m encoreos.update bios-next ID      that system at the next start only
+
 ENCOREOS_BOOT_MEDIA (the boot partition, default /media/encoreos-boot),
 ENCOREOS_UPDATE_REPO (default Techniix/EncoreOS) and ENCOREOS_UPDATE_API
 change the places, for tests.
@@ -279,6 +289,50 @@ def confirm(cmdline: str | None = None) -> str:
     return "kept"
 
 
+BIOS_SYSTEMS = ("encoreos", "windows")
+
+
+def windows_present() -> bool:
+    """A Windows installation on a BIOS PC: an NTFS partition (bootmgr
+    lives on one; GRUB looks for it itself before starting it)."""
+    try:
+        out = subprocess.run(["lsblk", "-rno", "FSTYPE"], capture_output=True, text=True, check=False).stdout
+    except OSError:
+        return False
+    return any(line.strip() == "ntfs" for line in out.splitlines())
+
+
+def bios_systems() -> list[tuple[str, str, str, bool, bool]]:
+    """The systems GRUB can start on its own on this BIOS PC (installed
+    EncoreOS only: the environment block lives on its boot partition)."""
+    if not installed() or not os.path.exists(grubenv_path()):
+        return []
+    default = read_env().get("encoreos_default", "encoreos")
+    if default not in BIOS_SYSTEMS:
+        default = "encoreos"
+    out = [("encoreos", "EncoreOS", "encoreos", True, default == "encoreos")]
+    if windows_present():
+        out.append(("windows", "Windows", "windows", False, default == "windows"))
+    return out
+
+
+@writable
+def _set_env(key: str, value: str) -> None:
+    env = read_env()
+    if value:
+        env[key] = value
+    else:
+        env.pop(key, None)
+    write_env(env)
+
+
+def set_bios(key: str, target: str) -> None:
+    if target not in [s[0] for s in bios_systems()]:
+        raise UpdateError(f"no such system: {target}")
+    # EncoreOS as the default is the same as no default
+    _set_env(key, "" if (key == "encoreos_default" and target == "encoreos") else target)
+
+
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     try:
@@ -292,6 +346,11 @@ def main(argv=None) -> int:
                 raise
         elif argv == ["confirm"]:
             print(confirm())
+        elif argv == ["bios-systems"]:
+            for sid, name, kind, cur, dflt in bios_systems():
+                print(f"{sid}\t{name}\t{kind}\t{int(cur)}\t{int(dflt)}")
+        elif len(argv) == 2 and argv[0] in ("bios-default", "bios-next"):
+            set_bios("encoreos_default" if argv[0] == "bios-default" else "encoreos_once", argv[1])
         else:
             print(__doc__)
             return 2
