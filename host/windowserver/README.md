@@ -19,6 +19,11 @@ screen itself.
   documented at the top of `encore-ws.c`; `wsproto.c` parses it.
 - Server-side decorations are requested through xdg-decoration and the
   KDE protocol, so most toolkits draw no frame of their own.
+- X11 apps run under Xwayland (when wlroots has it), started on first
+  use; X's root window is the size of the Mac screen.
+- It also follows the Mac's keyboard layout and key repeat (`keymap`,
+  `repeat`), reports dialogs (`dialog ID PARENT`) and crashed apps
+  (`crashed ID SIGNAL`), and shares the clipboard (`clip`).
 
 ## Building
 
@@ -33,4 +38,12 @@ tests (for systems without wlroots 0.20).
     ws-probe /tmp/ctl          # type commands; events are printed
 
 `tests/gtk-smoke.sh` runs gtk3-demo, clicks through two windows and a
-menu, and saves the frames.
+menu, and saves the frames. The other tests, each run with
+`BUILD=build sh tests/NAME.sh`:
+
+- `clip-smoke.sh`: the clipboard both ways (needs wl-clipboard);
+- `x11-smoke.sh`: an X11 GTK window and its combo box list (Xwayland);
+- `keymap-smoke.sh`: "keymap fr" makes the Q and W keys type "az"
+  (Xwayland and xterm);
+- `crash-smoke.sh`: a launched app killed by SIGSEGV is reported, a
+  normal exit is not.
