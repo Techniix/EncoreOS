@@ -100,6 +100,7 @@ static unsigned long gClipWanted, gClipHave;
 static short gScrapSeen = -1;
 static Boolean gGiveClip;
 static Boolean gLoadApps;
+static char gAlert[320];   /* a launch failure to report after the poll */
 static unsigned long gGiveAt; /* not before this tick */
 static short gGiveTries;
 static char gClipU[kClipMax + 1], gClipM[kClipMax + 1];
@@ -403,7 +404,9 @@ static void Event(void *user, const char *line)
                 name = n;
             }
         snprintf(msg, sizeof msg, "The application \322%s\323 could not be opened.", name);
-        LaunchAlert(msg, "It may have been removed. Choose it again from the Applications menu after reinstalling it.");
+        /* shown after the poll: a modal alert inside the poll's callback
+           left its own clicks unanswered (found on 9.2.2) */
+        snprintf(gAlert, sizeof gAlert, "%s", msg);
         break;
     }
     case LA_CURSOR:
@@ -833,6 +836,12 @@ int main(void)
             nextPoll = TickCount() + (gUp ? 1 : 30);
         }
         if (gLoadApps) { gLoadApps = false; LoadApps(); }
+        if (gAlert[0]) {
+            char msg[sizeof gAlert];
+            strcpy(msg, gAlert);
+            gAlert[0] = 0;
+            LaunchAlert(msg, "It may have been removed. Choose it again from the Applications menu after reinstalling it.");
+        }
         TakeLinuxClip();
         if (gGiveClip && gInFront && TickCount() >= gGiveAt) GiveMacClip();
         Send();
