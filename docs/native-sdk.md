@@ -250,9 +250,46 @@ is how `fractals` shows its pictures. It costs about 35 ms for 640 x 360
 today (section 10), dominated by Mac OS's copy in the emulated machine;
 fine for pictures and modest animation.
 
-Not yet: a native surface over a window's content that you draw with
-Vulkan or OpenGL at the GPU's own speed, shown without passing through
-Mac OS at all, and an SDL3 backend built on it.
+**Native surfaces.** For animation, video and 3D, draw with the PC's GPU
+into a *native surface*: a rectangle of your window that you render with
+OpenGL ES, OpenGL or Vulkan (through EGL or Vulkan's WSI on Wayland), at
+the screen's real resolution and the GPU's own speed. Its pixels never
+pass through Mac OS: EncoreOS puts them on the screen where your window
+shows the area, and everything Mac OS draws over it (other windows,
+menus, alerts, drag outlines) covers it exactly.
+
+```c
+#include <Encore/Surface.h>
+
+EncoreSurface *s = EncoreNewSurface(window, &area);   /* NULL: none here */
+EncoreSurfaceGetSize(s, &w, &h);                       /* pixels */
+struct wl_egl_window *ew = wl_egl_window_create(EncoreSurfaceWlSurface(s), w, h);
+EGLDisplay dpy = eglGetDisplay((EGLNativeDisplayType)EncoreSurfaceDisplay(s));
+...
+/* each frame */
+if (EncoreSurfacePoll(s)) { EncoreSurfaceGetSize(s, &w, &h); wl_egl_window_resize(ew, w, h, 0, 0); }
+... draw ... eglSwapBuffers(dpy, es);
+```
+
+Three duties come with it:
+
+- After `DragWindow`, after resizing the window, or to move the area,
+  call `EncoreSurfaceUpdate(s, &newArea or NULL)`.
+- In your update event, between `BeginUpdate` and `EndUpdate`, call
+  `EncoreSurfaceDrawKey(s)`: it paints the area in the colour EncoreOS
+  shows the surface through. Do not draw over the area with QuickDraw.
+- `EncoreSurfacePoll(s)` once a frame.
+
+The surface shows only: clicks and keys still arrive as Mac events for
+your window. It needs a **millions-of-colours** (32-bit) screen, EncoreOS's default; on other depths `EncoreNewSurface` still
+works but nothing shows, so offer `EncoreDrawPixels` as a fallback.
+Build with `add_application(... SURFACE)` and link your GPU API
+(`pkg_check_modules(... egl glesv2 wayland-egl)`). `sdk/samples/plasma`
+is a complete example: an OpenGL ES 2 shader at about 100 frames a second
+on the test machine's software renderer, with a QuickDraw status line
+under it.
+
+Not yet: an SDL3 backend built on native surfaces (M12).
 
 ## 9. Building, packaging and installing
 
@@ -281,7 +318,8 @@ add_application(Life life.cpp CREATOR "EnLf" ICON icon.png)
 
 **Samples.** `hello` (the smallest), `fractals` (the bundled demo:
 menus, all cores, pixels), `colormixer` (dialogs and callbacks),
-`wordcount` (documents and files), `life` (C++), `callbench` (costs).
+`wordcount` (documents and files), `life` (C++), `plasma` (GPU
+surface), `callbench` (costs).
 
 ## 10. Reference: what is available
 

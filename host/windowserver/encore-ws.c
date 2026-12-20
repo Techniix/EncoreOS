@@ -67,6 +67,19 @@
  *   leave                            pointer left all Linux windows
  *   launch DESKTOP-ID                start an installed app (its
  *                                    .desktop file's Exec=)
+ *
+ * Native surfaces (the native-surface socket, -n): EncoreOS's native
+ * x86-64 applications draw with the GPU into a Wayland toplevel of their
+ * own and show it inside their own Mac window (docs/design/native-apps.md,
+ * "Native surfaces"). Each program connects to the native socket and
+ * claims a token; its toplevels whose app id is "encoreos.native.TOKEN"
+ * are then never announced to the Mac side (no proxy window): their
+ * events (new, size, frame, gone...) go to the claiming connection, which
+ * places and sizes them itself with the same commands:
+ *   claim TOKEN                      (native socket only, first line)
+ *   place ID X Y   configure ID W H   close ID
+ * Any other command on the native socket is ignored, and so is a command
+ * for a window the connection does not own.
  */
 #define _GNU_SOURCE
 #include <assert.h>
@@ -198,6 +211,16 @@ struct server {
 
 	int listen_fd, client_fd;
 	struct wl_event_source *listen_src, *client_src;
+	/* native surfaces (-n): connections of native applications */
+	int nlisten_fd;
+	struct wl_event_source *nlisten_src;
+	struct native_client {
+		int fd;
+		struct wl_event_source *src;
+		char token[64];
+		char in[1024];
+		size_t inlen;
+	} native[16];
 	/* the display side (macrt): where windows are and when they change */
 	int dlisten_fd, dclient_fd;
 	struct wl_event_source *dlisten_src, *dclient_src;
@@ -265,7 +288,10 @@ static int format_line(char *line, size_t cap, const char *fmt, va_list ap) {
 	return n;
 }
 
-/* An event for the Mac side (control socket). */
+static int native_owner(struct server *s, unsigned id);
+
+/* An event for the Mac side (control socket), or for the native
+ * application that owns the window it is about. */
 static void emit(struct server *s, const char *fmt, ...) {
 	char line[1024];
 	va_list ap;
@@ -274,6 +300,17 @@ static void emit(struct server *s, const char *fmt, ...) {
 	va_end(ap);
 	if (getenv("ENCORE_WS_TRACE"))
 		fwrite(line, 1, n, stderr);
+	/* window events name the window second: "new 7 toplevel" */
+	unsigned id = 0;
+	const char *sp = strchr(line, ' ');
+	if (sp && strncmp(line, "hello", 5) && strncmp(line, "failed", 6) &&
+	    strncmp(line, "clip", 4))
+		id = (unsigned)strtoul(sp + 1, NULL, 10);
+	int nc = id ? native_owner(s, id) : -1;
+	if (nc >= 0) {
+		write_line(s->native[nc].fd, line, n);
+		return;
+	}
 	if (s->client_fd >= 0)
 		write_line(s->client_fd, line, n);
 }
@@ -529,6 +566,28 @@ static struct win *find_win(struct server *s, unsigned id) {
 		if (w->id == id)
 			return w;
 	return NULL;
+}
+
+#define NATIVE_PREFIX "encoreos.native."
+
+/* The native connection that owns window id (its app id is
+ * "encoreos.native.TOKEN" for a token that connection claimed), or -1. */
+static int native_owner(struct server *s, unsigned id) {
+	struct win *w = find_win(s, id);
+	while (w && w->popup && w->parent)
+		w = w->parent;
+	if (!w || IS_X(w) || !w->xs || w->popup || w->tl_gone ||
+	    !w->xs->toplevel || !w->xs->toplevel->app_id)
+		return -1;
+	const char *a = w->xs->toplevel->app_id;
+	if (strncmp(a, NATIVE_PREFIX, strlen(NATIVE_PREFIX)))
+		return -1;
+	a += strlen(NATIVE_PREFIX);
+	for (int i = 0; i < (int)(sizeof s->native / sizeof s->native[0]); i++)
+		if (s->native[i].fd >= 0 && s->native[i].token[0] &&
+		    !strcmp(s->native[i].token, a))
+			return i;
+	return -1;
 }
 
 static struct win *win_for_surface(struct server *s, struct wlr_surface *surf) {
@@ -1893,6 +1952,104 @@ static int on_display_listen(int fd, uint32_t mask, void *data) {
 	return 0;
 }
 
+/* ------------------------------------------------- native surfaces (-n) */
+
+static void drop_native(struct server *s, int i) {
+	struct native_client *c = &s->native[i];
+	if (c->src)
+		wl_event_source_remove(c->src);
+	if (c->fd >= 0)
+		close(c->fd);
+	c->src = NULL;
+	c->fd = -1;
+	c->token[0] = 0;
+	c->inlen = 0;
+}
+
+static void native_command(struct server *s, int i, char *line) {
+	struct native_client *c = &s->native[i];
+	if (!strncmp(line, "claim ", 6)) {
+		const char *t = line + 6;
+		size_t n = strlen(t);
+		/* letters, digits, '-' and '_': it ends an app id */
+		if (n == 0 || n >= sizeof c->token || strspn(t,
+		    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != n)
+			return;
+		for (int j = 0; j < (int)(sizeof s->native / sizeof s->native[0]); j++)
+			if (j != i && s->native[j].fd >= 0 && !strcmp(s->native[j].token, t))
+				return;           /* taken by another program */
+		strcpy(c->token, t);
+		/* windows that were already there: announce them to their owner */
+		struct win *w;
+		wl_list_for_each_reverse(w, &s->wins, link)
+			if (w->announced && native_owner(s, w->id) == i)
+				emit(s, "size %u %d %d %d %d %s", w->id, w->geo.width,
+					w->geo.height, w->pw, w->ph, w->path);
+		return;
+	}
+	struct ws_cmd cmd;
+	if (!ws_parse(line, &cmd) || !cmd.id || native_owner(s, cmd.id) != i)
+		return;
+	if (cmd.op == WS_PLACE || cmd.op == WS_CONFIGURE || cmd.op == WS_CLOSE)
+		command(s, line);
+}
+
+static int on_native_client(int fd, uint32_t mask, void *data) {
+	struct server *s = data;
+	int i;
+	for (i = 0; i < (int)(sizeof s->native / sizeof s->native[0]); i++)
+		if (s->native[i].fd == fd)
+			break;
+	if (i == (int)(sizeof s->native / sizeof s->native[0]))
+		return 0;
+	struct native_client *c = &s->native[i];
+	if (mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) {
+		drop_native(s, i);
+		return 0;
+	}
+	ssize_t n = read(fd, c->in + c->inlen, sizeof c->in - 1 - c->inlen);
+	if (n <= 0) {
+		if (n < 0 && (errno == EINTR || errno == EAGAIN))
+			return 0;
+		drop_native(s, i);
+		return 0;
+	}
+	c->inlen += n;
+	c->in[c->inlen] = 0;
+	char *start = c->in, *nl;
+	while ((nl = strchr(start, '\n'))) {
+		*nl = 0;
+		native_command(s, i, start);
+		start = nl + 1;
+	}
+	c->inlen -= start - c->in;
+	memmove(c->in, start, c->inlen);
+	if (c->inlen == sizeof c->in - 1)
+		c->inlen = 0;             /* a line too long: dropped */
+	return 0;
+}
+
+static int on_native_listen(int fd, uint32_t mask, void *data) {
+	(void)mask;
+	struct server *s = data;
+	int c = accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+	if (c < 0)
+		return 0;
+	for (int i = 0; i < (int)(sizeof s->native / sizeof s->native[0]); i++)
+		if (s->native[i].fd < 0) {
+			s->native[i].fd = c;
+			s->native[i].src = wl_event_loop_add_fd(s->loop, c,
+				WL_EVENT_READABLE, on_native_client, s);
+			write_line(c, "hello 1\n", 8);
+			char line[32];
+			int n = snprintf(line, sizeof line, "scale %.3f\n", s->scale);
+			write_line(c, line, n);
+			return 0;
+		}
+	close(c);                         /* sixteen native programs at once */
+	return 0;
+}
+
 static int listen_on(const char *path) {
 	struct sockaddr_un a = { .sun_family = AF_UNIX };
 	if (strlen(path) >= sizeof a.sun_path)
@@ -1930,13 +2087,27 @@ static int open_control(struct server *s, const char *path) {
 	return 0;
 }
 
+static int open_native(struct server *s, const char *path) {
+	int fd = listen_on(path);
+	if (fd < 0)
+		return -1;
+	/* native applications run as their own users (sandboxed); what one
+	 * can do here is limited to the windows it made itself */
+	chmod(path, 0666);
+	s->nlisten_fd = fd;
+	s->nlisten_src = wl_event_loop_add_fd(s->loop, fd, WL_EVENT_READABLE,
+		on_native_listen, s);
+	return 0;
+}
+
 /* ---------------------------------------------------------------- main */
 
 static const struct wlr_keyboard_impl kb_impl = { .name = "encore-keyboard" };
 
 static void usage(void) {
 	fprintf(stderr,
-		"usage: encore-ws [-c control.sock] [-d display.sock] [-s scale]\n"
+		"usage: encore-ws [-c control.sock] [-d display.sock] [-n native.sock]\n"
+		"                [-s scale]\n"
 		"                [-- command ...]\n"
 		"Runs the EncoreOS window server; with a command, starts it with\n"
 		"WAYLAND_DISPLAY set.\n");
@@ -1977,12 +2148,17 @@ int main(int argc, char **argv) {
 	if (getenv("ENCORE_WS_SCALE"))
 		s.scale = strtof(getenv("ENCORE_WS_SCALE"), NULL);
 	const char *disp = getenv("ENCORE_WS_DISPLAY");
+	const char *nat = getenv("ENCORE_WS_NATIVE");
 	char ctlbuf[256], dispbuf[256];
 	int opt;
-	while ((opt = getopt(argc, argv, "c:d:s:hv")) != -1) {
+	s.nlisten_fd = -1;
+	for (int i = 0; i < (int)(sizeof s.native / sizeof s.native[0]); i++)
+		s.native[i].fd = -1;
+	while ((opt = getopt(argc, argv, "c:d:n:s:hv")) != -1) {
 		switch (opt) {
 		case 'c': ctl = optarg; break;
 		case 'd': disp = optarg; break;
+		case 'n': nat = optarg; break;
 		case 's': s.scale = strtof(optarg, NULL); break;
 		case 'v': wlr_log_init(WLR_DEBUG, NULL); break;
 		default: usage(); return opt == 'h' ? 0 : 2;
@@ -2108,6 +2284,11 @@ int main(int argc, char **argv) {
 	}
 	if (open_display(&s, disp) < 0) {
 		fprintf(stderr, "encore-ws: cannot listen on %s: %s\n", disp,
+			strerror(errno));
+		return 1;
+	}
+	if (nat && open_native(&s, nat) < 0) {
+		fprintf(stderr, "encore-ws: cannot listen on %s: %s\n", nat,
 			strerror(errno));
 		return 1;
 	}

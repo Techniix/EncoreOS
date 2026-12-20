@@ -19,6 +19,16 @@ mkdir -p "$data"
 ROOT=${ENCOREOS_LINUX_SYSTEM:-/var/lib/encoreos/linux-system}
 root=/
 [ -f "$ROOT/etc/encoreos-linux-system" ] && root=$ROOT
+# Native surfaces (GPU drawing in a Mac window): encore-ws's Wayland socket
+# and its native socket, at fixed places inside the sandbox
+ws=""
+wl=${ENCOREOS_WS_WAYLAND:-/run/encoreos-linux/wayland-0}
+nat=${ENCOREOS_WS_NATIVE:-/run/encoreos-linux/native.sock}
+if [ -S "$wl" ] && [ -S "$nat" ]; then
+    ws="--dir /run/encoreos-ws --bind $wl /run/encoreos-ws/wayland-0 --bind $nat /run/encoreos-ws/native.sock
+        --setenv WAYLAND_DISPLAY /run/encoreos-ws/wayland-0 --setenv ENCORE_WS_NATIVE /run/encoreos-ws/native.sock
+        --setenv XDG_RUNTIME_DIR /tmp"
+fi
 exec bwrap --ro-bind "$root" / --dev /dev \
     $( [ -d /dev/dri ] && echo "--dev-bind /dev/dri /dev/dri" ) \
     $( [ -d /dev/snd ] && echo "--dev-bind /dev/snd /dev/snd" ) \
@@ -27,6 +37,6 @@ exec bwrap --ro-bind "$root" / --dev /dev \
     $( [ -S /run/pipewire/pipewire-0 ] && echo "--ro-bind /run/pipewire/pipewire-0 /run/pipewire-0" ) \
     --tmpfs /home --bind "$data" /home/app --ro-bind "$prog" /run/encoreos-app \
     --setenv HOME /home/app --setenv TMPDIR /tmp --setenv ENCORE_APP_FD 3 \
-    --setenv PIPEWIRE_REMOTE /run/pipewire-0 \
+    --setenv PIPEWIRE_REMOTE /run/pipewire-0 $ws \
     --unshare-ipc --unshare-pid --die-with-parent --new-session \
     --chdir /home/app -- /run/encoreos-app

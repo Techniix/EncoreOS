@@ -159,8 +159,21 @@ PC's GPU: a native app can ask for a *native surface* covering a
 window's content, which it draws with Vulkan or OpenGL and which the
 screen shows through the same path that shows Linux apps' windows inside
 Mac windows (encore-ws and macrt's compositing, `seamless-linux-apps.md`).
-Planned after the first window works; SDL3's EncoreOS backend builds on it
-(M12).
+SDL3's EncoreOS backend builds on it (M12).
+
+As built (2026-12-20): the program makes an ordinary Wayland toplevel on
+encore-ws with the app id `encoreos.native.TOKEN`, after claiming TOKEN
+on encore-ws's native socket (`-n`, `/run/encoreos-linux/native.sock`).
+encore-ws then sends that window's events to the claiming connection
+instead of the Mac side, so no proxy window is made, and takes `place`
+and `configure` for it from that connection only. libencore
+(`libencore/surface.c`, `Encore/Surface.h`) places it over the area of
+the program's Mac window in Mac points, sizes it with wp_viewporter so
+the program renders at the screen's scale, and paints the area with the
+key colour; macrt shows the window's pixels wherever the key is
+(`ui/sdl2-ws.c`), so Mac OS's own drawing covers it exactly. native-run
+binds the two sockets into the sandbox (`/run/encoreos-ws`). Input stays
+with the Mac window.
 
 ## Files, documents and Apple events
 

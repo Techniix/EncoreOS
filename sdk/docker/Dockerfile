@@ -7,7 +7,8 @@
 FROM ghcr.io/autc04/retro68:latest
 RUN apt-get update -q && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-        clang lld python3-pil python3-yaml && \
+        clang lld python3-pil python3-yaml pkg-config \
+        libwayland-dev libwayland-bin libegl-dev libgles-dev && \
     rm -rf /var/lib/apt/lists/*
 ARG SDK
 ADD ${SDK} /opt/

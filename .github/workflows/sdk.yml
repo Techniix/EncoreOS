@@ -43,7 +43,8 @@ jobs:
         run: |
           apt-get update -q
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            clang lld python3-yaml python3-pil git ca-certificates
+            clang lld python3-yaml python3-pil git ca-certificates pkg-config \
+            libwayland-dev libwayland-bin libegl-dev libgles-dev
           git config --global --add safe.directory '*'
       - uses: actions/checkout@v4
         with:

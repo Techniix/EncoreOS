@@ -262,10 +262,14 @@ static int32_t app_start(EncoreNativeCtx *ctx, const uint32_t args[7], uint32_t 
         posix_spawn_file_actions_t fa;
         posix_spawnattr_t at;
         sigset_t none, all;
-        char *argv[4], *envp[8];
+        char *argv[4], *envp[12];
         int e = 0, i = 0;
-        const char *keep[] = { "HOME", "LANG", "PATH", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY" };
-        static char envbuf[5][512];
+        /* and native-run's own settings (where data, the Linux system and
+           the window server's sockets are), which it does not pass on */
+        const char *keep[] = { "HOME", "LANG", "PATH", "XDG_RUNTIME_DIR", "WAYLAND_DISPLAY",
+                               "ENCOREOS_NATIVE_DATA", "ENCOREOS_LINUX_SYSTEM",
+                               "ENCOREOS_WS_WAYLAND", "ENCOREOS_WS_NATIVE" };
+        static char envbuf[9][512];
         for (size_t k = 0; k < sizeof keep / sizeof keep[0]; k++) {
             const char *v = getenv(keep[k]);
             if (v) {

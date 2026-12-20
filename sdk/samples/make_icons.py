@@ -161,7 +161,27 @@ def life():
     save(img, "life")
 
 
+def plasma():
+    n = 320
+    pic = Image.new("RGB", (n, n))
+    px = pic.load()
+    for y in range(n):
+        for x in range(n):
+            qx, qy = x / n * 6, y / n * 6
+            v = (math.sin(qx + 1) + math.sin(qy * 1.3 + 2) + math.sin((qx + qy) * 0.7) +
+                 math.sin(math.hypot(qx - 3, qy - 3) * 1.8))
+            px[x, y] = tuple(int(255 * (0.5 + 0.5 * math.sin(v * math.pi + o))) for o in (0, 2.1, 4.2))
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    platinum_window(d, (36, 56, 476, 420))
+    img.paste(pic.resize((404, 300)), (54, 112))
+    d.rectangle([54, 112, 458, 412], outline=(40, 40, 40), width=4)
+    chip(d, 300, 380, 180, 100, "GPU")
+    save(img, "plasma")
+
+
 if __name__ == "__main__":
+    plasma()
     life()
     wordcount()
     colormixer()

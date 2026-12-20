@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.13)
+project(Plasma C)
+add_application(Plasma plasma.c CREATOR "EnPl" ICON icon.png SURFACE)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(GLES REQUIRED IMPORTED_TARGET egl glesv2 wayland-egl)
+target_link_libraries(Plasma.program PRIVATE PkgConfig::GLES m)

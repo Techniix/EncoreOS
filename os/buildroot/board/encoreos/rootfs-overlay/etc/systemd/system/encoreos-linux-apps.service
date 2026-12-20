@@ -15,6 +15,7 @@ EnvironmentFile=-/run/encoreos/linux-apps.env
 # apps installed in the Linux system (Debian with Flatpak) start inside it
 Environment=ENCORE_WS_SYSROOT=/var/lib/encoreos/linux-system ENCORE_WS_SYSRUN=/usr/libexec/encoreos/linux-run
 ExecStartPre=+/bin/sh -c 'mkdir -p /var/lib/encoreos/linux-home && chown linux:linux /var/lib/encoreos/linux-home'
-ExecStart=/usr/bin/encore-ws -c /run/encoreos-linux/control.sock -d /run/encoreos-linux/display.sock
+# -n: native applications' GPU surfaces (docs/design/native-apps.md)
+ExecStart=/usr/bin/encore-ws -c /run/encoreos-linux/control.sock -d /run/encoreos-linux/display.sock -n /run/encoreos-linux/native.sock
 Restart=on-failure
 RestartSec=1
