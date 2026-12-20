@@ -289,6 +289,19 @@ static void OpenPowerSettings(void)
     AEDescList list;
     AppleEvent ev, reply;
     OSType sig = 'MACS';
+    /* at its Power section (the panel reads this note once) */
+    {
+        short pv, ref;
+        long pd, len = 5;
+        FSSpec note;
+        if (FindFolder(kOnSystemDisk, 'pref', false, &pv, &pd) == noErr &&
+            FSMakeFSSpec(pv, pd, "\pEncoreOS Panel Section", &note) != noErr &&
+            FSpCreate(&note, 'EnCP', 'TEXT', smSystemScript) == noErr &&
+            FSpOpenDF(&note, fsWrPerm, &ref) == noErr) {
+            FSWrite(ref, &len, "Power");
+            FSClose(ref);
+        }
+    }
     if (FindFolder(kOnSystemDisk, kControlPanelFolderType, false, &vRef, &dir) != noErr ||
         FSMakeFSSpec(vRef, dir, "\pEncoreOS", &spec) != noErr || NewAliasMinimal(&spec, &alias) != noErr)
         return;

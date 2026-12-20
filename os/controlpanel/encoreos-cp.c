@@ -269,6 +269,30 @@ static void SavePrefs(void)
     gDirty = false;
 }
 
+/* The section to open at: Mac OS, unless another program asked for one
+ * by leaving its name in "EncoreOS Panel Section" in the Preferences
+ * folder (the Battery Control Strip module's Power Settings... does,
+ * with "Power"); the note is read once and removed. */
+static short FirstSection(void)
+{
+    short vRef, ref, i;
+    long dir, len = 31;
+    FSSpec spec;
+    char want[32];
+    if (FindFolder(kOnSystemDisk, kPreferencesFolderType, false, &vRef, &dir) != noErr ||
+        FSMakeFSSpec(vRef, dir, "\pEncoreOS Panel Section", &spec) != noErr)
+        return kSecMacOS;
+    memset(want, 0, sizeof want);
+    if (FSpOpenDF(&spec, fsRdPerm, &ref) == noErr) {
+        FSRead(ref, &len, want);
+        FSClose(ref);
+    }
+    FSpDelete(&spec);
+    for (i = 0; i < kSectionCount; i++)
+        if (!strcmp(want, kSections[i])) return i;
+    return kSecMacOS;
+}
+
 /* --- window --- */
 
 static Rect ListRect(void)
@@ -403,7 +427,7 @@ static void Setup(void)
             menu_id++;
         }
     }
-    ShowSection(kSecMacOS);
+    ShowSection(FirstSection());
 }
 
 /* --- the Encore Bridge: tell encored at once (guest/bridge) --- */
