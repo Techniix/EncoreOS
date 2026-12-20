@@ -20,6 +20,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report"]),
     ("power", 1, &["status", "sleep"]),
+    ("linux", 1, &["poll", "send"]),
 ];
 
 /// Settings that take effect at once on the host; the rest wait for the
@@ -52,6 +53,8 @@ pub struct State {
     pub run: PathBuf,
     /// logind drop-ins for the lid and power-button policy
     pub logind: PathBuf,
+    /// the window server for Linux apps
+    pub linux: crate::linuxwin::LinuxWin,
 }
 
 impl State {
@@ -73,7 +76,8 @@ impl State {
                 wifi: crate::wifi::Wifi::new(std::sync::Arc::new(crate::wifi::Nmcli)),
                 run: std::env::var_os("ENCORED_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/encoreos")),
                 logind: std::env::var_os("ENCORED_LOGIND_DIR").map(PathBuf::from)
-                    .unwrap_or_else(|| PathBuf::from("/run/systemd/logind.conf.d")) }
+                    .unwrap_or_else(|| PathBuf::from("/run/systemd/logind.conf.d")),
+                linux: crate::linuxwin::LinuxWin::new() }
     }
 
     /// The Power settings, at start and whenever one changes.
@@ -162,6 +166,25 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 ("cycles", u(p.cycles)), ("limit", u(p.limit)), ("can_limit", u(p.can_limit)),
                 ("profile", text(&p.profile)),
             ]))
+        }
+        "linux.poll" => reply_ok(&id, map(vec![
+            ("events", Value::Array(st.linux.poll().iter().map(|l| text(l)).collect())),
+        ])),
+        "linux.send" => {
+            let Some(Value::Array(items)) = get(args, "lines") else {
+                return reply_err(&id, "bad-args", "lines must be an array");
+            };
+            let mut lines = Vec::new();
+            for i in items {
+                match i {
+                    Value::Text(t) => lines.push(t.clone()),
+                    _ => return reply_err(&id, "bad-args", "lines must be text"),
+                }
+            }
+            match st.linux.send(&lines) {
+                Ok(n) => reply_ok(&id, map(vec![("sent", Value::Integer(n.into()))])),
+                Err((code, message)) => reply_err(&id, &code, &message),
+            }
         }
         "power.sleep" => match crate::power::sleep() {
             Ok(()) => reply_ok(&id, map(vec![])),

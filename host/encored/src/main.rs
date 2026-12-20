@@ -16,6 +16,7 @@ mod bridge;
 mod disks;
 mod report;
 mod power;
+mod linuxwin;
 mod services;
 mod wifi;
 

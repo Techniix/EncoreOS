@@ -1,0 +1,104 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "lacore.h"
+
+#include <stdio.h>
+#include <string.h>
+
+static int hexv(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+void la_decode(const char *in, char *out, size_t cap)
+{
+    size_t o = 0;
+    if (!cap) return;
+    while (*in && o + 1 < cap) {
+        int h, l;
+        if (in[0] == '%' && (h = hexv(in[1])) >= 0 && (l = hexv(in[2])) >= 0) {
+            out[o++] = (char)(h * 16 + l);
+            in += 3;
+        } else {
+            out[o++] = *in++;
+        }
+    }
+    out[o] = 0;
+}
+
+/* The text after the first n space-separated fields. */
+static const char *Rest(const char *line, int n)
+{
+    while (n-- > 0) {
+        const char *sp = strchr(line, ' ');
+        if (!sp) return "";
+        line = sp + 1;
+    }
+    return line;
+}
+
+la_kind la_parse(const char *line, la_event *ev)
+{
+    char word[16], kind[16];
+    int pw, ph;
+    memset(ev, 0, sizeof *ev);
+    if (sscanf(line, "%15s", word) != 1) return LA_NONE;
+    if (!strcmp(word, "hello")) ev->kind = LA_HELLO;
+    else if (!strcmp(word, "down")) ev->kind = LA_DOWN;
+    else if (!strcmp(word, "new") && sscanf(line, "new %u %15s", &ev->id, kind) == 2) {
+        if (!strcmp(kind, "toplevel")) ev->kind = LA_NEW;
+        else if (!strcmp(kind, "popup") &&
+                 sscanf(line, "new %*u popup %u %d %d", &ev->parent, &ev->x, &ev->y) == 3) {
+            ev->kind = LA_NEW;
+            ev->popup = 1;
+        }
+    } else if ((!strcmp(word, "title") || !strcmp(word, "app")) && sscanf(line, "%*s %u", &ev->id) == 1) {
+        ev->kind = word[0] == 't' ? LA_TITLE : LA_APP;
+        la_decode(Rest(line, 2), ev->text, sizeof ev->text);
+    } else if (!strcmp(word, "size") &&
+               sscanf(line, "size %u %d %d %d %d", &ev->id, &ev->w, &ev->h, &pw, &ph) == 5 &&
+               ev->w > 0 && ev->h > 0) {
+        ev->kind = LA_SIZE;
+    } else if ((!strcmp(word, "cursor") || !strcmp(word, "wants")) &&
+               sscanf(line, "%*s %u %200s", &ev->id, ev->text) == 2) {
+        ev->kind = word[0] == 'c' ? LA_CURSOR : LA_WANTS;
+    } else if (!strcmp(word, "gone") && sscanf(line, "gone %u", &ev->id) == 1) {
+        ev->kind = LA_GONE;
+    }
+    return ev->kind;
+}
+
+/* Mac virtual key codes (Inside Macintosh: Text, US layout positions) to
+ * Linux input event codes (linux/input-event-codes.h). */
+static const unsigned char kMacToLinux[128] = {
+    /* 0x00 */ 30, 31, 32, 33, 35, 34, 44, 45, 46, 47, 86, 48, 16, 17, 18, 19,
+    /* 0x10 */ 21, 20, 2, 3, 4, 5, 7, 6, 13, 10, 8, 12, 9, 11, 27, 24,
+    /* 0x20 */ 22, 26, 23, 25, 28, 38, 36, 40, 37, 39, 43, 51, 53, 49, 50, 52,
+    /* 0x30 */ 15, 57, 41, 14, 96, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    /* 0x40 */ 0, 83, 0, 55, 0, 78, 0, 69, 0, 0, 0, 98, 96, 0, 74, 0,
+    /* 0x50 */ 0, 117, 82, 79, 80, 81, 75, 76, 77, 71, 0, 72, 73, 0, 0, 0,
+    /* 0x60 */ 63, 64, 65, 61, 66, 67, 0, 87, 0, 183, 0, 184, 0, 68, 0, 88,
+    /* 0x70 */ 0, 185, 110, 102, 104, 111, 62, 107, 60, 109, 59, 105, 106, 108, 103, 0,
+};
+
+int la_linux_key(int mac)
+{
+    return mac >= 0 && mac < 128 ? kMacToLinux[mac] : 0;
+}
+
+int la_mod_changes(unsigned old, unsigned now, int keys[4], int down[4])
+{
+    static const struct { unsigned bit; int key; } m[4] = {
+        { LA_MOD_SHIFT, 42 }, { LA_MOD_CMD, 29 }, { LA_MOD_OPTION, 56 }, { LA_MOD_CONTROL, 97 },
+    };
+    int n = 0, i;
+    for (i = 0; i < 4; i++)
+        if ((old ^ now) & m[i].bit) {
+            keys[n] = m[i].key;
+            down[n] = (now & m[i].bit) != 0;
+            n++;
+        }
+    return n;
+}

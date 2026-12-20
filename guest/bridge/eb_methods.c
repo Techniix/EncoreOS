@@ -491,3 +491,56 @@ int eb_power_sleep(eb_conn *c)
     (void)v;
     return EB_OK;
 }
+
+int eb_linux_poll(eb_conn *c, void (*events_each)(void *user, const char *item), void *events_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "linux.poll", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "events", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[128];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (events_each) events_each(events_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_linux_send_args {
+    const char *const *lines;
+    int lines_count;
+};
+static CborError eb_linux_send_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_send_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "lines");
+    {
+        CborEncoder s;
+        e |= cbor_encoder_create_array(m, &s, (size_t)a->lines_count);
+        for (int i = 0; i < a->lines_count; i++) e |= cbor_encode_text_stringz(&s, a->lines[i]);
+        e |= cbor_encoder_close_container(m, &s);
+    }
+    return e;
+}
+int eb_linux_send(eb_conn *c, const char *const *lines, int lines_count, uint32_t *sent)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_send_args a = { lines, lines_count };
+    int r = eb_call(c, "linux.send", eb_linux_send_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "sent", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (sent) *sent = (uint32_t)x;
+    }
+    return EB_OK;
+}

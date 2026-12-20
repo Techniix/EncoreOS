@@ -133,13 +133,14 @@ struct win {
 	struct wlr_box geo;              /* last reported window geometry */
 	int pw, ph;                      /* output size in pixels */
 	int place_x, place_y;            /* content origin on Mac screen */
+	bool placed;                     /* the Mac side has placed it */
 	bool mapped, announced;
 	bool full;                       /* next copy must be the whole frame */
 	int fd;
 	uint8_t *map;
 	size_t map_len;
 	uint32_t seq;
-	char path[64];
+	char path[128];
 
 	struct wl_listener map_l, unmap_l, commit_l, destroy_l;
 	struct wl_listener title_l, appid_l, frame_l;
@@ -166,6 +167,9 @@ struct server {
 
 	int listen_fd, client_fd;
 	struct wl_event_source *listen_src, *client_src;
+	/* the display side (macrt): where windows are and when they change */
+	int dlisten_fd, dclient_fd;
+	struct wl_event_source *dlisten_src, *dclient_src;
 	char inbuf[4096];
 	size_t inlen;
 
@@ -183,32 +187,61 @@ static uint32_t now_ms(void) {
 
 /* ---------------------------------------------------------------- events */
 
-static void emit(struct server *s, const char *fmt, ...) {
-	char line[1024];
-	va_list ap;
-	va_start(ap, fmt);
-	int n = vsnprintf(line, sizeof line - 1, fmt, ap);
-	va_end(ap);
-	if (n < 0)
-		return;
-	if (n > (int)sizeof line - 2)
-		n = sizeof line - 2;
-	line[n++] = '\n';
-	if (getenv("ENCORE_WS_TRACE"))
-		fwrite(line, 1, n, stderr);
-	if (s->client_fd < 0)
-		return;
-	/* The Mac side reads continuously; a short or failed write means it
-	 * went away, which the read side notices and handles. */
+static void write_line(int fd, const char *line, int n) {
+	/* Both readers read continuously; a short or failed write means the
+	 * reader went away, which its read side notices and handles. */
 	ssize_t off = 0;
 	while (off < n) {
-		ssize_t w = write(s->client_fd, line + off, n - off);
+		ssize_t w = write(fd, line + off, n - off);
 		if (w < 0 && errno == EINTR)
 			continue;
 		if (w <= 0)
 			break;
 		off += w;
 	}
+}
+
+static int format_line(char *line, size_t cap, const char *fmt, va_list ap) {
+	int n = vsnprintf(line, cap - 1, fmt, ap);
+	if (n < 0)
+		return 0;
+	if (n > (int)cap - 2)
+		n = cap - 2;
+	line[n++] = '\n';
+	return n;
+}
+
+/* An event for the Mac side (control socket). */
+static void emit(struct server *s, const char *fmt, ...) {
+	char line[1024];
+	va_list ap;
+	va_start(ap, fmt);
+	int n = format_line(line, sizeof line, fmt, ap);
+	va_end(ap);
+	if (getenv("ENCORE_WS_TRACE"))
+		fwrite(line, 1, n, stderr);
+	if (s->client_fd >= 0)
+		write_line(s->client_fd, line, n);
+}
+
+/* An event for the display side (macrt's compositor). */
+static void emit_display(struct server *s, const char *fmt, ...) {
+	char line[512];
+	va_list ap;
+	if (s->dclient_fd < 0)
+		return;
+	va_start(ap, fmt);
+	int n = format_line(line, sizeof line, fmt, ap);
+	va_end(ap);
+	write_line(s->dclient_fd, line, n);
+}
+
+/* Where a placed window is for the compositor: content origin on the Mac
+ * screen and size in points, and its frame file. */
+static void show_window(struct win *w) {
+	if (w->placed && w->announced)
+		emit_display(w->srv, "show %u %d %d %d %d %s", w->id, w->place_x,
+			w->place_y, w->geo.width, w->geo.height, w->path);
 }
 
 static void emit_text(struct server *s, const char *ev, unsigned id,
@@ -233,8 +266,11 @@ static bool map_frames(struct win *w, int pw, int ph) {
 	size_t stride = (size_t)pw * 4;
 	size_t len = FRAME_HEADER + stride * ph;
 	if (w->fd < 0) {
-		snprintf(w->path, sizeof w->path, "/dev/shm/encore-ws.%d.%u",
-			(int)getpid(), w->id);
+		/* ENCORE_WS_FRAMES: another directory for the frame files
+		 * (tests across containers); /dev/shm normally */
+		const char *dir = getenv("ENCORE_WS_FRAMES");
+		snprintf(w->path, sizeof w->path, "%s/encore-ws.%d.%u",
+			dir ? dir : "/dev/shm", (int)getpid(), w->id);
 		w->fd = open(w->path, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
 		if (w->fd < 0)
 			return false;
@@ -313,6 +349,7 @@ static void layout_window(struct win *w) {
 	emit(w->srv, "size %u %d %d %d %d %s", w->id, g.width, g.height, pw, ph,
 		w->path);
 	w->announced = true;
+	show_window(w);
 	wlr_output_schedule_frame(w->output);
 }
 
@@ -391,8 +428,10 @@ static void on_frame(struct wl_listener *l, void *data) {
 		}
 		wlr_buffer_end_data_ptr_access(st.buffer);
 		__atomic_store_n(&((uint32_t *)w->map)[4], ++w->seq, __ATOMIC_RELEASE);
-		emit(w->srv, "frame %u %u %d %d %d %d", w->id, w->seq, ext.x1, ext.y1,
-			ext.x2 - ext.x1, ext.y2 - ext.y1);
+		/* Frames matter to the compositor only; the Mac side has
+		 * nothing to do with them. */
+		emit_display(w->srv, "frame %u %u %d %d %d %d", w->id, w->seq,
+			ext.x1, ext.y1, ext.x2 - ext.x1, ext.y2 - ext.y1);
 	}
 	wlr_output_commit_state(w->output, &st);
 	wlr_output_state_finish(&st);
@@ -491,6 +530,7 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	struct win *w = wl_container_of(l, w, destroy_l);
 	struct server *s = w->srv;
 	emit(s, "gone %u", w->id);
+	emit_display(s, "gone %u", w->id);
 	if (s->pointer_win == w)
 		s->pointer_win = NULL;
 	if (s->focus_win == w)
@@ -765,11 +805,14 @@ static void command(struct server *s, char *line) {
 			s->scale = (float)c.f;
 			relayout_all(s);
 		}
+		emit_display(s, "scale %.3f", s->scale);
 		break;
 	case WS_PLACE:
 		if (w) {
 			w->place_x = c.a;
 			w->place_y = c.b;
+			w->placed = true;
+			show_window(w);
 		}
 		break;
 	case WS_CONFIGURE:
@@ -899,7 +942,47 @@ static int on_listen(int fd, uint32_t mask, void *data) {
 	return 0;
 }
 
-static int open_control(struct server *s, const char *path) {
+static void drop_display(struct server *s) {
+	if (s->dclient_src)
+		wl_event_source_remove(s->dclient_src);
+	if (s->dclient_fd >= 0)
+		close(s->dclient_fd);
+	s->dclient_src = NULL;
+	s->dclient_fd = -1;
+}
+
+static int on_display_client(int fd, uint32_t mask, void *data) {
+	struct server *s = data;
+	char junk[256];
+	/* The compositor only listens; anything it sends is ignored. */
+	if ((mask & (WL_EVENT_HANGUP | WL_EVENT_ERROR)) || read(fd, junk, sizeof junk) <= 0)
+		drop_display(s);
+	return 0;
+}
+
+static int on_display_listen(int fd, uint32_t mask, void *data) {
+	(void)mask;
+	struct server *s = data;
+	int c = accept4(fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+	if (c < 0)
+		return 0;
+	drop_display(s);
+	s->dclient_fd = c;
+	s->dclient_src = wl_event_loop_add_fd(s->loop, c, WL_EVENT_READABLE,
+		on_display_client, s);
+	emit_display(s, "hello 1");
+	emit_display(s, "scale %.3f", s->scale);
+	struct win *w;
+	wl_list_for_each_reverse(w, &s->wins, link) {
+		show_window(w);
+		w->full = true; /* the compositor has no pixels yet */
+		if (w->mapped)
+			wlr_output_schedule_frame(w->output);
+	}
+	return 0;
+}
+
+static int listen_on(const char *path) {
 	struct sockaddr_un a = { .sun_family = AF_UNIX };
 	if (strlen(path) >= sizeof a.sun_path)
 		return -1;
@@ -913,6 +996,23 @@ static int open_control(struct server *s, const char *path) {
 		return -1;
 	}
 	chmod(path, 0600);
+	return fd;
+}
+
+static int open_display(struct server *s, const char *path) {
+	int fd = listen_on(path);
+	if (fd < 0)
+		return -1;
+	s->dlisten_fd = fd;
+	s->dlisten_src = wl_event_loop_add_fd(s->loop, fd, WL_EVENT_READABLE,
+		on_display_listen, s);
+	return 0;
+}
+
+static int open_control(struct server *s, const char *path) {
+	int fd = listen_on(path);
+	if (fd < 0)
+		return -1;
 	s->listen_fd = fd;
 	s->listen_src = wl_event_loop_add_fd(s->loop, fd, WL_EVENT_READABLE,
 		on_listen, s);
@@ -925,20 +1025,23 @@ static const struct wlr_keyboard_impl kb_impl = { .name = "encore-keyboard" };
 
 static void usage(void) {
 	fprintf(stderr,
-		"usage: encore-ws [-c control.sock] [-s scale] [-- command ...]\n"
+		"usage: encore-ws [-c control.sock] [-d display.sock] [-s scale]\n"
+		"                [-- command ...]\n"
 		"Runs the EncoreOS window server; with a command, starts it with\n"
 		"WAYLAND_DISPLAY set.\n");
 }
 
 int main(int argc, char **argv) {
 	struct server s = { .scale = 1, .client_fd = -1, .listen_fd = -1,
-		.next_id = 1 };
+		.dclient_fd = -1, .dlisten_fd = -1, .next_id = 1 };
 	const char *ctl = getenv("ENCORE_WS_CONTROL");
-	char ctlbuf[256];
+	const char *disp = getenv("ENCORE_WS_DISPLAY");
+	char ctlbuf[256], dispbuf[256];
 	int opt;
-	while ((opt = getopt(argc, argv, "c:s:hv")) != -1) {
+	while ((opt = getopt(argc, argv, "c:d:s:hv")) != -1) {
 		switch (opt) {
 		case 'c': ctl = optarg; break;
+		case 'd': disp = optarg; break;
 		case 's': s.scale = strtof(optarg, NULL); break;
 		case 'v': wlr_log_init(WLR_DEBUG, NULL); break;
 		default: usage(); return opt == 'h' ? 0 : 2;
@@ -950,6 +1053,12 @@ int main(int argc, char **argv) {
 		const char *rt = getenv("XDG_RUNTIME_DIR");
 		snprintf(ctlbuf, sizeof ctlbuf, "%s/encore-ws.sock", rt ? rt : "/tmp");
 		ctl = ctlbuf;
+	}
+	if (!disp) {
+		const char *rt = getenv("XDG_RUNTIME_DIR");
+		snprintf(dispbuf, sizeof dispbuf, "%s/encore-ws-display.sock",
+			rt ? rt : "/tmp");
+		disp = dispbuf;
 	}
 	wlr_log_init(getenv("ENCORE_WS_DEBUG") ? WLR_DEBUG : WLR_ERROR, NULL);
 	wl_list_init(&s.wins);
@@ -1037,6 +1146,11 @@ int main(int argc, char **argv) {
 			strerror(errno));
 		return 1;
 	}
+	if (open_display(&s, disp) < 0) {
+		fprintf(stderr, "encore-ws: cannot listen on %s: %s\n", disp,
+			strerror(errno));
+		return 1;
+	}
 	if (!wlr_backend_start(s.backend)) {
 		fprintf(stderr, "encore-ws: backend did not start\n");
 		return 1;
@@ -1065,5 +1179,6 @@ int main(int argc, char **argv) {
 	wlr_keyboard_finish(&s.kb);
 	wl_display_destroy(s.display);
 	unlink(ctl);
+	unlink(disp);
 	return 0;
 }

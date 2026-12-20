@@ -645,6 +645,15 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Zero-copy frames: dmabuf to macrt's GPU output instead of a CPU copy; direct scan-out for windows without CSD
   - [ ] Cursor shapes → Mac cursors; app cursor images
 - [ ] Proxy windows: Apple WDEF frames, visRgn clipping, focus, input
+  - [x] First version, end to end (2026-12-19): "Linux Windows" Mac app (`os/linuxapps`) makes a Platinum document window per Linux toplevel and a plain box per popup, titles from the app (UTF-8 → Mac OS Roman), sizes from the window server, cascaded placement; drag, grow, zoom, close box, Command-W/Q; focus on activation and suspend/resume; pointer, buttons (Control-click = right), keys with Command as Control and Option as Alt. encored `linux` service relays encore-ws's protocol (poll/send); frames go straight from encore-ws to macrt. macrt patch 0019 composites: content painted in a key colour by Mac OS, Linux pixels drawn under the Mac screen at output resolution, key transparent, so Mac windows, menus, notices and the Control Strip cover Linux windows exactly. Checked with gtk3-demo on 9.2.2: content shown in the Mac window, title follows the app, clicks select rows, arrow keys move the selection, the content follows a dragged window, the Control Strip and a notice draw over it
+  - [ ] Popups as floating windows that do not deactivate their parent (Window Manager floating class), placed relative to the parent as it moves
+  - [ ] Grow box drawn over the content's corner; live resizing while dragging the grow box
+  - [ ] Check at 150 % and 200 % on a real high-DPI panel (Linux pixels 1:1, Mac pixels scaled)
+  - [ ] Key presses in quick succession: one of two arrow presses was lost in the first test; find out where
+  - [ ] 16-bit Mac screens (the key is exact only at millions of colours): switch Mac OS to millions while Linux windows are open, or key in 16-bit
+  - [ ] Mouse wheel (scroll events from the PC's mouse to the Linux window under the pointer)
+  - [ ] Cursor shapes from the app (text I-beam, hand, resize) as Mac cursors
+  - [ ] One Mac process per Linux app (menus, Application menu, Command-Tab), replacing the single "Linux Windows" app
 - [ ] Stub applications in `Applications (Linux)`; Application menu presence
 - [ ] Clipboard bridge (text, styled text, pictures, file references, both ways); file-chooser portal → Navigation Services
 - [ ] Seamless Linux apps (rule 9, `docs/design/seamless-linux-apps.md`, owner requirement 2026-12-18):

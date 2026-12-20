@@ -107,3 +107,17 @@ returns = { ac = "uint", batteries = "uint", percent = "uint", state = "text", m
 doc = "Put the PC to sleep now (Mac OS pauses with it and carries on when it wakes)"
 args = {}
 returns = {}
+
+# Linux apps in Mac windows (docs/design/seamless-linux-apps.md): encored
+# relays encore-ws's line protocol (host/windowserver/encore-ws.c). Frames
+# go straight from the window server to macrt, never through the Bridge.
+[services.linux]
+version = 1
+[services.linux.methods.poll]
+doc = "Window server events since the last poll, oldest first, at most 64 (new, title, app, size, cursor, wants, gone; hello = start afresh; down = no window server)"
+args = {}
+returns = { events = "array<text>" }
+[services.linux.methods.send]
+doc = "Commands for the window server, one per line (screen, scale, place, configure, focus, close, motion, button, axis, key, leave)"
+args = { lines = "array<text>" }
+returns = { sent = "uint" }

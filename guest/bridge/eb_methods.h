@@ -62,5 +62,12 @@ int eb_power_status(eb_conn *c, uint32_t *ac, uint32_t *batteries, uint32_t *per
 
 /* Put the PC to sleep now (Mac OS pauses with it and carries on when it wakes) */
 int eb_power_sleep(eb_conn *c);
+#define EB_LINUX_VERSION 1
+
+/* Window server events since the last poll, oldest first, at most 64 (new, title, app, size, cursor, wants, gone; hello = start afresh; down = no window server) */
+int eb_linux_poll(eb_conn *c, void (*events_each)(void *user, const char *item), void *events_user);
+
+/* Commands for the window server, one per line (screen, scale, place, configure, focus, close, motion, button, axis, key, leave) */
+int eb_linux_send(eb_conn *c, const char *const *lines, int lines_count, uint32_t *sent);
 
 #endif

@@ -1,0 +1,648 @@
+From 7d275b0f052dc46a98a9995635bc5bde7b5f41ce Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 20:37:39 -0500
+Subject: [PATCH] ui/sdl2: EncoreOS Linux app windows composited under the Mac
+ screen
+
+Linux apps on EncoreOS run under encore-ws, EncoreOS's window server.
+Each of their windows has a Mac OS window of its own, whose content
+area the Mac side paints in a reserved key colour (Mac RGB 0x0202
+0xFDFD 0x0303). At presentation the Linux window's pixels are drawn at
+the output's resolution first and the Mac screen goes over them with
+the key transparent, so anything Mac OS draws on top (windows, menus,
+the Control Strip, alerts, drag outlines) covers the Linux window
+exactly, with no region bookkeeping, and Linux text is not scaled up
+with the Mac screen.
+
+- ui/sdl2-ws.c: connects to encore-ws's display socket
+  (ENCOREOS_WS_DISPLAY, retried every second), follows show/frame/gone,
+  maps each window's frame file (/dev/shm, 32-byte header then BGRA
+  rows), uploads only damaged rectangles into a streaming texture and
+  draws it in output pixels at the content rectangle times the fit
+  scale (1:1 when the window server renders at the same scale).
+- ui/sdl2-2d.c: while Linux windows are shown on a 32-bit Mac screen,
+  uploads keep alpha (key -> 0, else opaque); the sharp-smooth copy is
+  cleared transparent and copied without blending so its alpha
+  survives, then the Mac image is blended over the Linux windows. The
+  refresh callback presents when Linux pixels changed and re-uploads
+  the Mac screen when Linux windows first appear or the last goes.
+  Without Linux windows presentation is as before (no blending).
+- ENCOREOS_WS_DUMP=FILE.ppm writes the composed output at most once a
+  second, for tests with SDL's offscreen driver.
+
+Checked with gtk3-demo under encore-ws and Mac OS 9.2.2: the app's
+content appears in its Platinum window, follows the window when it is
+dragged, and is covered by a Notification Manager notice and the
+Control Strip.
+---
+ include/ui/sdl2.h |   8 +
+ ui/meson.build    |   1 +
+ ui/sdl2-2d.c      |  75 +++++---
+ ui/sdl2-ws.c      | 425 ++++++++++++++++++++++++++++++++++++++++++++++
+ ui/sdl2.c         |   2 +
+ 5 files changed, 492 insertions(+), 19 deletions(-)
+ create mode 100644 ui/sdl2-ws.c
+
+diff --git a/include/ui/sdl2.h b/include/ui/sdl2.h
+index 6aac1e6..42e81a9 100644
+--- a/include/ui/sdl2.h
++++ b/include/ui/sdl2.h
+@@ -71,6 +71,14 @@ void sdl2_2d_switch(DisplayChangeListener *dcl,
+                     DisplaySurface *new_surface);
+ void sdl2_2d_refresh(DisplayChangeListener *dcl);
+ void sdl2_2d_redraw(struct sdl2_console *scon);
++
++/* EncoreOS: Linux app windows under the Mac screen (ui/sdl2-ws.c) */
++void sdl2_ws_init(void);
++bool sdl2_ws_active(struct sdl2_console *scon);
++bool sdl2_ws_take_dirty(void);
++const void *sdl2_ws_key_rows(DisplaySurface *surf, int x, int y, int w, int h, int *stride);
++void sdl2_ws_draw(struct sdl2_console *scon);
++void sdl2_ws_dump(struct sdl2_console *scon);
+ bool sdl2_2d_check_format(DisplayChangeListener *dcl,
+                           pixman_format_code_t format);
+ 
+diff --git a/ui/meson.build b/ui/meson.build
+index 6371422..06e65ca 100644
+--- a/ui/meson.build
++++ b/ui/meson.build
+@@ -120,6 +120,7 @@ if sdl.found()
+   sdl_ss = ss.source_set()
+   sdl_ss.add(sdl, sdl_image, pixman, glib, files(
+     'sdl2-2d.c',
++    'sdl2-ws.c',
+     'sdl2-input.c',
+     'sdl2.c',
+   ))
+diff --git a/ui/sdl2-2d.c b/ui/sdl2-2d.c
+index 42ae5ec..84905d9 100644
+--- a/ui/sdl2-2d.c
++++ b/ui/sdl2-2d.c
+@@ -84,20 +84,29 @@ static int sdl2_2d_multiple(struct sdl2_console *scon)
+     return oh <= h ? 1 : MIN(8, (oh + h - 1) / h);
+ }
+ 
++/*
++ * The Mac screen to the output. With Linux windows shown (sdl2-ws.c) they
++ * are drawn first, in output pixels, and the Mac screen goes over them
++ * with its key colour transparent.
++ */
+ static void sdl2_2d_present(struct sdl2_console *scon)
+ {
+-    SDL_RenderClear(scon->real_renderer);
++    SDL_Renderer *r = scon->real_renderer;
++    SDL_Texture *mac = scon->texture;
++    bool keyed = sdl2_ws_active(scon);
++    int w = surface_width(scon->surface), h = surface_height(scon->surface);
++
++    SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+     if (sdl2_2d_filter() == SCALE_SHARP_SMOOTH && !sdl2_2d_integer()) {
+         int k = sdl2_2d_multiple(scon);
+         /* no larger copy needed: plain bilinear (a smaller window) */
+         SDL_SetTextureScaleMode(scon->texture, k > 1 ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
+         if (k > 1) {
+-            int w = surface_width(scon->surface), h = surface_height(scon->surface);
+             if (!scon->sharp || scon->sharp_k != k) {
+                 if (scon->sharp) {
+                     SDL_DestroyTexture(scon->sharp);
+                 }
+-                scon->sharp = SDL_CreateTexture(scon->real_renderer, SDL_PIXELFORMAT_ARGB8888,
++                scon->sharp = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888,
+                                                 SDL_TEXTUREACCESS_TARGET, w * k, h * k);
+                 scon->sharp_k = k;
+                 if (scon->sharp) {
+@@ -108,23 +117,30 @@ static void sdl2_2d_present(struct sdl2_console *scon)
+              * SDL 2 applies the logical size to texture targets too, so it
+              * is lifted while drawing the whole-multiple copy and set again
+              * for the window (where it keeps the aspect ratio and maps the
+-             * mouse to guest pixels).
++             * mouse to guest pixels). The copy keeps the Mac screen's alpha
++             * (cleared transparent, copied without blending).
+              */
+-            SDL_RenderSetLogicalSize(scon->real_renderer, 0, 0);
+-            if (scon->sharp && !SDL_SetRenderTarget(scon->real_renderer, scon->sharp)) {
+-                SDL_RenderCopy(scon->real_renderer, scon->texture, NULL, NULL);
+-                SDL_SetRenderTarget(scon->real_renderer, NULL);
+-                SDL_RenderSetLogicalSize(scon->real_renderer, w, h);
+-                SDL_RenderClear(scon->real_renderer);
+-                SDL_RenderCopy(scon->real_renderer, scon->sharp, NULL, NULL);
+-                SDL_RenderPresent(scon->real_renderer);
+-                return;
++            SDL_RenderSetLogicalSize(r, 0, 0);
++            if (scon->sharp && !SDL_SetRenderTarget(r, scon->sharp)) {
++                SDL_SetRenderDrawColor(r, 0, 0, 0, 0);
++                SDL_RenderClear(r);
++                SDL_SetTextureBlendMode(scon->texture, SDL_BLENDMODE_NONE);
++                SDL_RenderCopy(r, scon->texture, NULL, NULL);
++                SDL_SetRenderTarget(r, NULL);
++                SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
++                mac = scon->sharp;
+             }
+-            SDL_RenderSetLogicalSize(scon->real_renderer, w, h);
++            SDL_RenderSetLogicalSize(r, w, h);
+         }
+     }
+-    SDL_RenderCopy(scon->real_renderer, scon->texture, NULL, NULL);
+-    SDL_RenderPresent(scon->real_renderer);
++    SDL_RenderClear(r);
++    if (keyed) {
++        sdl2_ws_draw(scon);
++    }
++    SDL_SetTextureBlendMode(mac, keyed ? SDL_BLENDMODE_BLEND : SDL_BLENDMODE_NONE);
++    SDL_RenderCopy(r, mac, NULL, NULL);
++    sdl2_ws_dump(scon);
++    SDL_RenderPresent(r);
+ }
+ 
+ void sdl2_2d_update(DisplayChangeListener *dcl,
+@@ -147,9 +163,15 @@ void sdl2_2d_update(DisplayChangeListener *dcl,
+     rect.w = w;
+     rect.h = h;
+ 
+-    SDL_UpdateTexture(scon->texture, &rect,
+-                      surface_data(surf) + surface_data_offset,
+-                      surface_stride(surf));
++    if (sdl2_ws_active(scon)) {
++        int stride;
++        const void *rows = sdl2_ws_key_rows(surf, x, y, w, h, &stride);
++        SDL_UpdateTexture(scon->texture, &rect, rows, stride);
++    } else {
++        SDL_UpdateTexture(scon->texture, &rect,
++                          surface_data(surf) + surface_data_offset,
++                          surface_stride(surf));
++    }
+     sdl2_2d_present(scon);
+ }
+ 
+@@ -237,9 +259,24 @@ void sdl2_2d_refresh(DisplayChangeListener *dcl)
+ {
+     struct sdl2_console *scon = container_of(dcl, struct sdl2_console, dcl);
+ 
++    static bool was_keyed;
++    bool keyed;
++
+     assert(!scon->opengl);
+     graphic_hw_update(dcl->con);
+     sdl2_poll_events(scon);
++    /*
++     * Linux windows changed: present. When they appear or the last one
++     * goes, the Mac screen is uploaded again, with or without its key.
++     */
++    keyed = scon->surface && sdl2_ws_active(scon);
++    if (keyed != was_keyed) {
++        was_keyed = keyed;
++        sdl2_ws_take_dirty();
++        sdl2_2d_redraw(scon);
++    } else if (sdl2_ws_take_dirty() && scon->surface && scon->texture) {
++        sdl2_2d_present(scon);
++    }
+ }
+ 
+ void sdl2_2d_redraw(struct sdl2_console *scon)
+diff --git a/ui/sdl2-ws.c b/ui/sdl2-ws.c
+new file mode 100644
+index 0000000..7fd7eb8
+--- /dev/null
++++ b/ui/sdl2-ws.c
+@@ -0,0 +1,425 @@
++/*
++ * EncoreOS: Linux app windows composited into the Mac screen.
++ *
++ * Copyright (c) 2026 Techniix
++ * SPDX-License-Identifier: GPL-2.0-or-later
++ *
++ * Linux apps run under encore-ws, EncoreOS's window server (EncoreOS
++ * repository, host/windowserver). Each of their windows has a Mac OS
++ * window of its own (Apple's frame, title bar and controls), whose
++ * content area the Mac side fills with one reserved colour, the key. Here,
++ * where macrt presents the Mac screen, the Linux window's pixels are drawn
++ * at the output's own resolution under the Mac screen, and the key colour
++ * is made transparent. Everything Mac OS draws over a Linux window - other
++ * windows, menus, the Control Strip, drag outlines, alerts - therefore
++ * covers it exactly, with no region bookkeeping, and Linux text is drawn
++ * at the monitor's resolution rather than scaled up with the Mac screen.
++ *
++ * encore-ws tells us (display socket, ENCOREOS_WS_DISPLAY) where each
++ * window's content is on the Mac screen and when its frame file
++ * (/dev/shm, BGRA rows after a 32-byte header) has changed:
++ *
++ *   show ID X Y W H PATH    content rectangle in Mac pixels; frame file
++ *   frame ID SEQ X Y W H    damaged rectangle, in the file's pixels
++ *   gone ID
++ *
++ * Only 32-bit Mac screens are keyed (the key must be exact). With no
++ * display socket configured, nothing here runs and presentation is as
++ * before.
++ */
++#include "qemu/osdep.h"
++#include "qemu/main-loop.h"
++#include "qemu/sockets.h"
++#include "qemu/timer.h"
++#include "ui/console.h"
++#include "ui/input.h"
++#include "ui/sdl2.h"
++
++#include <sys/mman.h>
++#include <sys/socket.h>
++#include <sys/un.h>
++
++/* The key: Mac RGB 0x0202 0xFDFD 0x0303, which Mac OS stores as these
++ * eight-bit channels on a 32-bit screen. An unlikely green that no
++ * Platinum element uses. */
++#define WS_KEY 0x02fd03u
++
++#define WS_HEADER 32
++#define WS_MAX 64
++
++typedef struct {
++    unsigned id;
++    bool used;
++    int x, y, w, h;            /* content, Mac pixels */
++    char path[128];
++    uint8_t *map;
++    size_t len;
++    SDL_Texture *tex;
++    int tw, th;
++    int dx1, dy1, dx2, dy2;    /* damage not yet uploaded, file pixels */
++} WsWin;
++
++static struct {
++    bool enabled;
++    int fd;
++    char buf[8192];
++    size_t len;
++    WsWin win[WS_MAX];
++    int shown;                 /* windows with a frame file */
++    bool dirty;                /* present at the next refresh */
++    QEMUTimer *retry;
++    uint32_t *stage;           /* keyed copy of the Mac screen rows */
++    size_t stage_len;
++    int64_t last_dump;
++} ws = { .fd = -1 };
++
++static void ws_connect(void *opaque);
++
++static WsWin *ws_find(unsigned id, bool create)
++{
++    WsWin *free_slot = NULL;
++    for (int i = 0; i < WS_MAX; i++) {
++        if (ws.win[i].used && ws.win[i].id == id) {
++            return &ws.win[i];
++        }
++        if (!ws.win[i].used && !free_slot) {
++            free_slot = &ws.win[i];
++        }
++    }
++    if (!create || !free_slot) {
++        return NULL;
++    }
++    memset(free_slot, 0, sizeof *free_slot);
++    free_slot->used = true;
++    free_slot->id = id;
++    return free_slot;
++}
++
++static void ws_unmap(WsWin *w)
++{
++    if (w->map) {
++        munmap(w->map, w->len);
++    }
++    w->map = NULL;
++    w->len = 0;
++}
++
++static void ws_forget(WsWin *w)
++{
++    ws_unmap(w);
++    if (w->tex) {
++        SDL_DestroyTexture(w->tex);
++    }
++    if (w->path[0]) {
++        ws.shown--;
++    }
++    memset(w, 0, sizeof *w);
++}
++
++/* Maps (or re-maps after a resize) the window's frame file. */
++static bool ws_map(WsWin *w)
++{
++    struct stat st;
++    int fd = open(w->path, O_RDONLY | O_CLOEXEC);
++    if (fd < 0) {
++        return false;
++    }
++    if (fstat(fd, &st) < 0 || st.st_size < WS_HEADER) {
++        close(fd);
++        return false;
++    }
++    ws_unmap(w);
++    w->map = mmap(NULL, st.st_size, PROT_READ, MAP_SHARED, fd, 0);
++    close(fd);
++    if (w->map == MAP_FAILED) {
++        w->map = NULL;
++        return false;
++    }
++    w->len = st.st_size;
++    return true;
++}
++
++static void ws_damage(WsWin *w, int x, int y, int ww, int hh)
++{
++    if (w->dx2 <= w->dx1) {
++        w->dx1 = x; w->dy1 = y; w->dx2 = x + ww; w->dy2 = y + hh;
++    } else {
++        w->dx1 = MIN(w->dx1, x); w->dy1 = MIN(w->dy1, y);
++        w->dx2 = MAX(w->dx2, x + ww); w->dy2 = MAX(w->dy2, y + hh);
++    }
++}
++
++static void ws_line(char *line)
++{
++    unsigned id, seq;
++    int x, y, w, h;
++    char path[128];
++    WsWin *win;
++
++    if (sscanf(line, "show %u %d %d %d %d %127s", &id, &x, &y, &w, &h, path) == 6) {
++        win = ws_find(id, true);
++        if (!win) {
++            return;
++        }
++        if (!win->path[0]) {
++            ws.shown++;
++        }
++        snprintf(win->path, sizeof win->path, "%s", path);
++        win->x = x; win->y = y; win->w = w; win->h = h;
++        /* a new size re-sizes the file: map again and upload everything */
++        ws_unmap(win);
++        ws_damage(win, 0, 0, 1 << 15, 1 << 15);
++        ws.dirty = true;
++    } else if (sscanf(line, "frame %u %u %d %d %d %d", &id, &seq, &x, &y, &w, &h) == 6) {
++        win = ws_find(id, false);
++        if (win) {
++            ws_damage(win, x, y, w, h);
++            ws.dirty = true;
++        }
++    } else if (sscanf(line, "gone %u", &id) == 1) {
++        win = ws_find(id, false);
++        if (win) {
++            ws_forget(win);
++            ws.dirty = true;
++        }
++    }
++}
++
++static void ws_drop(void)
++{
++    if (ws.fd >= 0) {
++        qemu_set_fd_handler(ws.fd, NULL, NULL, NULL);
++        close(ws.fd);
++        ws.fd = -1;
++    }
++    for (int i = 0; i < WS_MAX; i++) {
++        if (ws.win[i].used) {
++            ws_forget(&ws.win[i]);
++        }
++    }
++    ws.shown = 0;
++    ws.len = 0;
++    ws.dirty = true;
++    timer_mod(ws.retry, qemu_clock_get_ms(QEMU_CLOCK_REALTIME) + 1000);
++}
++
++static void ws_read(void *opaque)
++{
++    size_t room = ws.len < sizeof ws.buf - 1 ? sizeof ws.buf - 1 - ws.len : 0;
++    ssize_t n;
++    char *start, *nl;
++    if (!room) {
++        ws.len = 0; /* a line longer than the buffer: discard it */
++        room = sizeof ws.buf - 1;
++    }
++    n = read(ws.fd, ws.buf + ws.len, room);
++    if (n <= 0) {
++        if (n < 0 && (errno == EINTR || errno == EAGAIN)) {
++            return;
++        }
++        ws_drop();
++        return;
++    }
++    ws.len += n;
++    ws.buf[ws.len] = 0;
++    start = ws.buf;
++    while ((nl = strchr(start, '\n'))) {
++        *nl = 0;
++        ws_line(start);
++        start = nl + 1;
++    }
++    ws.len -= start - ws.buf;
++    memmove(ws.buf, start, ws.len);
++}
++
++static void ws_connect(void *opaque)
++{
++    const char *path = g_getenv("ENCOREOS_WS_DISPLAY");
++    struct sockaddr_un a = { .sun_family = AF_UNIX };
++    int fd;
++    if (!path || strlen(path) >= sizeof a.sun_path || ws.fd >= 0) {
++        return;
++    }
++    strcpy(a.sun_path, path);
++    fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
++    if (fd < 0 || connect(fd, (struct sockaddr *)&a, sizeof a) < 0) {
++        if (fd >= 0) {
++            close(fd);
++        }
++        /* the window server starts with the first Linux app: keep trying */
++        timer_mod(ws.retry, qemu_clock_get_ms(QEMU_CLOCK_REALTIME) + 1000);
++        return;
++    }
++    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
++    ws.fd = fd;
++    qemu_set_fd_handler(fd, ws_read, NULL, NULL);
++}
++
++void sdl2_ws_init(void)
++{
++    if (!g_getenv("ENCOREOS_WS_DISPLAY") || ws.enabled) {
++        return;
++    }
++    ws.enabled = true;
++    ws.retry = timer_new_ms(QEMU_CLOCK_REALTIME, ws_connect, NULL);
++    ws_connect(NULL);
++}
++
++bool sdl2_ws_active(struct sdl2_console *scon)
++{
++    pixman_format_code_t f;
++    if (!ws.enabled || !ws.shown || !scon->surface) {
++        return false;
++    }
++    f = surface_format(scon->surface);
++    return f == PIXMAN_x8r8g8b8 || f == PIXMAN_a8r8g8b8;
++}
++
++/* Linux pixels changed: present at the next display refresh. */
++bool sdl2_ws_take_dirty(void)
++{
++    bool d = ws.dirty;
++    ws.dirty = false;
++    return d;
++}
++
++/*
++ * The Mac screen's rows as uploaded while Linux windows are shown: opaque,
++ * except the key, which becomes fully transparent.
++ */
++const void *sdl2_ws_key_rows(DisplaySurface *surf, int x, int y, int w, int h, int *stride)
++{
++    size_t need = (size_t)w * h * 4;
++    const uint8_t *src = surface_data(surf);
++    int sstride = surface_stride(surf);
++    if (ws.stage_len < need) {
++        g_free(ws.stage);
++        ws.stage = g_malloc(need);
++        ws.stage_len = need;
++    }
++    for (int r = 0; r < h; r++) {
++        const uint32_t *s = (const uint32_t *)(src + (size_t)(y + r) * sstride) + x;
++        uint32_t *d = ws.stage + (size_t)r * w;
++        for (int c = 0; c < w; c++) {
++            uint32_t p = s[c] & 0xffffff;
++            d[c] = p == WS_KEY ? 0 : p | 0xff000000u;
++        }
++    }
++    *stride = w * 4;
++    return ws.stage;
++}
++
++static void ws_upload(SDL_Renderer *r, WsWin *w)
++{
++    const uint32_t *h;
++    int fw, fh, fstride;
++    SDL_Rect rc;
++    if (!w->map && !ws_map(w)) {
++        return;
++    }
++    h = (const uint32_t *)w->map;
++    fw = h[1]; fh = h[2]; fstride = h[3];
++    if (h[0] != 0x31535745 || fw <= 0 || fh <= 0 ||
++        WS_HEADER + (uint64_t)fstride * fh > w->len) {
++        /* resized under us: map again on the next frame */
++        ws_unmap(w);
++        return;
++    }
++    if (!w->tex || w->tw != fw || w->th != fh) {
++        if (w->tex) {
++            SDL_DestroyTexture(w->tex);
++        }
++        w->tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, fw, fh);
++        if (!w->tex) {
++            return;
++        }
++        w->tw = fw; w->th = fh;
++        SDL_SetTextureBlendMode(w->tex, SDL_BLENDMODE_NONE);
++        SDL_SetTextureScaleMode(w->tex, SDL_ScaleModeLinear);
++        ws_damage(w, 0, 0, fw, fh);
++    }
++    rc.x = MAX(0, w->dx1); rc.y = MAX(0, w->dy1);
++    rc.w = MIN(fw, w->dx2) - rc.x; rc.h = MIN(fh, w->dy2) - rc.y;
++    w->dx1 = w->dy1 = w->dx2 = w->dy2 = 0;
++    if (rc.w > 0 && rc.h > 0) {
++        SDL_UpdateTexture(w->tex, &rc, w->map + WS_HEADER + (size_t)rc.y * fstride + rc.x * 4, fstride);
++    }
++}
++
++/*
++ * Draws the Linux windows in output pixels, under where the Mac screen
++ * will go. The caller has cleared the output; the logical size is lifted
++ * for the duration.
++ */
++void sdl2_ws_draw(struct sdl2_console *scon)
++{
++    SDL_Renderer *r = scon->real_renderer;
++    int ow, oh, gw = surface_width(scon->surface), gh = surface_height(scon->surface);
++    float s, ox, oy;
++    if (SDL_GetRendererOutputSize(r, &ow, &oh) || gw <= 0 || gh <= 0) {
++        return;
++    }
++    /* the same fit SDL's logical size makes: aspect kept, centred */
++    s = MIN((float)ow / gw, (float)oh / gh);
++    if (SDL_RenderGetIntegerScale(r) && s >= 1) {
++        s = floorf(s);
++    }
++    ox = (ow - gw * s) / 2;
++    oy = (oh - gh * s) / 2;
++    SDL_RenderSetLogicalSize(r, 0, 0);
++    for (int i = 0; i < WS_MAX; i++) {
++        WsWin *w = &ws.win[i];
++        SDL_FRect d;
++        if (!w->used || !w->path[0]) {
++            continue;
++        }
++        ws_upload(r, w);
++        if (!w->tex) {
++            continue;
++        }
++        d.x = floorf(ox + w->x * s);
++        d.y = floorf(oy + w->y * s);
++        d.w = w->tw;
++        d.h = w->th;
++        /* drawn 1:1 when the window server's scale matches; stretched to
++           the content rectangle otherwise (a scale still settling) */
++        if (fabsf(d.w - w->w * s) > 1 || fabsf(d.h - w->h * s) > 1) {
++            d.w = w->w * s;
++            d.h = w->h * s;
++        }
++        SDL_RenderCopyF(r, w->tex, NULL, &d);
++    }
++    SDL_RenderSetLogicalSize(r, gw, gh);
++}
++
++/* ENCOREOS_WS_DUMP=FILE.ppm: the composed output, at most once a second,
++ * for tests without a monitor (SDL_VIDEODRIVER=offscreen). */
++void sdl2_ws_dump(struct sdl2_console *scon)
++{
++    const char *path = g_getenv("ENCOREOS_WS_DUMP");
++    int64_t now = qemu_clock_get_ms(QEMU_CLOCK_REALTIME);
++    int ow, oh;
++    uint8_t *px;
++    FILE *f;
++    if (!path || now - ws.last_dump < 1000 ||
++        SDL_GetRendererOutputSize(scon->real_renderer, &ow, &oh)) {
++        return;
++    }
++    ws.last_dump = now;
++    px = g_malloc((size_t)ow * oh * 3);
++    SDL_RenderSetLogicalSize(scon->real_renderer, 0, 0);
++    if (!SDL_RenderReadPixels(scon->real_renderer, NULL, SDL_PIXELFORMAT_RGB24, px, ow * 3)) {
++        char tmp[512];
++        snprintf(tmp, sizeof tmp, "%s.tmp", path);
++        f = fopen(tmp, "wb");
++        if (f) {
++            fprintf(f, "P6\n%d %d\n255\n", ow, oh);
++            fwrite(px, 3, (size_t)ow * oh, f);
++            fclose(f);
++            rename(tmp, path);
++        }
++    }
++    SDL_RenderSetLogicalSize(scon->real_renderer, surface_width(scon->surface),
++                             surface_height(scon->surface));
++    g_free(px);
++}
+diff --git a/ui/sdl2.c b/ui/sdl2.c
+index 1f53a71..fa6db31 100644
+--- a/ui/sdl2.c
++++ b/ui/sdl2.c
+@@ -934,6 +934,8 @@ static void sdl2_display_init(DisplayState *ds, DisplayOptions *o)
+         }
+ #endif
+     }
++    /* EncoreOS: Linux app windows from encore-ws, when configured */
++    sdl2_ws_init();
+ 
+ #ifdef CONFIG_SDL_IMAGE
+     dir = get_relocated_path(CONFIG_QEMU_ICONDIR "/hicolor/128x128/apps/qemu.png");
+-- 
+2.43.0
+

@@ -1,0 +1,576 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ * EncoreOS Linux Windows: Linux apps' windows as Mac OS 9 windows.
+ *
+ * Stage 1 of docs/design/seamless-linux-apps.md. Every window of a Linux
+ * app (encore-ws, host/windowserver) gets a real Mac window: Apple's own
+ * Platinum frame, title, close box, zoom box, dragging, resizing,
+ * layering and activation, all done by Mac OS. The content area is
+ * painted in one reserved colour, the key; macrt draws the Linux pixels
+ * under the Mac screen at the monitor's resolution and lets them through
+ * wherever the key shows (macrt/patches, ui/sdl2-ws.c). So whatever Mac OS
+ * puts over the window - menus, other windows, the Control Strip, alerts,
+ * drag outlines - covers it exactly.
+ *
+ * This program: polls the window server's events over the Encore Bridge
+ * (linux.poll), makes, titles, sizes and disposes the Mac windows, and
+ * sends back where each content area is (place), size changes the user
+ * makes (configure), focus, the close box, and mouse and keyboard input
+ * in the active window (linux.send). Later stages give each Linux app its
+ * own Mac process, menus and icon; for now all Linux windows belong to
+ * this one application.
+ */
+#include <Multiverse.h>
+#include <string.h>
+#include <stdio.h>
+#include <stdarg.h>
+
+#include "../../installer/appearance_compat.h"
+#include "../../wifi/core/wifimac.h"
+
+/* Toolbox constants Multiversal lacks (Inside Macintosh: Macintosh
+ * Toolbox Essentials, Window and Event Managers) */
+#ifndef zoomDocProc
+#define zoomDocProc 8
+#endif
+#ifndef controlKey
+#define controlKey 0x1000
+#endif
+#ifndef suspendResumeMessage
+#define suspendResumeMessage 1
+#endif
+#ifndef resumeFlag
+#define resumeFlag 1
+#endif
+#include "../core/lacore.h"
+
+#define kMaxWins     64
+#define kBufSize     16384
+#define kOutMax      32
+#define kAppleMenu   128
+#define kFileMenu    129
+#define kBTN_LEFT    272
+#define kBTN_RIGHT   273
+
+typedef struct {
+    Boolean used;
+    unsigned id;
+    WindowPtr w;
+    Boolean popup;
+    unsigned parent;
+    short px, py;          /* popup: offset in the parent's content */
+    short cw, ch;          /* the Linux size, points */
+    Boolean shown;
+    Point placed;          /* content origin last sent */
+} Win;
+
+static wm_bridge gBridge;
+static uint8_t gBuf[kBufSize];
+static Win gWins[kMaxWins];
+static Boolean gQuit, gUp, gInFront = true;
+static char gOut[kOutMax][96];
+static int gOutN;
+static unsigned gMods;
+static unsigned gPointerWin;
+static short gStagger;
+
+/* --- talking to the window server ------------------------------------------ */
+
+static void Send(void)
+{
+    const char *lines[kOutMax];
+    uint32_t sent;
+    eb_conn *c;
+    int i;
+    if (!gOutN) return;
+    for (i = 0; i < gOutN; i++) lines[i] = gOut[i];
+    if ((c = wm_conn(&gBridge))) wm_done(&gBridge, eb_linux_send(c, lines, gOutN, &sent));
+    gOutN = 0;
+}
+
+static void Out(const char *fmt, ...)
+{
+    va_list ap;
+    if (gOutN == kOutMax) Send();
+    va_start(ap, fmt);
+    vsnprintf(gOut[gOutN++], sizeof gOut[0], fmt, ap);
+    va_end(ap);
+}
+
+static Win *Find(unsigned id)
+{
+    int i;
+    for (i = 0; i < kMaxWins; i++)
+        if (gWins[i].used && gWins[i].id == id) return &gWins[i];
+    return NULL;
+}
+
+static Win *ForWindow(WindowPtr w)
+{
+    int i;
+    if (!w) return NULL;
+    for (i = 0; i < kMaxWins; i++)
+        if (gWins[i].used && gWins[i].w == w) return &gWins[i];
+    return NULL;
+}
+
+static Point ContentOrigin(WindowPtr w)
+{
+    Point p = { 0, 0 };
+    GrafPtr save;
+    GetPort(&save);
+    SetPort(w);
+    LocalToGlobal(&p);
+    SetPort(save);
+    return p;
+}
+
+/* Tells the window server (and through it the compositor) where the
+ * content is, when it has moved. */
+static void Place(Win *x, Boolean force)
+{
+    Point p;
+    if (!x->shown) return;
+    p = ContentOrigin(x->w);
+    if (!force && p.h == x->placed.h && p.v == x->placed.v) return;
+    x->placed = p;
+    Out("place %u %d %d", x->id, p.h, p.v);
+}
+
+static void Forget(Win *x)
+{
+    if (x->w) DisposeWindow(x->w);
+    memset(x, 0, sizeof *x);
+}
+
+static void ForgetAll(void)
+{
+    int i;
+    for (i = 0; i < kMaxWins; i++)
+        if (gWins[i].used) Forget(&gWins[i]);
+}
+
+static void SetTitleUtf8(WindowPtr w, const char *utf8)
+{
+    char mac[256];
+    Str255 s;
+    wc_utf8_to_mac(utf8, mac, sizeof mac);
+    wm_pstr(s, mac);
+    SetWTitle(w, s);
+}
+
+static void NewWin(const la_event *e)
+{
+    Rect r;
+    int i;
+    Win *x = NULL;
+    if (Find(e->id)) return;
+    for (i = 0; i < kMaxWins; i++)
+        if (!gWins[i].used) { x = &gWins[i]; break; }
+    if (!x) return;
+    memset(x, 0, sizeof *x);
+    x->used = true;
+    x->id = e->id;
+    x->popup = e->popup;
+    x->parent = e->parent;
+    x->px = (short)e->x;
+    x->py = (short)e->y;
+    SetRect(&r, 0, 0, 100, 100);
+    /* toplevels: a Platinum document window with close and zoom boxes;
+       popups (menus, tooltips, lists): a plain box */
+    x->w = NewCWindow(NULL, &r, "\p", false, x->popup ? plainDBox : zoomDocProc, (WindowPtr)-1,
+                      !x->popup, (long)e->id);
+}
+
+/* The Linux window has a size: match it, and show the window the first
+ * time, where the Mac would put a new window (or at its popup position). */
+static void SizeWin(const la_event *e)
+{
+    Win *x = Find(e->id);
+    Rect cur;
+    if (!x) return;
+    cur = x->w->portRect;
+    if (cur.right - cur.left != e->w || cur.bottom - cur.top != e->h)
+        SizeWindow(x->w, (short)e->w, (short)e->h, true);
+    x->cw = (short)e->w;
+    x->ch = (short)e->h;
+    if (!x->shown) {
+        if (x->popup) {
+            Win *p = Find(x->parent);
+            Point o = p ? ContentOrigin(p->w) : (Point){ 60, 60 };
+            MoveWindow(x->w, (short)(o.h + x->px), (short)(o.v + x->py), false);
+        } else {
+            /* below the menu bar, cascading like the Finder's new windows */
+            short l = (short)(40 + gStagger * 20), t = (short)(60 + gStagger * 20);
+            gStagger = (short)((gStagger + 1) % 8);
+            if (l + e->w > qd.screenBits.bounds.right) l = 4;
+            if (t + 20 > qd.screenBits.bounds.bottom) t = 44;
+            MoveWindow(x->w, l, t, false);
+        }
+        ShowWindow(x->w);
+        if (!x->popup) SelectWindow(x->w);
+        x->shown = true;
+    }
+    Place(x, true);
+}
+
+/* One event from the window server. */
+static void Event(void *user, const char *line)
+{
+    la_event e;
+    Win *x;
+    (void)user;
+    switch (la_parse(line, &e)) {
+    case LA_HELLO:
+        /* a fresh window server: start afresh */
+        ForgetAll();
+        gUp = true;
+        Out("screen %d %d", qd.screenBits.bounds.right, qd.screenBits.bounds.bottom);
+        break;
+    case LA_DOWN:
+        if (gUp) ForgetAll();
+        gUp = false;
+        break;
+    case LA_NEW:
+        NewWin(&e);
+        break;
+    case LA_TITLE:
+        if ((x = Find(e.id)) && !x->popup) SetTitleUtf8(x->w, e.text);
+        break;
+    case LA_SIZE:
+        SizeWin(&e);
+        break;
+    case LA_GONE:
+        if ((x = Find(e.id))) Forget(x);
+        if (gPointerWin == e.id) gPointerWin = 0;
+        break;
+    default:
+        break;
+    }
+}
+
+static int gPollCount;
+
+static void CountEvent(void *user, const char *line)
+{
+    gPollCount++;
+    Event(user, line);
+}
+
+static void PollEvents(void)
+{
+    eb_conn *c;
+    int rounds;
+    /* a few batches at a time, so a burst (an app opening many windows)
+       is taken in quickly without starving Mac events */
+    for (rounds = 0; rounds < 4; rounds++) {
+        if (!(c = wm_conn(&gBridge))) return;
+        gPollCount = 0;
+        if (wm_done(&gBridge, eb_linux_poll(c, CountEvent, NULL)) != EB_OK) return;
+        if (gPollCount < 64) break;
+    }
+}
+
+/* --- drawing ------------------------------------------------------------- */
+
+/* The key colour the compositor lets Linux pixels through (macrt,
+ * ui/sdl2-ws.c, WS_KEY): Mac RGB 0x0202 0xFDFD 0x0303. */
+static void PaintKey(WindowPtr w)
+{
+    RGBColor key = { 0x0202, 0xFDFD, 0x0303 }, black = { 0, 0, 0 };
+    SetPort(w);
+    RGBForeColor(&key);
+    PaintRect(&w->portRect);
+    RGBForeColor(&black);
+}
+
+/* --- input --------------------------------------------------------------- */
+
+static Point Local(WindowPtr w, Point g)
+{
+    GrafPtr save;
+    GetPort(&save);
+    SetPort(w);
+    GlobalToLocal(&g);
+    SetPort(save);
+    return g;
+}
+
+static void Modifiers(unsigned mods)
+{
+    int k[4], d[4], n, i;
+    mods &= LA_MOD_CMD | LA_MOD_SHIFT | LA_MOD_OPTION | LA_MOD_CONTROL;
+    n = la_mod_changes(gMods, mods, k, d);
+    for (i = 0; i < n; i++) Out("key %d %d", k[i], d[i]);
+    gMods = mods;
+}
+
+/* The pointer over a Linux window's content, as Mac OS sees it: only
+ * where that window is frontmost at the point (FindWindow), so a Mac
+ * window or menu on top keeps the pointer to itself. */
+static void Motion(Point g)
+{
+    WindowPtr w;
+    Win *x;
+    short part = FindWindow(g, &w);
+    if (part == inContent && (x = ForWindow(w))) {
+        Point l = Local(w, g);
+        Out("motion %u %d %d", x->id, l.h, l.v);
+        gPointerWin = x->id;
+    } else if (gPointerWin) {
+        Out("leave");
+        gPointerWin = 0;
+    }
+}
+
+/* A click in a Linux window's content: pressed, followed while held (the
+ * app sees drags), released. Control-click is the right button. */
+static void ContentClick(Win *x, const EventRecord *ev)
+{
+    int btn = (ev->modifiers & controlKey) ? kBTN_RIGHT : kBTN_LEFT;
+    Point last = ev->where, now;
+    Modifiers(ev->modifiers & ~controlKey);
+    Motion(ev->where);
+    Out("button %d 1", btn);
+    Send();
+    while (StillDown()) {
+        GetMouse(&now);
+        SetPort(x->w);
+        LocalToGlobal(&now);
+        if (now.h != last.h || now.v != last.v) {
+            Point l = Local(x->w, now);
+            Out("motion %u %d %d", x->id, l.h, l.v);
+            Send();
+            last = now;
+        }
+    }
+    Out("button %d 0", btn);
+    Send();
+}
+
+static void Focus(void)
+{
+    Win *x = gInFront ? ForWindow(FrontWindow()) : NULL;
+    Out("focus %u", x && !x->popup ? x->id : 0);
+}
+
+static void Key(const EventRecord *ev, int down)
+{
+    int code = la_linux_key((int)((ev->message & keyCodeMask) >> 8));
+    Win *x = ForWindow(FrontWindow());
+    if (!x || !code) return;
+    Modifiers(ev->modifiers);
+    Out("key %d %d", code, down);
+}
+
+/* --- menus --------------------------------------------------------------- */
+
+static MenuHandle gApple;
+
+static void About(void)
+{
+    Str255 a, b;
+    AlertStdAlertParamRec p;
+    short hit;
+    wm_pstr(a, "Linux Windows 0.1");
+    wm_pstr(b, "Linux applications in Mac OS windows, from EncoreOS. By Techniix.");
+    memset(&p, 0, sizeof p);
+    p.movable = true;
+    p.defaultText = (ConstStringPtr)-1;
+    p.defaultButton = kAlertStdAlertOKButton;
+    StandardAlert(kAlertNoteAlert, a, b, &p, &hit);
+}
+
+static void CloseFront(void)
+{
+    Win *x = ForWindow(FrontWindow());
+    if (x && !x->popup) Out("close %u", x->id);
+}
+
+static void Menu(long m)
+{
+    short menu = (short)(m >> 16), item = (short)(m & 0xFFFF);
+    if (menu == kAppleMenu) {
+        if (item == 1) About();
+        else {
+            Str255 name;
+            GetMenuItemText(gApple, item, name);
+            OpenDeskAcc(name);
+        }
+    } else if (menu == kFileMenu) {
+        if (item == 1) CloseFront();
+        else gQuit = true;
+    }
+    HiliteMenu(0);
+}
+
+static pascal OSErr QuitEvent(const AppleEvent *e, AppleEvent *r, long refcon)
+{
+    (void)e; (void)r; (void)refcon;
+    gQuit = true;
+    return noErr;
+}
+
+/* --- the event loop -------------------------------------------------------- */
+
+static void MouseDown(EventRecord *ev)
+{
+    WindowPtr w;
+    Win *x;
+    short part = FindWindow(ev->where, &w);
+    x = ForWindow(w);
+    switch (part) {
+    case inMenuBar:
+        Menu(MenuSelect(ev->where));
+        break;
+    case inSysWindow:
+        SystemClick(ev, w);
+        break;
+    case inDrag:
+        DragWindow(w, ev->where, &qd.screenBits.bounds);
+        if (x) Place(x, false);
+        break;
+    case inGrow:
+        if (x && !x->popup) {
+            Rect lim;
+            long sz;
+            SetRect(&lim, 80, 60, 32000, 32000);
+            if ((sz = GrowWindow(w, ev->where, &lim))) {
+                SizeWindow(w, (short)(sz & 0xFFFF), (short)(sz >> 16), true);
+                Out("configure %u %d %d", x->id, (short)(sz & 0xFFFF), (short)(sz >> 16));
+            }
+        }
+        break;
+    case inGoAway:
+        if (x && TrackGoAway(w, ev->where)) Out("close %u", x->id);
+        break;
+    case inZoomIn:
+    case inZoomOut:
+        if (x && TrackBox(w, ev->where, part)) {
+            SetPort(w);
+            ZoomWindow(w, part, false);
+            Place(x, false);
+            Out("configure %u %d %d", x->id, w->portRect.right - w->portRect.left,
+                w->portRect.bottom - w->portRect.top);
+        }
+        break;
+    case inContent:
+        if (!x) break;
+        if (!x->popup && w != FrontWindow()) {
+            SelectWindow(w);   /* the first click brings it forward, as on a Mac */
+            break;
+        }
+        ContentClick(x, ev);
+        break;
+    }
+}
+
+int main(void)
+{
+    EventRecord ev;
+    MenuHandle file;
+    RgnHandle mouseRgn = NewRgn();
+    unsigned long nextPoll = 0;
+
+    InitGraf(&qd.thePort);
+    InitFonts();
+    InitWindows();
+    InitMenus();
+    TEInit();
+    InitDialogs(NULL);
+    InitCursor();
+    RegisterAppearanceClient();
+    gApple = NewMenu(kAppleMenu, "\p\x14");
+    AppendMenu(gApple, "\pAbout Linux Windows\311");
+    AppendResMenu(gApple, 'DRVR');
+    file = NewMenu(kFileMenu, "\pFile");
+    AppendMenu(file, "\pClose/W;Quit/Q");
+    InsertMenu(gApple, 0);
+    InsertMenu(file, 0);
+    DrawMenuBar();
+    AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, NewAEEventHandlerUPP(QuitEvent), 0, false);
+    SetEventMask(everyEvent);   /* key-ups too: Linux apps want releases */
+    wm_bridge_init(&gBridge, gBuf, sizeof gBuf);
+
+    while (!gQuit) {
+        Boolean got;
+        /* events every tick while Linux windows are up; every half second
+           while waiting for the window server */
+        if (TickCount() >= nextPoll) {
+            PollEvents();
+            nextPoll = TickCount() + (gUp ? 1 : 30);
+        }
+        Send();
+        {
+            Point p;
+            GetMouse(&p);
+            SetPort(qd.thePort);
+            LocalToGlobal(&p);
+            SetRectRgn(mouseRgn, p.h, p.v, (short)(p.h + 1), (short)(p.v + 1));
+        }
+        got = WaitNextEvent(everyEvent, &ev, gUp ? 1 : 15, mouseRgn);
+        if (!got) {
+            if (ev.what == nullEvent && (ev.modifiers & 0xFF00) != gMods && ForWindow(FrontWindow()))
+                Modifiers(ev.modifiers);
+            continue;
+        }
+        switch (ev.what) {
+        case updateEvt: {
+            WindowPtr w = (WindowPtr)ev.message;
+            BeginUpdate(w);
+            if (ForWindow(w)) PaintKey(w);
+            EndUpdate(w);
+            break;
+        }
+        case activateEvt:
+            Focus();
+            break;
+        case mouseDown:
+            MouseDown(&ev);
+            break;
+        case mouseUp:
+            break;
+        case keyDown:
+        case autoKey:
+            if ((ev.modifiers & cmdKey) && ev.what == keyDown) {
+                char ch = (char)(ev.message & charCodeMask);
+                /* Command-W and Command-Q are the Mac's; other Command
+                   keys go to the app as Control (Command-C copies) */
+                if (ch == 'w' || ch == 'W' || ch == 'q' || ch == 'Q') {
+                    Menu(MenuKey(ch));
+                    break;
+                }
+            }
+            if (ev.what == keyDown) Key(&ev, 1);
+            break;
+        case keyUp:
+            Key(&ev, 0);
+            break;
+        case osEvt:
+            if (((ev.message >> 24) & 0xFF) == mouseMovedMessage) Motion(ev.where);
+            else if (((ev.message >> 24) & 0xFF) == suspendResumeMessage) {
+                gInFront = (ev.message & resumeFlag) != 0;
+                Focus();
+            }
+            break;
+        case kHighLevelEvent:
+            AEProcessAppleEvent(&ev);
+            break;
+        }
+        /* windows moved by Mac OS itself (collapsing, a resolution change)
+           are caught here; Place only sends what changed */
+        {
+            int i;
+            for (i = 0; i < kMaxWins; i++)
+                if (gWins[i].used && gWins[i].shown) Place(&gWins[i], false);
+        }
+    }
+    /* Quitting closes the Linux windows the way their close boxes do. */
+    {
+        int i;
+        for (i = 0; i < kMaxWins; i++)
+            if (gWins[i].used && !gWins[i].popup) Out("close %u", gWins[i].id);
+        Send();
+    }
+    return 0;
+}
