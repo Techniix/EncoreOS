@@ -6,7 +6,7 @@
 
 wm_bridge gBridge;
 Boolean gQuit;
-static uint8_t gBuf[16384];
+static uint8_t gBuf[65536];
 
 static pascal OSErr QuitEvent(const AppleEvent *e, AppleEvent *r, long ref)
 {

@@ -107,7 +107,7 @@ def decode_result(name: str, t: str) -> list[str]:
         out += ["        CborValue it;",
                 f"        if (!cbor_value_is_{'map' if is_map else 'array'}(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;",
                 "        while (!cbor_value_at_end(&it)) {",
-                "            char k[128];",
+                "            char k[1024];",
                 "            size_t kl = sizeof k;",
                 "            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;"]
         if t == "array<text>":

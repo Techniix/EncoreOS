@@ -19,6 +19,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("disks", 1, &["list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "about", "monitor"]),
+    ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep"]),
     ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
@@ -61,6 +62,8 @@ pub struct State {
     pub jobs: crate::linuxwin::Jobs,
     /// PC Monitor's readings
     pub monitor: crate::hardware::Monitor,
+    /// the Software Library's background work
+    pub library: crate::library::Library,
 }
 
 impl State {
@@ -85,7 +88,8 @@ impl State {
                     .unwrap_or_else(|| PathBuf::from("/run/systemd/logind.conf.d")),
                 linux: crate::linuxwin::LinuxWin::new(),
                 jobs: crate::linuxwin::Jobs::new(),
-                monitor: crate::hardware::Monitor::new() }
+                monitor: crate::hardware::Monitor::new(),
+                library: crate::library::Library::new() }
     }
 
     pub fn dir_path(&self) -> PathBuf {
@@ -168,6 +172,32 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             let vols = crate::pcdisks::refresh(&st.sysfs, on, &st.dir);
             reply_ok(&id, map(vec![("volumes", Value::Array(vols.iter().map(|v| text(&format!(
                 "{}\t{}\t{}", v.name, u8::from(v.readonly), u8::from(v.removable)))).collect()))]))
+        }
+        "library.search" => match get(args, "words") {
+            Some(Value::Text(w)) => match st.library.search(&st.dir, w) {
+                Ok(l) => reply_ok(&id, map(vec![("items", Value::Array(l.iter().map(|x| text(x)).collect()))])),
+                Err((c, m)) => reply_err(&id, &c, &m),
+            },
+            _ => reply_err(&id, "bad-args", "words must be text"),
+        },
+        "library.details" => match get(args, "item") {
+            Some(Value::Text(i)) => match st.library.details(&st.dir, i) {
+                Ok(l) => reply_ok(&id, map(vec![("lines", Value::Array(l.iter().map(|x| text(x)).collect()))])),
+                Err((c, m)) => reply_err(&id, &c, &m),
+            },
+            _ => reply_err(&id, "bad-args", "item must be text"),
+        },
+        "library.download" => match (get(args, "item"), get(args, "file")) {
+            (Some(Value::Text(i)), Some(Value::Text(f))) => match st.library.download(&st.dir, i, f) {
+                Ok(()) => reply_ok(&id, map(vec![])),
+                Err((c, m)) => reply_err(&id, &c, &m),
+            },
+            _ => reply_err(&id, "bad-args", "item and file must be text"),
+        },
+        "library.job" => {
+            let (state, percent, message, file) = crate::library::status(&st.dir);
+            reply_ok(&id, map(vec![("state", text(&state)), ("percent", Value::Integer(percent.into())),
+                                   ("message", text(&message)), ("file", text(&file))]))
         }
         "disks.servers" => {
             let l = crate::netshares::servers(&st.dir);

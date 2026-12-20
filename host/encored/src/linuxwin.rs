@@ -189,9 +189,14 @@ pub struct Jobs {
 }
 
 fn tool(args: &[&str]) -> std::process::Command {
+    pytool("encoreos.linuxsystem", args)
+}
+
+/// One of EncoreOS's Python tools (tools/encoreos), as `python3 -m MODULE ARGS`.
+pub fn pytool(module: &str, args: &[&str]) -> std::process::Command {
     let mut c = std::process::Command::new(std::env::var("ENCORED_PYTHON").unwrap_or_else(|_| "python3".into()));
     c.env("PYTHONPATH", std::env::var("ENCORED_PYTHONPATH").unwrap_or_else(|_| "/usr/lib/encoreos/python".into()));
-    c.arg("-m").arg("encoreos.linuxsystem").args(args);
+    c.arg("-m").arg(module).args(args);
     c
 }
 

@@ -82,6 +82,19 @@ int eb_system_about(eb_conn *c, void (*lines_each)(void *user, const char *item)
 
 /* One reading for PC Monitor, as the difference from the previous call: CPU use (per mille, overall; cores as decimal text), memory, network and disk bytes per second, temperature (tenths of a degree C, 0 unknown), uptime, and the busiest processes as "name TAB cpu per mille TAB memory MB TAB pid" */
 int eb_system_monitor(eb_conn *c, uint32_t *cpu, void (*cores_each)(void *user, const char *item), void *cores_user, uint32_t *mem_used_mb, uint32_t *mem_total_mb, uint32_t *net_rx, uint32_t *net_tx, uint32_t *disk_read, uint32_t *disk_write, uint32_t *temp, uint32_t *uptime, void (*procs_each)(void *user, const char *item), void *procs_user);
+#define EB_LIBRARY_VERSION 1
+
+/* Software for Mac OS 9 matching some words: item TAB title TAB year TAB systems TAB category (item is apps/N or games/N). Error updating while the catalogue is first fetched (try again in a few seconds) */
+int eb_library_search(eb_conn *c, const char *words, void (*items_each)(void *user, const char *item), void *items_user);
+
+/* An item: lines title, by, year, systems, architectures, page, text (paragraphs), file (name TAB bytes), each KEY TAB value */
+int eb_library_details(eb_conn *c, const char *item, void (*lines_each)(void *user, const char *item), void *lines_user);
+
+/* Download one of an item's files into the Downloads disk, in the background; progress in library.job */
+int eb_library_download(eb_conn *c, const char *item, const char *file);
+
+/* The last download: state (none, downloading, done, failed), percent, message, file */
+int eb_library_job(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size, char *file, size_t file_size);
 #define EB_POWER_VERSION 1
 
 /* Mains power (ac 1/0; 1 on a PC without a battery), number of the PC's own batteries (not mice or gamepads), charge 0-100 across them, state (charging, discharging, full, not-charging, none), minutes to empty or to full (0 when unknown), health = full capacity against design 0-100 (0 when unknown), charge cycles, the charge limit in force (0 when off), whether a limit is possible, and the power profile (quiet, balanced, performance, or empty) */

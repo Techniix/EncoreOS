@@ -132,6 +132,28 @@ doc = "One reading for PC Monitor, as the difference from the previous call: CPU
 args = {}
 returns = { cpu = "uint", cores = "array<text>", mem_used_mb = "uint", mem_total_mb = "uint", net_rx = "uint", net_tx = "uint", disk_read = "uint", disk_write = "uint", temp = "uint", uptime = "uint", procs = "array<text>" }
 
+# The Software Library (os/sysapps/library.c): classic Mac software from the
+# Macintosh Garden through Infinite Mac's catalogue and proxy
+# (tools/encoreos/library.py). Downloads go to the "Downloads" disk.
+[services.library]
+version = 1
+[services.library.methods.search]
+doc = "Software for Mac OS 9 matching some words: item TAB title TAB year TAB systems TAB category (item is apps/N or games/N). Error updating while the catalogue is first fetched (try again in a few seconds)"
+args = { words = "text" }
+returns = { items = "array<text>" }
+[services.library.methods.details]
+doc = "An item: lines title, by, year, systems, architectures, page, text (paragraphs), file (name TAB bytes), each KEY TAB value"
+args = { item = "text" }
+returns = { lines = "array<text>" }
+[services.library.methods.download]
+doc = "Download one of an item's files into the Downloads disk, in the background; progress in library.job"
+args = { item = "text", file = "text" }
+returns = {}
+[services.library.methods.job]
+doc = "The last download: state (none, downloading, done, failed), percent, message, file"
+args = {}
+returns = { state = "text", percent = "uint", message = "text", file = "text" }
+
 # The PC's power, reachable from Mac OS 9 (docs/design/host-settings-map.md):
 # the battery Control Strip module and the Energy Saver companion. Settings
 # (power-lid, power-button, power-profile, power-charge-limit) go through

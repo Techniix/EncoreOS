@@ -18,7 +18,7 @@ int eb_bridge_version(eb_conn *c, uint32_t *protocol, void (*services_each)(void
         CborValue it;
         if (!cbor_value_is_map(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             uint64_t x;
@@ -40,7 +40,7 @@ int eb_prefs_get(eb_conn *c, void (*settings_each)(void *user, const char *key, 
         CborValue it;
         if (!cbor_value_is_map(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             char val[256];
@@ -85,7 +85,7 @@ int eb_prefs_set(eb_conn *c, const char *const *settings_keys, const char *const
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (applied_each) applied_each(applied_user, k);
@@ -95,7 +95,7 @@ int eb_prefs_set(eb_conn *c, const char *const *settings_keys, const char *const
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (at_restart_each) at_restart_each(at_restart_user, k);
@@ -150,7 +150,7 @@ int eb_disks_list(eb_conn *c, void (*disks_each)(void *user, const char *item), 
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (disks_each) disks_each(disks_user, k);
@@ -198,7 +198,7 @@ int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, 
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (systems_each) systems_each(systems_user, k);
@@ -223,7 +223,7 @@ int eb_disks_pc(eb_conn *c, void (*volumes_each)(void *user, const char *item), 
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (volumes_each) volumes_each(volumes_user, k);
@@ -243,7 +243,7 @@ int eb_disks_servers(eb_conn *c, void (*servers_each)(void *user, const char *it
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (servers_each) servers_each(servers_user, k);
@@ -281,7 +281,7 @@ int eb_disks_shares(eb_conn *c, const char *server, const char *user, const char
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (shares_each) shares_each(shares_user, k);
@@ -366,7 +366,7 @@ int eb_disks_connected(eb_conn *c, void (*shares_each)(void *user, const char *i
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (shares_each) shares_each(shares_user, k);
@@ -476,7 +476,7 @@ int eb_wifi_scan(eb_conn *c, uint32_t fresh, void (*networks_each)(void *user, c
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (networks_each) networks_each(networks_user, k);
@@ -621,7 +621,7 @@ int eb_system_about(eb_conn *c, void (*lines_each)(void *user, const char *item)
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (lines_each) lines_each(lines_user, k);
@@ -646,7 +646,7 @@ int eb_system_monitor(eb_conn *c, uint32_t *cpu, void (*cores_each)(void *user, 
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (cores_each) cores_each(cores_user, k);
@@ -696,11 +696,133 @@ int eb_system_monitor(eb_conn *c, uint32_t *cpu, void (*cores_each)(void *user, 
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (procs_each) procs_each(procs_user, k);
         }
+    }
+    return EB_OK;
+}
+
+struct eb_library_search_args {
+    const char *words;
+};
+static CborError eb_library_search_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_library_search_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "words");
+    e |= cbor_encode_text_stringz(m, a->words);
+    return e;
+}
+int eb_library_search(eb_conn *c, const char *words, void (*items_each)(void *user, const char *item), void *items_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_library_search_args a = { words };
+    int r = eb_call(c, "library.search", eb_library_search_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "items", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (items_each) items_each(items_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_library_details_args {
+    const char *item;
+};
+static CborError eb_library_details_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_library_details_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "item");
+    e |= cbor_encode_text_stringz(m, a->item);
+    return e;
+}
+int eb_library_details(eb_conn *c, const char *item, void (*lines_each)(void *user, const char *item), void *lines_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_library_details_args a = { item };
+    int r = eb_call(c, "library.details", eb_library_details_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "lines", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (lines_each) lines_each(lines_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_library_download_args {
+    const char *item;
+    const char *file;
+};
+static CborError eb_library_download_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_library_download_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "item");
+    e |= cbor_encode_text_stringz(m, a->item);
+    e |= cbor_encode_text_stringz(m, "file");
+    e |= cbor_encode_text_stringz(m, a->file);
+    return e;
+}
+int eb_library_download(eb_conn *c, const char *item, const char *file)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_library_download_args a = { item, file };
+    int r = eb_call(c, "library.download", eb_library_download_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+int eb_library_job(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size, char *file, size_t file_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "library.job", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "state", &v) == CborNoError) {
+        size_t l = state_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (state && cbor_value_copy_text_string(&v, state, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "percent", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (percent) *percent = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "message", &v) == CborNoError) {
+        size_t l = message_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (message && cbor_value_copy_text_string(&v, message, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "file", &v) == CborNoError) {
+        size_t l = file_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (file && cbor_value_copy_text_string(&v, file, &l, NULL)))
+            return EB_ERR_REPLY;
     }
     return EB_OK;
 }
@@ -788,7 +910,7 @@ int eb_linux_poll(eb_conn *c, void (*events_each)(void *user, const char *item),
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (events_each) events_each(events_user, k);
@@ -808,7 +930,7 @@ int eb_linux_apps(eb_conn *c, void (*apps_each)(void *user, const char *item), v
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (apps_each) apps_each(apps_user, k);
@@ -840,7 +962,7 @@ int eb_linux_search(eb_conn *c, const char *words, void (*apps_each)(void *user,
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (apps_each) apps_each(apps_user, k);
@@ -975,7 +1097,7 @@ int eb_boot_systems(eb_conn *c, uint32_t *uefi, void (*systems_each)(void *user,
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
         while (!cbor_value_at_end(&it)) {
-            char k[128];
+            char k[1024];
             size_t kl = sizeof k;
             if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
             if (systems_each) systems_each(systems_user, k);

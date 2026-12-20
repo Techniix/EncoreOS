@@ -338,6 +338,12 @@ pub fn refresh(sysfs: &Path, enabled: bool, state_dir: &Path) -> Vec<Volume> {
         }
     }
     served.extend(net);
+    // the Software Library's Downloads folder, once something was downloaded
+    let dl = crate::library::downloads_dir(state_dir);
+    if dl.is_dir() {
+        served.push(Volume { name: "Downloads".into(), dev: String::new(), fs: "ext4".into(),
+                             mountpoint: dl, readonly: false, removable: false });
+    }
     let conf = afp_conf(&served, "linux", &state_dir.join("afp-cnid"));
     let path = Path::new(MOUNT_ROOT).join("afp.conf");
     if fs::read_to_string(&path).ok().as_deref() != Some(conf.as_str()) {
