@@ -1,0 +1,70 @@
+diff --git a/ismap.go b/ismap.go
+index 2b8ccb8..4c5dd36 100644
+--- a/ismap.go
++++ b/ismap.go
+@@ -54,8 +54,17 @@ type wrpCache struct {
+ 	sync.Mutex
+ 	imgs map[string]cachedImg
+ 	maps map[string]cachedMap
++	// maps in the order they were made: the last keptMaps outlive a new
++	// capture (see clear)
++	mapOrder []string
+ }
+ 
++// A proxy client can show a page while another capture has already
++// happened (a redirect fetched twice, a second window, Back): its clicks
++// then name a map of an earlier capture. Those are kept, the oldest going
++// first (EncoreOS, Internet Explorer 5 on Mac OS 9: "Unable to find map").
++const keptMaps = 32
++
+ func (c *wrpCache) addImg(path string, buf bytes.Buffer) {
+ 	c.Lock()
+ 	defer c.Unlock()
+@@ -97,7 +106,14 @@ func (c *wrpCache) getImg(path string) (bytes.Buffer, bool) {
+ func (c *wrpCache) addMap(path string, req wrpReq) {
+ 	c.Lock()
+ 	defer c.Unlock()
++	if _, had := c.maps[path]; !had {
++		c.mapOrder = append(c.mapOrder, path)
++	}
+ 	c.maps[path] = cachedMap{req: req}
++	for len(c.mapOrder) > keptMaps {
++		delete(c.maps, c.mapOrder[0])
++		c.mapOrder = c.mapOrder[1:]
++	}
+ }
+ 
+ func (c *wrpCache) getMap(path string) (wrpReq, bool) {
+@@ -127,7 +143,9 @@ func (c *wrpCache) clear() {
+ 	c.Lock()
+ 	defer c.Unlock()
+ 	c.imgs = make(map[string]cachedImg)
+-	c.maps = make(map[string]cachedMap)
++	if c.maps == nil {
++		c.maps = make(map[string]cachedMap)
++	}
+ }
+ 
+ // The browser's window, -h: true (headless, no window), false (a window), or
+@@ -590,8 +608,19 @@ func (rq *wrpReq) waitBotCheck() act {
+ func (rq *wrpReq) navigate() *dlFile {
+ 	wrpCach.stopConvs() // the browser gets the CPUs
+ 	resetDownloadState()
+-	ctxErr(chromedp.Do(brCtx(), rq.waitBotCheck(), rq.action(), rq.waitBotCheck()), rq.w)
+-	return waitForDownload()
++	err := chromedp.Do(brCtx(), rq.waitBotCheck(), rq.action(), rq.waitBotCheck())
++	// An address that is a file, not a page, ends the page load with
++	// net::ERR_ABORTED as the download starts: that is not an error to show,
++	// and showing it put the text in front of the downloaded file
++	// (EncoreOS, a .sit typed into Internet Explorer 5 on Mac OS 9).
++	if dl := waitForDownload(); dl != nil {
++		if err != nil {
++			log.Printf("%s Page load ended by a download: %s", rq.r.RemoteAddr, err)
++		}
++		return dl
++	}
++	ctxErr(err, rq.w)
++	return nil
+ }
+ 
+ // Handle context errors

@@ -245,6 +245,20 @@ start_linux_apps() {
     export ENCOREOS_WS_DISPLAY=/run/encoreos-linux/display.sock
 }
 
+# Full web pages are rendered as wide as a browser window that fills the Mac
+# screen (WRP has no way to learn a proxy client's window width); WRP picks
+# a new width up when it next starts, or now if it is running.
+web_width() {
+    w=$(( ${1%x*} - 64 ))
+    [ "$w" -ge 576 ] || w=576
+    want="WRP_GEOM=${w}x0x216"
+    if [ "$(cat /run/encoreos/web.env 2>/dev/null)" != "$want" ]; then
+        mkdir -p /run/encoreos
+        echo "$want" > /run/encoreos/web.env
+        systemctl try-restart encoreos-wrp.service 2>/dev/null || true
+    fi
+}
+
 # start macrt with the given drives; print how Mac OS left it
 run_macrt() {
     # machine settings saved by the EncoreOS control panel (rule 10), the
@@ -306,6 +320,7 @@ run_macrt() {
     res=$(mac_screen "$vram" "$card")
     edid="xres=${res%x*},yres=${res#*x},refresh_rate=${rate}000"
     start_linux_apps "$res"
+    web_width "$res"
     if [ "$card" = radeon ]; then
         cursor=on; [ "$(setting display-hw-cursor)" = 0 ] && cursor=off
         # the card's EDID offers this exact mode, and EncoreOS Display

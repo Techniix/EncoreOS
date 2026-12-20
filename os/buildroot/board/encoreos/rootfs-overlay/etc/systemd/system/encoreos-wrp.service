@@ -8,8 +8,12 @@ StopWhenUnneeded=yes
 # namespaces), never as root. Its profile (cookies: sites stay signed in)
 # is kept in /var/lib/encoreos-web. No update checks: the image is updated
 # as a whole.
+# pages as wide as a browser window filling the Mac screen (the session
+# writes WRP_GEOM from the Mac screen's width)
+Environment=WRP_GEOM=1024x0x216
+EnvironmentFile=-/run/encoreos/web.env
 ExecStart=/usr/bin/wrp -l 127.0.0.1:8087 -b /usr/bin/chromium-headless-shell \
-    -profile /var/lib/encoreos-web/profile -vercheck "" -archaic "" -g 1024x0x216
+    -profile /var/lib/encoreos-web/profile -vercheck "" -archaic "" -g ${WRP_GEOM}
 # ready when WRP listens, so the first connection is not refused
 ExecStartPost=/usr/bin/python3 -c "import socket,time\nfor i in range(300):\n try: socket.create_connection(('127.0.0.1',8087),1).close(); break\n except OSError: time.sleep(0.1)"
 DynamicUser=yes

@@ -136,11 +136,11 @@ static void AddItem(Handle h, short t, short l, short b, short r, unsigned char 
     (*(short *)*h)++;
 }
 
-enum { kBtn = 4, kStat = 8 | 128, kEdit = 16 };
+enum { kBtn = 4, kCheck = 5, kStat = 8 | 128, kEdit = 16 };
 
 /* What the password field has been given; the field itself shows a bullet
  * for each character. Reached through the dialog's refCon. */
-typedef struct { char typed[96]; short len; short item; } Typed;
+typedef struct { char typed[96]; short len; short item; Boolean shown; } Typed;
 
 /* Editing the password is typing and Delete at the end, the way Mac OS
  * password fields worked; arrows and pasting would put the bullets and
@@ -160,7 +160,8 @@ static pascal Boolean PasswordFilter(DialogPtr d, EventRecord *e, short *item)
             } else if (ch >= 0x20 && ch != 0x7F) {
                 if (t->len < (short)sizeof t->typed - 1) {
                     t->typed[t->len++] = (char)ch;
-                    e->message = (e->message & ~charCodeMask) | 0xA5;      /* a bullet */
+                    if (!t->shown)
+                        e->message = (e->message & ~charCodeMask) | 0xA5;  /* a bullet */
                 } else e->what = nullEvent;
             } else if (ch != 0x09) e->what = nullEvent;
         }
@@ -185,8 +186,8 @@ Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
     if (!items) return false;
     memset(&typed, 0, sizeof typed);
     *(short *)*items = -1;                       /* count minus one */
-    AddItem(items, 104, 300, 124, 370, kBtn, "Join");
-    AddItem(items, 104, 214, 124, 284, kBtn, "Cancel");
+    AddItem(items, 124, 300, 144, 370, kBtn, "Join");
+    AddItem(items, 124, 214, 144, 284, kBtn, "Cancel");
     if (other)
         snprintf(prompt, sizeof prompt, "Type the name of the Wi-Fi network to join, and its password if it has one.");
     else
@@ -203,13 +204,15 @@ Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
         typed.item = 5;
         top = (short)(top + 12);
     }
-    /* items: 1 Join, 2 Cancel, 3 prompt, [4 Name:, 5 name,] Password:, password */
+    /* items: 1 Join, 2 Cancel, 3 prompt, [4 Name:, 5 name,] Password:,
+       password, Show password */
     AddItem(items, (short)(top + 3), 64, (short)(top + 19), 140, kStat, "Password:");
     AddItem(items, (short)(top + 2), 144, (short)(top + 18), 366, kEdit, "");
-    SetRect(&r, 0, 0, 382, 136);
+    AddItem(items, (short)(top + 24), 142, (short)(top + 42), 366, kCheck, "Show password");
+    SetRect(&r, 0, 0, 382, 156);
     {
         Rect sc = (*GetMainDevice())->gdRect;
-        OffsetRect(&r, (short)((sc.right - sc.left - 382) / 2), (short)((sc.bottom - sc.top - 136) / 3));
+        OffsetRect(&r, (short)((sc.right - sc.left - 382) / 2), (short)((sc.bottom - sc.top - 156) / 3));
     }
     d = NewDialog(NULL, &r, "\pWi-Fi", false, 5 /* movableDBoxProc */, (WindowPtr)-1, false, (long)&typed, items);
     if (!d) return false;
@@ -229,6 +232,43 @@ Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
     upp = NewModalFilterUPP(PasswordFilter);
     do {
         modal(upp, &hit);
+        if (hit == typed.item + 1) {
+            /* Show password: the field shows what was typed, or bullets */
+            char shown[96];
+            Str255 t;
+            ControlHandle cb;
+            GetDialogItem(d, hit, &kind, &ih, &r);
+            cb = (ControlHandle)ih;
+            typed.shown = !typed.shown;
+            SetControlValue(cb, typed.shown);
+            if (typed.shown) memcpy(shown, typed.typed, (size_t)typed.len);
+            else memset(shown, 0xA5, (size_t)typed.len);
+            t[0] = (unsigned char)typed.len;
+            memcpy(t + 1, shown, (size_t)typed.len);
+            GetDialogItem(d, typed.item, &kind, &ih, &r);
+            SetDialogItemText(ih, t);
+            /* the field being edited shows its TextEdit record's text, not
+               the item's: put the new text there too and redraw it */
+            {
+                GrafPtr save;
+                DialogPeek dp = (DialogPeek)d;
+                GetPort(&save);
+                SetPort(d);
+                if (dp->editField + 1 == typed.item && dp->textH) {
+                    TESetText(shown, typed.len, dp->textH);
+                    InsetRect(&r, -1, -1);
+                    EraseRect(&r);
+                    InsetRect(&r, 1, 1);
+                    TEUpdate(&r, dp->textH);
+                }
+                SetPort(save);
+            }
+            SelectDialogItemText(d, typed.item, 32767, 32767);
+            memset(shown, 0, sizeof shown);
+            memset(t, 0, sizeof t);
+            hit = 0;
+            continue;
+        }
         if (hit == 1 && other) {
             GetDialogItem(d, nameItem, &kind, &ih, &r);
             GetDialogItemText(ih, s);
