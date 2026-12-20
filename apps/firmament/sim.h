@@ -367,8 +367,10 @@ typedef struct {
 typedef struct {
     uint8_t alive, weapon;                   /* FW_WEAPON() */
     uint16_t kills;
-    uint32_t owner, maker, made;
-    char name[24];
+    uint32_t owner, maker, made;             /* owner 0: it lies at (x, y) */
+    int16_t x, y;
+    uint16_t town, pad;                      /* where it was forged, + 1 */
+    char name[28];
 } FwItem;
 
 /* eras: the world's mood for a while */

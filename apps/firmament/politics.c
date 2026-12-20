@@ -493,24 +493,6 @@ static int new_army(FwWorld *w, int kingdom, FwCreature *captain, int home, int 
     return 0;
 }
 
-/* gear from the town's stores, for those who go to war */
-static void arm(FwWorld *w, FwCreature *c)
-{
-    FwVillage *V = c->village ? &w->vil[c->village - 1] : NULL;
-    if (!V)
-        return;
-    if (!c->weapon && V->res[RES_WEAPONS] > 0) {
-        static const uint8_t types[4] = { WP_SPEAR, WP_SWORD, WP_AXE, WP_BOW };
-        int mat = V->res[RES_IRON] > 60 && has_building(V, BL_SMITHY) ? MAT_STEEL : V->res[RES_IRON] > 10 ? MAT_IRON : MAT_BRONZE;
-        V->res[RES_WEAPONS]--;
-        c->weapon = FW_WEAPON(types[fw_rand(w, c->id, 0, 0x47) % 4], mat);
-    }
-    if (!c->armor && V->res[RES_ARMOR] > 0) {
-        V->res[RES_ARMOR]--;
-        c->armor = (uint8_t)(1 + (V->res[RES_IRON] > 40 ? MAT_STEEL : MAT_IRON));
-    }
-}
-
 static void disband(FwWorld *w, int a);
 
 static void muster(FwWorld *w)
@@ -560,7 +542,7 @@ static void muster(FwWorld *w)
             }
             if (!cap || !(a = new_army(w, k + 1, cap, home + 1, target + 1)))
                 continue;
-            arm(w, cap);
+            equip(w, cap);
             for (int i = 0; i < w->ncr && n < 40; i++) {
                 FwCreature *c = &w->cr[i];
                 if (c != cap && c->kind && !c->army && c->job == JOB_SOLDIER && c->village &&
@@ -568,7 +550,7 @@ static void muster(FwWorld *w)
                     dist(w->vil[c->village - 1].cx, w->vil[c->village - 1].cy, w->vil[home].cx, w->vil[home].cy) < 40) {
                     c->army = (uint8_t)a;
                     c->task = TASK_ARMY;
-                    arm(w, c);
+                    equip(w, c);
                     n++;
                 }
             }
@@ -727,7 +709,7 @@ static void outlaws(FwWorld *w)
     /* restless towns lose people to the roads */
     for (int v = 0; v < FW_MAX_VILLAGES; v++) {
         FwVillage *V = &w->vil[v];
-        if (!V->alive || V->unrest < 65 || !gNSeen[v] || fw_rand(w, (uint32_t)v, 0, 0x4c) % 8)
+        if (!V->alive || V->unrest < 70 || !gNSeen[v] || fw_rand(w, (uint32_t)v, 0, 0x4c) % 12)
             continue;
         {
             FwCreature *c = &w->cr[gSeen[v][0]];
@@ -944,4 +926,21 @@ void politics(FwWorld *w)
     muster(w);
     outlaws(w);
     armageddon(w);
+    /* fallen heroes' weapons are found by whoever passes */
+    for (int i = 0; i < FW_MAX_ITEMS; i++) {
+        FwItem *I = &w->item[i];
+        int g;
+        if (!I->alive || I->owner || !fw_in(w, I->x, I->y))
+            continue;
+        g = (I->y / CELL) * GW + I->x / CELL;
+        for (int j = gHead[g]; j >= 0; j = gNextC[j]) {
+            FwCreature *c = &w->cr[j];
+            if (c->kind && FW_IS_PERSON(c->kind) && !c->item && iabs(c->x - I->x) <= 2 && iabs(c->y - I->y) <= 2) {
+                I->owner = c->id;
+                c->item = (uint16_t)(i + 1);
+                chronicle(w, EV_ITEM, 1, i + 1, 0, c->x, c->y, c->id);
+                break;
+            }
+        }
+    }
 }

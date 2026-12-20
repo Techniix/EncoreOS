@@ -106,7 +106,7 @@ void fw_generate(FwWorld *w, uint64_t seed, int size)
             }
         }
     /* animals to start with, where each likes to live */
-    for (int i = 0; i < W * H / 500; i++) {
+    for (int i = 0; i < W * H / 160; i++) {
         uint32_t r = (uint32_t)fw_mix(seed + 1000 + (uint64_t)i);
         int x = (int)(r % (uint32_t)W), y = (int)((r >> 16) % (uint32_t)H);
         const FwTile *t = fw_tile(w, x, y);
@@ -417,10 +417,18 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
             snprintf(out, (size_t)cap, "%s%s begins. %s", year, fw_era_names[e->a8 < ERA_COUNT ? e->a8 : 0],
                      fw_era_text[e->a8 < ERA_COUNT ? e->a8 : 0]);
         break;
-    case EV_ITEM:
-        snprintf(out, (size_t)cap, "%s%s forges %s.", year, name,
-                 e->a && e->a <= FW_MAX_ITEMS ? w->item[e->a - 1].name : "a legendary weapon");
+    case EV_ITEM: {
+        const FwItem *I = e->a && e->a <= FW_MAX_ITEMS ? &w->item[e->a - 1] : NULL;
+        char what[64];
+        snprintf(what, sizeof what, "%s (%s %s)", I ? I->name : "a weapon",
+                 I ? fw_material_names[FW_WEAPON_MAT(I->weapon) % MAT_COUNT] : "", I ? fw_weapon_names[FW_WEAPON_TYPE(I->weapon) % WP_COUNT] : "");
+        if (e->a8)
+            snprintf(out, (size_t)cap, "%s%s finds %s where its bearer fell.", year, name, what);
+        else
+            snprintf(out, (size_t)cap, "%sThe smiths of %s forge %s for %s.", year,
+                     e->b && e->b <= FW_MAX_VILLAGES ? w->vil[e->b - 1].name : "a town", what, name);
         break;
+    }
     case EV_ASCEND:
         snprintf(out, (size_t)cap, "%s%s ascends, worshipped in %u of %u towns!", year, fw_god_name(e->a8), e->a, e->b);
         break;

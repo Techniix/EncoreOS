@@ -60,6 +60,23 @@ static const struct { uint16_t hp; uint8_t dmg, pace, sight, role; } kKind[K_COU
     [K_CARAVAN] = { 60, 0, 8, 0, RO_THING },
 };
 
+/* where a kind likes to be (wandering leans that way; 0 anywhere) */
+static int habitat_ok(int kind, const FwTile *t)
+{
+    switch (kind) {
+    case K_CAMEL: case K_SANDWORM: return t->biome == B_DESERT || t->terrain == T_SAND;
+    case K_PENGUIN: return t->biome == B_TUNDRA || t->terrain == T_ICE || t->terrain == T_SNOW;
+    case K_MONKEY: return t->biome == B_JUNGLE || t->terrain == T_FOREST;
+    case K_CRAB: return t->terrain == T_SAND || t->terrain == T_SHALLOW;
+    case K_FROG: case K_SLIME: return t->terrain == T_SWAMP || t->wet || t->terrain == T_GRASS;
+    case K_BOAR: case K_DEER: case K_BEAR: case K_FOX: case K_TREANT: return t->terrain == T_FOREST;
+    case K_SHEEP: case K_COW: case K_RABBIT: case K_CHICKEN: return t->terrain == T_GRASS || t->terrain == T_FARM;
+    case K_TROLL: case K_GOLEM: case K_HARPY: case K_EAGLE: return t->terrain == T_HILLS || t->terrain == T_MOUNTAIN;
+    case K_SERPENT: return t->terrain == T_DEEP;
+    }
+    return 1;
+}
+
 /* what a predator will eat */
 static int prey_of(int hunter, int prey)
 {
@@ -68,8 +85,18 @@ static int prey_of(int hunter, int prey)
     case K_BEAR: return prey == K_DEER || prey == K_BOAR || prey == K_FISH || prey == K_SHEEP;
     case K_FOX: return prey == K_RABBIT || prey == K_CHICKEN || prey == K_FROG;
     case K_EAGLE: return prey == K_RABBIT || prey == K_FISH || prey == K_CHICKEN || prey == K_FROG;
+    case K_SERPENT: return prey == K_FISH;
     }
     return 0;
+}
+
+/* how much a hunter has to eat: it only breeds while the wild can feed one more */
+static int prey_count(int hunter, const int *nkind)
+{
+    int n = 0;
+    for (int k = K_SHEEP; k <= K_FROG; k++)
+        if (prey_of(hunter, k)) n += k == K_FISH ? nkind[k] / 4 : nkind[k];
+    return n;
 }
 
 void fx(FwWorld *w, int type, int x, int y, int size, int x2, int y2)
@@ -390,6 +417,8 @@ int fw_walkable(const FwWorld *w, int x, int y, int kind)
         return kind == K_DEMON || kind == K_GOLEM;
     if (kind == K_CARAVAN)
         return (t->flags & TF_ROAD) || t->village;
+    if (kind == K_SANDWORM)
+        return t->terrain == T_SAND || t->biome == B_DESERT;
     if (t->terrain == T_MOUNTAIN || t->terrain == T_SNOW)
         return kind == K_STOUT || kind == K_RIME || kind == K_SKELETON || kind == K_DEMON || kind == K_TROLL ||
                kind == K_GOLEM || kind == K_PENGUIN || kind == K_BOAR;
@@ -476,8 +505,13 @@ void kill(FwWorld *w, FwCreature *c)
             chronicle(w, EV_FORSAKEN_END, c->carry_kind - 1, 0, 0, x, y, c->id);
         }
     }
-    if (c->item && c->item <= FW_MAX_ITEMS)
-        w->item[c->item - 1].owner = 0;  /* it lies where its bearer fell, until found (politics.c) */
+    if (c->item && c->item <= FW_MAX_ITEMS) {
+        FwItem *I = &w->item[c->item - 1];
+        I->owner = 0;                    /* it lies where its bearer fell, until found (politics.c) */
+        I->x = (int16_t)x;
+        I->y = (int16_t)y;
+        c->item = 0;
+    }
     if (c->strain) {
         FwStrain *S = &w->strain[c->strain - 1];
         S->deaths++;
@@ -489,9 +523,21 @@ void kill(FwWorld *w, FwCreature *c)
         fx(w, FX_BLOOD, x, y, FW_IS_MONSTER(c->kind) ? 3 : 1, 0, 0);
         w->stats_dead++;
     }
-    c->kind = K_NONE;
-    if (risen && x >= 0)
-        spawn(w, K_ZOMBIE, x, y);
+    {
+        int was = c->kind, lvl = c->level;
+        c->kind = K_NONE;
+        if (risen && x >= 0)
+            spawn(w, K_ZOMBIE, x, y);
+        /* a phoenix rises once from its ashes */
+        if (was == K_PHOENIX && lvl == 0 && x >= 0) {
+            FwCreature *p = spawn(w, K_PHOENIX, x, y);
+            if (p) {
+                p->level = 1;
+                p->hp = (uint16_t)max_hp(p);
+            }
+            fx(w, FX_BOOM, x, y, 3, 0, 0);
+        }
+    }
 }
 
 void hurt(FwWorld *w, FwCreature *c, int dmg)
@@ -501,6 +547,12 @@ void hurt(FwWorld *w, FwCreature *c, int dmg)
     if (c->traits & TR_BLESSED)
         dmg = dmg * 2 / 3 + 1;
     c->hurt = 6;
+    if (c->kind == K_SLIME && c->hp > dmg && c->hp >= 30 && fw_rand(w, c->id, c->hp, 0x57) % 3 == 0) {
+        /* struck, a slime splits */
+        FwCreature *s2 = spawn(w, K_SLIME, c->x, c->y);
+        c->hp = (uint16_t)(c->hp / 2);
+        if (s2) s2->hp = c->hp;
+    }
     if (c->hp <= dmg)
         kill(w, c);
     else
@@ -537,7 +589,8 @@ int enemies(const FwWorld *w, const FwCreature *a, const FwCreature *b)
         return rb != RO_MONSTER || kb == K_TITAN;
     /* guardians fight only when struck, or against those who harm what they guard */
     if (ra == RO_GUARDIAN)
-        return a->hurt > 0 && rb != RO_GUARDIAN && (FW_IS_PERSON(kb) || rb == RO_MONSTER);
+        return (a->hurt > 0 && rb != RO_GUARDIAN && (FW_IS_PERSON(kb) || rb == RO_MONSTER)) ||
+               (ka == K_TREANT && b->job == JOB_WOODCUTTER) || (ka == K_GOLEM && b->job == JOB_MINER);
     if (rb == RO_GUARDIAN)
         return b->hurt > 0 && FW_IS_PERSON(ka) && (a->traits & TR_BRAVE);
     if (ra == RO_MONSTER)
@@ -545,14 +598,17 @@ int enemies(const FwWorld *w, const FwCreature *a, const FwCreature *b)
     if (rb == RO_MONSTER)
         return FW_IS_PERSON(ka) || ka == K_BEAR || ka == K_BOAR;
     if (ra == RO_PREDATOR)
-        return prey_of(ka, kb) || (FW_IS_PERSON(kb) && a->food < 30 && ka != K_FOX && ka != K_EAGLE);
+        return (prey_of(ka, kb) && a->food < 70) || (FW_IS_PERSON(kb) && a->food < 30 && ka != K_FOX && ka != K_EAGLE);
     if (ra == RO_NEUTRAL)
         return a->hurt > 0 && (FW_IS_PERSON(kb) || rb == RO_PREDATOR);
     if (FW_IS_PERSON(ka)) {
-        if (ra == RO_PERSON && rb == RO_PREDATOR && (kb == K_WOLF || kb == K_BEAR))
+        /* beasts are fought when they come into town, or when they are dangerous */
+        if (ra == RO_PERSON && rb == RO_PREDATOR && (kb == K_WOLF || kb == K_BEAR) &&
+            (b->food < 30 || fw_ctile(w, b->x, b->y)->village))
             return 1;
-        if (a->job == JOB_HUNTER && (rb == RO_GRAZER || rb == RO_PREDATOR || kb == K_BOAR) && kb != K_COW &&
-            kb != K_CHICKEN && kb != K_FISH)
+        /* hunters hunt, but leave the wild enough to breed */
+        if (a->job == JOB_HUNTER && (rb == RO_GRAZER || kb == K_BOAR) && kb != K_COW && kb != K_CHICKEN &&
+            kb != K_FISH && gGrazers > 150 + w->w * w->h / 1500)
             return 1;
         if (FW_IS_PERSON(kb)) {
             int x, y;
@@ -791,6 +847,7 @@ static void crater(FwWorld *w, int cx, int cy, int r, int depth, int fire_ring, 
                 t->flags |= TF_CRATER;
                 t->flags &= (uint8_t)~TF_ROAD;
                 if (ore && (d2 + x) % 3 == 0) t->flags |= TF_ORE;
+                if (depth <= 40 && (d2 + x + y) % 5 == 0) t->flags |= TF_STAR;   /* metal from the sky */
                 if (ore > 1 && (d2 + y) % 7 == 0) t->flags |= TF_GOLD;
             } else if (d2 <= (r + fire_ring) * (r + fire_ring) && flammable(t)) {
                 t->fire = 25;
@@ -1391,6 +1448,7 @@ static void land_rows(FwWorld *w, int y0, int y1, void *ctx)
 /* --- creatures: where they are, then what they do --- */
 
 int gHead[GW * GH];
+int gGrazers;
 int gNextC[FW_MAX_CREATURES];
 
 typedef struct {
@@ -1450,7 +1508,7 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
         in->ty = c->ty;
         if (!c->kind || c->x < 0 || FW_IS_THING(c->kind))
             continue;
-        if (c->kind == K_SHEEP || c->kind == K_DEER)
+        if (kKind[c->kind].role == RO_GRAZER)
             goto wander;
         /* the Titan goes where it is led */
         if (c->kind == K_TITAN && c->task == TASK_HOME && (c->tx != c->x || c->ty != c->y)) {
@@ -1600,8 +1658,14 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
         }
     wander:
         if ((r >> 4) % 10 == 0 || (tx == c->x && ty == c->y)) {
-            tx = c->x + (int)((r >> 12) % 11) - 5;
-            ty = c->y + (int)((r >> 20) % 11) - 5;
+            /* a few places to go; the first it likes, or the last */
+            for (int k = 0; k < 3; k++) {
+                uint32_t q = k ? (uint32_t)fw_mix(r + (uint32_t)k) : r;
+                tx = c->x + (int)((q >> 12) % 11) - 5;
+                ty = c->y + (int)((q >> 20) % 11) - 5;
+                if (fw_in(w, tx, ty) && habitat_ok(c->kind, fw_ctile(w, tx, ty)))
+                    break;
+            }
         }
     walk:
         in->tx = (int16_t)clampi(tx, 0, w->w - 1);
@@ -1671,6 +1735,17 @@ static void things(FwWorld *w, FwCreature *c)
     case K_BOAT: {
         int nx = c->x + sgn(c->tx - c->x), ny = c->y + sgn(c->ty - c->y);
         int landed = 0;
+        {
+            /* a sea serpent drags boats under */
+            int g = (c->y / CELL) * GW + c->x / CELL;
+            for (int j = gHead[g]; j >= 0; j = gNextC[j])
+                if (w->cr[j].kind == K_SERPENT && iabs(w->cr[j].x - c->x) <= 1 && iabs(w->cr[j].y - c->y) <= 1 &&
+                    (r >> 24) % 8 == 0) {
+                    fx(w, FX_SPLASH, c->x, c->y, 3, 0, 0);
+                    c->kind = K_NONE;
+                    return;
+                }
+        }
         if ((r & 3) == 0) {
             nx = c->x + (int)((r >> 4) % 3) - 1;
             ny = c->y + (int)((r >> 8) % 3) - 1;
@@ -1706,6 +1781,41 @@ static void things(FwWorld *w, FwCreature *c)
             }
         if (landed || c->age > 1500)
             c->kind = K_NONE;
+        break;
+    }
+    case K_CARAVAN: {
+        /* a trader's cart on the road to another town; outlaws rob it */
+        int nx = c->x + sgn(c->tx - c->x), ny = c->y + sgn(c->ty - c->y);
+        int g = (c->y / CELL) * GW + c->x / CELL;
+        for (int j = gHead[g]; j >= 0; j = gNextC[j])
+            if ((w->cr[j].flags & CF_OUTLAW) && iabs(w->cr[j].x - c->x) <= 1 && iabs(w->cr[j].y - c->y) <= 1) {
+                fx(w, FX_DUST, c->x, c->y, 2, 0, 0);
+                c->kind = K_NONE;
+                return;
+            }
+        if (fw_walkable(w, nx, ny, K_CARAVAN)) {
+            c->dir = nx < c->x ? 0 : nx > c->x ? 1 : c->dir;
+            c->x = (int16_t)nx;
+            c->y = (int16_t)ny;
+            c->step++;
+        } else if (fw_walkable(w, nx, c->y, K_CARAVAN)) {
+            c->x = (int16_t)nx;
+            c->step++;
+        } else if (fw_walkable(w, c->x, ny, K_CARAVAN)) {
+            c->y = (int16_t)ny;
+            c->step++;
+        } else if (++c->age > 40) {
+            c->kind = K_NONE;               /* no road on: it turns back for good */
+            return;
+        }
+        if (iabs(c->x - c->tx) <= 1 && iabs(c->y - c->ty) <= 1) {
+            /* trade: both towns gain */
+            int t2 = fw_ctile(w, c->x, c->y)->village;
+            if (t2) w->vil[t2 - 1].res[RES_GOLD] += c->carry;
+            if (c->parent && c->parent <= FW_MAX_VILLAGES && w->vil[c->parent - 1].alive)
+                w->vil[c->parent - 1].res[RES_GOLD] += c->carry;
+            c->kind = K_NONE;
+        }
         break;
     }
     case K_TORNADO: {
@@ -1906,7 +2016,8 @@ static void compact(FwWorld *w)
 
 void fw_tick(FwWorld *w, int threads)
 {
-    int keep = 0, nsheep = 0, n;
+    int keep = 0, nsheep = 0, nfish = 0, nmon = 0, n;
+    int nkind[K_COUNT];
 
     /* 1. commands for this tick, in order */
     for (int i = 0; i < w->ncmd; i++) {
@@ -1928,6 +2039,7 @@ void fw_tick(FwWorld *w, int threads)
     compact(w);
     for (int i = 0; i < GW * GH; i++)
         gHead[i] = -1;
+    memset(nkind, 0, sizeof nkind);
     for (int i = w->ncr - 1; i >= 0; i--) {
         const FwCreature *c = &w->cr[i];
         int g;
@@ -1936,8 +2048,12 @@ void fw_tick(FwWorld *w, int threads)
         g = (c->y / CELL) * GW + c->x / CELL;
         gNextC[i] = gHead[g];
         gHead[g] = i;
-        nsheep += c->kind == K_SHEEP || c->kind == K_DEER;
+        nkind[c->kind]++;
+        nsheep += kKind[c->kind].role == RO_GRAZER && c->kind != K_FISH;
+        nfish += c->kind == K_FISH;
+        nmon += FW_IS_MONSTER(c->kind) && !FW_IS_GREAT(c->kind);
     }
+    gGrazers = nsheep;
     parallel(w, w->ncr, threads, think, NULL);
 
     /* 5. carry it out, in creature order (those born now act next tick) */
@@ -2053,10 +2169,14 @@ void fw_tick(FwWorld *w, int threads)
                         w->clan[c->clan - 1].prestige++;
                     c->kills = (uint8_t)(c->kills < 255 ? c->kills + 1 : 255);
                     c->food = (uint8_t)(c->food + 40 > 200 ? 200 : c->food + 40);
+                    if (c->item && c->item <= FW_MAX_ITEMS && w->item[c->item - 1].kills < 65535)
+                        w->item[c->item - 1].kills++;
                     if (FW_IS_PERSON(c->kind) && c->level < 10 && c->kills >= (c->level + 1) * 3) {
                         c->level++;
-                        if (c->level == 6)
+                        if (c->level == 6) {
+                            c->flags |= CF_HERO;
                             chronicle(w, EV_LEGEND, 0, 0, c->kills, c->x, c->y, c->id);
+                        }
                     }
                     /* a zombie's victim rises; a skeleton's dead may too */
                     if ((c->kind == K_ZOMBIE && FW_IS_PERSON(was)) ||
@@ -2087,10 +2207,38 @@ void fw_tick(FwWorld *w, int threads)
         }
         if (c->kind == K_TITAN && t->building && t->building != BL_RUIN)
             t->building = BL_RUIN;
+        switch (c->kind) {
+        case K_TROLL:                     /* trolls mend */
+            if (c->hp < max_hp(c)) c->hp = (uint16_t)(c->hp + 2 > max_hp(c) ? max_hp(c) : c->hp + 2);
+            break;
+        case K_TREANT:                    /* the forest follows the treant */
+            if ((t->terrain == T_GRASS || t->terrain == T_ASH) && !t->building && fw_rand(w, c->id, 12, 0x53) % 8 == 0)
+                t->terrain = T_FOREST;
+            t->fire = 0;
+            break;
+        case K_PHOENIX:                   /* the phoenix burns where it flies */
+            if (flammable(t) && fw_rand(w, c->id, 12, 0x54) % 5 == 0) t->fire = 12;
+            break;
+        case K_WRAITH:                    /* wraiths fade outside the twilight */
+            if (w->era != ERA_TWILIGHT && w->tick % 10 == 0) hurt(w, c, 2);
+            break;
+        case K_HARPY:                     /* harpies snatch food from towns */
+            if (t->village && w->vil[t->village - 1].res[RES_FOOD] > 0 && fw_rand(w, c->id, 12, 0x55) % 20 == 0)
+                w->vil[t->village - 1].res[RES_FOOD] -= 5;
+            break;
+        case K_COW: case K_CHICKEN:       /* livestock near a town feeds it */
+            if (t->village && fw_rand(w, c->id, 12, 0x56) % 50 == 0)
+                w->vil[t->village - 1].res[RES_FOOD] += c->kind == K_COW ? 3 : 1;
+            break;
+        }
+        if (!c->kind)
+            continue;
         /* the land hurts */
         if ((t->fire || t->terrain == T_LAVA) && c->kind != K_DEMON && !FW_FLIES(c->kind) && c->kind != K_TITAN) {
             hurt(w, c, 30);
         } else if (is_water(t->terrain) && !fw_walkable(w, c->x, c->y, c->kind)) {
+            hurt(w, c, 10);
+        } else if (FW_SWIMS(c->kind) && !is_water(t->terrain)) {
             hurt(w, c, 10);
         } else if (t->acid && c->kind != K_DEMON && !FW_FLIES(c->kind)) {
             hurt(w, c, 2);
@@ -2156,6 +2304,11 @@ void fw_tick(FwWorld *w, int threads)
                 t->terrain = T_GRASS;
                 w->vil[v].res[RES_WOOD] += 10;
                 fx(w, FX_DUST, c->x, c->y, 0, 0, 0);
+                /* the forest remembers: now and then a treant wakes */
+                if (fw_law(w, LAW_MONSTERS) && fw_rand(w, c->id, 7, 0x59) % 80 == 0) {
+                    FwCreature *tr = spawn(w, K_TREANT, c->x + 3, c->y + 3);
+                    if (tr) chronicle(w, EV_MONSTER, 0, 0, 0, tr->x, tr->y, tr->id);
+                }
             }
         }
         if ((c->flags & CF_PROPHET) && (w->tick + c->id) % 20 == 0)
@@ -2163,7 +2316,9 @@ void fw_tick(FwWorld *w, int threads)
         /* years and old age */
         if ((w->tick + c->id) % 100 == 0) {
             int life = FW_IS_PERSON(c->kind) ? (c->kind == K_SYLVAN ? 160 : c->kind == K_STOUT ? 120 : 90) :
-                       FW_IS_ANIMAL(c->kind) ? (c->kind == K_BEAR ? 80 : 55) : 400;
+                       FW_IS_ANIMAL(c->kind) ? (c->kind == K_BEAR || c->kind == K_CAMEL ? 80 :
+                                                c->kind == K_RABBIT || c->kind == K_CHICKEN || c->kind == K_FROG ||
+                                                c->kind == K_FISH ? 25 : 55) : 400;
             if (c->traits & TR_LUCKY) life += 20;
             c->age++;
             if (FW_IS_PERSON(c->kind))
@@ -2174,14 +2329,20 @@ void fw_tick(FwWorld *w, int threads)
             }
             if (!fw_law(w, LAW_ANIMALS) && FW_IS_ANIMAL(c->kind)) {
                 /* animals do not breed */
-            } else if ((c->kind == K_SHEEP || c->kind == K_DEER) && is_green(t->terrain) &&
-                nsheep < 200 + w->w * w->h / 400 && fw_rand(w, c->id, 3, 8) % 6 == 0) {
+            } else if (c->kind == K_FISH) {
+                if (nfish < w->w * w->h / 600 && fw_rand(w, c->id, 3, 8) % 3 == 0 && spawn(w, K_FISH, c->x, c->y))
+                    nfish++;
+            } else if ((kKind[c->kind].role == RO_GRAZER || kKind[c->kind].role == RO_NEUTRAL) &&
+                       (is_green(t->terrain) || habitat_ok(c->kind, t)) && nsheep < 150 + w->w * w->h / 400 &&
+                       nkind[c->kind] < 20 + w->w * w->h / 3000 &&
+                       fw_rand(w, c->id, 3, 8) % (c->kind == K_RABBIT ? 3 : kKind[c->kind].role == RO_NEUTRAL ? 10 : 6) == 0) {
                 if (spawn(w, c->kind, c->x, c->y))
-                    nsheep++;
-            } else if ((c->kind == K_WOLF || c->kind == K_BEAR) && c->food > 120) {
+                    nsheep++, nkind[c->kind]++;
+            } else if (kKind[c->kind].role == RO_PREDATOR && c->food > 90 && prey_count(c->kind, nkind) >= 6 * nkind[c->kind]) {
+                nkind[c->kind]++;
                 c->food = 40;
                 spawn(w, c->kind, c->x, c->y);
-            } else if (c->kind == K_WOLF || c->kind == K_BEAR) {
+            } else if (kKind[c->kind].role == RO_PREDATOR) {
                 if (c->food > 8) c->food = (uint8_t)(c->food - 8);
                 else if (fw_rand(w, c->id, 4, 9) % 5 == 0) kill(w, c);
             }
@@ -2199,6 +2360,21 @@ void fw_tick(FwWorld *w, int threads)
             if (fw_law(w, LAW_MONSTERS) && t->biome == B_CORRUPT && (t->building == BL_TUMOR || r % 50 == 0) &&
                 !is_water(t->terrain))
                 spawn(w, (r >> 8) % 3 ? K_DEMON : K_SKELETON, x, y);
+        }
+        /* the wild breeds its own monsters, rarely, each in its place */
+        if (fw_law(w, LAW_MONSTERS) && nmon < w->w * w->h / 3000) {
+            uint32_t r = fw_rand(w, 0, 2, 0x58);
+            int x = (int)(r % (uint32_t)w->w), y = (int)((r >> 16) % (uint32_t)w->h), kind = 0;
+            const FwTile *t = fw_ctile(w, x, y);
+            if (!t->village && (r >> 8) % 40 == 0) {
+                if (t->terrain == T_MOUNTAIN) kind = (r >> 14) % 2 ? K_TROLL : K_HARPY;
+                else if (t->terrain == T_SWAMP) kind = K_SLIME;
+                else if (t->biome == B_DESERT && t->terrain == T_SAND) kind = (r >> 14) % 6 ? 0 : K_SANDWORM;
+                else if (t->terrain == T_DEEP) kind = (r >> 14) % 8 ? 0 : K_SERPENT;
+                else if (t->terrain == T_HILLS) kind = (r >> 14) % 3 ? 0 : K_TROLL;
+            }
+            if (kind)
+                spawn(w, kind, x, y);
         }
         armies_step(w);
     }

@@ -59,10 +59,11 @@ int new_strain(FwWorld *w, int parent, int god, uint32_t r);
 #define GH (FW_MAX_H / CELL)
 extern int gHead[GW * GH];
 extern int gNextC[FW_MAX_CREATURES];
+extern int gGrazers;               /* this tick's count of grazing animals */
 
 /* what each town saw this tick (society.c fills and reads them; sim.c's
    creature step adds to them) */
-#define SEEN 8
+#define SEEN 24
 extern int gSeen[FW_MAX_VILLAGES][SEEN];
 extern uint8_t gNSeen[FW_MAX_VILLAGES];
 extern uint16_t gSick[FW_MAX_VILLAGES], gBlessed[FW_MAX_VILLAGES], gThreat[FW_MAX_VILLAGES];
@@ -83,6 +84,7 @@ void person_born(FwWorld *w, FwCreature *c, const FwCreature *parent, int villag
 void work_target(const FwWorld *w, const FwCreature *c, uint32_t r, int *tx, int *ty);
 void prophet_preach(FwWorld *w, FwCreature *c);
 void missionary_arrive(FwWorld *w, FwCreature *c);
+void equip(FwWorld *w, FwCreature *c);
 
 /* politics.c */
 void politics(FwWorld *w);

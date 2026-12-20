@@ -39,7 +39,7 @@ uint16_t gJobs[FW_MAX_VILLAGES][JOB_COUNT];
 uint8_t gContact[FW_MAX_KINGDOMS][FW_MAX_KINGDOMS];
 
 enum { TE_HOUSES, TE_FARMS, TE_FERTILE, TE_FOREST, TE_STONE, TE_ORE, TE_GOLD, TE_BURNING, TE_SHORE, TE_TILES,
-       TE_COUNT };
+       TE_STAR, TE_MOUNTAIN, TE_COUNT };
 static uint16_t gTerr[FW_MAX_VILLAGES][TE_COUNT];
 static uint8_t gHas[FW_MAX_VILLAGES][BL_COUNT];
 
@@ -547,6 +547,89 @@ static void prayers(FwWorld *w, int v, uint32_t r)
     }
 }
 
+/* --- gear --- */
+
+/* the best metal a town can work */
+static int town_metal(const FwWorld *w, int v)
+{
+    const FwVillage *V = &w->vil[v];
+    if (gTerr[v][TE_STAR] && has_building(V, BL_SMITHY)) return MAT_STAR;
+    if (has_building(V, BL_SMITHY) && (has_building(V, BL_LIBRARY) || V->res[RES_IRON] > 80)) return MAT_STEEL;
+    if (V->res[RES_IRON] > 10 || has_building(V, BL_SMITHY)) return MAT_IRON;
+    if (has_building(V, BL_MINE)) return MAT_BRONZE;
+    return gTerr[v][TE_STONE] ? MAT_STONE : MAT_WOOD;
+}
+
+/* soldiers and hunters take weapons and armour from the town's stores */
+void equip(FwWorld *w, FwCreature *c)
+{
+    FwVillage *V = c->village ? &w->vil[c->village - 1] : NULL;
+    int mat;
+    if (!V)
+        return;
+    mat = town_metal(w, c->village - 1);
+    if (c->job == JOB_HUNTER) {
+        if (!c->weapon)
+            c->weapon = FW_WEAPON(WP_BOW, MAT_WOOD);
+        return;
+    }
+    if ((!c->weapon || FW_WEAPON_MAT(c->weapon) < mat) && (V->res[RES_WEAPONS] > 0 || mat <= MAT_STONE)) {
+        static const uint8_t types[5] = { WP_SPEAR, WP_SWORD, WP_AXE, WP_BOW, WP_HAMMER };
+        uint32_t q = fw_rand(w, c->id, 0, 0x47);
+        int type = mat <= MAT_STONE ? (q % 2 ? WP_CLUB : WP_SPEAR) : types[q % 5];
+        if (culture_has(w, V->culture, CT_MARTIAL) && type == WP_SPEAR) type = WP_SWORD;
+        if (mat > MAT_STONE) V->res[RES_WEAPONS]--;
+        c->weapon = FW_WEAPON(type, mat);
+    }
+    if (!c->armor && V->res[RES_ARMOR] > 0) {
+        V->res[RES_ARMOR]--;
+        c->armor = (uint8_t)(1 + (mat > MAT_IRON ? mat : MAT_IRON));
+    }
+}
+
+/* a master smith forges a named weapon for a town's hero */
+static void forge_legend(FwWorld *w, int v, uint32_t r)
+{
+    FwVillage *V = &w->vil[v];
+    FwCreature *hero = NULL;
+    int slot = -1;
+    if (!has_building(V, BL_SMITHY) || !gJobs[v][JOB_SMITH] || V->res[RES_IRON] < 40 || V->res[RES_GOLD] < 30)
+        return;
+    for (int s = 0; s < gNSeen[v]; s++) {
+        FwCreature *c = &w->cr[gSeen[v][s]];
+        if (c->kind && !c->item && (c->level >= 5 || (c->flags & (CF_HERO | CF_RULER | CF_CAPTAIN))))
+            hero = c;
+    }
+    for (int i = 0; i < FW_MAX_ITEMS && slot < 0; i++)
+        if (!w->item[i].alive) slot = i;
+    if (!hero || slot < 0)
+        return;
+    {
+        static const char *const title[12] = { "Dawnbringer", "the Red", "Oathkeeper", "Widowmaker", "the Last Word",
+                                                "Stormcaller", "the Unbroken", "Heartseeker", "Kingsbane",
+                                                "the Patient", "Ashmaker", "Godspeaker" };
+        FwItem *I = &w->item[slot];
+        char word[16];
+        int mat = town_metal(w, v) < MAT_STEEL ? MAT_STEEL : town_metal(w, v);
+        int type = WP_SWORD + (int)(r % 4);
+        if (type > WP_HAMMER) type = WP_AXE;
+        memset(I, 0, sizeof *I);
+        I->alive = 1;
+        I->weapon = FW_WEAPON(type, mat);
+        I->owner = hero->id;
+        I->made = w->tick;
+        I->town = (uint16_t)(v + 1);
+        if (gNSeen[v]) I->maker = w->cr[gSeen[v][0]].id;
+        fw_word(w, V->language, V->race, r >> 4, 2, word, sizeof word);
+        snprintf(I->name, sizeof I->name, "%s, %s", word, title[(r >> 12) % 12]);
+        hero->item = (uint16_t)(slot + 1);
+        hero->weapon = I->weapon;
+        V->res[RES_IRON] -= 40;
+        V->res[RES_GOLD] -= 30;
+        chronicle(w, EV_ITEM, 0, slot + 1, v + 1, V->cx, V->cy, hero->id);
+    }
+}
+
 /* --- work --- */
 
 /* where a worker goes: a tile of the kind its work needs, near its town */
@@ -634,7 +717,7 @@ static void wanted_jobs(const FwWorld *w, int v, int want[JOB_COUNT])
     want[JOB_FISHER] = gHas[v][BL_DOCK] ? 1 + adults * (culture_has(w, V->culture, CT_SEAFARING) ? 15 : 8) / 100 :
                        (g[TE_SHORE] ? adults / 25 : 0);
     want[JOB_TRADER] = gHas[v][BL_MARKET] ? 1 + adults * (culture_has(w, V->culture, CT_MERCANTILE) ? 10 : 5) / 100 : 0;
-    want[JOB_HUNTER] = adults / 15;
+    want[JOB_HUNTER] = V->res[RES_FOOD] < 300 ? adults / 15 : 0;
     want[JOB_BUILDER] = 1 + adults * (culture_has(w, V->culture, CT_BUILDERS) ? 10 : 5) / 100;
     want[JOB_SCHOLAR] = gHas[v][BL_LIBRARY] ? 1 + adults / 30 : 0;
     {
@@ -672,6 +755,8 @@ static void assign_jobs(FwWorld *w, int v)
             if (cur && gJobs[v][cur]) gJobs[v][cur]--;
             gJobs[v][best]++;
             c->job = (uint8_t)best;
+            if (best == JOB_SOLDIER || best == JOB_HUNTER)
+                equip(w, c);
         }
     }
 }
@@ -794,7 +879,7 @@ static int build(FwWorld *w, int v, uint32_t r)
     if (!gHas[v][BL_LIBRARY] && V->pop >= 35 && (culture_has(w, V->culture, CT_SCHOLARLY) || V->temple >= BL_TEMPLE) &&
         (t = free_tile(w, v, r, rad, ground_ok, NULL, NULL)) && pay(V, 30, 60, 20))
         return t->building = BL_LIBRARY, 1;
-    if (V->kingdom && war && V->res[RES_STONE] >= 30 && (r >> 12) % 4 == 0 &&
+    if (V->kingdom && war && gHas[v][BL_TOWER] < 2 + V->houses / 12 && V->res[RES_STONE] >= 30 && (r >> 12) % 4 == 0 &&
         (t = free_tile(w, v, r >> 3, rad, ground_ok, NULL, NULL)) && pay(V, 0, 30, 0))
         return t->building = BL_TOWER, 1;
     /* walls: a builders' or threatened town rings itself, leaving gates for its roads */
@@ -848,6 +933,8 @@ void villages(FwWorld *w)
             if (t->terrain == T_HILLS || t->terrain == T_MOUNTAIN || t->terrain == T_ROCK) g[TE_STONE]++;
             if (t->flags & (TF_ORE | TF_STAR)) g[TE_ORE]++;
             if (t->flags & TF_GOLD) g[TE_GOLD]++;
+            if (t->flags & TF_STAR) g[TE_STAR]++;
+            if (t->terrain == T_MOUNTAIN) g[TE_MOUNTAIN]++;
             if (t->fire) g[TE_BURNING]++;
             if (t->building == BL_DOCK || (x + 1 < w->w && fw_ctile(w, x + 1, y)->terrain == T_SHALLOW)) g[TE_SHORE]++;
             /* kingdoms that meet */
@@ -1127,6 +1214,29 @@ void villages(FwWorld *w)
             V->unrest = (uint8_t)clampi(V->unrest + (want - V->unrest) / 8, 0, 100);
         }
         prayers(w, v, r);
+        if ((r >> 3) % 300 == 0)
+            forge_legend(w, v, r);
+        /* soldiers re-arm as the town's smiths get better */
+        if ((r >> 7) % 20 == 0)
+            for (int s = 0; s < gNSeen[v]; s++)
+                if (w->cr[gSeen[v][s]].job == JOB_SOLDIER) equip(w, &w->cr[gSeen[v][s]]);
+        /* a market sends caravans to the capital */
+        if (gHas[v][BL_MARKET] && V->kingdom && w->kin[V->kingdom - 1].capital && w->kin[V->kingdom - 1].capital != v + 1 &&
+            (r >> 9) % 40 == 0) {
+            const FwVillage *C = &w->vil[w->kin[V->kingdom - 1].capital - 1];
+            FwCreature *cv = spawn(w, K_CARAVAN, V->cx, V->cy);
+            if (cv) {
+                cv->tx = C->cx;
+                cv->ty = C->cy;
+                cv->carry = (uint8_t)(10 + J[JOB_TRADER] * 3 + (culture_has(w, V->culture, CT_MERCANTILE) ? 10 : 0));
+                cv->parent = (uint32_t)(v + 1);
+            }
+        }
+        /* deep mines wake what sleeps in the mountain */
+        if (gHas[v][BL_MINE] && g[TE_MOUNTAIN] >= 4 && fw_law(w, LAW_MONSTERS) && (uint32_t)fw_mix(r ^ 0x5a) % 6000 == 0) {
+            FwCreature *gl = spawn(w, K_GOLEM, V->cx + 6, V->cy + 6);
+            if (gl) chronicle(w, EV_MONSTER, 0, 0, 0, gl->x, gl->y, gl->id);
+        }
         /* a crowded town breeds a plague of its own now and then */
         if (fw_law(w, LAW_PLAGUES) && V->pop >= 40 && gNSeen[v] && active_strains(w) < 4 &&
             (uint32_t)fw_mix(r ^ 0x77) % (w->era == ERA_PLAGUES ? 15000u : 60000u) == 0) {
