@@ -688,10 +688,12 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Key presses in quick succession: one of two arrow presses was lost in the first test; find out where (typing "Hello Mac" later lost nothing)
   - [x] Linux Windows had Retro68's default SIZE (cannot run in the background), so the window server's events were taken in only while it was in front; now its own SIZE (background and foreground, suspend/resume events, high-level events, 2 MB), MaxApplZone at start, and the front check on idle passes too (2026-12-20)
   - [x] A window whose toplevel role is destroyed before its surface (wl-clipboard does this) crashed encore-ws on a wlroots assertion; the role's listeners are now removed with the role (2026-12-20)
+  - [x] Linux Windows called the Bridge (the app list) from inside the poll callback while the poll's reply was still being read from the same buffer, so events after a "hello" in one reply were lost (no windows after a Mac OS restart); the call now waits until the poll is done (2026-12-20)
   - [x] "hello" from the Mac side replays every window and the Linux clipboard, so Mac OS restarting while encored and encore-ws run on picks everything up again (2026-12-20)
   - [ ] 16-bit Mac screens (the key is exact only at millions of colours): switch Mac OS to millions while Linux windows are open, or key in 16-bit
   - [x] Mouse wheel (2026-12-20): macrt patch 0021 sends the PC mouse's wheel over a visible Linux window to encore-ws ("axis DX DY" on the display socket, the only command it takes from there); elsewhere it reaches Mac OS as before. Checked: gtk3-demo's list scrolls from the display socket; the macrt side builds, untested with a real wheel (SDL offscreen has none)
-  - [ ] Cursor shapes from the app (text I-beam, hand, resize) as Mac cursors
+  - [x] Cursor shapes from the app as Mac OS theme cursors (I-beam, pointing hand, open/closed hand, watch, cross, plus, left-right resize; hidden for "none"), only over the app's content while Linux Windows is in front (2026-12-20). Apps using cursor-shape-v1 (GTK 4, Qt 6, Firefox) get them; GTK 3 sends cursor images, which show as the arrow
+  - [ ] Cursor images (GTK 3, games' own cursors) as Mac colour cursors
   - [ ] One Mac process per Linux app (menus, Application menu, Command-Tab), replacing the single "Linux Windows" app
 - [ ] Stub applications in `Applications (Linux)`; Application menu presence
 - [ ] Clipboard bridge (text, styled text, pictures, file references, both ways); file-chooser portal → Navigation Services

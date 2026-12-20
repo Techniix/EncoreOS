@@ -39,6 +39,15 @@
 #ifndef suspendResumeMessage
 #define suspendResumeMessage 1
 #endif
+/* Appearance Manager 1.1 theme cursors (AppearanceLib, Mac OS 8.5),
+   missing from Multiversal */
+pascal OSStatus SetThemeCursor(UInt32 inCursor);
+enum {
+    kThemeArrowCursor = 0, kThemeIBeamCursor = 4, kThemeCrossCursor = 5,
+    kThemePlusCursor = 6, kThemeWatchCursor = 7, kThemeClosedHandCursor = 8,
+    kThemeOpenHandCursor = 9, kThemePointingHandCursor = 10,
+    kThemeResizeLeftRightCursor = 17
+};
 /* Process Manager (InterfaceLib), missing from Multiversal */
 pascal OSErr GetFrontProcess(ProcessSerialNumber *psn);
 #ifndef resumeFlag
@@ -80,6 +89,8 @@ static char gOut[kOutMax][96];
 static int gOutN;
 static unsigned gMods;
 static unsigned gPointerWin;
+static int gShape = kThemeArrowCursor;   /* the app's cursor; -1 hidden */
+static int gShown = kThemeArrowCursor;   /* what is on screen */
 static short gStagger;
 static MenuHandle gApps;
 static char gAppIds[kMaxApps][96];
@@ -88,6 +99,7 @@ static int gAppCount;
 static unsigned long gClipWanted, gClipHave;
 static short gScrapSeen = -1;
 static Boolean gGiveClip;
+static Boolean gLoadApps;
 static unsigned long gGiveAt; /* not before this tick */
 static short gGiveTries;
 static char gClipU[kClipMax + 1], gClipM[kClipMax + 1];
@@ -326,6 +338,9 @@ static void LaunchAlert(const char *title, const char *text)
 }
 
 /* One event from the window server. */
+static int ShapeFor(const char *n);
+static void ApplyCursor(void);
+
 static void Event(void *user, const char *line)
 {
     la_event e;
@@ -336,7 +351,7 @@ static void Event(void *user, const char *line)
         /* a fresh window server: start afresh */
         ForgetAll();
         gUp = true;
-        LoadApps();
+        gLoadApps = true; /* after the poll: its reply is still being read from the shared buffer */
         Out("screen %d %d", qd.screenBits.bounds.right, qd.screenBits.bounds.bottom);
         gGiveClip = true; /* a new server has an empty clipboard */
         gGiveTries = 0;
@@ -372,13 +387,18 @@ static void Event(void *user, const char *line)
         LaunchAlert(msg, "It may have been removed. Choose it again from the Applications menu after reinstalling it.");
         break;
     }
+    case LA_CURSOR:
+        /* for the window under the pointer (the event names it) */
+        gShape = ShapeFor(e.text);
+        ApplyCursor();
+        break;
     case LA_CLIP:
         /* fetched after the poll: no Bridge call inside its callback */
         gClipWanted = e.id;
         break;
     case LA_GONE:
         if ((x = Find(e.id))) Forget(x);
-        if (gPointerWin == e.id) gPointerWin = 0;
+        if (gPointerWin == e.id) { gPointerWin = 0; ApplyCursor(); }
         break;
     default:
         break;
@@ -444,6 +464,42 @@ static void Modifiers(unsigned mods)
 /* The pointer over a Linux window's content, as Mac OS sees it: only
  * where that window is frontmost at the point (FindWindow), so a Mac
  * window or menu on top keeps the pointer to itself. */
+/* A Linux cursor name (CSS cursor names, from the app through
+ * cursor-shape-v1; "app" for an image of the app's own, "none" for none)
+ * as the nearest Mac OS theme cursor. */
+static int ShapeFor(const char *n)
+{
+    static const struct { const char *name; int shape; } map[] = {
+        { "text", kThemeIBeamCursor }, { "vertical-text", kThemeIBeamCursor },
+        { "pointer", kThemePointingHandCursor },
+        { "grab", kThemeOpenHandCursor }, { "grabbing", kThemeClosedHandCursor },
+        { "move", kThemeClosedHandCursor }, { "all-scroll", kThemeOpenHandCursor },
+        { "wait", kThemeWatchCursor }, { "progress", kThemeWatchCursor },
+        { "crosshair", kThemeCrossCursor }, { "cell", kThemePlusCursor },
+        { "ew-resize", kThemeResizeLeftRightCursor },
+        { "col-resize", kThemeResizeLeftRightCursor },
+        { "e-resize", kThemeResizeLeftRightCursor },
+        { "w-resize", kThemeResizeLeftRightCursor },
+        { "none", -1 },
+    };
+    unsigned i;
+    for (i = 0; i < sizeof map / sizeof map[0]; i++)
+        if (!strcmp(n, map[i].name)) return map[i].shape;
+    return kThemeArrowCursor;   /* default, app images and the rest */
+}
+
+/* The app's cursor while the pointer is over its content and we are in
+ * front; the arrow everywhere else (title bars, other programs). */
+static void ApplyCursor(void)
+{
+    int want = (gInFront && gPointerWin) ? gShape : kThemeArrowCursor;
+    if (want == gShown) return;
+    if (gShown == -1) ShowCursor();
+    if (want == -1) HideCursor();
+    else SetThemeCursor((UInt32)want);
+    gShown = want;
+}
+
 static void Motion(Point g)
 {
     WindowPtr w;
@@ -457,6 +513,7 @@ static void Motion(Point g)
         Out("leave");
         gPointerWin = 0;
     }
+    ApplyCursor();
 }
 
 /* A click in a Linux window's content: pressed, followed while held (the
@@ -567,6 +624,7 @@ static void Focus(void)
     }
     x = gInFront ? ForWindow(FrontWindow()) : NULL;
     Out("focus %u", x && !x->popup ? x->id : 0);
+    ApplyCursor();
 }
 
 static void Key(const EventRecord *ev, int down)
@@ -734,6 +792,7 @@ int main(void)
             PollEvents();
             nextPoll = TickCount() + (gUp ? 1 : 30);
         }
+        if (gLoadApps) { gLoadApps = false; LoadApps(); }
         TakeLinuxClip();
         if (gGiveClip && gInFront && TickCount() >= gGiveAt) GiveMacClip();
         Send();
