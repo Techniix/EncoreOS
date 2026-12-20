@@ -58,3 +58,16 @@ def test_size_and_remove_system(tmp_path, monkeypatch):
     assert (home / "notes.txt").read_text() == "mine"   # the person's files stay
     assert ["systemctl", "restart", "encoreos-linux-apps.service"] in calls
     assert ls.read_status()["state"] == "removed-system"
+
+
+def test_set_theme_only_when_the_theme_is_there(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(ls, "HOME", str(tmp_path))
+    monkeypatch.setattr(ls, "_run", lambda args, **kw: calls.append(args))
+    ls.set_theme()
+    assert calls == []
+    css = tmp_path / ".themes" / ls.THEME / "gtk-3.0"
+    css.mkdir(parents=True)
+    (css / "gtk.css").write_text("/* theme */")
+    ls.set_theme()
+    assert calls == [["flatpak", "override", "--system", "--filesystem=~/.themes:ro", "--env=GTK_THEME=EncoreOS-Platinum"]]

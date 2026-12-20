@@ -752,7 +752,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Try a real update between two CI images on a PC; signed bundles (minisign) in addition to the checksum
 - [x] Restart a frozen Mac OS from the keyboard (owner request 2026-12-19): Control-Alt-Delete held 2 s or Control-Command(Windows/Alt)-Power resets Mac OS through QMP (zapkey); Mac OS checks its disk itself afterwards; Control-Alt-Delete never restarts the PC (ctrl-alt-del.target masked) (2026-12-20)
 - [x] Web Browser (owner request 2026-12-19, "a real browser"): an app in the Apple menu that opens Firefox (Flathub) in Mac OS windows through Linux Windows, offering to install it the first time (2026-12-20)
-  - [ ] Platinum GTK theme so Firefox looks like Mac OS 9 (M9 "Looking native"); video and sound checked on the image
+  - [x] Platinum GTK theme for Linux apps (2026-12-20): B00merang Project's Mac OS 9 theme as EncoreOS-Platinum, copied by the session into the Linux user's ~/.themes, GTK_THEME for the window server's apps and the Linux system's, a Flatpak override so Flathub apps read it. Checked with gtk3-widget-factory under encore-ws
+  - [ ] Firefox's own toolbar look on Mac OS 9 lines; video and sound checked on the image
 - [x] Crash recovery (2026-12-20): when macrt stops unexpectedly twice within ten minutes, the session asks (Platinum alert on the PC's display) whether to start again or with extensions off (Shift through the firmware's startup keys, for one start); a single crash still just restarts. Shell-checked and session tests pass; not yet seen on a real crash loop
 - [ ] Protecting Macintosh HD: snapshots before installs and updates (needs a copy-on-write data partition: btrfs or a qcow2 overlay), Disk First Aid after a crash, backups to a USB disk
 - [ ] Other languages (`docs/design/languages.md`, owner request 2026-12-19)
@@ -888,6 +889,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | Project | Used for | Status | Follow-up |
 | --- | --- | --- | --- |
 | QEMU (`mac99`, PPC TCG) | Oracle VM; base of `macrt`; plugin API for `fpcount` | Oracle uses Ubuntu's 8.2.2. FPU work is on 10.2.4 (current stable). Upstream PPC FPU is softfloat-only, ~10% of a 1 GHz G4, and has FR/FX/FI deviations from hardware | `macrt` = 10.2.4 + patch series (`macrt/patches`); FPU, branch and SMC patches verified in system mode under Mac OS 9 (`docs/design/ppc-fpu.md`); offer the bit-identical parts upstream once split |
+| B00merang Project "Mac OS 9" GTK theme (GPL-3.0) | The Platinum look of Linux apps' GTK 3/4 controls (package `encoreos-gtk-theme`, installed as EncoreOS-Platinum, unchanged) | Chosen 2026-12-20 over grassmunk/Platinum9 (ships Apple fonts and wallpapers, GTK 2 only for controls) and writing our own; looks right in gtk3-widget-factory | Tune to Mac OS 9 control metrics and Appearance colours; a font metric-matched to Charcoal; libadwaita apps ignore themes |
 | Dolphin (GPL-2.0+) | Reference for the PowerPC 750 JIT: FPR allocation, bit-exact lfs/stfs, single/double pitfalls | Read, not linked | Use its conversion algorithms for the inline lfs/stfs work |
 | RPCS3 (GPL-2.0) | Reference for VMX→SSE/AVX (NJ as FTZ/DAZ, accurate NaN) and PPU LLVM AOT with caching | Read, not linked | AltiVec (P4) and PEF ahead-of-time translation |
 | xemu TCG floating-point WIP (2021, unmerged) | Prior art for host-FP TCG opcodes (x87 on SSE2) | Same approach taken for PowerPC in our patch | Offer our opcodes upstream with both front ends as users |

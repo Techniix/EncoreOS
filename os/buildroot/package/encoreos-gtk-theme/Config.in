@@ -1,0 +1,8 @@
+config BR2_PACKAGE_ENCOREOS_GTK_THEME
+	bool "encoreos-gtk-theme"
+	help
+	  The Mac OS 9 Platinum look for Linux apps' GTK 3 and 4
+	  controls: B00merang Project's "Mac OS 9" theme (GPL-3.0),
+	  installed for the Linux system as EncoreOS-Platinum.
+
+	  https://github.com/B00merang-Project/Mac-OS-9-Classic

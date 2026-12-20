@@ -240,8 +240,23 @@ start_linux_apps() {
     lang=$(PYTHONPATH=/usr/lib/encoreos/python ENCOREOS_MAC_REGION="$data/mac-region" \
         python3 -m encoreos.maclocale 2>/dev/null) || lang=en_US.UTF-8
     case "$lang" in *[!A-Za-z_.0-9-]*|'') lang=en_US.UTF-8 ;; esac
+    # the Platinum look for GTK apps (package encoreos-gtk-theme), in the
+    # Linux user's ~/.themes where both the window server's apps and the
+    # Linux system's (same home) find it
+    theme=""
+    src=/usr/share/encoreos/gtk-theme/EncoreOS-Platinum
+    lhome=/var/lib/encoreos/linux-home
+    if [ -d "$src" ]; then
+        if ! cmp -s "$src/README" "$lhome/.themes/EncoreOS-Platinum/README"; then
+            mkdir -p "$lhome/.themes" && rm -rf "$lhome/.themes/EncoreOS-Platinum" &&
+                cp -a "$src" "$lhome/.themes/" && chown -R linux:linux "$lhome/.themes" ||
+                log "the Platinum GTK theme could not be copied"
+        fi
+        [ -f "$lhome/.themes/EncoreOS-Platinum/gtk-3.0/gtk.css" ] && theme=EncoreOS-Platinum
+    fi
     want="ENCORE_WS_SCALE=$scale
-LANG=$lang"
+LANG=$lang${theme:+
+GTK_THEME=$theme}"
     if [ "$(cat /run/encoreos/linux-apps.env 2>/dev/null)" != "$want" ] ||
        ! systemctl -q is-active encoreos-linux-apps.service; then
         mkdir -p /run/encoreos

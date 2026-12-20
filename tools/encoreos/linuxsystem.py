@@ -185,6 +185,7 @@ def setup() -> None:
                       "echo 'linux ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/linux; chmod 440 /etc/sudoers.d/linux"])
     _run(["flatpak", "remote-add", "--if-not-exists", "flathub", FLATHUB_REPO])
     set_language()
+    set_theme()
     with open(os.path.join(ROOT, "etc/encoreos-linux-system"), "w") as f:
         f.write("Set up by EncoreOS: Debian 13 with Flatpak and Flathub.\n")
     status("ready", 100, "The Linux system is ready.")
@@ -213,11 +214,24 @@ def set_language(locale: str | None = None) -> None:
         f.write(locale + "\n")
 
 
+THEME = "EncoreOS-Platinum"
+
+
+def set_theme() -> None:
+    """Flatpak apps get the Platinum GTK theme: they may read the Linux
+    user's ~/.themes (where the session puts it) and GTK_THEME names it.
+    Idempotent; does nothing before the session has copied the theme."""
+    if not os.path.isfile(os.path.join(HOME, ".themes", THEME, "gtk-3.0", "gtk.css")):
+        return
+    _run(["flatpak", "override", "--system", "--filesystem=~/.themes:ro", f"--env=GTK_THEME={THEME}"])
+
+
 def install(app: str) -> None:
     if not APP_ID.match(app):
         raise ValueError(f"not a Flathub app: {app}")
     setup()
     set_language()  # a system set up before the language was known
+    set_theme()
     status("installing", 40, f"Installing {app}", app)
 
     def progress(line: str) -> None:
