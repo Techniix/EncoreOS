@@ -62,13 +62,19 @@ function(encore_library)
     if(TARGET encore)
         return()
     endif()
+    # libencore is C: a C++ application's project lists both languages
+    get_property(langs GLOBAL PROPERTY ENABLED_LANGUAGES)
+    if(NOT "C" IN_LIST langs)
+        message(FATAL_ERROR "EncoreOS SDK: declare the project with C as well, e.g. project(Name C CXX); the SDK's library is C")
+    endif()
     add_library(encore STATIC
         "${ENCORE_SDK}/libencore/encore.c"
         "${ENCORE_SDK}/libencore/pseudo.c"
         "${ENCORE_SDK}/generated/toolbox_calls.c")
     target_include_directories(encore PUBLIC "${ENCORE_SDK}/include"
         PRIVATE "${ENCORE_SDK}/libencore")
-    target_compile_options(encore PRIVATE -O2 -fPIC)
+    # one section per function: programs link only the calls they make
+    target_compile_options(encore PRIVATE -O2 -fPIC -ffunction-sections -fdata-sections)
     find_package(Threads REQUIRED)
     target_link_libraries(encore PUBLIC Threads::Threads)
 endfunction()
@@ -88,6 +94,7 @@ function(add_application name)
     add_executable(${name}.program ${A_UNPARSED_ARGUMENTS})
     set_target_properties(${name}.program PROPERTIES OUTPUT_NAME "${name}.program")
     target_link_libraries(${name}.program PRIVATE encore)
+    target_link_options(${name}.program PRIVATE -Wl,--gc-sections)
 
     set(res_args "")
     set(res_deps "")

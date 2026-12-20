@@ -143,7 +143,26 @@ def wordcount():
     save(img, "wordcount")
 
 
+def life():
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([40, 40, 472, 400], radius=20, fill=(16, 32, 48), outline=(30, 30, 30), width=8)
+    # a glider and a blinker on the grid
+    cell = 40
+    live = {(2, 1), (3, 2), (1, 3), (2, 3), (3, 3), (7, 2), (8, 2), (9, 2), (6, 6), (7, 6), (6, 7), (7, 7)}
+    for gx in range(10):
+        for gy in range(8):
+            x, y = 56 + gx * cell, 60 + gy * cell
+            if (gx, gy) in live:
+                d.rectangle([x + 3, y + 3, x + cell - 3, y + cell - 3], fill=(255, 208, 64))
+            else:
+                d.rectangle([x + 3, y + 3, x + cell - 3, y + cell - 3], outline=(40, 64, 88), width=2)
+    chip(d, 300, 380, 180, 100, "C++")
+    save(img, "life")
+
+
 if __name__ == "__main__":
+    life()
     wordcount()
     colormixer()
     hello()

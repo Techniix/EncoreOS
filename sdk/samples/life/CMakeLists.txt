@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.13)
+project(Life C CXX)
+set(CMAKE_CXX_STANDARD 17)
+add_application(Life life.cpp CREATOR "EnLf" ICON icon.png)
+target_compile_options(Life.program PRIVATE -O2)

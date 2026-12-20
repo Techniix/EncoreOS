@@ -242,10 +242,31 @@ Mac OS at all, and an SDL3 backend built on it.
 ## 9. Building, packaging and installing
 
 `add_application(Name sources... [RESOURCES files.r] [CREATOR "xxxx"]
-[TYPE "APPL"] [ICON icon.png])` builds the x86-64 program, compiles the resources, and
-packs both with the SDK's app host into `Name.bin` (MacBinary). The app
-host is a small PowerPC program that is the same for every native app;
-it carries your program inside and starts it on the PC.
+[TYPE "APPL"] [ICON icon.png] [OPENS TYPE...])` builds the x86-64
+program, compiles the resources, and packs both with the SDK's app host
+into `Name.bin` (MacBinary). The app host is a small PowerPC program
+that is the same for every native app; it carries your program inside
+and starts it on the PC.
+
+Programs link only the Toolbox calls they use (the SDK's library is
+built with one section per function): Hello's program is 23 KB.
+
+**C++.** Write C++ as usual; the Toolbox headers are C++-clean, and the
+standard library, threads and exceptions work as on any Linux program.
+List both languages in the project, because the SDK's own library is C:
+
+```cmake
+project(Life C CXX)
+set(CMAKE_CXX_STANDARD 17)
+add_application(Life life.cpp CREATOR "EnLf" ICON icon.png)
+```
+
+`sdk/samples/life` is a C++17 example (classes, `std::vector`,
+`std::thread`, `<chrono>`).
+
+**Samples.** `hello` (the smallest), `fractals` (the bundled demo:
+menus, all cores, pixels), `colormixer` (dialogs and callbacks),
+`wordcount` (documents and files), `life` (C++), `callbench` (costs).
 
 ## 10. Reference: what is available
 
