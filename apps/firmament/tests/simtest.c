@@ -74,6 +74,14 @@ static void script(FwWorld *w)
         cmd(w, 1700 + (uint32_t)t * 40, 0, C_POWER, P_RAIN, x, y, 1);
     }
     cmd(w, 4300, 0, C_EVOLVE, FAM_STORM, 1, 1, 0);
+    /* a prophet, a beacon, and kindness to many towns (creeds come from devotion) */
+    land(w, 0, &x, &y);
+    cmd(w, 800, 0, C_POWER, P_ANOINT, x, y, 0);
+    cmd(w, 820, 0, C_POWER, P_BEACON, x + 5, y, 0);
+    for (int t = 0; t < 40; t++) {
+        land(w, t % 16, &x, &y);
+        cmd(w, 1000 + (uint32_t)t * 90, t & 1, C_POWER, t % 3 ? P_BLESS : P_BOUNTY, x, y, 3);
+    }
 }
 
 int main(int argc, char **argv)
@@ -121,9 +129,14 @@ int main(int argc, char **argv)
     clock_gettime(CLOCK_MONOTONIC, &t1);
     fw_stats(&a, &s);
     printf("%d ticks in step: %d creatures (%d people), %d villages, %d kingdoms, %d burning, %d sick, "
-           "%d strains, %d praying, %d shrines; %.2f ms a tick (three worlds)\n",
+           "%d strains, %d praying, %d places of worship; %.2f ms a tick (three worlds)\n",
            ticks, s.creatures, s.people, s.villages, s.kingdoms, s.burning, s.sick, s.strains, s.prayers,
            s.shrines, ((t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6) / ticks);
+    printf("societies: %d cultures, %d languages, %d creeds, %d clans\n", s.cultures, s.languages, s.creeds, s.clans);
+    if (!s.cultures || !s.languages || !s.clans) {
+        printf("FAIL: no cultures, languages or clans\n");
+        fail = 1;
+    }
     for (int g = 0; g < 2; g++)
         printf("god %d: grace %d, dread %d, followers %u, answered %u, storm tier %u\n", g, a.god[g].grace,
                a.god[g].dread, a.god[g].followers, a.god[g].answered, a.god[g].tier[FAM_STORM]);

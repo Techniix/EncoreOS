@@ -1,0 +1,93 @@
+/*
+ * Firmament: what the rule files share (sim.c, society.c, politics.c).
+ * Not for drawing or the interface: they use sim.h only.
+ *
+ * Copyright (c) 2026 Techniix
+ * SPDX-License-Identifier: MIT
+ */
+#ifndef FW_SIMINT_H
+#define FW_SIMINT_H
+
+#include "sim.h"
+
+static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
+static inline int iabs(int v) { return v < 0 ? -v : v; }
+static inline int sgn(int v) { return (v > 0) - (v < 0); }
+static inline int is_water(int t) { return t == T_DEEP || t == T_SHALLOW; }
+static inline int is_green(int t) { return t == T_GRASS || t == T_FOREST || t == T_FARM || t == T_SWAMP; }
+static inline int has_building(const FwVillage *v, int b) { return (v->buildings >> b) & 1; }
+
+/* the tasks a creature can be on */
+enum { TASK_WANDER, TASK_FOUND, TASK_HOME, TASK_WORK, TASK_MISSION, TASK_ARMY, TASK_RAID, TASK_GATHER };
+
+/* world.c */
+int fw_terrain_for(int h);
+void fw_place_name(const FwWorld *w, uint32_t r, int race, int language, char *out, int cap);
+/* a word in a language (+ 1; 0: the people's old tongue) */
+void fw_word(const FwWorld *w, int language, int race, uint32_t r, int syllables, char *out, int cap);
+#define FW_SYLLABLE_POOL 48
+void person_year(FwWorld *w, FwCreature *c);
+void fw_strain_name(uint32_t r, const char *parent, char *out, int cap);
+void fw_creed_name(const FwWorld *w, uint32_t r, int god, int language, char *out, int cap);
+
+/* sim.c: effects, the chronicle, creatures */
+void fx(FwWorld *w, int type, int x, int y, int size, int x2, int y2);
+void chronicle(FwWorld *w, int type, int a8, int a, int b, int x, int y, uint32_t id);
+FwCreature *spawn(FwWorld *w, int kind, int x, int y);
+FwCreature *live(FwWorld *w, uint32_t id);
+void kill(FwWorld *w, FwCreature *c);
+void hurt(FwWorld *w, FwCreature *c, int dmg);
+void hurt_area(FwWorld *w, int x, int y, int r, int dmg);
+int kingdom_of(const FwWorld *w, const FwCreature *c);
+int enemies(const FwWorld *w, const FwCreature *a, const FwCreature *b);
+int max_hp(const FwCreature *c);
+int flammable(const FwTile *t);
+void set_height(FwTile *t, int h);
+int nearest_enemy(const FwWorld *w, const FwCreature *c, int range);
+int fw_evolved(const FwWorld *w, int god, int fam, int tier, int branch);
+#define EVO(god, fam, tier, branch) fw_evolved(w, (god), (fam), (tier), (branch))
+void sway(FwWorld *w, int v, int god, int amount);
+void witness(FwWorld *w, int god, int power, int x, int y, int r);
+int leaning(int race, int fam);
+int aspect(const FwWorld *w, int god);
+void infect(FwWorld *w, FwCreature *c, int s);
+int new_strain(FwWorld *w, int parent, int god, uint32_t r);
+
+/* the grid of where creatures are (filled each tick in sim.c) */
+#define CELL 8
+#define GW (FW_MAX_W / CELL)
+#define GH (FW_MAX_H / CELL)
+extern int gHead[GW * GH];
+extern int gNextC[FW_MAX_CREATURES];
+
+/* what each town saw this tick (society.c fills and reads them; sim.c's
+   creature step adds to them) */
+#define SEEN 8
+extern int gSeen[FW_MAX_VILLAGES][SEEN];
+extern uint8_t gNSeen[FW_MAX_VILLAGES];
+extern uint16_t gSick[FW_MAX_VILLAGES], gBlessed[FW_MAX_VILLAGES], gThreat[FW_MAX_VILLAGES];
+extern uint16_t gOccupier[FW_MAX_VILLAGES], gSoldiers[FW_MAX_VILLAGES];
+extern uint8_t gWell[FW_MAX_VILLAGES];
+extern uint16_t gJobs[FW_MAX_VILLAGES][JOB_COUNT];
+void society_reset_seen(void);
+
+/* society.c */
+int new_kingdom(FwWorld *w, int race, uint32_t king);
+int found_village(FwWorld *w, FwCreature *c);
+void villages(FwWorld *w);
+void kingdoms(FwWorld *w);
+void towers(FwWorld *w);
+int new_clan(FwWorld *w, int race, uint32_t founder);
+int new_culture(FwWorld *w, int race, int parent, int origin);
+void person_born(FwWorld *w, FwCreature *c, const FwCreature *parent, int village);
+void work_target(const FwWorld *w, const FwCreature *c, uint32_t r, int *tx, int *ty);
+void prophet_preach(FwWorld *w, FwCreature *c);
+void missionary_arrive(FwWorld *w, FwCreature *c);
+
+/* politics.c */
+void politics(FwWorld *w);
+void armies_step(FwWorld *w);
+void eras_step(FwWorld *w);
+void forsaken_check(FwWorld *w, int god, int v);
+
+#endif

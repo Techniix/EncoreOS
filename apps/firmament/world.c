@@ -5,201 +5,16 @@
  * Copyright (c) 2026 Techniix
  * SPDX-License-Identifier: MIT
  */
-#include "sim.h"
+#include "simint.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-const int fw_sizes[SZ_COUNT][2] = { { 256, 160 }, { 384, 240 }, { 576, 360 }, { 1024, 640 } };
-
-const char *const fw_kind_names[K_COUNT] = {
-    "nothing", "Folk", "Sylvan", "Stoutkin", "Grimling", "sheep", "deer", "wolf", "bear",
-    "skeleton", "zombie", "demon", "Rimewalker", "dragon", "Star Visitor", "Titan",
-    "boat", "tornado", "meteor", "Sunfall",
-};
-const char *const fw_race_plural[5] = { "", "Folk", "Sylvans", "Stoutkin", "Grimlings" };
-
-const char *const fw_trait_names[TR_COUNT] = {
-    "strong", "fast", "wise", "brave", "greedy", "peaceful", "tough", "lucky", "giant",
-    "blessed", "cursed", "mad", "plague-stricken", "immune",
-};
-
-const char *const fw_power_names[P_COUNT] = {
-    "Inspect",
-    "Raise Land", "Lower Land", "Water", "Sand", "Forest", "Lava", "Volcano", "Earthquake",
-    "Temperate Seeds", "Desert Seeds", "Tundra Seeds", "Jungle Seeds", "Savanna Seeds", "Corruption",
-    "Rain", "Acid Rain", "Fire", "Lightning", "Tornado", "Meteor", "Sunfall", "Plague",
-    "Blessing", "Curse", "Madness", "Healing Light", "Harvest Bounty",
-    "Folk", "Sylvans", "Stoutkin", "Grimlings", "Sheep", "Deer", "Wolves", "Bears",
-    "Skeletons", "Zombies", "Demons", "Rimewalkers", "Dragon", "Star Visitors", "Titan",
-    "Divine Magnet", "Erase",
-};
-
-/* ------------------------------------------------------ faith and plagues */
-
-const char *const fw_family_names[FAM_COUNT] = {
-    "Earth", "Storm", "Fire", "Sky", "Plague", "Life", "Host",
-};
-
-const char *const fw_evolution_names[FAM_COUNT][3][2] = {
-    { { "Fault Lines", "Gentle Hands" }, { "Living Peak", "Deep Veins" }, { "Rift", "Island Birth" } },
-    { { "Chain Bolts", "Monsoon" }, { "Twin Funnels", "Calm Eye" }, { "Tempest", "Healing Rain" } },
-    { { "Wildfire", "Purging Flame" }, { "Firestorm", "Ember Seeds" }, { "Hellmouth", "Forge Fire" } },
-    { { "Meteor Shower", "Iron Star" }, { "Falling Sky", "Star Gift" }, { "Second Sun", "Clean Sun" } },
-    { { "Airborne", "Waterborne" }, { "Virulent", "Lingering" }, { "Risen Dead", "Fever" } },
-    { { "Birthright", "Miracle Cure" }, { "Prophets", "Creeping Curse" }, { "Golden Age", "Discord" } },
-    { { "Champions", "Wild Hearts" }, { "Legions", "Apex" }, { "Chosen People", "Leviathan" } },
-};
-
-const char *const fw_evolution_text[FAM_COUNT][3][2] = {
-    { { "Earthquakes tear a crack of lava across the land.",
-        "Shaping powers reach one tile further." },
-      { "Your volcanoes grow taller and hotter with every eruption.",
-        "Raised hills and mountains reveal ore and gold." },
-      { "Earthquakes are larger and split the land down to the sea.",
-        "Raising land in the sea makes green islands." } },
-    { { "Lightning leaps to three more creatures.",
-        "Rain falls twice as wide and greens burnt ground." },
-      { "Every tornado comes as a pair.",
-        "Your tornadoes spare the villages that worship you." },
-      { "Tornadoes throw lightning as they go.",
-        "Rain heals the living and can cure the plague." } },
-    { { "Fire burns longer and spreads from a wider brush.",
-        "Fire purges corruption and burns out the plague." },
-      { "Fire throws embers on the wind.",
-        "Fire on ash plants a new forest." },
-      { "Lava opens a gate for demons.",
-        "Lava leaves ore when it cools." } },
-    { { "A meteor brings two more with it.",
-        "Meteor craters hold ore and gold." },
-      { "Meteors strike with a wider blast.",
-        "Towns near a meteor gather its gold and give thanks." },
-      { "The Sunfall burns half again as wide.",
-        "The Sunfall leaves no fallout." } },
-    { { "Your plagues reach two tiles.",
-        "Your plagues spread through a village's wells." },
-      { "Your plagues are far deadlier.",
-        "Your plagues last longer and spread more easily." },
-      { "Those your plagues kill rise as zombies.",
-        "Your plagues drive the sick mad." } },
-    { { "Blessed parents have blessed children.",
-        "Healing gives lasting immunity to the plague it cured." },
-      { "The blessed preach, and their towns give you Grace.",
-        "Curses spread from the cursed to those close by." },
-      { "A blessing on a town fills its granary and its hearts.",
-        "Madness on a town turns it against its king, and spreads." } },
-    { { "The peoples you make start as brave, strong veterans.",
-        "The animals you make breed quickly." },
-      { "You make twice as many at once.",
-        "The monsters you make are tougher and seasoned." },
-      { "The peoples you make are blessed, and their towns worship you.",
-        "Your dragons, visitors and Titans are titanic." } },
-};
-
-const char fw_evolution_cost_kind[FAM_COUNT][3][2] = {
-    { { 'd', 'g' }, { 'd', 'g' }, { 'd', 'g' } },
-    { { 'd', 'g' }, { 'd', 'g' }, { 'd', 'g' } },
-    { { 'd', 'g' }, { 'd', 'g' }, { 'd', 'g' } },
-    { { 'd', 'g' }, { 'd', 'g' }, { 'd', 'g' } },
-    { { 'd', 'd' }, { 'd', 'd' }, { 'd', 'd' } },
-    { { 'g', 'g' }, { 'g', 'd' }, { 'g', 'd' } },
-    { { 'g', 'g' }, { 'd', 'd' }, { 'g', 'd' } },
-};
-
-const char *const fw_prayer_names[PR_COUNT] = { "", "rain and harvest", "healing", "deliverance", "victory" };
-const char *const fw_gene_names[FW_GENES] = { "airborne", "waterborne", "carried by beasts", "raises the dead",
-                                               "brings madness", "resists cures" };
-
-/* plague names: a word for how it looks, and one for what it is; a strain
-   that mutates keeps what it is and changes how it looks */
-void fw_strain_name(uint32_t r, const char *parent, char *out, int cap);
-void fw_strain_name(uint32_t r, const char *parent, char *out, int cap)
-{
-    static const char *const look[16] = { "Grey", "Red", "Weeping", "Black", "Pale", "Sleeping", "Marsh",
-                                          "Burning", "Silent", "Yellow", "Crawling", "Hollow", "Bitter",
-                                          "Winter", "Shaking", "Ashen" };
-    static const char *const what[12] = { "Cough", "Fever", "Pox", "Rot", "Sweat", "Blight", "Ague", "Shakes",
-                                          "Flux", "Wasting", "Plague", "Murrain" };
-    const char *noun = what[(r >> 8) % 12];
-    if (parent) {
-        const char *sp = strchr(parent, ' ');
-        if (sp) noun = sp + 1;
-    }
-    snprintf(out, (size_t)cap, "%s %s", look[r % 16], noun);
-}
-
-static const char *god_name(int god)
-{
-    static const char *const n[FW_MAX_GODS] = { "the Gold god", "the Azure god", "the Crimson god",
-                                                "the Verdant god", "the Violet god", "the Ivory god",
-                                                "the Amber god", "the Slate god" };
-    return god >= 0 && god < FW_MAX_GODS ? n[god] : "a god";
-}
-
-/* ---------------------------------------------------------------- names */
-
-static const char *const kSyl[5][16] = {
-    { "a", "e", "i", "o", "u", "an", "en", "or", "el", "ar", "is", "ul", "ed", "om", "ir", "us" },
-    /* Folk: plain and homely */
-    { "al", "bert", "cor", "dan", "ed", "fre", "gar", "hal", "ian", "jon", "mar", "ned", "os", "ric", "tom", "wyn" },
-    /* Sylvans: long and soft */
-    { "ae", "lith", "ien", "sar", "thal", "wen", "ys", "lor", "mir", "nae", "riel", "sil", "van", "ela", "fin", "or" },
-    /* Stoutkin: hard and short */
-    { "dur", "gim", "thor", "bal", "kaz", "brom", "dum", "grun", "hild", "mok", "rin", "dak", "orm", "zul", "bor", "tak" },
-    /* Grimlings: harsh */
-    { "gra", "zug", "mog", "kra", "ruk", "gor", "snag", "urk", "bash", "drok", "lug", "nar", "skra", "tuk", "vor", "zag" },
-};
-
-static void make_name(uint32_t r, int race, char *out, int cap, int parts)
-{
-    char buf[40] = "";
-    if (race < 0 || race > 4)
-        race = 0;
-    for (int i = 0; i < parts; i++) {
-        strncat(buf, kSyl[race][r % 16], sizeof buf - strlen(buf) - 1);
-        r = (uint32_t)fw_mix(r + 77);
-    }
-    if (buf[0] >= 'a' && buf[0] <= 'z')
-        buf[0] = (char)(buf[0] - 32);
-    snprintf(out, (size_t)cap, "%s", buf);
-}
-
-void fw_creature_name(const FwCreature *c, char *out, int cap)
-{
-    if (FW_IS_PERSON(c->kind)) {
-        char first[24], last[24];
-        make_name((uint32_t)fw_mix(c->id * 2654435761u), c->kind, first, sizeof first, 2);
-        make_name((uint32_t)fw_mix(c->id ^ 0x9e3779b9u), c->kind, last, sizeof last, 2 + (int)(c->id % 2));
-        snprintf(out, (size_t)cap, "%s %s", first, last);
-    } else if (FW_IS_MONSTER(c->kind) && c->kind >= K_DRAGON) {
-        char n[24];
-        make_name((uint32_t)fw_mix(c->id), 0, n, sizeof n, 3);
-        snprintf(out, (size_t)cap, "%s the %s", n, fw_kind_names[c->kind]);
-    } else {
-        snprintf(out, (size_t)cap, "a %s", fw_kind_names[c->kind]);
-    }
-}
-
-/* names for villages and kingdoms (sim.c) */
-void fw_place_name(uint32_t r, int race, char *out, int cap);
-void fw_place_name(uint32_t r, int race, char *out, int cap)
-{
-    static const char *const end[5][4] = {
-        { "", "", "", "" }, { "ton", "ford", "by", "wick" }, { "dell", "wood", "glade", "mere" },
-        { "hold", "deep", "forge", "helm" }, { "gash", "pit", "mok", "skull" },
-    };
-    char base[24];
-    make_name(r, race, base, sizeof base, 1 + (int)(r % 2));
-    snprintf(out, (size_t)cap, "%s%s", base, end[race > 0 && race < 5 ? race : 1][(r >> 8) % 4]);
-}
-
 /* --------------------------------------------------------------- terrain */
 
-static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 static int iabs256(int v) { return v < 0 ? -v : v; }
 
-int fw_terrain_for(int h);
 int fw_terrain_for(int h)
 {
     if (h < 72) return T_DEEP;
@@ -235,8 +50,10 @@ void fw_generate(FwWorld *w, uint64_t seed, int size)
     memset(w, 0, FW_STATE_END);
     w->ncmd = 0;
     w->nfx = 0;
-    w->magic = 0x46774c32;            /* 'FwL2' */
-    w->version = 2;
+    w->magic = FW_MAGIC;
+    w->version = FW_VERSION;
+    w->laws = FW_ALL_LAWS;
+    w->era = ERA_DAWN;
     w->seed = seed;
     w->next_id = 1;
     w->w = W;
@@ -289,18 +106,37 @@ void fw_generate(FwWorld *w, uint64_t seed, int size)
             }
         }
     /* animals to start with, where each likes to live */
-    for (int i = 0; i < W * H / 800; i++) {
+    for (int i = 0; i < W * H / 500; i++) {
         uint32_t r = (uint32_t)fw_mix(seed + 1000 + (uint64_t)i);
         int x = (int)(r % (uint32_t)W), y = (int)((r >> 16) % (uint32_t)H);
         const FwTile *t = fw_tile(w, x, y);
-        int kind = t->terrain == T_FOREST ? ((r >> 8) % 4 == 0 ? K_BEAR : K_DEER) :
-                   (r >> 8) % 7 == 0 ? K_WOLF : K_SHEEP;
-        if (fw_walkable(w, x, y, kind) && w->ncr < FW_MAX_CREATURES) {
+        uint32_t q = (r >> 8) % 12;
+        int kind;
+        /* each place its own creatures */
+        if (t->terrain == T_DEEP || t->terrain == T_SHALLOW)
+            kind = q < 10 ? K_FISH : 0;
+        else if (t->terrain == T_SAND && t->biome != B_DESERT)
+            kind = q < 6 ? K_CRAB : 0;
+        else if (t->biome == B_DESERT)
+            kind = q < 5 ? K_CAMEL : q < 7 ? K_FOX : 0;
+        else if (t->biome == B_TUNDRA)
+            kind = q < 5 ? K_PENGUIN : q < 8 ? K_WOLF : 0;
+        else if (t->biome == B_JUNGLE)
+            kind = q < 5 ? K_MONKEY : q < 7 ? K_FROG : q < 9 ? K_BOAR : 0;
+        else if (t->terrain == T_SWAMP)
+            kind = K_FROG;
+        else if (t->terrain == T_FOREST)
+            kind = q < 4 ? K_DEER : q < 6 ? K_BEAR : q < 8 ? K_BOAR : q < 10 ? K_FOX : K_EAGLE;
+        else if (t->terrain == T_HILLS || t->terrain == T_MOUNTAIN)
+            kind = q < 4 ? K_EAGLE : q < 6 ? K_BOAR : 0;
+        else
+            kind = q < 4 ? K_SHEEP : q < 7 ? K_RABBIT : q < 8 ? K_WOLF : q < 10 ? K_COW : K_CHICKEN;
+        if (kind && fw_walkable(w, x, y, kind) && w->ncr < FW_MAX_CREATURES) {
             FwCreature *c = &w->cr[w->ncr++];
             memset(c, 0, sizeof *c);
             c->id = w->next_id++;
             c->kind = (uint8_t)kind;
-            c->hp = kind == K_BEAR ? 120 : kind == K_WOLF ? 70 : 40;
+            c->hp = (uint16_t)max_hp(c);
             c->food = 60;
             c->x = c->tx = (int16_t)x;
             c->y = c->ty = (int16_t)y;
@@ -318,7 +154,6 @@ void fw_describe(const FwWorld *w, int x, int y, char *out, int cap)
         "snow", "lava", "rock", "ash", "farmland", "ice", "swamp",
     };
     static const char *const bn[B_COUNT] = { "", " (desert)", " (tundra)", " (jungle)", " (savanna)", " (corrupted)" };
-    static const char *const bl[] = { "", ", a hut", ", a house", ", a great hall", ", a tower", ", ruins", ", a tumour", ", a shrine" };
     const FwTile *t;
     int n;
     if (!fw_in(w, x, y)) {
@@ -326,7 +161,8 @@ void fw_describe(const FwWorld *w, int x, int y, char *out, int cap)
         return;
     }
     t = fw_ctile(w, x, y);
-    n = snprintf(out, (size_t)cap, "%s%s%s%s%s%s", tn[t->terrain], bn[t->biome], bl[t->building],
+    n = snprintf(out, (size_t)cap, "%s%s%s%s%s%s%s", tn[t->terrain], bn[t->biome], t->building ? ", " : "",
+                 fw_building_names[t->building < BL_COUNT ? t->building : 0],
                  t->flags & TF_GOLD ? ", gold" : t->flags & TF_ORE ? ", ore" : "",
                  t->flags & TF_ROAD ? ", a road" : "", t->fire ? ", burning" : "");
     if (t->village && n < cap) {
@@ -335,15 +171,19 @@ void fw_describe(const FwWorld *w, int x, int y, char *out, int cap)
         n += snprintf(out + n, (size_t)(cap - n), ". %s%s (%s): %u people", v->name,
                       v->capital ? ", capital" : "", k ? k->name : "free", v->pop);
         if (v->patron && n < cap)
-            n += snprintf(out + n, (size_t)(cap - n), ", worships %s (faith %u)", god_name(v->patron - 1), v->faith);
+            n += snprintf(out + n, (size_t)(cap - n), ", worships %s (faith %u)", fw_god_name(v->patron - 1), v->faith);
         if (v->prayer && n < cap)
             n += snprintf(out + n, (size_t)(cap - n), ", praying for %s", fw_prayer_names[v->prayer]);
+        if (v->culture && n < cap)
+            n += snprintf(out + n, (size_t)(cap - n), "; %s", w->cul[v->culture - 1].name);
+        if (v->creed && n < cap)
+            n += snprintf(out + n, (size_t)(cap - n), ", %s", w->creed[v->creed - 1].name);
     }
     for (int i = 0; i < w->ncr && n < cap; i++) {
         const FwCreature *c = &w->cr[i];
         if (c->kind && c->x == x && c->y == y && !FW_IS_THING(c->kind)) {
             char name[48], tr[80] = "";
-            fw_creature_name(c, name, sizeof name);
+            fw_creature_name(w, c, name, sizeof name);
             for (int b = 0; b < TR_COUNT; b++)
                 if (c->traits & (1 << b)) {
                     strncat(tr, tr[0] ? ", " : " (", sizeof tr - strlen(tr) - 1);
@@ -351,12 +191,32 @@ void fw_describe(const FwWorld *w, int x, int y, char *out, int cap)
                 }
             if (tr[0])
                 strncat(tr, ")", sizeof tr - strlen(tr) - 1);
-            n += snprintf(out + n, (size_t)(cap - n), ". %s, %u years, level %u%s", name, c->age, c->level + 1, tr);
+            n += snprintf(out + n, (size_t)(cap - n), ". %s%s%s, %u years, level %u%s", name,
+                          c->flags & CF_PROPHET ? ", prophet" : c->flags & CF_RULER ? ", ruler" :
+                          c->flags & CF_OUTLAW ? ", outlaw" : c->job ? ", " : "",
+                          c->flags & (CF_PROPHET | CF_RULER | CF_OUTLAW) ? "" : fw_job_names[c->job < JOB_COUNT ? c->job : 0],
+                          c->age, c->level + 1, tr);
             if (c->strain && n < cap)
                 snprintf(out + n, (size_t)(cap - n), ", sick with the %s", w->strain[c->strain - 1].name);
             break;
         }
     }
+}
+
+static const char *cul(const FwWorld *w, int k)
+{
+    return k > 0 && k <= FW_MAX_CULTURES ? w->cul[k - 1].name : "?";
+}
+
+static const char *crd(const FwWorld *w, int k)
+{
+    return k > 0 && k <= FW_MAX_CREEDS ? w->creed[k - 1].name : "a creed";
+}
+
+static const char *town(const FwWorld *w, int x, int y)
+{
+    int v = fw_in(w, x, y) ? fw_ctile(w, x, y)->village : 0;
+    return v ? w->vil[v - 1].name : "a town";
 }
 
 void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
@@ -367,7 +227,7 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
     char year[24], name[48] = "someone";
     const FwCreature *c = e->id ? fw_find(w, e->id) : NULL;
     if (c)
-        fw_creature_name(c, name, sizeof name);
+        fw_creature_name(w, c, name, sizeof name);
     snprintf(year, sizeof year, "Year %u: ", e->tick / 100);
     switch (e->type) {
     case EV_KINGDOM:
@@ -427,23 +287,23 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
                  fw_prayer_names[e->a8 < PR_COUNT ? e->a8 : 0]);
         break;
     case EV_ANSWER:
-        snprintf(out, (size_t)cap, "%s%s answers the prayers of %s.", year, god_name(e->a8), va ? va->name : "a town");
+        snprintf(out, (size_t)cap, "%s%s answers the prayers of %s.", year, fw_god_name(e->a8), va ? va->name : "a town");
         break;
     case EV_CONVERT:
-        snprintf(out, (size_t)cap, "%s%s turns to %s.", year, va ? va->name : "A town", god_name(e->a8));
+        snprintf(out, (size_t)cap, "%s%s turns to %s.", year, va ? va->name : "A town", fw_god_name(e->a8));
         break;
     case EV_SHRINE:
-        snprintf(out, (size_t)cap, "%s%s raises a shrine to %s.", year, va ? va->name : "A town", god_name(e->a8));
+        snprintf(out, (size_t)cap, "%s%s raises a shrine to %s.", year, va ? va->name : "A town", fw_god_name(e->a8));
         break;
     case EV_EVOLVE:
-        snprintf(out, (size_t)cap, "%s%s's %s powers evolve: %s.", year, god_name(e->a8),
+        snprintf(out, (size_t)cap, "%s%s's %s powers evolve: %s.", year, fw_god_name(e->a8),
                  fw_family_names[e->a < FAM_COUNT ? e->a : 0],
                  fw_evolution_names[e->a < FAM_COUNT ? e->a : 0][e->b / 2 % 3][e->b & 1]);
         break;
     case EV_STRAIN: {
         const char *sn = e->a && e->a <= FW_MAX_STRAINS ? w->strain[e->a - 1].name : "plague";
         if (e->a8)
-            snprintf(out, (size_t)cap, "%s%s looses the %s.", year, god_name(e->a8 - 1), sn);
+            snprintf(out, (size_t)cap, "%s%s looses the %s.", year, fw_god_name(e->a8 - 1), sn);
         else
             snprintf(out, (size_t)cap, "%sThe %s breaks out in %s.", year, sn,
                      e->b && e->b <= FW_MAX_VILLAGES ? w->vil[e->b - 1].name : "a crowded town");
@@ -462,8 +322,45 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         snprintf(out, (size_t)cap, "%sThe %s dies out, after %u deaths.", year,
                  e->a && e->a <= FW_MAX_STRAINS ? w->strain[e->a - 1].name : "plague", e->id);
         break;
+    case EV_CULTURE:
+        if (e->b)
+            snprintf(out, (size_t)cap, "%sThe %s ways grow out of the %s.", year, cul(w, e->a), cul(w, e->b));
+        else
+            snprintf(out, (size_t)cap, "%sThe %s ways take shape among the %s.", year, cul(w, e->a),
+                     fw_race_plural[e->a8 < 5 ? e->a8 : 0]);
+        break;
+    case EV_LANGUAGE:
+        snprintf(out, (size_t)cap, "%s%s, a new tongue, grows out of %s.", year,
+                 e->a && e->a <= FW_MAX_LANGUAGES ? w->lang[e->a - 1].name : "?",
+                 e->b && e->b <= FW_MAX_LANGUAGES ? w->lang[e->b - 1].name : "an old one");
+        break;
+    case EV_CREED:
+        snprintf(out, (size_t)cap, "%s%s is founded in %s, in worship of %s.", year, crd(w, e->a),
+                 town(w, e->x, e->y), fw_god_name(e->a8));
+        break;
+    case EV_SCHISM:
+        snprintf(out, (size_t)cap, "%sSchism! %s breaks away from %s.", year, crd(w, e->a), crd(w, e->b));
+        break;
+    case EV_MISSION:
+        snprintf(out, (size_t)cap, "%s%s's missionary %s brings %s to %s.", year, fw_god_name(e->a8), name, crd(w, e->b),
+                 va ? va->name : "a town");
+        break;
+    case EV_TEMPLE:
+        snprintf(out, (size_t)cap, "%s%s raises %s to %s.", year, va ? va->name : "A town",
+                 fw_building_names[e->b < BL_COUNT ? e->b : 0], fw_god_name(e->a8));
+        break;
+    case EV_DYNASTY:
+        snprintf(out, (size_t)cap, "%s%s takes the throne of %s: the house of %s begins.", year, name,
+                 ka ? ka->name : "?", e->b && e->b <= FW_MAX_CLANS ? w->clan[e->b - 1].name : "?");
+        break;
+    case EV_PROPHET:
+        snprintf(out, (size_t)cap, "%s%s anoints %s as prophet.", year, fw_god_name(e->a8), name);
+        break;
+    case EV_PROPHET_DIED:
+        snprintf(out, (size_t)cap, "%sThe prophet of %s is dead.", year, fw_god_name(e->a8));
+        break;
     case EV_ASCEND:
-        snprintf(out, (size_t)cap, "%s%s ascends, worshipped in %u of %u towns!", year, god_name(e->a8), e->a, e->b);
+        snprintf(out, (size_t)cap, "%s%s ascends, worshipped in %u of %u towns!", year, fw_god_name(e->a8), e->a, e->b);
         break;
     default:
         snprintf(out, (size_t)cap, "%s...", year);
@@ -491,7 +388,7 @@ void fw_stats(const FwWorld *w, FwStats *s)
     }
     for (int i = 0; i < w->w * w->h; i++) {
         s->burning += w->tiles[i].fire != 0;
-        s->shrines += w->tiles[i].building == BL_SHRINE;
+        s->shrines += w->tiles[i].building >= BL_SHRINE && w->tiles[i].building <= BL_CATHEDRAL;
     }
     for (int i = 0; i < w->ncr; i++)
         s->sick += w->cr[i].kind && w->cr[i].strain;
@@ -499,6 +396,14 @@ void fw_stats(const FwWorld *w, FwStats *s)
         s->strains += w->strain[i].alive;
     for (int v = 0; v < FW_MAX_VILLAGES; v++)
         s->prayers += w->vil[v].alive && w->vil[v].prayer;
+    for (int k = 0; k < FW_MAX_CULTURES; k++) s->cultures += w->cul[k].alive;
+    for (int k = 0; k < FW_MAX_LANGUAGES; k++) s->languages += w->lang[k].alive;
+    for (int k = 0; k < FW_MAX_CREEDS; k++) s->creeds += w->creed[k].alive;
+    for (int k = 0; k < FW_MAX_CLANS; k++) s->clans += w->clan[k].alive;
+    for (int k = 0; k < FW_MAX_ALLIANCES; k++) s->alliances += w->pact[k].alive;
+    for (int k = 0; k < FW_MAX_PLOTS; k++) s->plots += w->plot[k].alive;
+    for (int k = 0; k < FW_MAX_ARMIES; k++) s->armies += w->army[k].alive;
+    for (int i = 0; i < w->ncr; i++) s->outlaws += w->cr[i].kind && (w->cr[i].flags & CF_OUTLAW);
 }
 
 const FwCreature *fw_find(const FwWorld *w, uint32_t id)
@@ -557,7 +462,7 @@ int fw_load(FwWorld *w, const uint8_t *in, size_t len)
 #define GET(p, l) do { if (n + (l) > len) return 0; memcpy((p), in + n, (l)); n += (l); } while (0)
     memset(&t, 0, FW_STATE_END);
     GET(&t, offsetof(FwWorld, tiles));
-    if (t.magic != 0x46774c32 || t.version != 2 || t.w < 16 || t.h < 16 || t.w > FW_MAX_W || t.h > FW_MAX_H)
+    if (t.magic != FW_MAGIC || t.version != FW_VERSION || t.w < 16 || t.h < 16 || t.w > FW_MAX_W || t.h > FW_MAX_H)
         return 0;
     total = t.w * t.h;
     for (int i = 0; i < total;) {

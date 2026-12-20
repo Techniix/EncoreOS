@@ -7,6 +7,12 @@
  * world and the same commands stay identical, whatever their number of
  * cores: lockstep network games rest on that (net.c).
  *
+ * The rules are spread over: sim.c (the tick, the land, creatures,
+ * powers), society.c (towns, work, buildings, cultures, languages,
+ * creeds, clans, kingdoms, faith), politics.c (alliances, plots, armies,
+ * outlaws, the Forsaken, eras), world.c (making worlds, names, texts,
+ * saving). simint.h holds what they share.
+ *
  * Copyright (c) 2026 Techniix
  * SPDX-License-Identifier: MIT
  */
@@ -24,8 +30,16 @@
 #define FW_MAX_KINGDOMS 64
 #define FW_MAX_VOLCANOES 16
 #define FW_MAX_COMMANDS 512
-#define FW_CHRONICLE 256
+#define FW_CHRONICLE 512
 #define FW_MAX_CARRIED 64
+#define FW_MAX_CULTURES 128
+#define FW_MAX_LANGUAGES 128
+#define FW_MAX_CREEDS 64
+#define FW_MAX_CLANS 1024
+#define FW_MAX_ALLIANCES 32
+#define FW_MAX_PLOTS 64
+#define FW_MAX_ARMIES 64
+#define FW_MAX_ITEMS 256
 
 enum { SZ_SMALL, SZ_MEDIUM, SZ_LARGE, SZ_HUGE, SZ_COUNT };
 extern const int fw_sizes[SZ_COUNT][2];
@@ -38,65 +52,113 @@ enum {
 /* what kind of land a place is: colours, plants and who thrives there */
 enum { B_TEMPERATE, B_DESERT, B_TUNDRA, B_JUNGLE, B_SAVANNA, B_CORRUPT, B_COUNT };
 
-/* buildings, by how grand they are */
-enum { BL_NONE, BL_HUT, BL_HOUSE, BL_HALL, BL_TOWER, BL_RUIN, BL_TUMOR, BL_SHRINE };
+/* buildings: homes, then a town's works, then places of worship */
+enum {
+    BL_NONE, BL_HUT, BL_HOUSE, BL_HALL, BL_TOWER, BL_RUIN, BL_TUMOR,
+    BL_SHRINE, BL_TEMPLE, BL_CATHEDRAL,
+    BL_GRANARY, BL_MINE, BL_LUMBER, BL_SMITHY, BL_BARRACKS, BL_MARKET, BL_DOCK, BL_LIBRARY,
+    BL_WALL, BL_COUNT
+};
+extern const char *const fw_building_names[BL_COUNT];
 
 /* tile flags */
 #define TF_ROAD   0x01
 #define TF_ORE    0x02     /* metal in the rock */
 #define TF_GOLD   0x04
+#define TF_STAR   0x08     /* star metal, from a meteor */
 #define TF_CRATER 0x10
+#define TF_HOLY   0x20     /* consecrated ground, round a temple */
 
-/* creature kinds */
+/* creature kinds, by group (the FW_IS_ macros rely on the order) */
 enum {
     K_NONE,
-    K_FOLK, K_SYLVAN, K_STOUT, K_GRIM,               /* the four peoples */
-    K_SHEEP, K_DEER, K_WOLF, K_BEAR,                  /* animals */
-    K_SKELETON, K_ZOMBIE, K_DEMON, K_RIME,            /* monsters */
-    K_DRAGON, K_VISITOR, K_TITAN,                     /* great ones */
-    K_BOAT, K_TORNADO, K_METEOR, K_SUNFALL,           /* things that move */
+    K_FOLK, K_SYLVAN, K_STOUT, K_GRIM,                                  /* the four peoples */
+    K_SHEEP, K_DEER, K_WOLF, K_BEAR, K_RABBIT, K_FOX, K_BOAR, K_COW,     /* animals */
+    K_CHICKEN, K_CAMEL, K_PENGUIN, K_MONKEY, K_CRAB, K_FISH, K_EAGLE, K_FROG,
+    K_SKELETON, K_ZOMBIE, K_DEMON, K_RIME, K_TROLL, K_GOLEM, K_WRAITH,    /* monsters */
+    K_SLIME, K_TREANT, K_HARPY, K_SANDWORM, K_SERPENT,
+    K_DRAGON, K_VISITOR, K_TITAN, K_PHOENIX, K_FORSAKEN,                /* great ones */
+    K_BOAT, K_TORNADO, K_METEOR, K_SUNFALL, K_CARAVAN,                  /* things that move */
     K_COUNT
 };
 #define FW_IS_PERSON(k) ((k) >= K_FOLK && (k) <= K_GRIM)
-#define FW_IS_ANIMAL(k) ((k) >= K_SHEEP && (k) <= K_BEAR)
-#define FW_IS_MONSTER(k) ((k) >= K_SKELETON && (k) <= K_TITAN)
+#define FW_IS_ANIMAL(k) ((k) >= K_SHEEP && (k) <= K_FROG)
+#define FW_IS_MONSTER(k) ((k) >= K_SKELETON && (k) <= K_FORSAKEN)
+#define FW_IS_GREAT(k) ((k) >= K_DRAGON && (k) <= K_FORSAKEN)
 #define FW_IS_THING(k) ((k) >= K_BOAT)
-#define FW_FLIES(k) ((k) == K_DRAGON || (k) == K_VISITOR || ((k) >= K_TORNADO && (k) <= K_SUNFALL))
+#define FW_FLIES(k) ((k) == K_DRAGON || (k) == K_VISITOR || (k) == K_EAGLE || (k) == K_WRAITH || \
+                     (k) == K_HARPY || (k) == K_PHOENIX || (k) == K_FORSAKEN || \
+                     ((k) >= K_TORNADO && (k) <= K_SUNFALL))
+#define FW_SWIMS(k) ((k) == K_FISH || (k) == K_SERPENT)
 
 /* traits, inherited from parents with the odd new one */
 enum {
     TR_STRONG = 1 << 0, TR_FAST = 1 << 1, TR_WISE = 1 << 2, TR_BRAVE = 1 << 3,
     TR_GREEDY = 1 << 4, TR_PEACEFUL = 1 << 5, TR_TOUGH = 1 << 6, TR_LUCKY = 1 << 7,
     TR_GIANT = 1 << 8, TR_BLESSED = 1 << 9, TR_CURSED = 1 << 10, TR_MAD = 1 << 11,
-    TR_PLAGUE = 1 << 12, TR_IMMUNE = 1 << 13,
+    TR_PLAGUE = 1 << 12, TR_IMMUNE = 1 << 13, TR_DEVOUT = 1 << 14, TR_AMBITIOUS = 1 << 15,
 };
-#define TR_INHERITED 0x01ff
-#define TR_COUNT 14
+#define TR_INHERITED (0x01ff | TR_DEVOUT | TR_AMBITIOUS)
+#define TR_COUNT 16
 extern const char *const fw_trait_names[TR_COUNT];
+
+/* what a person does for a living */
+enum {
+    JOB_NONE, JOB_FARMER, JOB_WOODCUTTER, JOB_MINER, JOB_BUILDER, JOB_SMITH, JOB_PRIEST,
+    JOB_SOLDIER, JOB_TRADER, JOB_FISHER, JOB_HUNTER, JOB_SCHOLAR, JOB_COUNT
+};
+extern const char *const fw_job_names[JOB_COUNT];
+
+/* a person's standing (FwCreature.flags) */
+#define CF_PROPHET   0x01    /* a god's anointed */
+#define CF_CAPTAIN   0x02    /* leads an army */
+#define CF_RULER     0x04    /* rules a kingdom */
+#define CF_OUTLAW    0x08    /* a barbarian or bandit: no town, no kingdom */
+#define CF_HERO      0x10    /* a legend */
+#define CF_MISSION   0x20    /* a missionary on the road */
+#define CF_CHIEF     0x40    /* leads a band of outlaws */
+
+/* a town's stores */
+enum { RES_FOOD, RES_WOOD, RES_STONE, RES_IRON, RES_GOLD, RES_WEAPONS, RES_ARMOR, RES_COUNT };
+extern const char *const fw_resource_names[RES_COUNT];
+
+/* weapons and armour (stage 3): a weapon is type << 4 | material */
+enum { WP_NONE, WP_CLUB, WP_SPEAR, WP_AXE, WP_SWORD, WP_BOW, WP_STAFF, WP_HAMMER, WP_COUNT };
+enum { MAT_WOOD, MAT_STONE, MAT_BRONZE, MAT_IRON, MAT_STEEL, MAT_STAR, MAT_COUNT };
+extern const char *const fw_weapon_names[WP_COUNT];
+extern const char *const fw_material_names[MAT_COUNT];
+#define FW_WEAPON(type, mat) ((uint8_t)((type) << 4 | (mat)))
+#define FW_WEAPON_TYPE(w) ((w) >> 4)
+#define FW_WEAPON_MAT(w) ((w) & 15)
 
 /* powers: what a god can do; each use is a command */
 enum {
     P_INSPECT,
     /* land */
-    P_RAISE, P_LOWER, P_WATER, P_SAND, P_FOREST, P_LAVA, P_VOLCANO, P_EARTHQUAKE,
+    P_RAISE, P_LOWER, P_FLATTEN, P_WATER, P_SAND, P_FOREST, P_LAVA, P_VOLCANO, P_EARTHQUAKE,
     /* biomes */
     P_SEED_TEMPERATE, P_SEED_DESERT, P_SEED_TUNDRA, P_SEED_JUNGLE, P_SEED_SAVANNA, P_SEED_CORRUPT,
     /* weather and wrath */
     P_RAIN, P_ACID_RAIN, P_FIRE, P_LIGHTNING, P_TORNADO, P_METEOR, P_SUNFALL, P_PLAGUE,
-    /* blessings */
-    P_BLESS, P_CURSE, P_MADNESS, P_HEAL, P_BOUNTY,
+    /* fate */
+    P_BLESS, P_CURSE, P_MADNESS, P_HEAL, P_BOUNTY, P_ANOINT, P_BEACON, P_INSPIRE, P_DISCORD,
     /* life */
     P_FOLK, P_SYLVAN, P_STOUT, P_GRIM, P_SHEEP, P_DEER, P_WOLF, P_BEAR,
-    P_SKELETON, P_ZOMBIE, P_DEMON, P_RIME, P_DRAGON, P_VISITOR, P_TITAN,
+    P_RABBIT, P_FOX, P_BOAR, P_COW, P_CHICKEN, P_CAMEL, P_PENGUIN, P_MONKEY, P_CRAB, P_FISH, P_EAGLE, P_FROG,
+    P_SKELETON, P_ZOMBIE, P_DEMON, P_RIME, P_TROLL, P_GOLEM, P_WRAITH, P_SLIME, P_TREANT, P_HARPY,
+    P_SANDWORM, P_SERPENT, P_DRAGON, P_VISITOR, P_TITAN, P_PHOENIX,
     /* hands */
-    P_MAGNET, P_ERASE,
+    P_MAGNET, P_ERASE, P_ARMAGEDDON,
     P_COUNT
 };
 extern const char *const fw_power_names[P_COUNT];
+extern const char *const fw_power_help[P_COUNT];
 
 /* what a command does: a power, or one of these */
 enum { C_POWER, C_TITAN_MOVE, C_TITAN_STOMP, C_MAGNET_DROP, C_WAR, C_PEACE,
-       C_EVOLVE };   /* C_EVOLVE: power = family, x = tier (1-3), y = branch (0 or 1) */
+       C_EVOLVE,     /* power = family, x = tier (1-3), y = branch (0 or 1) */
+       C_LAW,        /* x = law, y = 1 on, 0 off (sandbox and the host only) */
+};
 
 /*
  * Faith and evolution (docs/design/firmament.md, "Faith").
@@ -138,8 +200,9 @@ enum { FW_SANDBOX, FW_COOP, FW_ASCENSION };
 #define FW_ASCEND_SHARE 60
 #define FW_ASCEND_MIN 6
 #define FW_ASCEND_TICKS 2000
-extern const uint16_t fw_cooldown[];      /* per power, ticks; Ascension only */
-#define FW_BRUSH_WINDOW 30                /* a painted power stays open this long once used */
+extern const uint16_t fw_cooldown[P_COUNT];   /* per power, ticks; Ascension only */
+#define FW_BRUSH_WINDOW 30                    /* a painted power stays open this long once used */
+#define FW_PROPHET_REACH 14                   /* powers cast this near a god's prophet are stronger */
 int fw_god_of_player(const struct FwWorld *w, int player);
 int fw_power_ready(const struct FwWorld *w, int god, int power);   /* ticks until usable, 0 now */
 
@@ -147,12 +210,17 @@ typedef struct {
     uint8_t alive, last_strain;     /* last_strain: the plague it loosed last, reused for a while */
     uint8_t tier[FAM_COUNT];        /* tiers reached, 0-3 */
     uint8_t branch[FAM_COUNT];      /* bit t-1: the branch chosen at tier t */
-    uint8_t pad2[2];
+    uint8_t betrayals;              /* how often its wrath fell on its own faithful (the Forsaken) */
+    uint8_t pad2;
     int32_t grace, dread;
     uint32_t mastery[FAM_COUNT];
     uint32_t answered, followers;   /* prayers answered; villages that hold this god as patron */
     uint32_t strain_tick;
     uint32_t ascend;                /* ticks it has held the world (Ascension) */
+    uint32_t prophet;               /* its anointed (creature id), 0 none */
+    int16_t beacon_x, beacon_y;     /* where its followers gather ... */
+    uint32_t beacon_until;          /* ... until this tick */
+    uint32_t forsaken;              /* the Forsaken that hunts its faithful (id), 0 none */
     uint32_t ready[P_COUNT];        /* Ascension: tick a power can be used again */
     uint32_t window[P_COUNT];       /* ... and the tick its open window closes */
 } FwGod;
@@ -196,6 +264,126 @@ typedef struct {
     char name[20];
 } FwStrain;
 
+/* --- societies --- */
+
+/* a culture's ways: two of these each */
+enum {
+    CT_MARTIAL = 1 << 0,     /* fight harder, start wars sooner */
+    CT_MERCANTILE = 1 << 1,  /* traders and markets, more gold */
+    CT_PIOUS = 1 << 2,       /* priests, temples, faith */
+    CT_BUILDERS = 1 << 3,    /* build faster, walls */
+    CT_SEAFARING = 1 << 4,   /* boats, docks, fish */
+    CT_SCHOLARLY = 1 << 5,   /* libraries, wise children */
+    CT_XENOPHOBIC = 1 << 6,  /* hate other peoples */
+    CT_NOMADIC = 1 << 7,     /* settle far and often */
+};
+#define FW_CULTURE_TENETS 8
+extern const char *const fw_culture_tenet_names[FW_CULTURE_TENETS];
+
+typedef struct {
+    uint8_t alive, race, tenets, language;   /* language + 1 */
+    uint8_t parent, pad;                     /* the culture it grew out of, + 1 */
+    uint16_t origin;                         /* the town it began in, + 1 */
+    uint32_t founded, pop;
+    uint16_t towns, pad2;
+    char name[20];
+} FwCulture;
+
+/* a language: its sounds make the names of its speakers' people and places */
+#define FW_LANG_SYLLABLES 12
+typedef struct {
+    uint8_t alive, parent, race, pad;        /* parent + 1 */
+    uint32_t founded, speakers;
+    uint8_t syl[FW_LANG_SYLLABLES];          /* its sounds: picks from its people's pool of syllables */
+    char name[16];
+} FwLanguage;
+
+/* a creed's doctrines */
+enum {
+    DO_PACIFIST = 1 << 0,    /* no holy wars; heals */
+    DO_ZEALOUS = 1 << 1,     /* holy wars, missionaries by force */
+    DO_ASCETIC = 1 << 2,     /* little food needed, strong faith */
+    DO_CHARITY = 1 << 3,     /* feeds the hungry: towns share food */
+    DO_APOCALYPTIC = 1 << 4, /* awaits the end: Dread is worship too */
+    DO_ANCESTRAL = 1 << 5,   /* honours clans: rulers stay in a dynasty */
+};
+#define FW_DOCTRINES 6
+extern const char *const fw_doctrine_names[FW_DOCTRINES];
+
+typedef struct {
+    uint8_t alive, god;                      /* god + 1 */
+    uint8_t doctrines, parent;               /* parent: the creed it split from, + 1 */
+    uint16_t holy, pad;                      /* its holy town, + 1 */
+    uint32_t founder, founded;
+    uint32_t followers;                      /* people */
+    uint16_t towns, temples;
+    char name[28];
+} FwCreed;
+
+/* a family line: a surname, its members, its glory */
+typedef struct {
+    uint8_t alive, race;
+    uint16_t kingdom;                        /* the kingdom it rules, + 1 */
+    uint32_t founder, founded, members;
+    int32_t prestige;
+    char name[16];
+} FwClan;
+
+/* --- politics (stage 2) --- */
+
+typedef struct {
+    uint8_t alive, leader, pad[2];           /* leader: kingdom + 1 */
+    uint64_t members;                        /* bit k: kingdom k + 1 belongs */
+    uint32_t founded;
+    char name[24];
+} FwAlliance;
+
+/* plots: schemes that ripen, then succeed or fail */
+enum { PL_NONE, PL_COUP, PL_ASSASSINATE, PL_SECEDE, PL_HOLY_WAR, PL_BETRAY, PL_SCHISM, PL_UNITE, PL_COUNT };
+extern const char *const fw_plot_names[PL_COUNT];
+typedef struct {
+    uint8_t type, alive;
+    uint16_t kingdom;                        /* where it is hatched, + 1 */
+    uint32_t schemer, target;                /* creature ids (or a kingdom + 1 for PL_BETRAY, PL_HOLY_WAR) */
+    uint16_t progress, need;                 /* it acts when progress reaches need */
+    uint16_t backers, pad;
+    uint32_t started;
+} FwPlot;
+
+/* armies: soldiers who march with a captain */
+enum { AR_GATHER, AR_MARCH, AR_SIEGE, AR_RETURN };
+typedef struct {
+    uint8_t alive, state;
+    uint16_t kingdom;                        /* + 1; 0: a band of outlaws */
+    uint32_t captain;
+    uint16_t target, home;                   /* towns + 1 */
+    uint16_t size, pad;
+    int16_t x, y;                            /* where it is (its captain), for drawing */
+    uint32_t formed;
+    char name[24];
+} FwArmy;
+
+/* legendary things, carried by heroes */
+typedef struct {
+    uint8_t alive, weapon;                   /* FW_WEAPON() */
+    uint16_t kills;
+    uint32_t owner, maker, made;
+    char name[24];
+} FwItem;
+
+/* eras: the world's mood for a while */
+enum { ERA_DAWN, ERA_EMBERS, ERA_FROST, ERA_PLAGUES, ERA_WONDERS, ERA_TWILIGHT, ERA_FAITH, ERA_CHAOS, ERA_COUNT };
+extern const char *const fw_era_names[ERA_COUNT];
+extern const char *const fw_era_text[ERA_COUNT];
+
+/* world laws: what the world may do on its own (bit set: allowed) */
+enum {
+    LAW_DISASTERS, LAW_PLAGUES, LAW_ERAS, LAW_OUTLAWS, LAW_FORSAKEN, LAW_PLOTS, LAW_WAR, LAW_GROWTH,
+    LAW_MONSTERS, LAW_ANIMALS, LAW_COUNT
+};
+extern const char *const fw_law_names[LAW_COUNT];
+#define FW_ALL_LAWS ((1u << LAW_COUNT) - 1)
+
 typedef struct {
     uint8_t terrain, height, fire, building;
     uint8_t wet, biome, flags, acid;
@@ -212,15 +400,22 @@ typedef struct {
     int16_t tx, ty;      /* where it is going */
     uint16_t age;        /* in years (100 ticks) */
     uint16_t village;    /* home: index + 1 */
-    uint16_t kingdom;    /* index + 1 (boats, settlers) */
+    uint16_t kingdom;    /* index + 1 (boats, settlers, outlaws' grudge) */
     uint8_t kills, immune;   /* immune: a strain this one has survived */
     uint8_t carry;       /* boats: passengers; meteors: height; tornadoes: life */
     /* things: kingdom holds the god who made it, + 1 */
-    uint8_t carry_kind;  /* boats: the passengers' people */
+    uint8_t carry_kind;  /* boats: the passengers' people; chosen people: their god + 1 */
     uint16_t sick;       /* plague: ticks left */
     uint8_t dir, step;   /* facing and walk cycle, for drawing */
     uint8_t hurt;        /* ticks since last struck, for a flash */
     uint8_t strain;      /* the plague it carries, 0 none */
+    uint8_t job, flags;  /* JOB_*, CF_* */
+    uint8_t culture, creed;  /* + 1 each */
+    uint16_t clan;       /* + 1 */
+    uint8_t weapon, armor;   /* FW_WEAPON(), MAT_* + 1 (0 none) */
+    uint16_t item;       /* a legendary thing it carries, + 1 */
+    uint8_t army, mood;  /* army + 1; mood 0 (despair) to 100 */
+    uint32_t parent;     /* a parent's id: the family tree */
 } FwCreature;
 
 typedef struct {
@@ -228,13 +423,17 @@ typedef struct {
     uint16_t kingdom;    /* index + 1 */
     int16_t cx, cy;
     uint16_t pop, houses;
-    int32_t food, wood, stone, gold;
+    int32_t res[RES_COUNT];
     uint32_t founded;    /* tick */
     uint16_t boats_out;
     uint8_t patron, faith;   /* the god it worships (+ 1), and how much */
-    uint8_t prayer, pad;     /* PR_* it is praying for */
+    uint8_t prayer, temple;  /* PR_* it is praying for; its place of worship (BL_SHRINE...) */
     uint16_t prayer_left;    /* ticks the prayer stays open */
     uint32_t graced_at, feared_at;   /* last tick it gave Grace / Dread (a limit on farming) */
+    uint8_t culture, creed, language, unrest;   /* + 1 each; unrest 0-100 */
+    uint32_t buildings;      /* bit b: it has a building of kind b */
+    uint16_t raided;         /* ticks since it was last raided */
+    uint16_t betrayed;       /* its god's wrath on it lately (the Forsaken) */
     char name[16];
 } FwVillage;
 
@@ -242,11 +441,13 @@ typedef struct {
     uint8_t alive, race;
     uint8_t r, g, b, r2, g2, b2;   /* banner colours */
     uint8_t flag;                  /* banner pattern */
-    uint8_t pad;
+    uint8_t alliance;              /* + 1 */
     uint16_t villages, capital;    /* capital: village index + 1 */
     uint32_t king;                 /* creature id, 0 none */
     uint32_t founded;
     uint32_t pop;
+    uint16_t clan;                 /* the ruling clan, + 1 */
+    uint8_t culture, creed;        /* most of its people's, + 1 */
     char name[20];
 } FwKingdom;
 
@@ -262,6 +463,13 @@ enum {
     EV_BOAT, EV_PLAGUE, EV_DISASTER, EV_MONSTER, EV_RUIN, EV_LEGEND, EV_ALLIANCE, EV_CONQUER,
     EV_PRAYER, EV_ANSWER, EV_STRAIN, EV_MUTATE, EV_EVOLVE, EV_SHRINE, EV_ENDEMIC, EV_GONE,
     EV_CONVERT, EV_ASCEND,
+    /* societies */
+    EV_CULTURE, EV_LANGUAGE, EV_CREED, EV_SCHISM, EV_MISSION, EV_TEMPLE, EV_DYNASTY,
+    EV_PROPHET, EV_PROPHET_DIED, EV_BUILT,
+    /* politics */
+    EV_PACT, EV_PACT_JOIN, EV_PACT_END, EV_PLOT, EV_PLOT_FAIL, EV_ARMY, EV_SIEGE, EV_BAND,
+    EV_RAID, EV_FORSAKEN, EV_FORSAKEN_END, EV_ERA, EV_ITEM, EV_HOLY_WAR,
+    EV_COUNT
 };
 typedef struct {
     uint32_t tick;
@@ -282,12 +490,12 @@ typedef struct {
    only for drawing (render.c's particles) */
 enum { FX_BOOM, FX_FLASH, FX_SPLASH, FX_SMOKE, FX_SPARK, FX_BLOOD, FX_DUST, FX_BOLT, FX_HEAL,
        FX_SUNFALL, FX_QUAKE, FX_ACID, FX_BREATH, FX_BEAM, FX_RAIN, FX_MAGIC,
-       FX_PRAYER, FX_FAITH, FX_DREAD, FX_EVOLVE };
+       FX_PRAYER, FX_FAITH, FX_DREAD, FX_EVOLVE, FX_CLASH, FX_BUILD, FX_PREACH, FX_ERA };
 typedef struct {
     uint8_t type, size;
     int16_t x, y, x2, y2;
 } FwFx;
-#define FW_MAX_FX 1024
+#define FW_MAX_FX 2048
 
 typedef struct FwWorld {
     uint32_t magic, version;
@@ -301,11 +509,11 @@ typedef struct FwWorld {
     int32_t ncr;
     FwVillage vil[FW_MAX_VILLAGES];
     FwKingdom kin[FW_MAX_KINGDOMS];
-    uint8_t rel[FW_MAX_KINGDOMS][FW_MAX_KINGDOMS];   /* 0 peace, 1 war, 2 alliance */
+    uint8_t rel[FW_MAX_KINGDOMS][FW_MAX_KINGDOMS];   /* 0 peace, 1 war, 2 friendship */
     uint16_t war_ticks[FW_MAX_KINGDOMS];             /* how long each has been at war */
     FwVolcano volc[FW_MAX_VOLCANOES];
     FwEvent chron[FW_CHRONICLE];
-    uint32_t nchron;                  /* events ever; the ring holds the last 256 */
+    uint32_t nchron;                  /* events ever; the ring holds the last FW_CHRONICLE */
     uint32_t carried[FW_MAX_CARRIED]; /* the magnet holds these creatures (ids) */
     int32_t ncarried;
     uint32_t titan;                   /* the player's Titan (id), 0 none */
@@ -313,9 +521,20 @@ typedef struct FwWorld {
     uint8_t almighty;                 /* every evolution free, branches changeable (sandbox) */
     uint8_t mode;                     /* FW_SANDBOX, FW_COOP, FW_ASCENSION */
     uint8_t winner;                   /* Ascension: the god who ascended, + 1 */
-    uint8_t pad_w;
+    uint8_t era;                      /* ERA_* */
+    uint32_t era_since;               /* tick the era began */
+    uint32_t laws;                    /* bit LAW_*: allowed */
+    uint32_t armageddon;              /* the tick Armageddon was called, 0 none */
     FwGod god[FW_MAX_GODS];
     FwStrain strain[FW_MAX_STRAINS];  /* strain s is strain[s - 1] */
+    FwCulture cul[FW_MAX_CULTURES];
+    FwLanguage lang[FW_MAX_LANGUAGES];
+    FwCreed creed[FW_MAX_CREEDS];
+    FwClan clan[FW_MAX_CLANS];
+    FwAlliance pact[FW_MAX_ALLIANCES];
+    FwPlot plot[FW_MAX_PLOTS];
+    FwArmy army[FW_MAX_ARMIES];
+    FwItem item[FW_MAX_ITEMS];
     /* ---- not part of the state ---- */
     FwCommand cmd[FW_MAX_COMMANDS];
     int32_t ncmd;
@@ -324,10 +543,13 @@ typedef struct FwWorld {
 } FwWorld;
 
 #define FW_STATE_END offsetof(FwWorld, cmd)
+#define FW_MAGIC 0x46774c33u          /* 'FwL3' */
+#define FW_VERSION 3
 
 static inline FwTile *fw_tile(FwWorld *w, int x, int y) { return &w->tiles[y * w->w + x]; }
 static inline const FwTile *fw_ctile(const FwWorld *w, int x, int y) { return &w->tiles[y * w->w + x]; }
 static inline int fw_in(const FwWorld *w, int x, int y) { return x >= 0 && y >= 0 && x < w->w && y < w->h; }
+static inline int fw_law(const FwWorld *w, int law) { return (w->laws >> law) & 1; }
 
 void fw_generate(FwWorld *w, uint64_t seed, int size);
 void fw_command(FwWorld *w, const FwCommand *c);        /* queue */
@@ -344,13 +566,15 @@ size_t fw_save_bound(void);
 typedef struct {
     int creatures, people, animals, monsters, villages, kingdoms, burning, wars;
     int sick, strains, prayers, shrines;
+    int cultures, languages, creeds, clans, alliances, plots, armies, outlaws;
 } FwStats;
 void fw_stats(const FwWorld *w, FwStats *s);
 
 /* text for people and places */
 void fw_describe(const FwWorld *w, int x, int y, char *out, int cap);
-void fw_creature_name(const FwCreature *c, char *out, int cap);
+void fw_creature_name(const FwWorld *w, const FwCreature *c, char *out, int cap);
 void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap);
+const char *fw_god_name(int god);
 
 extern const char *const fw_kind_names[K_COUNT];
 extern const char *const fw_race_plural[5];

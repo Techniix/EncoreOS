@@ -317,6 +317,11 @@ static const Sprite *sprite_of(int kind, int frame)
     case K_TITAN: return &kTitan[frame];
     case K_BOAT: return &kBoat[frame];
     }
+    /* until each has its own picture (stage 3) */
+    if (FW_IS_ANIMAL(kind)) return &kSheep[frame];
+    if (FW_IS_GREAT(kind)) return &kDragon[frame];
+    if (FW_IS_MONSTER(kind)) return &kDemon[frame];
+    if (kind == K_CARAVAN) return &kBoat[frame];
     return NULL;
 }
 
@@ -691,7 +696,7 @@ static uint32_t tile_colour(const FwWorld *w, int x, int y, int lx, int ly, int 
 }
 
 /* buildings, 8x8 */
-static const char *const kBuild[8][8] = {
+static const char *const kBuild[BL_COUNT][8] = {
     [BL_HUT] = { "........", "...rr...", "..rrrr..", ".rrrrrr.", "..wwww..", "..wdww..", "..wdww..", "........" },
     [BL_HOUSE] = { "...rr...", "..rrrr..", ".rrrrrr.", "rrrrrrrr", ".wwwwww.", ".wdwwgw.", ".wdwwww.", "........" },
     [BL_HALL] = { "...ff...", "..rrrr..", ".rrrrrr.", "rrrrrrrr", "swwswwsw", "swgswgsw", "swdddwsw", "ssssssss" },
@@ -699,6 +704,17 @@ static const char *const kBuild[8][8] = {
     [BL_RUIN] = { "........", "........", ".k...k..", ".kk..k..", ".kkk.kk.", "kk.kkkk.", "........", "........" },
     [BL_TUMOR] = { "........", "...pp...", "..pPPp..", ".pPmPPp.", ".pPPmPp.", "..pPPp..", "...pp...", "........" },
     [BL_SHRINE] = { "...yy...", "..yyyy..", "...ss...", "..swws..", "..swws..", ".ssssss.", "ssssssss", "........" },
+    [BL_TEMPLE] = { "...yy...", "..ssss..", ".ssyyss.", "ssssssss", "swswswsw", "swswswsw", "swsddsws", "ssssssss" },
+    [BL_CATHEDRAL] = { "y..yy..y", "s..ss..s", "s.ssss.s", "ssyyyyss", "swsyysws", "swswswsw", "swsddsws", "ssssssss" },
+    [BL_GRANARY] = { "........", "..rrrr..", ".rrrrrr.", ".bbbbbb.", ".bwbbwb.", ".bbddbb.", ".bbddbb.", "........" },
+    [BL_MINE] = { "........", "...kk...", "..kkkk..", ".kbkkbk.", ".kb..bk.", ".kb..bk.", "kkkkkkkk", "........" },
+    [BL_LUMBER] = { "........", ".bbb....", "bbbbb...", ".bbb.rr.", "....rrrr", "....wwdw", "bbbbwwdw", "........" },
+    [BL_SMITHY] = { ".k......", ".k.rrrr.", ".krrrrrr", ".swwwwws", ".swogwws", ".swwddws", ".ssssss.", "........" },
+    [BL_BARRACKS] = { "f.......", "frrrrrrr", "rrrrrrrr", "swwswwsw", "swgswgsw", "swwsddsw", "ssssssss", "........" },
+    [BL_MARKET] = { "........", "rwrwrwrw", "rwrwrwrw", ".b....b.", ".bggggb.", ".bggggb.", ".b....b.", "........" },
+    [BL_DOCK] = { "........", "........", "...w....", "...ww...", "bbbbbbbb", "b.b.b.b.", "b.b.b.b.", "........" },
+    [BL_LIBRARY] = { "...ss...", "..ssss..", ".ssssss.", "ssssssss", "swwswwsw", "sgwsgwsw", "swwsddsw", "ssssssss" },
+    [BL_WALL] = { "........", "s.s.s.s.", "ssssssss", "ssssssss", "ssssssss", "ssssssss", "ssssssss", "........" },
 };
 
 static uint32_t build_colour(char k, uint32_t roof, uint32_t god, uint32_t frame)
@@ -713,6 +729,8 @@ static uint32_t build_colour(char k, uint32_t roof, uint32_t god, uint32_t frame
     case 'p': return 0x6a2a7a;
     case 'P': return 0x9a3aa8;
     case 'm': return mix(0xd060e0, 0xff90ff, tri((int)frame * 20));
+    case 'b': return 0x7a4a24;
+    case 'o': return (frame / 4) & 1 ? 0xff9020 : 0xffd040;     /* the forge */
     case 'y': return mix(god, 0xffffff, tri((int)frame * 10) / 3);
     }
     return 0;
@@ -760,8 +778,11 @@ static void draw_band(const Band *b)
                         c = build_colour(k, roof, gc, b->frame + (uint32_t)(tx * 3));
                     }
                 } else {
-                    static const uint32_t dots[8] = { 0, 0xb06a3a, 0xc07a4a, 0xd8c090, 0xa0a0a8, 0x4a4440, 0x9a3aa8, 0xffd040 };
-                    c = dots[t->building];
+                    static const uint32_t dots[BL_COUNT] = { 0, 0xb06a3a, 0xc07a4a, 0xd8c090, 0xa0a0a8, 0x4a4440,
+                                                             0x9a3aa8, 0xffd040, 0xffe080, 0xfff0b0, 0xc09050, 0x505050,
+                                                             0x8a6a3a, 0x606060, 0x8a3030, 0xd0a040, 0x7a4a24, 0xb0a0c0,
+                                                             0x909098 };
+                    c = dots[t->building < BL_COUNT ? t->building : 0];
                 }
             }
             /* overlays */
@@ -890,6 +911,8 @@ static void draw_creatures(const FwWorld *w, const FwView *v, const Canvas *c, i
                     for (int xx = -yy / 3; xx <= yy / 3; xx++)
                         glow(c, sx + xx, sy - lift + yy + z / 2, 0x40ff80, 60);
             draw_sprite(c, sp, sx, sy + z / 2 - lift + bob, uu, !k->dir, k->kind, race, cloth, k->hurt > 3, tint, tint_t);
+            if (k->flags & CF_PROPHET)
+                disc(c, sx, sy + z / 2 - sp->h * uu / 2 - lift, 4 * uu + 2, 0xfff0a0, 70 + tri((int)frame * 12) / 4, 1);
             if (k->traits & TR_BLESSED)
                 for (int xx = -2 * uu; xx <= 2 * uu; xx++)
                     glow(c, sx + xx, sy + z / 2 - sp->h * uu - 2 - lift, 0xffe060, 120 + tri((int)frame * 20) / 4);
@@ -903,6 +926,19 @@ static void draw_creatures(const FwWorld *w, const FwView *v, const Canvas *c, i
 static void draw_villages(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy, uint32_t frame)
 {
     int z = v->zoom;
+    /* the gods' beacons: a pillar of their colour, where their faithful gather */
+    for (int g = 0; g < FW_MAX_GODS; g++) {
+        const FwGod *G = &w->god[g];
+        int sx, sy, hgt = 40 + z * 8;
+        if (G->beacon_until <= w->tick)
+            continue;
+        to_screen(v, G->beacon_x + 0.5f, G->beacon_y + 0.5f, ox, oy, &sx, &sy);
+        for (int yy = 0; yy < hgt; yy++)
+            for (int xx = -3; xx <= 3; xx++)
+                glow(c, sx + xx, sy - yy, fw_god_colour[g],
+                     (hgt - yy) * (60 + tri((int)frame * 10 + yy * 8) / 6) / hgt * (4 - abs(xx)) / 4);
+        ring(c, sx, sy, z + 2 + (int)(frame % 20) / 4, 1, fw_god_colour[g], 120);
+    }
     for (int i = 0; i < FW_MAX_VILLAGES; i++) {
         const FwVillage *V = &w->vil[i];
         int sx, sy;
@@ -1238,12 +1274,8 @@ static uint32_t icon_colour(char k)
 void fw_draw_icon(uint32_t *px, int stride, int x, int y, int power)
 {
     Canvas c = { px, stride, x, y, x + 24, y + 24 };
-    static const int kinds[P_COUNT] = {
-        [P_FOLK] = K_FOLK, [P_SYLVAN] = K_SYLVAN, [P_STOUT] = K_STOUT, [P_GRIM] = K_GRIM,
-        [P_SHEEP] = K_SHEEP, [P_DEER] = K_DEER, [P_WOLF] = K_WOLF, [P_BEAR] = K_BEAR,
-        [P_SKELETON] = K_SKELETON, [P_ZOMBIE] = K_ZOMBIE, [P_DEMON] = K_DEMON, [P_RIME] = K_RIME,
-        [P_DRAGON] = K_DRAGON, [P_VISITOR] = K_VISITOR, [P_TITAN] = K_TITAN,
-    };
+    int kind = power >= P_FOLK && power <= P_FROG ? K_FOLK + (power - P_FOLK) :
+               power >= P_SKELETON && power <= P_PHOENIX ? K_SKELETON + (power - P_SKELETON) : 0;
     if (power < 0 || power >= P_COUNT)
         return;
     if (power >= P_SEED_TEMPERATE && power <= P_SEED_CORRUPT) {
@@ -1255,9 +1287,9 @@ void fw_draw_icon(uint32_t *px, int stride, int x, int y, int power)
         fill(&c, x + 7, y + 8, 4, 2, 0x50b040);
         return;
     }
-    if (kinds[power]) {
-        const Sprite *s = sprite_of(kinds[power], 0);
-        int k = kinds[power], u = s->w > 8 ? 2 : 3;
+    if (kind && sprite_of(kind, 0)) {
+        const Sprite *s = sprite_of(kind, 0);
+        int k = kind, u = s->w > 8 ? 2 : 3;
         draw_sprite(&c, s, x + 12, y + 12 + s->h * u / 2, u, 0, k, FW_IS_PERSON(k) ? k : 0,
                     FW_IS_PERSON(k) ? kRaceCloth[k] : 0, 0, 0, 0);
         return;
@@ -1273,15 +1305,18 @@ void fw_draw_icon(uint32_t *px, int stride, int x, int y, int power)
 
 /* ---------------------------------------------------------------- toolbar */
 
-const char *const fw_tab_names[TAB_COUNT] = { "Land", "Sky", "Fate", "Peoples", "Monsters", "Hands" };
+const char *const fw_tab_names[TAB_COUNT] = { "Land", "Sky", "Fate", "Peoples", "Wilds", "Monsters", "Hands" };
 
 int fw_tab_of(int p)
 {
-    if (p == P_INSPECT || p == P_MAGNET || p == P_ERASE) return TAB_DIVINE;
+    if (p == P_INSPECT || p >= P_MAGNET) return TAB_DIVINE;
     if (p <= P_SEED_CORRUPT) return TAB_LAND;
-    if (p == P_PLAGUE || (p >= P_BLESS && p <= P_BOUNTY)) return TAB_LIFE;
+    if (p == P_PLAGUE || (p >= P_BLESS && p <= P_DISCORD)) return TAB_LIFE;
     if (p <= P_SUNFALL) return TAB_WEATHER;
-    if (p <= P_BEAR) return TAB_CREATURES;
+    if (p == P_WOLF || p == P_BEAR || p == P_FOX || p == P_BOAR || p == P_CRAB || p == P_FISH || p == P_EAGLE ||
+        p == P_FROG)
+        return TAB_WILDS;
+    if (p <= P_FROG) return TAB_CREATURES;
     return TAB_MONSTERS;
 }
 
@@ -1297,7 +1332,7 @@ static int tab_powers(int tab, int *out)
 
 #define TAB_H 14
 #define TABS_Y 4
-#define GRID_Y (TABS_Y + 3 * (TAB_H + 2) + 4)
+#define GRID_Y (TABS_Y + 4 * (TAB_H + 2) + 4)
 
 static void tab_rect(int t, int *x, int *y, int *w, int *h)
 {
@@ -1309,13 +1344,13 @@ static void tab_rect(int t, int *x, int *y, int *w, int *h)
 
 static void button_rect(int i, int *x, int *y)
 {
-    *x = 4 + (i % 3) * (FW_BUTTON + 2);
-    *y = GRID_Y + (i / 3) * (FW_BUTTON + 2);
+    *x = 3 + (i % 4) * (FW_BUTTON + 2);
+    *y = GRID_Y + (i / 4) * (FW_BUTTON + 2);
 }
 
 static int brushes_y(void)
 {
-    return GRID_Y + 5 * (FW_BUTTON + 2) + 4;    /* room for 15 powers */
+    return GRID_Y + 4 * (FW_BUTTON + 2) + 4;    /* room for 16 powers */
 }
 
 static void brush_rect(int b, int *x, int *y)
@@ -1377,7 +1412,7 @@ void fw_render_toolbar(const FwWorld *w, const FwView *v, const FwPalette *pal, 
         int bx, by, p = list[i], down = p == pal->power, rest;
         button_rect(i, &bx, &by);
         button(&c, bx, by, FW_BUTTON, FW_BUTTON, down);
-        fw_draw_icon(px, stride, bx + 5 + down, by + 5 + down, p);
+        fw_draw_icon(px, stride, bx + 4 + down, by + 4 + down, p);
         /* Ascension: a resting power is greyed, with a clock sweeping round */
         if ((rest = fw_power_ready(w, god, p)) > 0) {
             int total = fw_cooldown[p] + FW_BRUSH_WINDOW;

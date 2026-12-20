@@ -845,7 +845,8 @@ static void use_power(int tx, int ty, int option)
 static int one_click(int p)
 {
     return p == P_METEOR || p == P_SUNFALL || p == P_LIGHTNING || p == P_VOLCANO || p == P_EARTHQUAKE ||
-           p == P_TORNADO || p == P_MAGNET || (p >= P_FOLK && p <= P_TITAN);
+           p == P_TORNADO || p == P_MAGNET || p == P_ANOINT || p == P_BEACON || p == P_ARMAGEDDON ||
+           (p >= P_FOLK && p <= P_PHOENIX);
 }
 
 static void key(char c, int cmd)

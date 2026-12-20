@@ -38,10 +38,10 @@ int fw_minimap_hit(const FwWorld *w, const FwView *v, int px, int py, int *tx, i
 
 /* --- the powers palette (a column at the left of the window) --- */
 
-#define FW_TOOLBAR_W 112
-#define FW_BUTTON 34
+#define FW_TOOLBAR_W 140
+#define FW_BUTTON 32
 #define FW_BRUSH 22
-enum { TAB_LAND, TAB_WEATHER, TAB_LIFE, TAB_CREATURES, TAB_MONSTERS, TAB_DIVINE, TAB_COUNT };
+enum { TAB_LAND, TAB_WEATHER, TAB_LIFE, TAB_CREATURES, TAB_WILDS, TAB_MONSTERS, TAB_DIVINE, TAB_COUNT };
 extern const char *const fw_tab_names[TAB_COUNT];
 int fw_tab_of(int power);
 

@@ -1,0 +1,284 @@
+/*
+ * Firmament: names of things, and the words of the world's languages.
+ *
+ * Copyright (c) 2026 Techniix
+ * SPDX-License-Identifier: MIT
+ */
+#include "simint.h"
+
+#include <stdio.h>
+#include <string.h>
+
+const int fw_sizes[SZ_COUNT][2] = { { 256, 160 }, { 384, 240 }, { 576, 360 }, { 1024, 640 } };
+
+const char *const fw_kind_names[K_COUNT] = {
+    "nothing", "Folk", "Sylvan", "Stoutkin", "Grimling",
+    "sheep", "deer", "wolf", "bear", "rabbit", "fox", "boar", "cow", "chicken", "camel", "penguin", "monkey",
+    "crab", "fish", "eagle", "frog",
+    "skeleton", "zombie", "demon", "Rimewalker", "troll", "golem", "wraith", "slime", "treant", "harpy",
+    "sandworm", "sea serpent",
+    "dragon", "Star Visitor", "Titan", "phoenix", "Forsaken",
+    "boat", "tornado", "meteor", "Sunfall", "caravan",
+};
+const char *const fw_race_plural[5] = { "", "Folk", "Sylvans", "Stoutkin", "Grimlings" };
+
+const char *const fw_trait_names[TR_COUNT] = {
+    "strong", "fast", "wise", "brave", "greedy", "peaceful", "tough", "lucky", "giant",
+    "blessed", "cursed", "mad", "plague-stricken", "immune", "devout", "ambitious",
+};
+
+const char *const fw_power_names[P_COUNT] = {
+    "Inspect",
+    "Raise Land", "Lower Land", "Flatten Land", "Water", "Sand", "Forest", "Lava", "Volcano", "Earthquake",
+    "Temperate Seeds", "Desert Seeds", "Tundra Seeds", "Jungle Seeds", "Savanna Seeds", "Corruption",
+    "Rain", "Acid Rain", "Fire", "Lightning", "Tornado", "Meteor", "Sunfall", "Plague",
+    "Blessing", "Curse", "Madness", "Healing Light", "Harvest Bounty", "Anoint a Prophet", "Beacon",
+    "Inspire", "Sow Discord",
+    "Folk", "Sylvans", "Stoutkin", "Grimlings", "Sheep", "Deer", "Wolves", "Bears",
+    "Rabbits", "Foxes", "Boars", "Cows", "Chickens", "Camels", "Penguins", "Monkeys", "Crabs", "Fish",
+    "Eagles", "Frogs",
+    "Skeletons", "Zombies", "Demons", "Rimewalkers", "Trolls", "Golems", "Wraiths", "Slimes", "Treants",
+    "Harpies", "Sandworm", "Sea Serpent", "Dragon", "Star Visitors", "Titan", "Phoenix",
+    "Divine Magnet", "Erase", "Armageddon",
+};
+
+const char *const fw_power_help[P_COUNT] = {
+    [P_INSPECT] = "Look at a place, a person, a town.",
+    [P_FLATTEN] = "Level the ground: towns grow best on flat land.",
+    [P_ANOINT] = "Make a person your prophet: they preach your creed, and your powers are stronger near them.",
+    [P_BEACON] = "Your followers gather where you set it.",
+    [P_INSPIRE] = "Lift the hearts of a town: less unrest, more loyalty.",
+    [P_DISCORD] = "Stir a town against its rulers: unrest grows, plots ripen.",
+    [P_BOUNTY] = "Fill a town's granary and spread its fields.",
+    [P_ARMAGEDDON] = "The last battle: every people marches to your mark.",
+};
+
+const char *const fw_building_names[BL_COUNT] = {
+    "", "a hut", "a house", "a great hall", "a tower", "ruins", "a tumour", "a shrine", "a temple", "a cathedral",
+    "a granary", "a mine", "a lumber camp", "a smithy", "barracks", "a market", "a dock", "a library", "a wall",
+};
+const char *const fw_job_names[JOB_COUNT] = {
+    "", "farmer", "woodcutter", "miner", "builder", "smith", "priest", "soldier", "trader", "fisher", "hunter", "scholar",
+};
+const char *const fw_resource_names[RES_COUNT] = { "food", "wood", "stone", "iron", "gold", "weapons", "armour" };
+const char *const fw_weapon_names[WP_COUNT] = { "", "club", "spear", "axe", "sword", "bow", "staff", "hammer" };
+const char *const fw_material_names[MAT_COUNT] = { "wooden", "stone", "bronze", "iron", "steel", "star-metal" };
+const char *const fw_culture_tenet_names[FW_CULTURE_TENETS] = {
+    "martial", "mercantile", "pious", "builders", "seafaring", "scholarly", "wary of strangers", "wandering",
+};
+const char *const fw_doctrine_names[FW_DOCTRINES] = {
+    "peace", "zeal", "self-denial", "charity", "the end of days", "the ancestors",
+};
+const char *const fw_plot_names[PL_COUNT] = {
+    "", "a coup", "an assassination", "a secession", "a holy war", "a betrayal", "a schism", "a union",
+};
+const char *const fw_era_names[ERA_COUNT] = {
+    "the Age of Dawn", "the Age of Embers", "the Age of Frost", "the Age of Plagues", "the Age of Wonders",
+    "the Age of Twilight", "the Age of Faith", "the Age of Chaos",
+};
+const char *const fw_era_text[ERA_COUNT] = {
+    "A gentle age: the world grows.",
+    "Fires spread and kings are quick to war.",
+    "Winters bite: ice creeps from the poles and harvests are thin.",
+    "Sickness breeds in crowded towns.",
+    "Builders build twice as fast; heroes and great works abound.",
+    "The nights are long: the dead walk and monsters roam.",
+    "Prayers are many and gods are close: faith flows freely.",
+    "Bandits and plots everywhere; loyalties break.",
+};
+const char *const fw_law_names[LAW_COUNT] = {
+    "Natural disasters", "Plagues arise", "Eras change", "Outlaws and barbarians", "The Forsaken",
+    "Plots and schemes", "Kings make war", "Peoples grow", "Monsters breed", "Animals breed",
+};
+
+/* ------------------------------------------------------ faith and plagues */
+
+const char *const fw_family_names[FAM_COUNT] = {
+    "Earth", "Storm", "Fire", "Sky", "Plague", "Life", "Host",
+};
+
+const char *const fw_evolution_names[FAM_COUNT][3][2] = {
+    { { "Fault Lines", "Gentle Hands" }, { "Living Peak", "Deep Veins" }, { "Rift", "Island Birth" } },
+    { { "Chain Bolts", "Monsoon" }, { "Twin Funnels", "Calm Eye" }, { "Tempest", "Healing Rain" } },
+    { { "Wildfire", "Purging Flame" }, { "Firestorm", "Ember Seeds" }, { "Hellmouth", "Forge Fire" } },
+    { { "Meteor Shower", "Iron Star" }, { "Falling Sky", "Star Gift" }, { "Second Sun", "Clean Sun" } },
+    { { "Airborne", "Waterborne" }, { "Virulent", "Lingering" }, { "Risen Dead", "Fever" } },
+    { { "Birthright", "Miracle Cure" }, { "Prophets", "Creeping Curse" }, { "Golden Age", "Discord" } },
+    { { "Champions", "Wild Hearts" }, { "Legions", "Apex" }, { "Chosen People", "Leviathan" } },
+};
+
+const char *const fw_evolution_text[FAM_COUNT][3][2] = {
+    { { "Earthquakes tear a crack of lava across the land.",
+        "Shaping powers reach one tile further." },
+      { "Your volcanoes grow taller and hotter with every eruption.",
+        "Raised hills and mountains reveal ore and gold." },
+      { "Earthquakes are larger and split the land down to the sea.",
+        "Raising land in the sea makes green islands." } },
+    { { "Lightning leaps to three more creatures.",
+        "Rain falls twice as wide and greens burnt ground." },
+      { "Every tornado comes as a pair.",
+        "Your tornadoes spare the villages that worship you." },
+      { "Tornadoes throw lightning as they go.",
+        "Rain heals the living and can cure the plague." } },
+    { { "Fire burns longer and spreads from a wider brush.",
+        "Fire purges corruption and burns out the plague." },
+      { "Fire throws embers on the wind.",
+        "Fire on ash plants a new forest." },
+      { "Lava opens a gate for demons.",
+        "Lava leaves ore when it cools." } },
+    { { "A meteor brings two more with it.",
+        "Meteor craters hold ore and gold." },
+      { "Meteors strike with a wider blast.",
+        "Towns near a meteor gather its gold and give thanks." },
+      { "The Sunfall burns half again as wide.",
+        "The Sunfall leaves no fallout." } },
+    { { "Your plagues reach two tiles.",
+        "Your plagues spread through a village's wells." },
+      { "Your plagues are far deadlier.",
+        "Your plagues last longer and spread more easily." },
+      { "Those your plagues kill rise as zombies.",
+        "Your plagues drive the sick mad." } },
+    { { "Blessed parents have blessed children.",
+        "Healing gives lasting immunity to the plague it cured." },
+      { "The blessed preach, and their towns give you Grace.",
+        "Curses spread from the cursed to those close by." },
+      { "A blessing on a town fills its granary and its hearts.",
+        "Madness on a town turns it against its king, and spreads." } },
+    { { "The peoples you make start as brave, strong veterans.",
+        "The animals you make breed quickly." },
+      { "You make twice as many at once.",
+        "The monsters you make are tougher and seasoned." },
+      { "The peoples you make are blessed, and their towns worship you.",
+        "Your dragons, visitors and Titans are titanic." } },
+};
+
+const char fw_evolution_cost_kind[FAM_COUNT][3][2] = {
+    { { 'd', 'g' }, { 'd', 'g' }, { 'd', 'g' } },
+    { { 'd', 'g' }, { 'd', 'g' }, { 'd', 'g' } },
+    { { 'd', 'g' }, { 'd', 'g' }, { 'd', 'g' } },
+    { { 'd', 'g' }, { 'd', 'g' }, { 'd', 'g' } },
+    { { 'd', 'd' }, { 'd', 'd' }, { 'd', 'd' } },
+    { { 'g', 'g' }, { 'g', 'd' }, { 'g', 'd' } },
+    { { 'g', 'g' }, { 'd', 'd' }, { 'g', 'd' } },
+};
+
+const char *const fw_prayer_names[PR_COUNT] = { "", "rain and harvest", "healing", "deliverance", "victory" };
+const char *const fw_gene_names[FW_GENES] = { "airborne", "waterborne", "carried by beasts", "raises the dead",
+                                               "brings madness", "resists cures" };
+
+/* plague names: a word for how it looks, and one for what it is; a strain
+   that mutates keeps what it is and changes how it looks */
+void fw_strain_name(uint32_t r, const char *parent, char *out, int cap)
+{
+    static const char *const look[16] = { "Grey", "Red", "Weeping", "Black", "Pale", "Sleeping", "Marsh",
+                                          "Burning", "Silent", "Yellow", "Crawling", "Hollow", "Bitter",
+                                          "Winter", "Shaking", "Ashen" };
+    static const char *const what[12] = { "Cough", "Fever", "Pox", "Rot", "Sweat", "Blight", "Ague", "Shakes",
+                                          "Flux", "Wasting", "Plague", "Murrain" };
+    const char *noun = what[(r >> 8) % 12];
+    if (parent) {
+        const char *sp = strchr(parent, ' ');
+        if (sp) noun = sp + 1;
+    }
+    snprintf(out, (size_t)cap, "%s %s", look[r % 16], noun);
+}
+
+
+const char *fw_god_name(int god)
+{
+    static const char *const n[FW_MAX_GODS] = { "the Gold god", "the Azure god", "the Crimson god",
+                                                "the Verdant god", "the Violet god", "the Ivory god",
+                                                "the Amber god", "the Slate god" };
+    return god >= 0 && god < FW_MAX_GODS ? n[god] : "a god";
+}
+
+/* ---------------------------------------------------------------- words */
+
+/* each people's pool of syllables; a language picks twelve of its people's
+   forty-eight, and a dialect swaps a few */
+static const char *const kPool[5][FW_SYLLABLE_POOL] = {
+    { "a", "e", "i", "o", "u", "an", "en", "or", "el", "ar", "is", "ul", "ed", "om", "ir", "us",
+      "ka", "lo", "mi", "ne", "ra", "si", "ta", "vo", "ba", "de", "fu", "ga", "ho", "ji", "ku", "le",
+      "ma", "no", "pe", "qu", "ri", "so", "tu", "ve", "wa", "xe", "ya", "zo", "al", "em", "in", "on" },
+    /* Folk: plain and homely */
+    { "al", "bert", "cor", "dan", "ed", "fre", "gar", "hal", "ian", "jon", "mar", "ned", "os", "ric", "tom", "wyn",
+      "ben", "bry", "cas", "del", "el", "fen", "gil", "hen", "ivo", "kel", "lan", "mer", "nor", "per", "rod", "sam",
+      "tad", "ulf", "ver", "wil", "ash", "bel", "cot", "dun", "est", "ford", "ham", "ley", "mon", "ton", "wick", "by" },
+    /* Sylvans: long and soft */
+    { "ae", "lith", "ien", "sar", "thal", "wen", "ys", "lor", "mir", "nae", "riel", "sil", "van", "ela", "fin", "or",
+      "aer", "bel", "cae", "dhel", "ea", "fael", "gal", "hir", "ith", "lae", "mel", "nim", "oth", "quel", "rin", "sae",
+      "tir", "ui", "vae", "wyl", "ael", "ion", "eth", "ira", "lune", "myr", "nia", "ora", "sel", "thae", "via", "yr" },
+    /* Stoutkin: hard and short */
+    { "dur", "gim", "thor", "bal", "kaz", "brom", "dum", "grun", "hild", "mok", "rin", "dak", "orm", "zul", "bor", "tak",
+      "bar", "dim", "dor", "frak", "gar", "gol", "hrom", "kar", "khaz", "lok", "mor", "nar", "rok", "skar", "thrain", "ulf",
+      "von", "baz", "durn", "grim", "hak", "krag", "mund", "nok", "rag", "storm", "tor", "ug", "vrak", "zar", "drum", "gund" },
+    /* Grimlings: harsh */
+    { "gra", "zug", "mog", "kra", "ruk", "gor", "snag", "urk", "bash", "drok", "lug", "nar", "skra", "tuk", "vor", "zag",
+      "ak", "bog", "dag", "fug", "ghaz", "grub", "hruk", "jag", "krug", "mak", "nog", "ogg", "rak", "shag", "thrag", "uzg",
+      "vug", "wak", "yag", "zog", "blug", "dregg", "gash", "hurg", "krak", "lurg", "murk", "nurg", "rot", "skul", "trog", "gul" },
+};
+
+void fw_word(const FwWorld *w, int language, int race, uint32_t r, int syllables, char *out, int cap)
+{
+    char buf[48] = "";
+    const FwLanguage *L = language > 0 && language <= FW_MAX_LANGUAGES && w->lang[language - 1].alive ? &w->lang[language - 1] : NULL;
+    if (L) race = L->race;
+    if (race < 0 || race > 4)
+        race = 0;
+    for (int i = 0; i < syllables; i++) {
+        int s = L ? L->syl[r % FW_LANG_SYLLABLES] : (int)(r % FW_SYLLABLE_POOL);
+        strncat(buf, kPool[race][s], sizeof buf - strlen(buf) - 1);
+        r = (uint32_t)fw_mix(r + 77);
+    }
+    if (buf[0] >= 'a' && buf[0] <= 'z')
+        buf[0] = (char)(buf[0] - 32);
+    snprintf(out, (size_t)cap, "%s", buf);
+}
+
+void fw_creature_name(const FwWorld *w, const FwCreature *c, char *out, int cap)
+{
+    if (FW_IS_PERSON(c->kind)) {
+        char first[24], last[24];
+        int lang = c->culture && w->cul[c->culture - 1].alive ? w->cul[c->culture - 1].language : 0;
+        fw_word(w, lang, c->kind, (uint32_t)fw_mix(c->id * 2654435761u), 2, first, sizeof first);
+        if (c->clan && w->clan[c->clan - 1].alive)
+            snprintf(last, sizeof last, "%s", w->clan[c->clan - 1].name);
+        else
+            fw_word(w, lang, c->kind, (uint32_t)fw_mix(c->id ^ 0x9e3779b9u), 2, last, sizeof last);
+        snprintf(out, (size_t)cap, "%s %s", first, last);
+    } else if (FW_IS_GREAT(c->kind) || c->kind == K_SERPENT || c->kind == K_SANDWORM) {
+        char n[24];
+        fw_word(w, 0, 0, (uint32_t)fw_mix(c->id), 3, n, sizeof n);
+        snprintf(out, (size_t)cap, "%s the %s", n, fw_kind_names[c->kind]);
+    } else {
+        snprintf(out, (size_t)cap, "a %s", fw_kind_names[c->kind]);
+    }
+}
+
+/* names for towns and kingdoms */
+void fw_place_name(const FwWorld *w, uint32_t r, int race, int language, char *out, int cap)
+{
+    static const char *const end[5][4] = {
+        { "", "", "", "" }, { "ton", "ford", "by", "wick" }, { "dell", "wood", "glade", "mere" },
+        { "hold", "deep", "forge", "helm" }, { "gash", "pit", "mok", "skull" },
+    };
+    char base[24];
+    fw_word(w, language, race, r, 1 + (int)(r % 2), base, sizeof base);
+    snprintf(out, (size_t)cap, "%s%s", base, end[race > 0 && race < 5 ? race : 1][(r >> 8) % 4]);
+}
+
+void fw_creed_name(const FwWorld *w, uint32_t r, int god, int language, char *out, int cap)
+{
+    static const char *const colour[FW_MAX_GODS] = { "Gold", "Azure", "Crimson", "Verdant", "Violet", "Ivory",
+                                                     "Amber", "Slate" };
+    char word[20];
+    fw_word(w, language, 0, r >> 3, 2, word, sizeof word);
+    switch (r % 6) {
+    case 0: snprintf(out, (size_t)cap, "The Way of %s", word); break;
+    case 1: snprintf(out, (size_t)cap, "The %s Covenant", colour[god % FW_MAX_GODS]); break;
+    case 2: snprintf(out, (size_t)cap, "Church of the %s", colour[god % FW_MAX_GODS]); break;
+    case 3: snprintf(out, (size_t)cap, "The %s Faith", word); break;
+    case 4: snprintf(out, (size_t)cap, "Children of %s", word); break;
+    default: snprintf(out, (size_t)cap, "The Order of %s", word); break;
+    }
+}
