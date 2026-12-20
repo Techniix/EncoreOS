@@ -129,6 +129,19 @@ static void Out(const char *fmt, ...)
 
 static void SelfToFront(void);
 
+static Win *ForWindow(WindowPtr w);
+
+/* The front window that is not a popup: popups lie above their window
+ * without being activated, so it stays the one with the keyboard. */
+static WindowPtr FrontDoc(void)
+{
+    WindowPtr w = FrontWindow();
+    Win *x;
+    while (w && (x = ForWindow(w)) && x->popup)
+        w = (WindowPtr)((WindowPeek)w)->nextWindow;
+    return w;
+}
+
 static Win *Find(unsigned id)
 {
     int i;
@@ -209,9 +222,11 @@ static void NewWin(const la_event *e)
     x->py = (short)e->y;
     SetRect(&r, 0, 0, 100, 100);
     /* toplevels: a Platinum document window with close and zoom boxes;
-       popups (menus, tooltips, lists): a plain box */
+       popups (menus, tooltips, lists): a plain box, shown without being
+       activated (SizeWin) */
     x->w = NewCWindow(NULL, &r, "\p", false, x->popup ? plainDBox : zoomDocProc, (WindowPtr)-1,
                       !x->popup, (long)e->id);
+    if (!x->w) { memset(x, 0, sizeof *x); return; }
 }
 
 /* The Linux window has a size: match it, and show the window the first
@@ -239,7 +254,11 @@ static void SizeWin(const la_event *e)
             if (t + 20 > qd.screenBits.bounds.bottom) t = 44;
             MoveWindow(x->w, l, t, false);
         }
-        ShowWindow(x->w);
+        /* a popup is shown without activating it, so its window keeps
+           an active title bar and the keyboard while a menu is open, as
+           with Mac menus (ShowHide leaves the highlighting alone) */
+        if (x->popup) ShowHide(x->w, true);
+        else ShowWindow(x->w);
         if (!x->popup) {
             SelectWindow(x->w);
             if (!gInFront) SelfToFront();
@@ -622,7 +641,7 @@ static void Focus(void)
         gGiveAt = TickCount() + 10;
         gGiveTries = 0;
     }
-    x = gInFront ? ForWindow(FrontWindow()) : NULL;
+    x = gInFront ? ForWindow(FrontDoc()) : NULL;
     Out("focus %u", x && !x->popup ? x->id : 0);
     ApplyCursor();
 }
@@ -630,7 +649,7 @@ static void Focus(void)
 static void Key(const EventRecord *ev, int down)
 {
     int code = la_linux_key((int)((ev->message & keyCodeMask) >> 8));
-    Win *x = ForWindow(FrontWindow());
+    Win *x = ForWindow(FrontDoc());
     if (!x || !code) return;
     Modifiers(ev->modifiers);
     Out("key %d %d", code, down);
@@ -656,7 +675,7 @@ static void About(void)
 
 static void CloseFront(void)
 {
-    Win *x = ForWindow(FrontWindow());
+    Win *x = ForWindow(FrontDoc());
     if (x && !x->popup) Out("close %u", x->id);
 }
 
@@ -739,7 +758,7 @@ static void MouseDown(EventRecord *ev)
         break;
     case inContent:
         if (!x) break;
-        if (!x->popup && w != FrontWindow()) {
+        if (!x->popup && w != FrontDoc()) {
             SelectWindow(w);   /* the first click brings it forward, as on a Mac */
             break;
         }
@@ -805,7 +824,7 @@ int main(void)
         }
         got = WaitNextEvent(everyEvent, &ev, gUp ? 1 : 15, mouseRgn);
         if (!got) {
-            if (ev.what == nullEvent && (ev.modifiers & 0xFF00) != gMods && ForWindow(FrontWindow()))
+            if (ev.what == nullEvent && (ev.modifiers & 0xFF00) != gMods && ForWindow(FrontDoc()))
                 Modifiers(ev.modifiers);
             /* on to the checks below, which must not wait for an event:
                coming to the front with no window of ours and the mouse
