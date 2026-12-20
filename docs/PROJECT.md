@@ -719,7 +719,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Process Manager presence: Application menu, Command-Tab, About This Computer, Force Quit; "unexpectedly quit" alert on crash
   - [ ] Required Apple events (open app, open documents, print, quit); Shut Down asks Linux apps to quit
   - [ ] One Trash, one set of mounted volumes (eject for both), one set of printers and fonts
-  - [ ] Notifications as Mac alerts/notices; Linux sound follows the Sound control panel
+  - [x] Notifications as Mac notices (2026-12-20): notifyd.py is the freedesktop notification server in each Linux app's D-Bus session (linux-run starts it; Flatpak apps reach it directly or through the portal); each notification is spooled as one file, encored passes it in linux.poll ("notify APP TAB SUMMARY TAB BODY"; three at a time, a flood trimmed to the newest ten), and Linux Windows shows it with the Notification Manager ("Firefox: Download finished" and the body, Mac OS Roman), silently, the Application menu marked. The Linux system gets python3-dbus and python3-gi (also added to systems set up earlier, at the next app install). Checked: notifyd with notify-send (markup and entities removed, transient ones skipped); on 9.2.2 Mac OS 9's floating notice showed "Firefox: Download finished / résumé.pdf was saved in Downloads"
+  - [ ] Linux sound follows the Sound control panel; notification actions (buttons) and replies
   - [ ] Fluidity budgets measured on the release PCs (window 0.3 s, drag at refresh rate, clipboard < 100 ms)
 - [ ] Repertoire (Flathub browse, install, update, remove, permissions)
 - [ ] Platinum GTK and Qt themes

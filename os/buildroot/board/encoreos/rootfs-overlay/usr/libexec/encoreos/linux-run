@@ -2,7 +2,10 @@
 # Runs a command inside the Linux system (Debian with Flatpak; set up by
 # tools/encoreos/linuxsystem.py) as the linux user, the way encore-ws starts
 # Linux apps and the Terminal starts its shell. Wayland and PipeWire are
-# shared under the names apps expect; each app gets its own D-Bus session.
+# shared under the names apps expect; each app gets its own D-Bus session,
+# with EncoreOS's notification server in it (notifyd.py: an app's
+# notifications are spooled to /run/encoreos-linux/notify, and Mac OS
+# shows them).
 ROOT=${ENCOREOS_LINUX_SYSTEM:-/var/lib/encoreos/linux-system}
 HOMEDIR=${ENCOREOS_LINUX_HOME:-/var/lib/encoreos/linux-home}
 if [ ! -f "$ROOT/etc/encoreos-linux-system" ]; then
@@ -10,6 +13,8 @@ if [ ! -f "$ROOT/etc/encoreos-linux-system" ]; then
     exit 1
 fi
 uid=$(id -u)
+NOTIFY=${ENCOREOS_NOTIFY_SPOOL:-/run/encoreos-linux/notify}
+mkdir -p "$NOTIFY" 2>/dev/null
 # the Mac's language when the Linux system has it (set up by
 # encoreos.linuxsystem.set_language), otherwise C.UTF-8 rather than a
 # locale glibc would warn about
@@ -21,11 +26,15 @@ set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev --proc /proc --ro-bind /sys /
     $( [ -S /run/encoreos-linux/wayland-0 ] && echo "--bind /run/encoreos-linux/wayland-0 /run/user/$uid/wayland-0" ) \
     $( [ -S /run/pipewire/pipewire-0 ] && echo "--bind /run/pipewire/pipewire-0 /run/user/$uid/pipewire-0" ) \
     $( [ -d /tmp/.X11-unix ] && echo "--bind /tmp/.X11-unix /tmp/.X11-unix" ) \
+    $( [ -d "$NOTIFY" ] && echo "--bind $NOTIFY /run/encoreos/notify" ) \
+    --ro-bind /usr/lib/encoreos/linux/notifyd.py /run/encoreos/notifyd.py \
     --setenv HOME /home/linux --setenv USER linux --setenv XDG_RUNTIME_DIR "/run/user/$uid" \
     --setenv WAYLAND_DISPLAY wayland-0 --setenv LANG "$lang" \
     $( [ -n "${GTK_THEME:-}" ] && echo "--setenv GTK_THEME $GTK_THEME" ) \
     --setenv XDG_DATA_DIRS /var/lib/flatpak/exports/share:/usr/local/share:/usr/share \
     --setenv PATH /usr/local/bin:/usr/bin:/bin \
     --chdir /home/linux -- \
-    /usr/bin/dbus-run-session -- "$@"
+    /usr/bin/dbus-run-session -- /bin/sh -c '
+        [ -x /usr/bin/python3 ] && /usr/bin/python3 /run/encoreos/notifyd.py 2>/dev/null &
+        exec "$@"' linux-run "$@"
 exec "$@"

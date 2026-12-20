@@ -71,3 +71,17 @@ def test_set_theme_only_when_the_theme_is_there(tmp_path, monkeypatch):
     (css / "gtk.css").write_text("/* theme */")
     ls.set_theme()
     assert calls == [["flatpak", "override", "--system", "--filesystem=~/.themes:ro", "--env=GTK_THEME=EncoreOS-Platinum"]]
+
+
+def test_notification_packages_added_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(ls, "ROOT", str(tmp_path))
+    ran = []
+    monkeypatch.setattr(ls, "_run", lambda cmd, **k: ran.append(cmd))
+    ls.add_notifications()
+    assert ran and ran[0][:2] == ["apt-get", "install"] and "python3-dbus" in ran[0] and "python3-gi" in ran[0]
+    (tmp_path / "usr/lib/python3/dist-packages/dbus").mkdir(parents=True)
+    (tmp_path / "usr/lib/python3/dist-packages/dbus/__init__.py").write_text("")
+    (tmp_path / "usr/lib/python3/dist-packages/gi").mkdir()
+    ran.clear()
+    ls.add_notifications()
+    assert ran == []

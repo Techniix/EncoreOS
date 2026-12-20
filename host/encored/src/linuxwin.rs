@@ -135,6 +135,7 @@ impl LinuxWin {
         let mut g = self.inner.lock().unwrap();
         let n = g.events.len().min(POLL_MAX);
         let mut out: Vec<String> = g.events.drain(..n).collect();
+        out.extend(notifications(&notify_spool()));
         if out.is_empty() && !up {
             out.push("down".into());
         }
@@ -271,6 +272,44 @@ fn tool(args: &[&str]) -> std::process::Command {
     pytool("encoreos.linuxsystem", args)
 }
 
+/// Where Linux apps' notifications wait (notifyd.py in each app's D-Bus
+/// session writes one file each; linux-run shares the directory).
+fn notify_spool() -> PathBuf {
+    std::env::var_os("ENCORED_NOTIFY_SPOOL").map(PathBuf::from).unwrap_or_else(|| "/run/encoreos-linux/notify".into())
+}
+
+/// The waiting notifications as "notify APP<TAB>SUMMARY<TAB>BODY" events,
+/// oldest first, and removed. At most three at a time; a flood (more than
+/// ten waiting) keeps only the newest ten, as nobody reads a stack of
+/// alerts.
+pub fn notifications(dir: &std::path::Path) -> Vec<String> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    let mut names: Vec<String> = rd.filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    if names.is_empty() {
+        return Vec::new();
+    }
+    // "NANOSECONDS-PID": numeric order is time order
+    names.sort_by_key(|n| n.split('-').next().and_then(|t| t.parse::<u128>().ok()).unwrap_or(0));
+    let drop = names.len().saturating_sub(10);
+    for n in &names[..drop] {
+        let _ = std::fs::remove_file(dir.join(n));
+    }
+    let mut out = Vec::new();
+    for n in names[drop..].iter().take(3) {
+        let p = dir.join(n);
+        let text = std::fs::read(&p).map(|b| String::from_utf8_lossy(&b[..b.len().min(1024)]).to_string()).unwrap_or_default();
+        let _ = std::fs::remove_file(&p);
+        let line: String = text.lines().next().unwrap_or("").chars().filter(|c| *c == '\t' || !c.is_control()).collect();
+        if line.split('\t').count() == 3 {
+            out.push(format!("notify {line}"));
+        }
+    }
+    out
+}
+
 /// One of EncoreOS's Python tools (tools/encoreos), as `python3 -m MODULE ARGS`.
 pub fn pytool(module: &str, args: &[&str]) -> std::process::Command {
     let mut c = std::process::Command::new(std::env::var("ENCORED_PYTHON").unwrap_or_else(|_| "python3".into()));
@@ -378,6 +417,32 @@ pub fn job_status() -> (String, u64, String, String) {
             .unwrap_or_default()
     };
     (field("state"), field("percent").parse().unwrap_or(0), field("message"), field("app"))
+}
+
+#[cfg(test)]
+mod notify_tests {
+    #[test]
+    fn spooled_notifications_become_events() {
+        let d = std::env::temp_dir().join(format!("encored-notify-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for i in 0..14u32 {
+            std::fs::write(d.join(format!("{}-1", 1000 + i)), format!("App\tTitle {i}\tBody\n")).unwrap();
+        }
+        std::fs::write(d.join(".2000-1"), "App\tunfinished\t\n").unwrap();
+        std::fs::write(d.join("1999-1"), "not three fields\n").unwrap();
+        // 15 finished: the 5 oldest dropped, then three at a time
+        let a = super::notifications(&d);
+        assert_eq!(a, vec!["notify App\tTitle 5\tBody", "notify App\tTitle 6\tBody", "notify App\tTitle 7\tBody"]);
+        let mut all = a;
+        loop {
+            let b = super::notifications(&d);
+            if b.is_empty() { break; }
+            all.extend(b);
+        }
+        assert_eq!(all.len(), 9);    // Title 5..13; the malformed one dropped
+        assert!(d.join(".2000-1").exists());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
 }
 
 #[cfg(test)]

@@ -12,7 +12,8 @@
 typedef enum {
     LA_NONE, LA_HELLO, LA_DOWN, LA_NEW, LA_TITLE, LA_APP, LA_SIZE, LA_CURSOR, LA_WANTS, LA_GONE,
     LA_FAILED,           /* a launch did not start: text = desktop ID, reason in text after a NUL */
-    LA_CLIP              /* a Linux app copied text: id = its serial (fetch with linux.clip_get) */
+    LA_CLIP,             /* a Linux app copied text: id = its serial (fetch with linux.clip_get) */
+    LA_NOTIFY            /* a Linux app's notification: text = "APP TAB SUMMARY TAB BODY" (UTF-8) */
 } la_kind;
 
 typedef struct {
@@ -42,6 +43,11 @@ void la_decode(const char *in, char *out, size_t cap);
  * Both always NUL-terminate and return the length written. */
 size_t la_clip_to_mac(const char *utf8, char *out, size_t cap);
 size_t la_clip_to_linux(const char *mac, size_t len, char *out, size_t cap);
+
+/* A notification as Mac OS shows it: "App: Summary" and the body on the
+ * next line (CR), in Mac OS Roman, at most cap - 1 bytes (a Str255 needs
+ * 256). Returns the length. */
+size_t la_notice(const char *fields, char *mac, size_t cap);
 
 /* The Linux (evdev) key code for a Mac virtual key code, 0 for none. */
 int la_linux_key(int mac);

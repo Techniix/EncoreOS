@@ -64,6 +64,19 @@ int main(void)
         CHECK(la_clip_to_mac("", mac, sizeof mac) == 0 && !mac[0]);
     }
 
+    /* notifications */
+    {
+        la_event ev;
+        char mac[256], tiny[8];
+        CHECK(la_parse("notify Firefox\tDownload finished\tr\xC3\xA9sum\xC3\xA9.pdf", &ev) == LA_NOTIFY);
+        la_notice(ev.text, mac, sizeof mac);
+        CHECK(!strcmp(mac, "Firefox: Download finished\rr\x8Esum\x8E.pdf"));
+        la_notice("\tJust a title\t", mac, sizeof mac);
+        CHECK(!strcmp(mac, "Just a title"));
+        CHECK(la_notice("App\tLong summary\tbody", tiny, sizeof tiny) < sizeof tiny && strlen(tiny) < sizeof tiny);
+        CHECK(la_parse("notify", &ev) == LA_NONE);
+    }
+
     /* keyboard layouts */
     CHECK(!strcmp(la_xkb_layout(0), "us") && !strcmp(la_xkb_layout(1), "fr"));
     CHECK(!strcmp(la_xkb_layout(18), "ch:fr") && !strcmp(la_xkb_layout(16300), "us:dvorak"));

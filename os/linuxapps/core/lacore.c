@@ -71,6 +71,9 @@ la_kind la_parse(const char *line, la_event *ev)
         ev->kind = LA_GONE;
     } else if (!strcmp(word, "clip") && sscanf(line, "clip %u", &ev->id) == 1) {
         ev->kind = LA_CLIP;
+    } else if (!strcmp(word, "notify") && strlen(line) > 7) {
+        ev->kind = LA_NOTIFY;
+        strncpy(ev->text, line + 7, sizeof ev->text - 1);
     }
     return ev->kind;
 }
@@ -87,6 +90,29 @@ static const unsigned char kMacToLinux[128] = {
     /* 0x60 */ 63, 64, 65, 61, 66, 67, 0, 87, 0, 183, 0, 184, 0, 68, 0, 88,
     /* 0x70 */ 0, 185, 110, 102, 104, 111, 62, 107, 60, 109, 59, 105, 106, 108, 103, 0,
 };
+
+size_t la_notice(const char *fields, char *mac, size_t cap)
+{
+    char app[96] = "", summary[256] = "", body[256] = "", utf[600];
+    const char *t1 = strchr(fields, '\t'), *t2 = t1 ? strchr(t1 + 1, '\t') : NULL;
+    size_t n;
+    if (!cap) return 0;
+    if (t1 && t2) {
+        snprintf(app, sizeof app, "%.*s", (int)(t1 - fields), fields);
+        snprintf(summary, sizeof summary, "%.*s", (int)(t2 - t1 - 1), t1 + 1);
+        snprintf(body, sizeof body, "%s", t2 + 1);
+    } else {
+        snprintf(summary, sizeof summary, "%s", fields);
+    }
+    if (app[0] && summary[0]) snprintf(utf, sizeof utf, "%s: %s", app, summary);
+    else snprintf(utf, sizeof utf, "%s", app[0] ? app : summary);
+    if (body[0]) {
+        n = strlen(utf);
+        snprintf(utf + n, sizeof utf - n, "%s%s", utf[0] ? "\n" : "", body);
+    }
+    n = la_clip_to_mac(utf, mac, cap);   /* LF -> CR, Mac OS Roman, '?' for the rest */
+    return n;
+}
 
 int la_linux_key(int mac)
 {

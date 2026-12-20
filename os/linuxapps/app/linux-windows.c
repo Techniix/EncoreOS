@@ -105,6 +105,39 @@ static unsigned long gGiveAt; /* not before this tick */
 static short gGiveTries;
 static char gClipU[kClipMax + 1], gClipM[kClipMax + 1];
 
+/* --- notifications ------------------------------------------------------------ */
+
+/* A Linux app's notification (notifyd.py in its D-Bus session, through
+   encored) as Mac OS shows an application's: a Notification Manager alert
+   with the app's name and the message, the Application menu marked until
+   it is seen. Silent: Linux apps notify often. The records stay ours
+   until the Notification Manager is done with them (nmResp -1 removes
+   each once shown), so a few are kept in turn. */
+enum { kNotes = 6 };
+static NMRec gNote[kNotes];
+static Str255 gNoteText[kNotes];
+static short gNoteNext;
+
+static void Notify(const char *fields)
+{
+    char mac[256];
+    NMRec *n = &gNote[gNoteNext];
+    size_t len = la_notice(fields, mac, sizeof mac);
+    if (!len) return;
+    if (n->qType == 8) NMRemove(n);        /* nmType: the oldest, if still waiting */
+    memset(n, 0, sizeof *n);
+    gNoteText[gNoteNext][0] = (unsigned char)len;
+    memcpy(gNoteText[gNoteNext] + 1, mac, len);
+    n->qType = 8;                          /* nmType */
+    n->nmMark = 1;
+    n->nmIcon = NULL;
+    n->nmSound = NULL;
+    n->nmStr = gNoteText[gNoteNext];
+    n->nmResp = (ProcPtr)-1;
+    if (NMInstall(n) != noErr) n->qType = 0;
+    gNoteNext = (short)((gNoteNext + 1) % kNotes);
+}
+
 /* --- talking to the window server ------------------------------------------ */
 
 /* Script Manager (Inside Macintosh: Text); not in Retro68's interfaces,
@@ -450,6 +483,9 @@ static void Event(void *user, const char *line)
     case LA_CLIP:
         /* fetched after the poll: no Bridge call inside its callback */
         gClipWanted = e.id;
+        break;
+    case LA_NOTIFY:
+        Notify(e.text);
         break;
     case LA_GONE:
         if ((x = Find(e.id))) Forget(x);

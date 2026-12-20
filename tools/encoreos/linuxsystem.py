@@ -176,7 +176,7 @@ def setup() -> None:
     _run(["apt-get", "update"])
     _run(["apt-get", "install", "-y", "--no-install-recommends", "flatpak", "ca-certificates",
           "fonts-dejavu-core", "xdg-desktop-portal", "xdg-desktop-portal-gtk", "dbus-user-session",
-          "bash-completion", "less", "nano", "sudo"],
+          "bash-completion", "less", "nano", "sudo", *NOTIFY_PACKAGES],
          progress=lambda ln: None)
     # the Linux user, with the same number as on the PC, so the window
     # server's socket and the home folder are its own
@@ -226,12 +226,27 @@ def set_theme() -> None:
     _run(["flatpak", "override", "--system", "--filesystem=~/.themes:ro", f"--env=GTK_THEME={THEME}"])
 
 
+# EncoreOS's notification server in each app's D-Bus session (rootfs
+# /usr/lib/encoreos/linux/notifyd.py, started by linux-run)
+NOTIFY_PACKAGES = ("python3-dbus", "python3-gi")
+
+
+def add_notifications() -> None:
+    """Linux systems set up before notifications came get what the
+    notification server needs."""
+    if os.path.exists(os.path.join(ROOT, "usr/lib/python3/dist-packages/dbus/__init__.py")) and \
+            os.path.isdir(os.path.join(ROOT, "usr/lib/python3/dist-packages/gi")):
+        return
+    _run(["apt-get", "install", "-y", "--no-install-recommends", *NOTIFY_PACKAGES], progress=lambda ln: None)
+
+
 def install(app: str) -> None:
     if not APP_ID.match(app):
         raise ValueError(f"not a Flathub app: {app}")
     setup()
     set_language()  # a system set up before the language was known
     set_theme()
+    add_notifications()
     status("installing", 40, f"Installing {app}", app)
 
     def progress(line: str) -> None:
