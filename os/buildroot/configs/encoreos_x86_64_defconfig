@@ -169,3 +169,12 @@ BR2_TARGET_GRUB2=y
 BR2_TARGET_GRUB2_I386_PC=y
 BR2_TARGET_GRUB2_X86_64_EFI=y
 BR2_TARGET_GRUB2_INSTALL_TOOLS=y
+# Network shares in Mac OS (host/encored/src/netshares.rs): servers found
+# over Bonjour (Avahi), shared folders listed with libsmb2 (smbshares) and
+# mounted with the kernel's SMB client (mount.cifs), served over AFP
+BR2_PACKAGE_AVAHI=y
+BR2_PACKAGE_AVAHI_DAEMON=y
+BR2_PACKAGE_AVAHI_LIBDNSSD_COMPATIBILITY=y
+BR2_PACKAGE_NSS_MDNS=y
+BR2_PACKAGE_CIFS_UTILS=y
+BR2_PACKAGE_LIBSMB2=y

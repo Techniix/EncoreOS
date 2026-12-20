@@ -3,6 +3,7 @@ config BR2_PACKAGE_ENCOREOS_TOOLS
 	depends on BR2_PACKAGE_HAS_UDEV # libinput
 	select BR2_PACKAGE_LIBINPUT # touchpad
 	depends on BR2_PACKAGE_SDL2 # encoreos-setup
+	select BR2_PACKAGE_LIBSMB2 # smbshares
 	help
 	  Small programs the EncoreOS session uses (os/session-tools,
 	  iso/macdisc): mkhfs (blank "Macintosh HD" for the first

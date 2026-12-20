@@ -132,7 +132,7 @@ static void Search(DialogPtr d)
     if (!(c = wm_conn(gB))) {
         SetText(d, iStatus, "EncoreOS is not answering.");
     } else if ((res = wm_done(gB, eb_linux_search(c, utf8, AddHit, NULL))) != EB_OK) {
-        SetText(d, iStatus, res == EB_ERR_HOST ? c->error : "Flathub could not be reached.");
+        SetText(d, iStatus, res == EB_ERR_HOST && c->message[0] ? c->message : "Flathub could not be reached.");
     } else {
         char line[80];
         snprintf(line, sizeof line, gHits ? "%d found. Choose one and click Install." : "Nothing found.", gHits);
@@ -155,7 +155,7 @@ static void Install(DialogPtr d)
     if (!(conn = wm_conn(gB))) { SetText(d, iStatus, "EncoreOS is not answering."); return; }
     res = wm_done(gB, eb_linux_install(conn, gIds[c.v]));
     if (res != EB_OK) {
-        SetText(d, iStatus, res == EB_ERR_HOST ? conn->error : "The installation could not start.");
+        SetText(d, iStatus, res == EB_ERR_HOST && conn->message[0] ? conn->message : "The installation could not start.");
         return;
     }
     strcpy(gWatchApp, gIds[c.v]);

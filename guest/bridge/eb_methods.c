@@ -232,6 +232,149 @@ int eb_disks_pc(eb_conn *c, void (*volumes_each)(void *user, const char *item), 
     return EB_OK;
 }
 
+int eb_disks_servers(eb_conn *c, void (*servers_each)(void *user, const char *item), void *servers_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "disks.servers", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "servers", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[128];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (servers_each) servers_each(servers_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_disks_shares_args {
+    const char *server;
+    const char *user;
+    const char *password;
+};
+static CborError eb_disks_shares_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_disks_shares_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "server");
+    e |= cbor_encode_text_stringz(m, a->server);
+    e |= cbor_encode_text_stringz(m, "user");
+    e |= cbor_encode_text_stringz(m, a->user);
+    e |= cbor_encode_text_stringz(m, "password");
+    e |= cbor_encode_text_stringz(m, a->password);
+    return e;
+}
+int eb_disks_shares(eb_conn *c, const char *server, const char *user, const char *password, void (*shares_each)(void *user, const char *item), void *shares_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_disks_shares_args a = { server, user, password };
+    int r = eb_call(c, "disks.shares", eb_disks_shares_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "shares", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[128];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (shares_each) shares_each(shares_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_disks_connect_args {
+    const char *server;
+    const char *share;
+    const char *user;
+    const char *password;
+    uint32_t remember;
+};
+static CborError eb_disks_connect_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_disks_connect_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "server");
+    e |= cbor_encode_text_stringz(m, a->server);
+    e |= cbor_encode_text_stringz(m, "share");
+    e |= cbor_encode_text_stringz(m, a->share);
+    e |= cbor_encode_text_stringz(m, "user");
+    e |= cbor_encode_text_stringz(m, a->user);
+    e |= cbor_encode_text_stringz(m, "password");
+    e |= cbor_encode_text_stringz(m, a->password);
+    e |= cbor_encode_text_stringz(m, "remember");
+    e |= cbor_encode_uint(m, a->remember);
+    return e;
+}
+int eb_disks_connect(eb_conn *c, const char *server, const char *share, const char *user, const char *password, uint32_t remember, char *name, size_t name_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_disks_connect_args a = { server, share, user, password, remember };
+    int r = eb_call(c, "disks.connect", eb_disks_connect_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "name", &v) == CborNoError) {
+        size_t l = name_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (name && cbor_value_copy_text_string(&v, name, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
+struct eb_disks_disconnect_args {
+    const char *server;
+    const char *share;
+};
+static CborError eb_disks_disconnect_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_disks_disconnect_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "server");
+    e |= cbor_encode_text_stringz(m, a->server);
+    e |= cbor_encode_text_stringz(m, "share");
+    e |= cbor_encode_text_stringz(m, a->share);
+    return e;
+}
+int eb_disks_disconnect(eb_conn *c, const char *server, const char *share)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_disks_disconnect_args a = { server, share };
+    int r = eb_call(c, "disks.disconnect", eb_disks_disconnect_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+int eb_disks_connected(eb_conn *c, void (*shares_each)(void *user, const char *item), void *shares_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "disks.connected", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "shares", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[128];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (shares_each) shares_each(shares_user, k);
+        }
+    }
+    return EB_OK;
+}
+
 int eb_disks_infinite_hd(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size)
 {
     CborParser p;

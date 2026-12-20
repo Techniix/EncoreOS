@@ -36,6 +36,7 @@ typedef struct {
     size_t cap;
     size_t reply_len;
     char error[64];        /* error code from the host ("unknown", "off", ...) */
+    char message[256];     /* the host's explanation for people (UTF-8), may be empty */
 } eb_conn;
 
 enum { EB_OK = 0, EB_ERR_TRANSPORT = -1, EB_ERR_ENCODE = -2, EB_ERR_REPLY = -3,

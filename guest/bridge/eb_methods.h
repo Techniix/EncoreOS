@@ -33,6 +33,21 @@ int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, 
 /* The PC's own disks for the Finder: mounts what is new, lets go of what is gone and serves the rest over AFP on 10.0.2.2 (guest); one line per volume: name TAB read-only(0/1) TAB removable(0/1). Empty when Show the PC's disks (disks-pc) is off */
 int eb_disks_pc(eb_conn *c, void (*volumes_each)(void *user, const char *item), void *volumes_user);
 
+/* File servers on the network (SMB: Windows shares, NAS boxes; announced over Bonjour, and the ones used before): name TAB host */
+int eb_disks_servers(eb_conn *c, void (*servers_each)(void *user, const char *item), void *servers_user);
+
+/* A server's shared folders: name TAB comment; user empty for a guest. Errors: auth (wrong name or password), unreachable */
+int eb_disks_shares(eb_conn *c, const char *server, const char *user, const char *password, void (*shares_each)(void *user, const char *item), void *shares_user);
+
+/* Connect a shared folder: the PC mounts it and serves it to Mac OS beside its own disks (it appears through disks.pc); remember 1 connects it again at every start (the password kept in a root-only file). Returns the name Mac OS shows */
+int eb_disks_connect(eb_conn *c, const char *server, const char *share, const char *user, const char *password, uint32_t remember, char *name, size_t name_size);
+
+/* Disconnect a shared folder and forget it */
+int eb_disks_disconnect(eb_conn *c, const char *server, const char *share);
+
+/* Connected shared folders: Mac name TAB server TAB share TAB remembered(0/1) */
+int eb_disks_connected(eb_conn *c, void (*shares_each)(void *user, const char *item), void *shares_user);
+
 /* Infinite HD (Infinite Mac's classic software collection, fetched from infinitemac.org on request, setting disks-infinite-hd): state (none, starting, downloading, ready, failed, needs-install, no-space), percent, and a message to show (the credit once ready) */
 int eb_disks_infinite_hd(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size);
 #define EB_WIFI_VERSION 1

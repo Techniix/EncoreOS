@@ -29,6 +29,7 @@ int eb_call(eb_conn *c, const char *method, eb_args_fn args, const void *user, C
     CborError e = CborNoError;
 
     c->error[0] = 0;
+    c->message[0] = 0;
     cbor_encoder_init(&enc, body, room, 0);
     e |= cbor_encoder_create_map(&enc, &top, 4);
     e |= cbor_encode_text_stringz(&top, "v");
@@ -85,6 +86,11 @@ int eb_call(eb_conn *c, const char *method, eb_args_fn args, const void *user, C
         size_t l = sizeof c->error;
         if (eb_map_find(&v, "code", &code) == CborNoError && cbor_value_is_text_string(&code))
             cbor_value_copy_text_string(&code, c->error, &l, NULL);
+        l = sizeof c->message;
+        c->message[0] = 0;
+        if (eb_map_find(&v, "message", &code) == CborNoError && cbor_value_is_text_string(&code) &&
+            cbor_value_copy_text_string(&code, c->message, &l, NULL) != CborNoError)
+            c->message[0] = 0;
         return EB_ERR_HOST;
     }
     if (eb_map_find(&reply, "ok", ok)) return EB_ERR_REPLY;

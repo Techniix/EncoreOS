@@ -63,6 +63,17 @@ Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
  * drew no text there); cancel may be NULL. True for OK. */
 Boolean wm_alert(wm_modal_fn modal, const char *message, const char *explain, const char *ok, const char *cancel);
 
+/* Dialogs built in memory: append an item (type 4 button, 5 checkbox,
+ * 6 radio, 8|128 static text, 16 edit text) to an item list handle whose
+ * first short is the count minus one. */
+void wm_add_item(Handle h, short t, short l, short b, short r, unsigned char type, const char *text);
+
+/* A password field: what was typed, while the field shows bullets. Put a
+ * pointer to one in the dialog's refCon and use wm_password_filter as its
+ * modal filter (Return = item 1, Esc/Command-. = item 2). */
+typedef struct { char typed[96]; short len; short item; Boolean shown; } wm_typed;
+pascal Boolean wm_password_filter(DialogPtr d, EventRecord *e, short *item);
+
 /* A C string as a Pascal string (cut at 255). */
 void wm_pstr(Str255 out, const char *s);
 

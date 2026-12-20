@@ -1,0 +1,8 @@
+config BR2_PACKAGE_LIBSMB2
+	bool "libsmb2"
+	help
+	  A userspace SMB2/SMB3 client library (LGPL-2.1). EncoreOS uses
+	  it to list a file server's shared folders (smbshares) for
+	  network shares in Mac OS.
+
+	  https://github.com/sahlberg/libsmb2

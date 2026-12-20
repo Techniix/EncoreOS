@@ -16,7 +16,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("bridge", 1, &["version"]),
     ("prefs", 1, &["get", "set"]),
     ("icons", 1, &["for_app"]),
-    ("disks", 1, &["list", "info", "pc", "infinite_hd"]),
+    ("disks", 1, &["list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "about", "monitor"]),
     ("power", 1, &["status", "sleep"]),
@@ -168,6 +168,34 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             let vols = crate::pcdisks::refresh(&st.sysfs, on, &st.dir);
             reply_ok(&id, map(vec![("volumes", Value::Array(vols.iter().map(|v| text(&format!(
                 "{}\t{}\t{}", v.name, u8::from(v.readonly), u8::from(v.removable)))).collect()))]))
+        }
+        "disks.servers" => {
+            let l = crate::netshares::servers(&st.dir);
+            reply_ok(&id, map(vec![("servers", Value::Array(l.iter().map(|x| text(x)).collect()))]))
+        }
+        "disks.shares" => {
+            let g = |k: &str| match get(args, k) { Some(Value::Text(t)) => t.clone(), _ => String::new() };
+            match crate::netshares::shares(&g("server"), &g("user"), &g("password")) {
+                Ok(l) => reply_ok(&id, map(vec![("shares", Value::Array(l.iter().map(|x| text(x)).collect()))])),
+                Err((c, m)) => reply_err(&id, &c, &m),
+            }
+        }
+        "disks.connect" => {
+            let g = |k: &str| match get(args, k) { Some(Value::Text(t)) => t.clone(), _ => String::new() };
+            let remember = matches!(get(args, "remember"), Some(Value::Integer(n)) if i128::from(*n) != 0);
+            match crate::netshares::connect(&st.dir, &g("server"), &g("share"), &g("user"), &g("password"), remember) {
+                Ok(name) => reply_ok(&id, map(vec![("name", text(&name))])),
+                Err((c, m)) => reply_err(&id, &c, &m),
+            }
+        }
+        "disks.disconnect" => {
+            let g = |k: &str| match get(args, k) { Some(Value::Text(t)) => t.clone(), _ => String::new() };
+            crate::netshares::disconnect(&st.dir, &g("server"), &g("share"));
+            reply_ok(&id, map(vec![]))
+        }
+        "disks.connected" => {
+            let l = crate::netshares::connected(&st.dir);
+            reply_ok(&id, map(vec![("shares", Value::Array(l.iter().map(|x| text(x)).collect()))]))
         }
         "disks.infinite_hd" => {
             let s = crate::infinitehd::status(&st.dir);

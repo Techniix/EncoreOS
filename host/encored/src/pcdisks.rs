@@ -330,6 +330,14 @@ pub fn refresh(sysfs: &Path, enabled: bool, state_dir: &Path) -> Vec<Volume> {
             served.push(v);
         }
     }
+    // network shares the person connected (netshares.rs), served the same way
+    let mut net = crate::netshares::served(state_dir);
+    for v in &mut net {
+        while served.iter().any(|s: &Volume| s.name == v.name) {
+            v.name.push('+');
+        }
+    }
+    served.extend(net);
     let conf = afp_conf(&served, "linux", &state_dir.join("afp-cnid"));
     let path = Path::new(MOUNT_ROOT).join("afp.conf");
     if fs::read_to_string(&path).ok().as_deref() != Some(conf.as_str()) {

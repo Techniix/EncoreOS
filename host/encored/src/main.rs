@@ -21,6 +21,7 @@ mod pcdisks;
 mod report;
 mod power;
 mod linuxwin;
+mod netshares;
 mod services;
 mod wifi;
 

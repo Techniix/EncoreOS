@@ -118,7 +118,7 @@ void wm_glyphs_dispose(wm_glyphs *g)
 
 /* A dialog item list built in memory (no resources: the module has none
  * open when it runs): {placeholder, rect, type, data} per item. */
-static void AddItem(Handle h, short t, short l, short b, short r, unsigned char type, const char *text)
+void wm_add_item(Handle h, short t, short l, short b, short r, unsigned char type, const char *text)
 {
     long at = GetHandleSize(h);
     size_t n = strlen(text);
@@ -138,14 +138,12 @@ static void AddItem(Handle h, short t, short l, short b, short r, unsigned char 
 
 enum { kBtn = 4, kCheck = 5, kStat = 8 | 128, kEdit = 16 };
 
-/* What the password field has been given; the field itself shows a bullet
- * for each character. Reached through the dialog's refCon. */
-typedef struct { char typed[96]; short len; short item; Boolean shown; } Typed;
+typedef wm_typed Typed;
 
 /* Editing the password is typing and Delete at the end, the way Mac OS
  * password fields worked; arrows and pasting would put the bullets and
  * the characters out of step, so they are not taken there. */
-static pascal Boolean PasswordFilter(DialogPtr d, EventRecord *e, short *item)
+pascal Boolean wm_password_filter(DialogPtr d, EventRecord *e, short *item)
 {
     Typed *t = (Typed *)GetWRefCon(d);
     if (e->what == keyDown || e->what == autoKey) {
@@ -186,17 +184,17 @@ Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
     if (!items) return false;
     memset(&typed, 0, sizeof typed);
     *(short *)*items = -1;                       /* count minus one */
-    AddItem(items, 124, 300, 144, 370, kBtn, "Join");
-    AddItem(items, 124, 214, 144, 284, kBtn, "Cancel");
+    wm_add_item(items, 124, 300, 144, 370, kBtn, "Join");
+    wm_add_item(items, 124, 214, 144, 284, kBtn, "Cancel");
     if (other)
         snprintf(prompt, sizeof prompt, "Type the name of the Wi-Fi network to join, and its password if it has one.");
     else
         snprintf(prompt, sizeof prompt, "The Wi-Fi network \322%s\323 needs a password.", macName);
-    AddItem(items, 12, 64, 44, 370, kStat, prompt);
+    wm_add_item(items, 12, 64, 44, 370, kStat, prompt);
     top = 52;
     if (other) {
-        AddItem(items, (short)(top + 3), 64, (short)(top + 19), 140, kStat, "Name:");
-        AddItem(items, (short)(top + 2), 144, (short)(top + 18), 366, kEdit, "");
+        wm_add_item(items, (short)(top + 3), 64, (short)(top + 19), 140, kStat, "Name:");
+        wm_add_item(items, (short)(top + 2), 144, (short)(top + 18), 366, kEdit, "");
         nameItem = 5;
         typed.item = 7;
         top = (short)(top + 26);
@@ -206,9 +204,9 @@ Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
     }
     /* items: 1 Join, 2 Cancel, 3 prompt, [4 Name:, 5 name,] Password:,
        password, Show password */
-    AddItem(items, (short)(top + 3), 64, (short)(top + 19), 140, kStat, "Password:");
-    AddItem(items, (short)(top + 2), 144, (short)(top + 18), 366, kEdit, "");
-    AddItem(items, (short)(top + 24), 142, (short)(top + 42), 366, kCheck, "Show password");
+    wm_add_item(items, (short)(top + 3), 64, (short)(top + 19), 140, kStat, "Password:");
+    wm_add_item(items, (short)(top + 2), 144, (short)(top + 18), 366, kEdit, "");
+    wm_add_item(items, (short)(top + 24), 142, (short)(top + 42), 366, kCheck, "Show password");
     SetRect(&r, 0, 0, 382, 156);
     {
         Rect sc = (*GetMainDevice())->gdRect;
@@ -229,7 +227,7 @@ Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
         if (icon) PlotIconSuite(&ir, atAbsoluteCenter, ttNone, icon);
         SetPort(save);
     }
-    upp = NewModalFilterUPP(PasswordFilter);
+    upp = NewModalFilterUPP(wm_password_filter);
     do {
         modal(upp, &hit);
         if (hit == typed.item + 1) {
@@ -302,11 +300,11 @@ Boolean wm_alert(wm_modal_fn modal, const char *message, const char *explain, co
     Rect r;
     if (!items) return false;
     *(short *)*items = -1;
-    AddItem(items, 110, 300, 130, 370, kBtn, ok);
-    if (cancel) AddItem(items, 110, 214, 130, 284, kBtn, cancel);
-    else AddItem(items, 0, 0, 0, 0, kStat, "");
-    AddItem(items, 12, 64, 48, 370, kStat, message);
-    AddItem(items, 52, 64, 100, 370, kStat, explain);
+    wm_add_item(items, 110, 300, 130, 370, kBtn, ok);
+    if (cancel) wm_add_item(items, 110, 214, 130, 284, kBtn, cancel);
+    else wm_add_item(items, 0, 0, 0, 0, kStat, "");
+    wm_add_item(items, 12, 64, 48, 370, kStat, message);
+    wm_add_item(items, 52, 64, 100, 370, kStat, explain);
     h = 142;
     SetRect(&r, 0, 0, 382, h);
     {
