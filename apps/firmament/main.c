@@ -10,7 +10,9 @@
  *
  * Windows: the world (palette, map, status line); Evolution (the god's
  * powers and their branches); the Chronicle; Kingdoms (where war and
- * peace can be decided).
+ * peace can be decided); the Inspector (a person, creature, town or
+ * kingdom, with a portrait; the camera can follow); History (graphs);
+ * World Laws (what the world may do on its own, and its age).
  *
  * Copyright (c) 2026 Techniix
  * SPDX-License-Identifier: MIT
@@ -32,8 +34,8 @@ enum { mApple = 128, mFile, mWorld, mGods, mBrush };
 enum { iAbout = 1 };
 enum { iNew = 1, iOpen, iSep1, iSave, iSaveAs, iSep2, iHost, iJoin, iLeave, iSep6, iQuit };
 enum { iPause = 1, iSep3, iSlow, iNormal, iFast, iFastest, iSep4, iZoomIn, iZoomOut, iSep5,
-       iOvNone, iOvKingdoms, iOvFaith, iOvPlague, iSep7, iMinimap, iNight };
-enum { iEvolution = 1, iChronicle, iKingdoms, iSep8, iWar, iPeace };
+       iOvNone, iOvKingdoms, iOvFaith, iOvPlague, iSep7, iMinimap, iNight, iNames };
+enum { iEvolution = 1, iChronicle, iKingdoms, iInspector, iHistory, iLaws, iSep8, iWar, iPeace };
 
 #define STATUS_H 20
 #define FILE_TYPE 0x46774c64u     /* 'FwLd' */
@@ -45,7 +47,11 @@ enum { iEvolution = 1, iChronicle, iKingdoms, iSep8, iWar, iPeace };
 #define KING_ROW 18
 
 static FwWorld *gW;
-static WindowPtr gWin, gEvoWin, gChronWin, gKingWin;
+static WindowPtr gWin, gEvoWin, gChronWin, gKingWin, gInsWin, gHistWin, gLawWin;
+static uint32_t *gInsPx, *gHistPx, *gLawPx;
+static FwSelection gSel;          /* what the Inspector shows */
+static uint32_t gFollow;          /* a creature the camera follows, 0 none */
+static int gLawHover;
 static uint32_t *gPx, *gEvoPx;
 static int gCW, gCH;              /* the world window's content size */
 static FwView gView;
@@ -341,6 +347,64 @@ static void show_evolution(void)
     draw_evolution(0);
 }
 
+static void draw_inspector(uint32_t frame)
+{
+    if (!gInsWin)
+        return;
+    fw_render_inspect(gW, &gSel, gFollow != 0 && gSel.kind == SEL_CREATURE && gFollow == gSel.id, gInsPx, FW_INSPECT_W, frame);
+    EncoreDrawPixels(gInsWin, 0, 0, FW_INSPECT_W, FW_INSPECT_H, gInsPx, FW_INSPECT_W);
+}
+
+static void show_inspector(void)
+{
+    Rect screen;
+    EncoreGetScreenBounds(&screen);
+    if (!gInsPx)
+        gInsPx = calloc((size_t)FW_INSPECT_W * FW_INSPECT_H, sizeof *gInsPx);
+    open_window(&gInsWin, FW_INSPECT_W, FW_INSPECT_H, screen.right - screen.left - FW_INSPECT_W - 12, 60, "Inspector");
+    draw_inspector(0);
+}
+
+static void draw_history(void)
+{
+    if (!gHistWin)
+        return;
+    fw_render_history(gW, my_god(), gHistPx, FW_HIST_W);
+    EncoreDrawPixels(gHistWin, 0, 0, FW_HIST_W, FW_HIST_H, gHistPx, FW_HIST_W);
+}
+
+static void show_history(void)
+{
+    if (!gHistPx)
+        gHistPx = calloc((size_t)FW_HIST_W * FW_HIST_H, sizeof *gHistPx);
+    open_window(&gHistWin, FW_HIST_W, FW_HIST_H, 50, 80, "History");
+    draw_history();
+}
+
+static void draw_laws(uint32_t frame)
+{
+    if (!gLawWin)
+        return;
+    fw_render_laws(gW, gLawHover, gLawPx, FW_LAWS_W, frame);
+    EncoreDrawPixels(gLawWin, 0, 0, FW_LAWS_W, FW_LAWS_H, gLawPx, FW_LAWS_W);
+}
+
+static void show_laws(void)
+{
+    if (!gLawPx)
+        gLawPx = calloc((size_t)FW_LAWS_W * FW_LAWS_H, sizeof *gLawPx);
+    open_window(&gLawWin, FW_LAWS_W, FW_LAWS_H, 80, 70, "World Laws");
+    draw_laws(0);
+}
+
+/* what the Inspector shows, and the ring on the map */
+static void select_thing(const FwSelection *s)
+{
+    gSel = *s;
+    gView.selected = s->kind == SEL_CREATURE ? s->id : 0;
+    show_inspector();
+}
+
 /* -------------------------------------------------------------- menus */
 
 static void update_menus(void)
@@ -353,6 +417,7 @@ static void update_menus(void)
         CheckItem(gMenus[2], (short)i, i - iOvNone == gView.overlay);
     CheckItem(gMenus[2], iMinimap, gView.minimap);
     CheckItem(gMenus[2], iNight, !gView.no_night);
+    CheckItem(gMenus[2], iNames, !gView.no_names);
     /* in a network game the world is everyone's: the host sets the pace,
        nobody replaces the world */
     if (gNet) {
@@ -392,9 +457,10 @@ static void make_menus(void)
                "Host Network Game;Join Network Game...;Leave Network Game;(-;Quit/Q");
     gMenus[2] = NewMenu(mWorld, "\pWorld");
     AppendMenu(gMenus[2], "\pPause/P;(-;Slow;Normal;Fast;Very Fast;(-;Zoom In/=;Zoom Out/-;(-;"
-               "Plain Map;Kingdoms/K;Faith/F;Plagues/L;(-;Minimap/M;Day and Night");
+               "Plain Map;Kingdoms/K;Faith/F;Plagues/L;(-;Minimap/M;Day and Night;Names");
     gMenus[3] = NewMenu(mGods, "\pGods");
-    AppendMenu(gMenus[3], "\pEvolution.../E;Chronicle/R;Kingdoms/J;(-;Declare War;Make Peace");
+    AppendMenu(gMenus[3], "\pEvolution.../E;Chronicle/R;Kingdoms/J;Inspector/I;History/Y;World Laws...;(-;"
+               "Declare War;Make Peace");
     gMenus[4] = NewMenu(mBrush, "\pBrush");
     AppendMenu(gMenus[4], "\pSmall/1;Medium/2;Large/3;Huge/4");
     for (int i = 0; i < 5; i++)
@@ -458,6 +524,9 @@ static void reset_view(void)
     centre_on(gW->w / 2, gW->h / 2);
     gWinnerShown = gW->winner != 0;
     gKingSel[0] = gKingSel[1] = 0;
+    memset(&gSel, 0, sizeof gSel);
+    gFollow = 0;
+    gView.selected = 0;
     gChronSeen = 0;
 }
 
@@ -769,6 +838,7 @@ static void do_menu(long choice)
         else if (item >= iOvNone && item <= iOvPlague) gView.overlay = item - iOvNone;
         else if (item == iMinimap) gView.minimap = !gView.minimap;
         else if (item == iNight) gView.no_night = !gView.no_night;
+        else if (item == iNames) gView.no_names = !gView.no_names;
         break;
     case mGods:
         if (item == iEvolution) show_evolution();
@@ -778,7 +848,10 @@ static void do_menu(long choice)
         } else if (item == iKingdoms) {
             open_window(&gKingWin, KING_W, KING_H, 60, 90, "Kingdoms");
             draw_kingdoms();
-        } else if (item == iWar) kingdom_command(C_WAR);
+        } else if (item == iInspector) show_inspector();
+        else if (item == iHistory) show_history();
+        else if (item == iLaws) show_laws();
+        else if (item == iWar) kingdom_command(C_WAR);
         else if (item == iPeace) kingdom_command(C_PEACE);
         break;
     case mBrush:
@@ -825,7 +898,10 @@ static void use_power(int tx, int ty, int option)
 {
     FwCommand c;
     if (gPal.power == P_INSPECT) {
+        FwSelection s;
         fw_describe(gW, tx, ty, gInfo, sizeof gInfo);
+        if (fw_select_at(gW, tx, ty, &s))
+            select_thing(&s);
         return;
     }
     if (gW->winner)
@@ -872,10 +948,11 @@ static void key(char c, int cmd)
     }
     switch (c) {
     case ' ': if (!(gNet && !fwn_is_host(gNet))) gPaused = !gPaused; break;
-    case 0x1c: gView.cam_x -= 64 / gView.zoom + 2; break;   /* arrows */
-    case 0x1d: gView.cam_x += 64 / gView.zoom + 2; break;
-    case 0x1e: gView.cam_y -= 64 / gView.zoom + 2; break;
-    case 0x1f: gView.cam_y += 64 / gView.zoom + 2; break;
+    case 0x1c: gView.cam_x -= 64 / gView.zoom + 2; gFollow = 0; break;   /* arrows */
+    case 0x1d: gView.cam_x += 64 / gView.zoom + 2; gFollow = 0; break;
+    case 0x1e: gView.cam_y -= 64 / gView.zoom + 2; gFollow = 0; break;
+    case 0x1f: gView.cam_y += 64 / gView.zoom + 2; gFollow = 0; break;
+    case 'i': case 'I': gPal.power = P_INSPECT; gPal.tab = TAB_DIVINE; break;
     case '=': case '+': zoom(1); break;
     case '-': zoom(-1); break;
     case '1': case '2': case '3': case '4': gPal.brush = c - '1'; break;
@@ -903,6 +980,16 @@ static void hover(void)
             gEvoHover[2] = b;
         } else {
             gEvoHover[0] = -1;
+        }
+        return;
+    }
+    if (FrontWindow() == gLawWin && gLawWin) {
+        int l;
+        EncoreGetMouseInWindow(gLawWin, &p);
+        l = p.h >= 0 && p.h < FW_LAWS_W ? fw_laws_hit(p.h, p.v) : 0;
+        if (l != gLawHover) {
+            gLawHover = l;
+            draw_laws(0);
         }
         return;
     }
@@ -955,7 +1042,13 @@ static void click_world(EventRecord *ev, int *painting, int *last_tx, int *last_
     {
         int vx, vy;
         to_view(p, &vx, &vy);
+        if (p.v < gCH - STATUS_H && fw_toast_hit(&gView, vx, vy, &tx, &ty)) {
+            gFollow = 0;
+            centre_on(tx, ty);
+            return;
+        }
         if (p.v < gCH - STATUS_H && fw_minimap_hit(gW, &gView, vx, vy, &tx, &ty)) {
+            gFollow = 0;
             centre_on(tx, ty);
             return;
         }
@@ -965,6 +1058,7 @@ static void click_world(EventRecord *ev, int *painting, int *last_tx, int *last_
     if (ev->modifiers & cmdKey) {
         /* Command-drag moves the map */
         Point q = p;
+        gFollow = 0;
         while (Button()) {
             Point m;
             int vx0, vy0, vx1, vy1, dx, dy;
@@ -1005,6 +1099,75 @@ static void click_evolution(void)
         c.y = (int16_t)b;
         c.x2 = (int16_t)(gView.cam_x + gView.w / gView.zoom / 2);   /* where the god looks: the effect shows there */
         c.y2 = (int16_t)(gView.cam_y + gView.h / gView.zoom / 2);
+        send(&c);
+    }
+}
+
+static void click_inspector(void)
+{
+    Point p;
+    FwSelection s;
+    memset(&s, 0, sizeof s);
+    EncoreGetMouseInWindow(gInsWin, &p);
+    switch (fw_inspect_hit(gW, &gSel, p.h, p.v)) {
+    case INS_FOLLOW:
+        gFollow = gFollow == gSel.id ? 0 : gSel.id;
+        break;
+    case INS_HOME: {
+        const FwCreature *k = fw_find(gW, gSel.id);
+        if (k && k->village) {
+            s.kind = SEL_TOWN;
+            s.index = k->village - 1;
+            gFollow = 0;
+            select_thing(&s);
+            centre_on(gW->vil[s.index].cx, gW->vil[s.index].cy);
+        }
+        break;
+    }
+    case INS_KINGDOM: {
+        int town = -1;
+        if (gSel.kind == SEL_CREATURE) {
+            const FwCreature *k = fw_find(gW, gSel.id);
+            if (k && k->village) town = k->village - 1;
+        } else if (gSel.kind == SEL_TOWN) {
+            town = gSel.index;
+        }
+        if (town >= 0 && gW->vil[town].kingdom) {
+            s.kind = SEL_KINGDOM;
+            s.index = gW->vil[town].kingdom - 1;
+            select_thing(&s);
+        }
+        break;
+    }
+    case INS_GO:
+        gFollow = 0;
+        centre_on(gW->vil[gSel.index].cx, gW->vil[gSel.index].cy);
+        break;
+    case INS_CAPITAL:
+        if (gW->kin[gSel.index].capital) {
+            s.kind = SEL_TOWN;
+            s.index = gW->kin[gSel.index].capital - 1;
+            gFollow = 0;
+            select_thing(&s);
+            centre_on(gW->vil[s.index].cx, gW->vil[s.index].cy);
+        }
+        break;
+    }
+    draw_inspector(0);
+}
+
+static void click_laws(void)
+{
+    Point p;
+    int l;
+    EncoreGetMouseInWindow(gLawWin, &p);
+    l = fw_laws_hit(p.h, p.v);
+    if (l && gW->mode != FW_ASCENSION) {
+        FwCommand c;
+        memset(&c, 0, sizeof c);
+        c.op = C_LAW;
+        c.x = (int16_t)(l - 1);
+        c.y = (int16_t)!fw_law(gW, l - 1);
         send(&c);
     }
 }
@@ -1130,6 +1293,12 @@ int main(void)
                     draw_chronicle();
                 } else if (w == gKingWin) {
                     draw_kingdoms();
+                } else if (w == gInsWin) {
+                    draw_inspector(frame);
+                } else if (w == gHistWin) {
+                    draw_history();
+                } else if (w == gLawWin) {
+                    draw_laws(frame);
                 }
                 EndUpdate(w);
                 break;
@@ -1170,6 +1339,10 @@ int main(void)
                         click_evolution();
                     else if (w == gKingWin)
                         click_kingdoms(&ev);
+                    else if (w == gInsWin)
+                        click_inspector();
+                    else if (w == gLawWin)
+                        click_laws();
                     break;
                 }
                 break;
@@ -1240,6 +1413,15 @@ int main(void)
         if (t - last_draw >= (gPres ? 0.016 : 0.033)) {
             frame++;
             hover();
+            if (gFollow) {
+                const FwCreature *k = fw_find(gW, gFollow);
+                if (k)
+                    centre_on(k->x, k->y);
+                else
+                    gFollow = 0;
+            }
+            if (gInsWin && frame % 3 == 0)
+                draw_inspector(frame);
             draw_world(frame);
             if (gEvoWin && FrontWindow() == gEvoWin && frame % 3 == 0)
                 draw_evolution(frame);
@@ -1258,6 +1440,8 @@ int main(void)
                 draw_kingdoms();
             if (gEvoWin && FrontWindow() != gEvoWin)
                 draw_evolution(frame);
+            draw_history();
+            draw_laws(frame);
             last_side = t;
         }
         if (t - last_draw < 0.025)

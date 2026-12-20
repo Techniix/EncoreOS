@@ -23,6 +23,8 @@ typedef struct {
     int minimap;             /* draw the minimap in the corner */
     int threads;             /* cores to draw with */
     int no_night;            /* always day */
+    int no_names;            /* hide town and people's names */
+    uint32_t selected;       /* a creature to ring and name, 0 none */
 } FwView;
 
 /* a day and a night, in ticks */
@@ -70,6 +72,39 @@ void fw_render_evolution(const FwWorld *w, int god, int hover_fam, int hover_tie
                          uint32_t *px, int stride, uint32_t frame);
 /* the card under a point: 1 and family, tier (1-3), branch (0-1); 0 none */
 int fw_evolution_hit(int x, int y, int *fam, int *tier, int *branch);
+
+/* --- the Inspector: a person, a creature, a town or a kingdom --- */
+
+enum { SEL_NONE, SEL_CREATURE, SEL_TOWN, SEL_KINGDOM };
+typedef struct {
+    int kind;                /* SEL_* */
+    uint32_t id;             /* a creature's id */
+    int index;               /* a town's or kingdom's index */
+} FwSelection;
+#define FW_INSPECT_W 300
+#define FW_INSPECT_H 360
+enum { INS_NONE, INS_FOLLOW, INS_HOME, INS_KINGDOM, INS_GO, INS_CAPITAL };
+/* what is at a tile: a creature first, then a town; 0 nothing */
+int fw_select_at(const FwWorld *w, int tx, int ty, FwSelection *s);
+void fw_render_inspect(const FwWorld *w, const FwSelection *s, int following, uint32_t *px, int stride, uint32_t frame);
+/* the Inspector's button under a point: INS_* */
+int fw_inspect_hit(const FwWorld *w, const FwSelection *s, int x, int y);
+
+/* news: the chronicle's great events, as alerts over the map (fed by
+   fw_render_take_fx); a click on one gives the place it happened */
+void fw_render_events(const FwWorld *w);
+int fw_toast_hit(const FwView *v, int px, int py, int *tx, int *ty);
+
+/* --- History: the world in graphs --- */
+#define FW_HIST_W 460
+#define FW_HIST_H 330
+void fw_render_history(const FwWorld *w, int god, uint32_t *px, int stride);
+
+/* --- World Laws, and the age the world is in --- */
+#define FW_LAWS_W 360
+#define FW_LAWS_H (30 + LAW_COUNT * 24 + 80)
+void fw_render_laws(const FwWorld *w, int hover, uint32_t *px, int stride, uint32_t frame);
+int fw_laws_hit(int x, int y);   /* a law + 1, 0 none */
 
 /* a small text renderer (a 5x7 pixel font) for drawing into pixels */
 void fw_text(uint32_t *px, int stride, int x, int y, const char *s, uint32_t colour);

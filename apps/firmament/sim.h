@@ -384,6 +384,7 @@ enum {
     LAW_MONSTERS, LAW_ANIMALS, LAW_COUNT
 };
 extern const char *const fw_law_names[LAW_COUNT];
+extern const char *const fw_law_help[LAW_COUNT];
 #define FW_ALL_LAWS ((1u << LAW_COUNT) - 1)
 
 typedef struct {

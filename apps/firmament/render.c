@@ -21,6 +21,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 const uint32_t fw_god_colour[FW_MAX_GODS] = {
     0xf0c030, 0x3c8cf0, 0xe0303c, 0x40c050, 0xa050e0, 0xf0f0f0, 0xf08c28, 0x708090,
@@ -321,6 +322,7 @@ static void falling(int type, float x, float y, int n, float spread, uint32_t co
 
 void fw_render_take_fx(const FwWorld *w)
 {
+    fw_render_events(w);
     for (int i = 0; i < w->nfx; i++) {
         const FwFx *f = &w->fx[i];
         float x = f->x + 0.5f, y = f->y + 0.5f;
@@ -479,10 +481,17 @@ static void step_particles(void)
     if (gFlash < 0) gFlash = 0;
 }
 
+/* drawn over the map (the interface section, at the end) */
+static void text_bold(const Canvas *c, int x, int y, const char *s, uint32_t col);
+static void well(const Canvas *c, int x, int y, int w, int h, uint32_t face);
+static void draw_names(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy, uint32_t frame);
+static void draw_toasts(const FwView *v, const Canvas *c);
+static void draw_era(const FwWorld *w, const FwView *v, const Canvas *c);
+
 /* --------------------------------------------------------------- the land */
 
 static const uint32_t kTerrain[T_COUNT] = {
-    0x1c3f8c, 0x3a74c4, 0xe6d690, 0x5fae47, 0x2f7a32, 0x8a9a5a, 0x8a8178, 0xf2f4f8,
+    0x1c3f8c, 0x3a74c4, 0xe6d690, 0x5fae47, 0x2f7a32, 0x7aa44e, 0x8a8178, 0xf2f4f8,
     0xe8521c, 0x5a5550, 0x4a4440, 0xc9a94a, 0xc8e4f4, 0x4a6a3a,
 };
 
@@ -725,6 +734,20 @@ static inline const FwTile *tile_at(const FwWorld *w, int X, int Y)
     return fw_ctile(w, clampi(X >> 8, 0, w->w - 1), clampi(Y >> 8, 0, w->h - 1));
 }
 
+/* terraces: the land steps up in levels, and each step shows a cliff */
+static uint32_t cliff_rock(int biome, int terrain)
+{
+    if (terrain == T_MOUNTAIN || terrain == T_SNOW) return 0x8a7c9c;      /* lilac stone */
+    switch (biome) {
+    case B_DESERT: return 0xc87a44;                                      /* sandstone */
+    case B_SAVANNA: return 0xa8744a;
+    case B_TUNDRA: return 0x8a96a4;
+    case B_CORRUPT: return 0x6a4a7a;
+    case B_JUNGLE: return 0x6a4a30;
+    }
+    return 0x8a6440;
+}
+
 /* the ground at a point (X, Y in 1/256 tiles, after the coastline's
    wander; px, py the world pixel); *emit when it makes its own light */
 static uint32_t ground(const FwWorld *w, const FwTile *t, int X, int Y, int px, int py, int z, uint32_t frame,
@@ -736,7 +759,16 @@ static uint32_t ground(const FwWorld *w, const FwTile *t, int X, int Y, int px, 
     case T_DEEP: case T_SHALLOW: {
         int hgt = height_at(X, Y), n1, n2, r, foam = 0;
         c = mix(0x0a2050, 0x3a7ac4, clampi((hgt - 20) * 256 / 70, 0, 256));
-        if (t->terrain == T_SHALLOW) c = mix(c, 0x40a8c0, 70);
+        if (t->terrain == T_SHALLOW) {
+            c = mix(c, 0x3cb8c8, 90 + clampi((hgt - 80) * 12, 0, 90));
+            if (z >= 6) {
+                int k = vnoise(X * 2, Y * 2, 25);
+                if (k > 190) {
+                    static const uint32_t coral[4] = { 0xe0708a, 0xe89a4a, 0x8ad0a0, 0xc070c0 };
+                    if ((fh(px / 2, py / 2, 27) & 3) != 0) c = mix(c, coral[(k >> 1) & 3], 110);
+                }
+            }
+        }
         n1 = vnoise(X * 3 + (int)frame * 5, Y * 3, 21);
         n2 = vnoise(X * 4 - (int)frame * 3, Y * 4 + (int)frame * 4, 23);
         r = n1 + n2;
@@ -792,7 +824,7 @@ static uint32_t ground(const FwWorld *w, const FwTile *t, int X, int Y, int px, 
         else if (z >= 6 && fh(px, py, 17) % 13 == 0) c = 0x6a8a3a;
         break;
     case T_MOUNTAIN:
-        c = mix(0x8a8178, 0x5e5a56, vnoise(X * 3, Y * 3, 61));
+        c = mix(0x9a8eaa, 0x5e5670, vnoise(X * 3, Y * 3, 61));
         break;
     case T_ROCK:
         if (abs(vnoise(X * 3, Y * 3, 63) - 128) < 8) c = 0x2e2a28;
@@ -893,17 +925,29 @@ static void draw_band(const Band *b)
                     tw = t, Xw = X, Yw = Y;
             }
             c = ground(w, tw, Xw, Yw, tx * z + lx, ty * z + ly, z, b->frame, &emit);
-            if (z < 6 && t->terrain == T_FOREST && z >= 3) {
-                /* at middling zoom, trees are crowns in the tile */
-                uint32_t h = hash2(tx, ty, 0xabc);
-                int cx = z / 2 + (int)(h % 3) - 1, cy = z / 2, d2 = (lx - cx) * (lx - cx) + (ly - cy) * (ly - cy);
-                c = d2 <= z * z / 5 ? (ly < cy ? 0x3a8a3a : 0x225a24) : 0x4a9a3a;
-                c = biome_tint(c, T_FOREST, t->biome);
-            }
-            if ((t->flags & TF_ROAD) && z >= 2) {
-                int edge = z >= 4 && (lx == 0 || ly == 0 || lx == z - 1 || ly == z - 1);
-                c = mix(c, edge ? 0x5a4026 : 0x8a6a40, z < 3 ? 120 : edge ? 140 : 200);
-                if (z >= 6 && (fh(tx * z + lx, ty * z + ly, 19) & 7) == 0) c = shade(c, -10);
+            if (z >= 3 && !emit && !is_wet(tw->terrain) && tw->terrain != T_ICE && !t->building) {
+                /* terraces: contour lines of the smooth height field become
+                   cliffs facing south, with rock in layers and a shadow below */
+                int h0 = height_at(Xw, Yw), l0 = h0 < 97 ? 0 : (h0 - 97) / 13 + 1, d = 120 + 40 * (z >= 8), hit = 0;
+                for (int k = 1; k <= 6 && !hit; k++) {
+                    int hu = height_at(Xw, Yw - d * k / 6);
+                    if (hu >= 97 && (hu - 97) / 13 + 1 > l0) hit = k;
+                }
+                if (hit) {
+                    const FwTile *up = tile_at(w, Xw, Yw - d * hit / 6);
+                    uint32_t rock = cliff_rock(up->biome, up->terrain);
+                    int f = (hit - 1) * 256 / 6;
+                    if (hit == 1) {
+                        int e2 = 0;
+                        c = shade(ground(w, up, Xw, Yw - 60, tx * z + lx, ty * z + ly, z, b->frame, &e2), 22);
+                    } else {
+                        c = shade(rock, 16 - f / 7 - (((ty * z + ly) / (z >= 8 ? 3 : 2)) % 3 == 0 ? 12 : 0));
+                        if ((fh((tx * z + lx) / 2, 0, 33) & 7) == 0) c = shade(c, -20);
+                    }
+                } else if (gSky.day > 30) {
+                    int hs = height_at(Xw, Yw - d - 40);
+                    if (hs >= 97 && (hs - 97) / 13 + 1 > l0) c = shade(c, -26);
+                }
             }
             if (t->fire) {
                 int f = tri((int)(hash2(tx, ty, 3) & 511) + (int)b->frame * 40 + ly * 60 / (z ? z : 1));
@@ -935,9 +979,23 @@ static void draw_band(const Band *b)
                 light_at(X, Y, L);
                 c = litc(c, L);
                 if (gSky.day > 40) {
-                    /* cloud shadows drifting east */
-                    int n = vnoise(X / 6 + (int)b->frame * 2, Y / 6, 77);
-                    if (n > 165) c = shade(c, -(n - 165) * gSky.day / 1024);
+                    /* cloud shadows drifting east (cast south-east of their clouds) */
+                    int n = vnoise((X - 700) / 6 + (int)b->frame * 2, (Y - 900) / 6, 77);
+                    if (n > 175) c = shade(c, -(n - 175) * gSky.day / 1400);
+                }
+            }
+            /* clouds, seen from high above */
+            if (z <= 4 && v->overlay == OV_NONE) {
+                int n = vnoise(X / 6 + (int)b->frame * 2, Y / 6, 77);
+                if (n > 165) {
+                    int fl = n + (vnoise(X / 2 + (int)b->frame * 3, Y / 2, 78) - 128) / 3, a;
+                    if (fl > 170) {
+                        int lit = vnoise((X + 200) / 6 + (int)b->frame * 2, (Y + 200) / 6, 77) < n;
+                        uint32_t cc = litc(lit ? 0xf6f8fc : 0xcad2e0, gSky.amb);
+                        a = fl > 205 ? 230 : fl > 185 ? 170 : 100;
+                        if (z == 4) a /= 2;
+                        c = mix(c, cc, a);
+                    }
                 }
             }
             /* overlays */
@@ -1115,7 +1173,7 @@ static void collect(const FwWorld *w, const FwView *v, const Canvas *c, int ox, 
                 if (h % 3 == 0) add_obj(OB_TREE, sx, sy, tx | ty << 16, 1);
                 break;
             case T_MOUNTAIN:
-                if (h % 3) add_obj(OB_PEAK, sx + (int)(h % 3) - 1, sy + z / 3, tx | ty << 16, 0);
+                if (h % 2) add_obj(OB_PEAK, sx + (int)(h % 3) - 1, sy + z / 3, tx | ty << 16, 0);
                 break;
             }
         }
@@ -1532,6 +1590,7 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
 
     draw_objects(w, v, &c, ox, oy, frame);
     draw_villages(w, v, &c, ox, oy, frame);
+    draw_names(w, v, &c, ox, oy, frame);
     draw_particles(v, &c, ox, oy);
     step_particles();
 
@@ -1541,6 +1600,8 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
                 glow(&c, v->x + sx, v->y + sy, 0xffffff, (int)(gFlash * 255));
     if (v->minimap)
         draw_minimap(w, v, &c, frame);
+    draw_era(w, v, &c);
+    draw_toasts(v, &c);
     if (w->winner) {
         const char *s = "A GOD HAS ASCENDED";
         text_c(&c, v->x + v->w / 2 - fw_text_width(s) / 2, v->y + 12, s, fw_god_colour[(w->winner - 1) % FW_MAX_GODS]);
@@ -1620,6 +1681,18 @@ static const char *const kIcons[P_COUNT][12] = {
     [P_MAGNET] = { "............", "..rrr..sss..", ".rrrr..ssss.", ".rr......ss.", ".rr......ss.",
                    ".rr......ss.", ".rr......ss.", "..rr....ss..", "..rrrrrrss..", "...rrrrss...",
                    "............", "............" },
+    [P_FLATTEN] = { "..w......w..", "..w......w..", "kwwwk..kwwwk", ".kwk....kwk.", "..k......k..", "............",
+                    "gggggggggggg", "GgGgGgGgGgGg", "bbbbbbbbbbbb", "bbbBbbbbBbbb", "bbbbbbbbbbbb", "............" },
+    [P_ANOINT] = { ".....yy.....", "....yyyy....", "....yooy....", ".....yy.....", "............", "....pppp....",
+                   "...pppppp...", "...pkppkp...", "...pppppp...", "....pppp....", "..rrrrrrrr..", ".rrrrrrrrrr." },
+    [P_BEACON] = { ".....yy.....", "....ywwy....", "....ywwy....", "....ywwy....", "....ywwy....", "...yywwyy...",
+                   "...ywwwwy...", "..yywwwwyy..", ".....ss.....", "....ssss....", "...ssssss...", "..SSSSSSSS.." },
+    [P_INSPIRE] = { "..y.....y...", "...y...y....", "....rr.rr...", "...rrrrrrr..", "...rrrwrrr..", "...rrrrrrr..",
+                    "....rrrrr...", ".....rrr....", "......r.....", "..y......y..", ".y........y.", "............" },
+    [P_DISCORD] = { "s..........s", ".s........s.", "..s......s..", "...s....s...", "....s..s....", ".....ss.....",
+                    ".....ss.....", "....b..b....", "...b....b...", "..kk....kk..", ".kk......kk.", "............" },
+    [P_ARMAGEDDON] = { "rorroororror", "orrorrorrorr", "....wwww....", "...wwwwww...", "..wwkwwkww..", "..wkkwwkkw..",
+                       "..wwwwwwww..", "...wwkkww...", "....wwww....", "....w.w.....", "oorroorroorr", "rrkkrrkkrrkk" },
     [P_ERASE] = { "............", "......PPPP..", ".....PPPPPP.", "....wPPPPPP.", "...wwwPPPP..",
                   "..wwwwwPP...", ".wwwwwww....", "..wwwww.....", "...www......", "............",
                   "kkkkkkkkkkk.", "............" },
@@ -1690,13 +1763,33 @@ void fw_draw_icon(uint32_t *px, int stride, int x, int y, int power)
              NULL, 0, 0, 0, 255);
         return;
     }
-    for (int yy = 0; yy < 24; yy++)
-        for (int xx = 0; xx < 24; xx++) {
-            const char *row = kIcons[power][yy / 2];
-            uint32_t col = row && (size_t)(xx / 2) < strlen(row) ? icon_colour(row[xx / 2]) : 0;
-            if (col)
-                put(&c, x + xx, y + yy, col);
-        }
+    /* letter icons, shaded: lit on their upper left edges, dark on the lower
+       right, with a soft drop shadow, so they read as small objects */
+    for (int pass = 0; pass < 2; pass++)
+        for (int yy = 0; yy < 24; yy++)
+            for (int xx = 0; xx < 24; xx++) {
+                int gx = xx / 2, gy = yy / 2;
+                const char *row = kIcons[power][gy];
+                uint32_t col = row && (size_t)gx < strlen(row) ? icon_colour(row[gx]) : 0;
+                if (!col)
+                    continue;
+                if (pass == 0) {
+                    blend(&c, x + xx + 1, y + yy + 1, 0x000000, 60);
+                    continue;
+                }
+                {
+                    const char *up = gy > 0 ? kIcons[power][gy - 1] : NULL;
+                    const char *dn = gy < 11 ? kIcons[power][gy + 1] : NULL;
+                    int top = !up || (size_t)gx >= strlen(up) || !icon_colour(up[gx]);
+                    int left = gx == 0 || !icon_colour(row[gx - 1]);
+                    int bot = !dn || (size_t)gx >= strlen(dn) || !icon_colour(dn[gx]);
+                    int right = (size_t)(gx + 1) >= strlen(row) || !icon_colour(row[gx + 1]);
+                    if ((top && (yy & 1) == 0) || (left && (xx & 1) == 0)) col = shade(col, 40);
+                    else if ((bot && (yy & 1)) || (right && (xx & 1))) col = shade(col, -36);
+                    else if (yy < 8) col = shade(col, 10);
+                    put(&c, x + xx, y + yy, col);
+                }
+            }
 }
 
 /* ---------------------------------------------------------------- toolbar */
@@ -1870,6 +1963,24 @@ void fw_render_toolbar(const FwWorld *w, const FwView *v, const FwPalette *pal, 
                 for (int xx = 2; xx < wdt - 2; xx++)
                     glow(&c, 4 + xx, y + yy, gc, 40 + tri((int)frame * 10) / 6);
         text_c(&c, 4 + (wdt - fw_text_width("Evolution...")) / 2, y + 6, "Evolution...", 0x000000);
+        y += 26;
+        /* the power under the mouse (or chosen), and what it does */
+        if (y + 30 < height) {
+            int p = pal->hover >= 0 ? pal->hover : pal->power;
+            fill(&c, 4, y - 4, wdt, 1, 0x888888);
+            fill(&c, 4, y - 3, wdt, 1, 0xffffff);
+            text_bold(&c, 4, y, fw_power_names[p], 0x000000);
+            y += 12;
+            well(&c, 3, y, wdt + 2, height - y - 4, 0xf4f0e4);
+            for (int ln = 0, yy = y + 4; yy + 9 < height - 4 && ln == 0; ln++) {
+                char buf[400];
+                if (fw_power_help[p])
+                    snprintf(buf, sizeof buf, "%s", fw_power_help[p]);
+                else
+                    snprintf(buf, sizeof buf, "Place %s. Click where they should live.", fw_power_names[p]);
+                text_wrap(&c, 6, yy, wdt - 4, buf, 0x303030);
+            }
+        }
     }
 }
 
@@ -2006,4 +2117,762 @@ void fw_render_evolution(const FwWorld *w, int god, int hf, int ht, int hb, uint
                   "Earth, Grimlings to Fire and the Host. Kindness earns Grace; wrath earns Dread.",
                   0x202020);
     }
+}
+
+/* ================================================================ stage 5 */
+
+int max_hp(const FwCreature *c);     /* sim.c */
+
+/* the world's history, sampled every 50 ticks, for the History window */
+typedef struct {
+    uint32_t tick;
+    int people, sick, towns, kingdoms, armies, outlaws, creeds;
+    int grace[FW_MAX_GODS], dread[FW_MAX_GODS];
+} Sample;
+#define MAX_HIST 600
+static Sample gHist[MAX_HIST];
+static int gNHist;
+
+static void caps(char *out, int cap, const char *s)
+{
+    snprintf(out, (size_t)cap, "%s", s);
+    if (out[0] >= 'a' && out[0] <= 'z') out[0] = (char)(out[0] - 32);
+}
+
+/* text that stands out: a 1 px dark shadow */
+static void text_sh(const Canvas *c, int x, int y, const char *s, uint32_t col)
+{
+    text_c(c, x + 1, y + 1, s, 0x000000);
+    text_c(c, x, y, s, col);
+}
+
+static void text_bold(const Canvas *c, int x, int y, const char *s, uint32_t col)
+{
+    text_c(c, x, y, s, col);
+    text_c(c, x + 1, y, s, col);
+}
+
+/* a sunken well, for pictures and lists */
+static void well(const Canvas *c, int x, int y, int w, int h, uint32_t face)
+{
+    fill(c, x, y, w, 1, 0x888888);
+    fill(c, x, y, 1, h, 0x888888);
+    fill(c, x, y + h - 1, w, 1, 0xffffff);
+    fill(c, x + w - 1, y, 1, h, 0xffffff);
+    fill(c, x + 1, y + 1, w - 2, h - 2, face);
+}
+
+/* a title bar with Platinum's grooves */
+static __attribute__((unused)) void title_bar(const Canvas *c, int x, int y, int w, const char *title)
+{
+    int tw = fw_text_width(title);
+    fill(c, x, y, w, 15, 0xdedede);
+    for (int yy = 3; yy < 12; yy += 2) {
+        fill(c, x + 4, y + yy, w - 8, 1, 0xffffff);
+        fill(c, x + 4, y + yy + 1, w - 8, 1, 0x9a9a9a);
+    }
+    fill(c, x + (w - tw) / 2 - 6, y + 2, tw + 12, 11, 0xdedede);
+    text_bold(c, x + (w - tw) / 2, y + 4, title, 0x000000);
+}
+
+static uint32_t kingdom_colour(const FwKingdom *K) { return (uint32_t)(K->r << 16 | K->g << 8 | K->b); }
+static uint32_t kingdom_colour2(const FwKingdom *K) { return (uint32_t)(K->r2 << 16 | K->g2 << 8 | K->b2); }
+
+static void banner(const Canvas *c, int x, int y, int fw, int fh, const FwKingdom *K, uint32_t frame)
+{
+    uint32_t c1 = kingdom_colour(K), c2 = kingdom_colour2(K);
+    for (int yy = 0; yy < fh; yy++)
+        for (int xx = 0; xx < fw; xx++) {
+            int wave = (int)(sinf((float)xx * 0.4f + (float)frame * 0.2f) * 1.2f);
+            uint32_t col = c1;
+            switch (K->flag) {
+            case 1: col = yy < fh / 2 ? c1 : c2; break;
+            case 2: col = xx < fw / 2 ? c1 : c2; break;
+            case 3: col = (xx / 3 + yy / 3) % 2 ? c1 : c2; break;
+            case 4: col = abs(yy - fh / 2) < 2 || abs(xx - fw / 3) < 2 ? c2 : c1; break;
+            case 5: col = abs(xx - fw / 2) + abs(yy - fh / 2) < fh / 2 ? c2 : c1; break;
+            case 6: col = (yy / 3) % 2 ? c2 : c1; break;
+            case 7: col = abs(xx * fh - yy * fw) < fw * 2 || abs((fw - 1 - xx) * fh - yy * fw) < fw * 2 ? c2 : c1; break;
+            }
+            put(c, x + xx, y + yy + wave * xx / (fw ? fw : 1), shade(col, xx < 2 ? 20 : 0));
+        }
+}
+
+/* --------------------------------------------------------- choosing */
+
+int fw_select_at(const FwWorld *w, int tx, int ty, FwSelection *s)
+{
+    int best = -1, bd = 1 << 30;
+    for (int i = 0; i < w->ncr; i++) {
+        const FwCreature *k = &w->cr[i];
+        int d;
+        if (!k->kind || (FW_IS_THING(k->kind) && k->kind != K_BOAT && k->kind != K_CARAVAN))
+            continue;
+        d = (k->x - tx) * (k->x - tx) + (k->y - ty) * (k->y - ty);
+        if (d > 2) continue;
+        d = d * 4 + (FW_IS_PERSON(k->kind) ? 0 : 2);
+        if (d < bd) bd = d, best = i;
+    }
+    memset(s, 0, sizeof *s);
+    if (best >= 0) {
+        s->kind = SEL_CREATURE;
+        s->id = w->cr[best].id;
+        return 1;
+    }
+    if (fw_in(w, tx, ty) && fw_ctile(w, tx, ty)->village) {
+        s->kind = SEL_TOWN;
+        s->index = fw_ctile(w, tx, ty)->village - 1;
+        return 1;
+    }
+    return 0;
+}
+
+/* ------------------------------------------------------ the Inspector */
+
+#define INS_BTN_Y (FW_INSPECT_H - 28)
+
+static void ins_button_rect(int i, int *x, int *y)
+{
+    *x = 10 + i * 94;
+    *y = INS_BTN_Y;
+}
+
+static int ins_buttons(const FwWorld *w, const FwSelection *s, int *ids)
+{
+    int n = 0;
+    switch (s->kind) {
+    case SEL_CREATURE: {
+        const FwCreature *k = fw_find(w, s->id);
+        if (!k) break;
+        ids[n++] = INS_FOLLOW;
+        if (k->village) ids[n++] = INS_HOME;
+        if (k->village && w->vil[k->village - 1].kingdom) ids[n++] = INS_KINGDOM;
+        break;
+    }
+    case SEL_TOWN:
+        ids[n++] = INS_GO;
+        if (w->vil[s->index].kingdom) ids[n++] = INS_KINGDOM;
+        break;
+    case SEL_KINGDOM:
+        if (w->kin[s->index].capital) ids[n++] = INS_CAPITAL;
+        break;
+    }
+    return n;
+}
+
+int fw_inspect_hit(const FwWorld *w, const FwSelection *s, int x, int y)
+{
+    int ids[4], n = ins_buttons(w, s, ids);
+    for (int i = 0; i < n; i++) {
+        int bx, by;
+        ins_button_rect(i, &bx, &by);
+        if (x >= bx && y >= by && x < bx + 88 && y < by + 20)
+            return ids[i];
+    }
+    return 0;
+}
+
+static int row_text(const Canvas *c, int x, int y, const char *label, const char *value, uint32_t col)
+{
+    text_c(c, x, y, label, 0x505050);
+    return text_wrap(c, x + 64, y, FW_INSPECT_W - x - 74, value, col) * 9;
+}
+
+static void draw_portrait(const Canvas *c, int x, int y, const FwWorld *w, const FwCreature *k, const ArtLook *look,
+                          uint32_t frame)
+{
+    static uint32_t pic[32 * 32];
+    well(c, x - 2, y - 2, 100, 100, 0x202020);
+    if (FW_IS_PERSON(k->kind)) {
+        art_portrait(pic, k, look, frame);
+        for (int yy = 0; yy < 96; yy++)
+            for (int xx = 0; xx < 96; xx++)
+                put(c, x + xx, y + yy, pic[(yy / 3) * 32 + xx / 3]);
+    } else {
+        /* a creature: on its own ground, under its own sky */
+        static Stamp st;
+        const FwTile *t = fw_ctile(w, clampi(k->x, 0, w->w - 1), clampi(k->y, 0, w->h - 1));
+        uint32_t g = biome_tint(kTerrain[t->terrain], t->terrain, t->biome);
+        int u, wd, ht;
+        FwCreature still = *k;
+        for (int yy = 0; yy < 96; yy++)
+            for (int xx = 0; xx < 96; xx++)
+                put(c, x + xx, y + yy, yy < 62 ? mix(0x6aa8e0, 0xd8ecfa, yy * 4) : shade(g, ((xx * 7 + yy * 3) % 11 == 0) ? -12 : 0));
+        still.dir = 1;
+        art_creature(&st, &still, frame);
+        if (st.x1 < 0) return;
+        wd = st.x1 - st.x0 + 1;
+        ht = st.y1 - st.y0 + 1;
+        u = clampi(80 / (wd > ht ? wd : ht), 1, 7);
+        blit(c, &st, x + 48 - ((st.x0 + st.x1 + 1) / 2 - st.fx) * u, y + 78, u, 0, NULL, 0, 0, 0, 255);
+    }
+}
+
+void fw_render_inspect(const FwWorld *w, const FwSelection *s, int following, uint32_t *px, int stride, uint32_t frame)
+{
+    Canvas c = { px, stride, 0, 0, FW_INSPECT_W, FW_INSPECT_H };
+    char line[160], v[160];
+    int y, ids[4], n;
+    for (int yy = 0; yy < FW_INSPECT_H; yy++)
+        for (int xx = 0; xx < FW_INSPECT_W; xx++)
+            put(&c, xx, yy, (yy & 1) ? 0xe2e2e2 : 0xdcdcdc);
+    if (s->kind == SEL_CREATURE) {
+        const FwCreature *k = fw_find(w, s->id);
+        ArtLook look = { 0x909090, 0x404040, 0 };
+        const FwVillage *home;
+        if (!k) {
+            text_bold(&c, 12, 14, "Gone.", 0x000000);
+            text_wrap(&c, 12, 30, FW_INSPECT_W - 24, "This one is no longer in the world. Its story, if it had one, is in the Chronicle.", 0x303030);
+            return;
+        }
+        home = k->village ? &w->vil[k->village - 1] : NULL;
+        if (FW_IS_PERSON(k->kind)) {
+            look.cloth = art_race_cloth[k->kind];
+            look.cloth2 = sh_dark(look.cloth);
+        }
+        if (home && home->kingdom) {
+            look.cloth = kingdom_colour(&w->kin[home->kingdom - 1]);
+            look.cloth2 = kingdom_colour2(&w->kin[home->kingdom - 1]);
+        }
+        if (k->creed && w->creed[k->creed - 1].alive && w->creed[k->creed - 1].god)
+            look.god = fw_god_colour[(w->creed[k->creed - 1].god - 1) % FW_MAX_GODS];
+        draw_portrait(&c, 12, 12, w, k, &look, frame);
+        fw_creature_name(w, k, line, sizeof line);
+        text_bold(&c, 118, 14, line, 0x000000);
+        if (FW_IS_PERSON(k->kind))
+            snprintf(v, sizeof v, "%s, %u years", fw_kind_names[k->kind], k->age);
+        else
+            caps(v, sizeof v, fw_kind_names[k->kind]), snprintf(v + strlen(v), sizeof v - strlen(v), ", %u years", k->age);
+        text_c(&c, 118, 28, v, 0x303030);
+        /* its station */
+        v[0] = 0;
+        if (k->flags & CF_RULER && home && home->kingdom) snprintf(v, sizeof v, "Ruler of %s", w->kin[home->kingdom - 1].name);
+        else if ((k->flags & (CF_CAPTAIN | CF_CHIEF)) && k->army) snprintf(v, sizeof v, "%s of %s", k->flags & CF_CHIEF ? "Chief" : "Captain", w->army[k->army - 1].name);
+        else if (k->flags & CF_PROPHET) snprintf(v, sizeof v, "Prophet of %s", look.god && k->creed ? fw_god_name(w->creed[k->creed - 1].god - 1) : "a god");
+        else if (k->flags & CF_OUTLAW) snprintf(v, sizeof v, "Outlaw");
+        else if (k->flags & CF_MISSION) snprintf(v, sizeof v, "Missionary");
+        else if (FW_IS_PERSON(k->kind) && k->age < 6) snprintf(v, sizeof v, "Child");
+        else if (k->job) caps(v, sizeof v, fw_job_names[k->job]);
+        if (k->flags & CF_HERO) snprintf(v + strlen(v), sizeof v - strlen(v), "%sa hero", v[0] ? ", " : "A hero, ");
+        if (v[0]) text_c(&c, 118, 40, v, 0x000080);
+        snprintf(v, sizeof v, "Level %u, %u kills", k->level, k->kills);
+        text_c(&c, 118, 52, v, 0x303030);
+        if (home) {
+            snprintf(v, sizeof v, "Home: %s", home->name);
+            text_c(&c, 118, 64, v, 0x303030);
+            if (home->kingdom) {
+                const FwKingdom *K = &w->kin[home->kingdom - 1];
+                banner(&c, 118, 78, 14, 10, K, frame);
+                text_c(&c, 136, 79, K->name, 0x303030);
+            }
+        }
+        /* health, mood, hunger */
+        y = 116;
+        text_c(&c, 12, y, "Health", 0x303030);
+        bar(&c, 64, y, 120, 8, k->hp, max_hp(k), 0xd03030);
+        snprintf(v, sizeof v, "%u/%d", k->hp, max_hp(k));
+        text_c(&c, 190, y, v, 0x303030);
+        y += 12;
+        if (FW_IS_PERSON(k->kind)) {
+            text_c(&c, 12, y, "Mood", 0x303030);
+            bar(&c, 64, y, 120, 8, k->mood, 100, k->mood > 60 ? 0x40b040 : k->mood > 30 ? 0xd0b030 : 0x8060c0);
+            text_c(&c, 190, y, k->mood > 75 ? "content" : k->mood > 50 ? "well" : k->mood > 25 ? "troubled" : "in despair", 0x303030);
+            y += 12;
+        }
+        text_c(&c, 12, y, "Fed", 0x303030);
+        bar(&c, 64, y, 120, 8, k->food, 200, 0xc08a30);
+        y += 16;
+        /* gear and goods */
+        if (k->weapon) {
+            snprintf(line, sizeof line, "%s %s", fw_material_names[FW_WEAPON_MAT(k->weapon) % MAT_COUNT],
+                     fw_weapon_names[FW_WEAPON_TYPE(k->weapon) % WP_COUNT]);
+            y += row_text(&c, 12, y, "Weapon", line, 0x000000);
+        }
+        if (k->armor) y += row_text(&c, 12, y, "Armour", fw_material_names[(k->armor - 1) % MAT_COUNT], 0x000000);
+        if (k->item && w->item[k->item - 1].alive) {
+            const FwItem *I = &w->item[k->item - 1];
+            snprintf(line, sizeof line, "%s, %u kills", I->name, I->kills);
+            y += row_text(&c, 12, y, "Carries", line, 0x806000);
+        }
+        if (k->army && w->army[k->army - 1].alive) y += row_text(&c, 12, y, "Army", w->army[k->army - 1].name, 0x800000);
+        if (k->clan && w->clan[k->clan - 1].alive) {
+            snprintf(line, sizeof line, "%s (%u living, glory %d)", w->clan[k->clan - 1].name, w->clan[k->clan - 1].members,
+                     w->clan[k->clan - 1].prestige);
+            y += row_text(&c, 12, y, "Family", line, 0x000000);
+        }
+        if (k->culture && w->cul[k->culture - 1].alive) y += row_text(&c, 12, y, "Culture", w->cul[k->culture - 1].name, 0x000000);
+        if (k->creed && w->creed[k->creed - 1].alive) {
+            const FwCreed *C = &w->creed[k->creed - 1];
+            snprintf(line, sizeof line, "%s%s%s", C->name, C->god ? ", of " : "", C->god ? fw_god_name(C->god - 1) : "");
+            y += row_text(&c, 12, y, "Faith", line, C->god ? fw_god_colour[(C->god - 1) % FW_MAX_GODS] == 0xf0f0f0 ? 0x606060 : shade(fw_god_colour[(C->god - 1) % FW_MAX_GODS], -60) : 0);
+        }
+        if (k->strain && w->strain[k->strain - 1].alive) y += row_text(&c, 12, y, "Sick with", w->strain[k->strain - 1].name, 0x407010);
+        if (k->traits) {
+            line[0] = 0;
+            for (int i = 0; i < TR_COUNT; i++)
+                if (k->traits & (1u << i)) {
+                    if (line[0]) strncat(line, ", ", sizeof line - strlen(line) - 1);
+                    strncat(line, fw_trait_names[i], sizeof line - strlen(line) - 1);
+                }
+            y += row_text(&c, 12, y, "Nature", line, 0x000000);
+        }
+    } else if (s->kind == SEL_TOWN && s->index >= 0 && s->index < FW_MAX_VILLAGES) {
+        const FwVillage *V = &w->vil[s->index];
+        static Stamp st;
+        static const uint32_t rc[RES_COUNT] = { 0xd0a030, 0x8a5a2a, 0x9a9a9a, 0x7a8aa0, 0xf0c040, 0xa04030, 0x6080a0 };
+        static const int rmax[RES_COUNT] = { 1600, 400, 400, 300, 300, 100, 100 };
+        int bx = 12, by;
+        if (!V->alive) {
+            text_bold(&c, 12, 14, "Ruins.", 0x000000);
+            text_wrap(&c, 12, 30, FW_INSPECT_W - 24, "The town that stood here is gone.", 0x303030);
+            return;
+        }
+        if (V->kingdom) banner(&c, 12, 12, 22, 15, &w->kin[V->kingdom - 1], frame);
+        text_bold(&c, 42, 13, V->name, 0x000000);
+        snprintf(v, sizeof v, "%u %s in %u homes%s", V->pop, fw_race_plural[V->race < 5 ? V->race : 0], V->houses,
+                 V->capital ? ", a capital" : "");
+        text_c(&c, 42, 25, v, 0x303030);
+        /* its buildings, drawn */
+        well(&c, 10, 38, FW_INSPECT_W - 20, 54, 0x88b060);
+        by = 86;
+        for (int b = BL_HUT; b < BL_COUNT; b++) {
+            uint32_t roof = kRoofs[V->race < 5 ? V->race : 0], gc = V->patron ? fw_god_colour[(V->patron - 1) % FW_MAX_GODS] : 0xffd040;
+            uint32_t flag = V->kingdom ? kingdom_colour(&w->kin[V->kingdom - 1]) : 0xc03030;
+            if (b == BL_RUIN || b == BL_TUMOR || !(V->buildings & (1u << b)))
+                continue;
+            art_building(&st, b, roof, gc, flag, frame, 0);
+            if (bx + (st.x1 - st.x0) + 2 > FW_INSPECT_W - 14) break;
+            blit(&c, &st, bx + (st.fx - st.x0) + 2, by, 1 + (st.y1 - st.y0 < 13), 0, NULL, 0, 0, 0, 255);
+            bx += (st.x1 - st.x0 + 3) * (1 + (st.y1 - st.y0 < 13));
+        }
+        y = 100;
+        for (int r = 0; r < RES_COUNT; r++) {
+            char nm[24];
+            caps(nm, sizeof nm, fw_resource_names[r]);
+            text_c(&c, 12, y, nm, 0x303030);
+            bar(&c, 70, y, 150, 8, V->res[r], rmax[r], rc[r]);
+            snprintf(v, sizeof v, "%d", V->res[r]);
+            text_c(&c, 226, y, v, 0x303030);
+            y += 11;
+        }
+        y += 4;
+        text_c(&c, 12, y, "Unrest", 0x303030);
+        bar(&c, 70, y, 150, 8, V->unrest, 100, 0xc04040);
+        y += 11;
+        if (V->patron) {
+            text_c(&c, 12, y, "Faith", 0x303030);
+            bar(&c, 70, y, 150, 8, V->faith, 100, fw_god_colour[(V->patron - 1) % FW_MAX_GODS]);
+            text_c(&c, 226, y, fw_god_name(V->patron - 1), 0x303030);
+            y += 13;
+        }
+        if (V->culture && w->cul[V->culture - 1].alive) y += row_text(&c, 12, y, "Culture", w->cul[V->culture - 1].name, 0);
+        if (V->language && w->lang[V->language - 1].alive) y += row_text(&c, 12, y, "Tongue", w->lang[V->language - 1].name, 0);
+        if (V->creed && w->creed[V->creed - 1].alive) y += row_text(&c, 12, y, "Creed", w->creed[V->creed - 1].name, 0);
+        if (V->temple) {
+            char nm[40];
+            caps(nm, sizeof nm, fw_building_names[V->temple]);
+            y += row_text(&c, 12, y, "Worship", nm, 0);
+        }
+        if (V->kingdom) y += row_text(&c, 12, y, "Kingdom", w->kin[V->kingdom - 1].name, 0);
+        if (V->prayer) y += row_text(&c, 12, y, "Prays for", fw_prayer_names[V->prayer], 0x806000);
+    } else if (s->kind == SEL_KINGDOM && s->index >= 0 && s->index < FW_MAX_KINGDOMS) {
+        const FwKingdom *K = &w->kin[s->index];
+        int wars = 0;
+        if (!K->alive) {
+            text_bold(&c, 12, 14, "Fallen.", 0x000000);
+            text_wrap(&c, 12, 30, FW_INSPECT_W - 24, "This kingdom is no more.", 0x303030);
+            return;
+        }
+        well(&c, 10, 10, 64, 46, 0x303030);
+        banner(&c, 16, 14, 52, 36, K, frame);
+        text_bold(&c, 84, 14, K->name, 0x000000);
+        snprintf(v, sizeof v, "The %s, %u people in %u towns", fw_race_plural[K->race < 5 ? K->race : 0], K->pop, K->villages);
+        text_wrap(&c, 84, 28, FW_INSPECT_W - 96, v, 0x303030);
+        y = 66;
+        if (K->king) {
+            const FwCreature *r = fw_find(w, K->king);
+            if (r) {
+                fw_creature_name(w, r, line, sizeof line);
+                y += row_text(&c, 12, y, "Ruler", line, 0x000080);
+            }
+        }
+        if (K->clan && w->clan[K->clan - 1].alive) y += row_text(&c, 12, y, "Dynasty", w->clan[K->clan - 1].name, 0);
+        if (K->capital) y += row_text(&c, 12, y, "Capital", w->vil[K->capital - 1].name, 0);
+        if (K->alliance && w->pact[K->alliance - 1].alive) y += row_text(&c, 12, y, "Alliance", w->pact[K->alliance - 1].name, 0x106010);
+        if (K->culture && w->cul[K->culture - 1].alive) y += row_text(&c, 12, y, "Culture", w->cul[K->culture - 1].name, 0);
+        if (K->creed && w->creed[K->creed - 1].alive) y += row_text(&c, 12, y, "Creed", w->creed[K->creed - 1].name, 0);
+        line[0] = 0;
+        for (int j = 0; j < FW_MAX_KINGDOMS; j++)
+            if (w->kin[j].alive && w->rel[s->index][j] == 1) {
+                if (wars++) strncat(line, ", ", sizeof line - strlen(line) - 1);
+                strncat(line, w->kin[j].name, sizeof line - strlen(line) - 1);
+            }
+        y += row_text(&c, 12, y, "At war", wars ? line : "with no one", wars ? 0xa01010 : 0x106010);
+        line[0] = 0;
+        {
+            int na = 0;
+            for (int a = 0; a < FW_MAX_ARMIES; a++)
+                if (w->army[a].alive && w->army[a].kingdom == s->index + 1) {
+                    if (na++) strncat(line, ", ", sizeof line - strlen(line) - 1);
+                    strncat(line, w->army[a].name, sizeof line - strlen(line) - 1);
+                }
+            if (na) y += row_text(&c, 12, y, "Armies", line, 0x800000);
+        }
+    } else {
+        text_wrap(&c, 12, 14, FW_INSPECT_W - 24,
+                  "Choose the Inspect power (the magnifying glass, or press I) and click a person, a creature or a town.",
+                  0x303030);
+    }
+    n = ins_buttons(w, s, ids);
+    for (int i = 0; i < n; i++) {
+        static const char *const names[] = { "", "Follow", "Home", "Kingdom", "Go There", "Capital" };
+        const char *nm = ids[i] == INS_FOLLOW && following ? "Stop" : names[ids[i]];
+        int bx, by;
+        ins_button_rect(i, &bx, &by);
+        button(&c, bx, by, 88, 20, ids[i] == INS_FOLLOW && following);
+        text_c(&c, bx + (88 - fw_text_width(nm)) / 2, by + 7, nm, 0x000000);
+    }
+}
+
+/* ------------------------------------------------- what the world tells */
+
+typedef struct {
+    char text[140];
+    uint32_t col;
+    int16_t x, y;
+    double until;
+} Toast;
+#define MAX_TOASTS 4
+static Toast gToast[MAX_TOASTS];
+static int gNToast;
+static const FwWorld *gEvWorld;
+static uint32_t gEvSeen, gEvTick;
+
+static double wall(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
+}
+
+static int worth_telling(const FwEvent *e)
+{
+    switch (e->type) {
+    case EV_KINGDOM: case EV_WAR: case EV_FALL: case EV_REBEL: case EV_CONQUER: case EV_ASCEND: case EV_SCHISM:
+    case EV_DYNASTY: case EV_PROPHET: case EV_PROPHET_DIED: case EV_PACT: case EV_PLOT: case EV_SIEGE:
+    case EV_FORSAKEN: case EV_FORSAKEN_END: case EV_ERA: case EV_ITEM: case EV_HOLY_WAR: case EV_CREED:
+    case EV_PLAGUE: case EV_TEMPLE:
+        return 1;
+    }
+    return 0;
+}
+
+static uint32_t tell_colour(int type)
+{
+    switch (type) {
+    case EV_WAR: case EV_REBEL: case EV_CONQUER: case EV_FALL: case EV_SIEGE: case EV_HOLY_WAR: case EV_PLOT: return 0xd03030;
+    case EV_PACT: case EV_PEACE: return 0x30a040;
+    case EV_PLAGUE: return 0x70b030;
+    case EV_FORSAKEN: case EV_FORSAKEN_END: return 0xa040e0;
+    case EV_ERA: return 0x60a0e0;
+    }
+    return 0xe0b030;
+}
+
+void fw_render_events(const FwWorld *w)
+{
+    FwStats st;
+    if (w != gEvWorld || w->nchron < gEvSeen || w->tick < gEvTick) {
+        gEvWorld = w;
+        gEvSeen = w->nchron;
+        gNToast = 0;
+        gNHist = 0;
+    }
+    gEvTick = w->tick;
+    if (w->nchron - gEvSeen > FW_CHRONICLE) gEvSeen = w->nchron - FW_CHRONICLE;
+    while (gEvSeen < w->nchron) {
+        const FwEvent *e = &w->chron[gEvSeen % FW_CHRONICLE];
+        Toast *t;
+        gEvSeen++;
+        if (!worth_telling(e))
+            continue;
+        if (gNToast == MAX_TOASTS) {
+            memmove(gToast, gToast + 1, sizeof gToast[0] * (MAX_TOASTS - 1));
+            gNToast--;
+        }
+        t = &gToast[gNToast++];
+        fw_event_text(w, e, t->text, sizeof t->text);
+        t->col = tell_colour(e->type);
+        t->x = e->x;
+        t->y = e->y;
+        t->until = wall() + 7.0;
+    }
+    /* the record for History */
+    if (w->tick % 50 == 0 && (gNHist == 0 || gHist[(gNHist - 1) % MAX_HIST].tick != w->tick)) {
+        Sample *h = &gHist[gNHist % MAX_HIST];
+        fw_stats(w, &st);
+        h->tick = w->tick;
+        h->people = st.people;
+        h->sick = st.sick;
+        h->towns = st.villages;
+        h->kingdoms = st.kingdoms;
+        h->armies = st.armies;
+        h->outlaws = st.outlaws;
+        h->creeds = st.creeds;
+        for (int g = 0; g < FW_MAX_GODS; g++) {
+            h->grace[g] = w->god[g].grace;
+            h->dread[g] = w->god[g].dread;
+        }
+        gNHist++;
+    }
+}
+
+static void toast_rect(const FwView *v, int i, int *x, int *y, int *wd, int *ht)
+{
+    int tw = fw_text_width(gToast[i].text);
+    *wd = clampi(tw + 40, 120, v->w - 40);
+    *ht = 24;
+    *x = v->x + v->w - *wd - 12;
+    *y = v->y + v->h - 16 - (gNToast - i) * (*ht + 6) - (v->minimap ? 150 : 0);
+}
+
+/* the newest news, as Platinum alerts in the corner; clicked, the map goes there */
+static void draw_toasts(const FwView *v, const Canvas *c)
+{
+    double now = wall();
+    int n = 0;
+    for (int i = 0; i < gNToast; i++)
+        if (gToast[i].until > now) gToast[n++] = gToast[i];
+    gNToast = n;
+    for (int i = 0; i < gNToast; i++) {
+        int x, y, wd, ht, a = gToast[i].until - now < 1.0 ? (int)((gToast[i].until - now) * 255) : 255;
+        char s[140];
+        toast_rect(v, i, &x, &y, &wd, &ht);
+        for (int yy = 0; yy < ht; yy++)
+            for (int xx = 0; xx < wd; xx++) {
+                uint32_t col = 0xe4e4e4;
+                if (xx == 0 || yy == 0 || xx == wd - 1 || yy == ht - 1) col = 0x000000;
+                else if (xx == 1 || yy == 1) col = 0xffffff;
+                else if (xx == wd - 2 || yy == ht - 2) col = 0x8a8a8a;
+                blend(c, x + xx, y + yy, col, a * 235 / 255);
+            }
+        /* the warning triangle, in the event's colour */
+        for (int yy = 0; yy < 12; yy++)
+            for (int xx = -yy / 2; xx <= yy / 2; xx++)
+                blend(c, x + 16 + xx, y + 6 + yy, yy == 11 || abs(xx) == yy / 2 ? 0x000000 : gToast[i].col, a);
+        blend(c, x + 16, y + 10, 0x000000, a);
+        blend(c, x + 16, y + 11, 0x000000, a);
+        blend(c, x + 16, y + 12, 0x000000, a);
+        blend(c, x + 16, y + 15, 0x000000, a);
+        snprintf(s, sizeof s, "%s", gToast[i].text);
+        if (a > 128) text_c(c, x + 28, y + 9, s, 0x000000);
+    }
+}
+
+int fw_toast_hit(const FwView *v, int px, int py, int *tx, int *ty)
+{
+    for (int i = 0; i < gNToast; i++) {
+        int x, y, wd, ht;
+        toast_rect(v, i, &x, &y, &wd, &ht);
+        if (px >= x && py >= y && px < x + wd && py < y + ht) {
+            *tx = gToast[i].x;
+            *ty = gToast[i].y;
+            gToast[i].until = 0;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* names over towns (parchment) and over the people who matter */
+static void draw_names(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy, uint32_t frame)
+{
+    int z = v->zoom;
+    if (v->no_names || v->overlay == OV_PLAGUE)
+        return;
+    if (z >= 3)
+        for (int i = 0; i < FW_MAX_VILLAGES; i++) {
+            const FwVillage *V = &w->vil[i];
+            int sx, sy, tw, x0, y0;
+            if (!V->alive || (z < 8 && V->pop < 30 && !V->capital) || (z < 5 && !V->capital))
+                continue;
+            to_screen(v, V->cx + 0.5f, V->cy + 0.5f, ox, oy, &sx, &sy);
+            sy += z + 6;
+            tw = fw_text_width(V->name);
+            x0 = sx - tw / 2 - 4;
+            y0 = sy;
+            if (x0 < c->x0 - 80 || x0 > c->x1 || y0 < c->y0 - 20 || y0 > c->y1)
+                continue;
+            for (int yy = 0; yy < 12; yy++)
+                for (int xx = 0; xx < tw + 8; xx++) {
+                    uint32_t col = 0xead8ae;
+                    if (xx == 0 || yy == 0 || xx == tw + 7 || yy == 11) col = 0x5a4224;
+                    else if (yy == 1) col = 0xf8ecc8;
+                    else if (yy == 10) col = 0xc8b088;
+                    blend(c, x0 + xx, y0 + yy, col, 225);
+                }
+            if (V->kingdom) {
+                fill(c, x0 + 2, y0 + 3, 2, 6, kingdom_colour(&w->kin[V->kingdom - 1]));
+            }
+            text_c(c, x0 + 5, y0 + 3, V->name, V->capital ? 0x6a1010 : 0x2a1c0c);
+            if (V->capital) text_c(c, x0 + 6, y0 + 3, V->name, 0x6a1010);
+        }
+    /* people of note, close up */
+    for (int i = 0; i < w->ncr; i++) {
+        const FwCreature *k = &w->cr[i];
+        char nm[64];
+        int sx, sy, sel = v->selected && k->id == v->selected;
+        uint32_t col = 0xffffff;
+        if (!k->kind || (!sel && (z < 12 || (!(k->flags & (CF_RULER | CF_CAPTAIN | CF_HERO | CF_PROPHET | CF_CHIEF)) &&
+                                             k->kind != K_FORSAKEN && !FW_IS_GREAT(k->kind)))))
+            continue;
+        to_screen(v, k->x + 0.5f, k->y + 0.5f, ox, oy, &sx, &sy);
+        if (sx < c->x0 - 60 || sx > c->x1 + 60 || sy < c->y0 || sy > c->y1 + 40)
+            continue;
+        if (sel) {
+            int r = z / 2 + 6 + tri((int)frame * 12) / 64;
+            ring(c, sx, sy + z / 3, r, 1, 0xfff080, 200);
+        }
+        fw_creature_name(w, k, nm, sizeof nm);
+        if (k->flags & CF_RULER) col = 0xffd848;
+        else if (k->flags & CF_PROPHET) col = 0xfff0b0;
+        else if (k->kind == K_FORSAKEN) col = 0xd080ff;
+        else if (k->flags & (CF_CAPTAIN | CF_CHIEF)) col = 0xff9080;
+        text_sh(c, sx - fw_text_width(nm) / 2, sy - (z >= 12 ? 2 * z + 8 : 22), nm, col);
+    }
+}
+
+/* the year and the age, over the map */
+static void draw_era(const FwWorld *w, const FwView *v, const Canvas *c)
+{
+    char s[80];
+    int tw;
+    snprintf(s, sizeof s, "Year %u, %s", w->tick / 100, w->era < ERA_COUNT ? fw_era_names[w->era] : "");
+    if (s[strlen(s) - 1] && strstr(s, "the ")) { char *p = strstr(s, "the "); *p = 'T'; }
+    tw = fw_text_width(s);
+    text_sh(c, v->x + (v->w - tw) / 2, v->y + 6, s, 0xf4f0e0);
+}
+
+/* ------------------------------------------------------------ History */
+
+static void graph(const Canvas *c, int x, int y, int w, int h, const char *title, int nser, const int *vals, int stride,
+                  int count, const uint32_t *cols, const char *const *names)
+{
+    char s[64];
+    int lx = x + 8;
+    well(c, x, y + 12, w, h - 12, 0xf8f8f4);
+    text_bold(c, x, y, title, 0x000000);
+    for (int sidx = 0; sidx < nser; sidx++) {
+        int mx = 1, last = count ? vals[(count - 1) * stride + sidx] : 0, px0 = -1, py0 = -1;
+        for (int i = 0; i < count; i++)
+            if (vals[i * stride + sidx] > mx) mx = vals[i * stride + sidx];
+        for (int i = 0; i < count; i++) {
+            int gx = x + 2 + (count > 1 ? i * (w - 4) / (count - 1) : 0);
+            int gy = y + h - 3 - vals[i * stride + sidx] * (h - 18) / mx;
+            if (sidx == 0)
+                for (int yy = gy; yy < y + h - 2; yy++) blend(c, gx, yy, cols[0], 50);
+            if (px0 >= 0) line(c, px0, py0, gx, gy, cols[sidx], 255, 0);
+            px0 = gx;
+            py0 = gy;
+        }
+        snprintf(s, sizeof s, "%s %d (peak %d)", names[sidx], last, mx);
+        fill(c, lx, y + 16, 6, 6, cols[sidx]);
+        text_c(c, lx + 9, y + 15, s, 0x303030);
+        lx += fw_text_width(s) + 22;
+    }
+}
+
+void fw_render_history(const FwWorld *w, int god, uint32_t *px, int stride)
+{
+    Canvas c = { px, stride, 0, 0, FW_HIST_W, FW_HIST_H };
+    static int vals[MAX_HIST * 3];
+    int count = gNHist < MAX_HIST ? gNHist : MAX_HIST, first = gNHist - count, ph = (FW_HIST_H - 30) / 3;
+    char s[80];
+    (void)w;
+    for (int yy = 0; yy < FW_HIST_H; yy++)
+        for (int xx = 0; xx < FW_HIST_W; xx++)
+            put(&c, xx, yy, (yy & 1) ? 0xe2e2e2 : 0xdcdcdc);
+    if (count < 2) {
+        text_wrap(&c, 12, 14, FW_HIST_W - 24, "The world's history is written as it happens: let it run a little.", 0x303030);
+        return;
+    }
+    snprintf(s, sizeof s, "Years %u to %u", gHist[first % MAX_HIST].tick / 100, gHist[(gNHist - 1) % MAX_HIST].tick / 100);
+    text_c(&c, FW_HIST_W - 12 - fw_text_width(s), 6, s, 0x505050);
+    {
+        static const uint32_t cols[2] = { 0x3a9a3a, 0x9a8a20 };
+        static const char *const nm[2] = { "People", "Sick" };
+        for (int i = 0; i < count; i++) {
+            const Sample *h = &gHist[(first + i) % MAX_HIST];
+            vals[i * 2] = h->people;
+            vals[i * 2 + 1] = h->sick;
+        }
+        graph(&c, 10, 6, FW_HIST_W - 20, ph, "The peoples", 2, vals, 2, count, cols, nm);
+    }
+    {
+        static const uint32_t cols[3] = { 0x8a5a2a, 0x3060c0, 0xc03030 };
+        static const char *const nm[3] = { "Towns", "Kingdoms", "Armies" };
+        for (int i = 0; i < count; i++) {
+            const Sample *h = &gHist[(first + i) % MAX_HIST];
+            vals[i * 3] = h->towns;
+            vals[i * 3 + 1] = h->kingdoms;
+            vals[i * 3 + 2] = h->armies;
+        }
+        graph(&c, 10, 10 + ph, FW_HIST_W - 20, ph, "Realms", 3, vals, 3, count, cols, nm);
+    }
+    {
+        static const uint32_t cols[2] = { 0xd0a020, 0xc02828 };
+        static const char *const nm[2] = { "Grace", "Dread" };
+        for (int i = 0; i < count; i++) {
+            const Sample *h = &gHist[(first + i) % MAX_HIST];
+            vals[i * 2] = h->grace[god % FW_MAX_GODS];
+            vals[i * 2 + 1] = h->dread[god % FW_MAX_GODS];
+        }
+        graph(&c, 10, 14 + 2 * ph, FW_HIST_W - 20, ph, "Your faith", 2, vals, 2, count, cols, nm);
+    }
+}
+
+/* ---------------------------------------------------------- World Laws */
+
+#define LAW_ROW 24
+#define LAW_TOP 30
+
+int fw_laws_hit(int x, int y)
+{
+    (void)x;
+    if (y < LAW_TOP || y >= LAW_TOP + LAW_COUNT * LAW_ROW)
+        return 0;
+    return (y - LAW_TOP) / LAW_ROW + 1;
+}
+
+void fw_render_laws(const FwWorld *w, int hover, uint32_t *px, int stride, uint32_t frame)
+{
+    Canvas c = { px, stride, 0, 0, FW_LAWS_W, FW_LAWS_H };
+    int fixed = w->mode == FW_ASCENSION, y;
+    char s[120];
+    (void)frame;
+    for (int yy = 0; yy < FW_LAWS_H; yy++)
+        for (int xx = 0; xx < FW_LAWS_W; xx++)
+            put(&c, xx, yy, (yy & 1) ? 0xe2e2e2 : 0xdcdcdc);
+    text_wrap(&c, 12, 8, FW_LAWS_W - 24, fixed ? "In Ascension the laws are fixed, so no god can change the contest." :
+              "What the world may do on its own. Your powers are never limited by these.", 0x303030);
+    for (int l = 0; l < LAW_COUNT; l++) {
+        int ry = LAW_TOP + l * LAW_ROW, on = fw_law(w, l);
+        if (hover == l + 1 && !fixed) fill(&c, 4, ry, FW_LAWS_W - 8, LAW_ROW - 2, 0xc8d4ec);
+        button(&c, 12, ry + 4, 13, 13, 0);
+        if (on) {
+            for (int i = 0; i < 4; i++) { put(&c, 15 + i, ry + 9 + i, 0x000000); put(&c, 15 + i, ry + 10 + i, 0x000000); }
+            for (int i = 0; i < 6; i++) { put(&c, 18 + i, ry + 12 - i, 0x000000); put(&c, 18 + i, ry + 13 - i, 0x000000); }
+        }
+        text_bold(&c, 32, ry + 3, fw_law_names[l], fixed ? 0x707070 : 0x000000);
+        text_c(&c, 32, ry + 13, fw_law_help[l], 0x505050);
+    }
+    y = LAW_TOP + LAW_COUNT * LAW_ROW + 8;
+    fill(&c, 8, y, FW_LAWS_W - 16, 1, 0x888888);
+    fill(&c, 8, y + 1, FW_LAWS_W - 16, 1, 0xffffff);
+    y += 8;
+    snprintf(s, sizeof s, "Now: %s", w->era < ERA_COUNT ? fw_era_names[w->era] : "");
+    text_bold(&c, 12, y, s, 0x000060);
+    snprintf(s, sizeof s, "since year %u", w->era_since / 100);
+    text_c(&c, FW_LAWS_W - 12 - fw_text_width(s), y, s, 0x505050);
+    text_wrap(&c, 12, y + 13, FW_LAWS_W - 24, w->era < ERA_COUNT ? fw_era_text[w->era] : "", 0x303030);
 }

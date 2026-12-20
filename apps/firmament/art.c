@@ -10,6 +10,7 @@
  */
 #include "art.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -659,8 +660,8 @@ static uint32_t bcol(char k, const void *p)
 }
 
 static const Art kBuildings[BL_COUNT] = {
-    [BL_HUT] = { { "....TT....", "...TTTt...", "..TTTTtt..", ".TTTTTttt.", "TTTTTTtttt", ".WWWWwwww.", ".WDDWwLLw.",
-                   ".WDDWwwww.", NULL }, { 0 } },
+    [BL_HUT] = { { ".......QQq", ".......Qq.", ".......B..", "....TTTB..", "..TTTTTTt.", ".TTtTTTttt", "TTTTTtTttt",
+                   "tTTTTTTttt", ".WWWWwwww.", ".WWDDwwLw.", ".WWDDwwww.", NULL }, { 0 } },
     [BL_HOUSE] = { { ".....RR.....", "....RRRr....", "...RRRRrr...", "..RRRRRrrr..", ".RRRRRRrrrr.", "RRRRRRrrrrrr",
                      ".WWWWWWwwww.", ".WLLWWWwLLw.", ".WLLWWWwLLw.", ".WWWWDDwwww.", ".WWWWDDwwww.", NULL }, { 0 } },
     [BL_HALL] = { { "......QQq.......", "......B.........", ".....RRRRrr.....", "....RRRRRrrr....",
@@ -803,12 +804,185 @@ void art_peak(Stamp *s, uint32_t seed, int snow)
     for (int y = 0; y < hgt; y++) {
         int r = half * (y + 1) / hgt, yy = -hgt + 1 + y;
         for (int x = -r; x <= r; x++) {
-            uint32_t col = x <= 0 ? 0x9a948a : 0x5e5a54;
-            if (x == 0) col = 0x86807a;
+            uint32_t col = x <= 0 ? 0xa496b4 : 0x5e5470;
+            if (x == 0) col = 0x86789a;
             if (((x * 5 + y * 3 + (int)h) % 9) == 0) col = sh(col, 85);
             if (y < cap - (x > 0 ? 1 : 0) + ((x + (int)h) & 1)) col = x <= 0 ? 0xf8fafc : 0xc8d0dc;
             P(s, x, yy, col);
         }
     }
     art_outline(s, 0x2a2622);
+}
+
+/* ------------------------------------------------------------- portraits */
+
+/* a head-and-shoulders picture, 32x32, for the Inspector: its people,
+   age, hair, beard, eyes, its kingdom's colours, its station */
+void art_portrait(uint32_t *px, const FwCreature *c, const ArtLook *look, uint32_t frame)
+{
+    int race = c->kind >= K_FOLK && c->kind <= K_GRIM ? c->kind : 1;
+    uint32_t h = hashu(c->id * 2654435761u + 17);
+    uint32_t skin = kSkin[race], hair = kHair[race], cloth = look->cloth;
+    int old = c->age >= 45, child = c->age < 6, bearded, longhair, blink = (frame + (h & 63)) % 90 < 3;
+    uint32_t eye = race == K_GRIM ? 0xd02010 : race == K_SYLVAN ? 0x3a9a6a : (h >> 3) % 3 == 0 ? 0x3a6ab0 : 0x5a3a20;
+    /* skin and hair vary within a people */
+    skin = mixc(skin, (h & 1) ? 0xffffff : 0x6a4030, (int)(h >> 8 & 31));
+    if (race != K_SYLVAN && race != K_GRIM) hair = mixc(hair, (h >> 4) & 1 ? 0x1a1410 : 0xb07a3a, (int)(h >> 12 & 127));
+    if (old) hair = mixc(hair, 0xe8e8e8, clampi((c->age - 40) * 8, 0, 230));
+    bearded = !child && (race == K_STOUT || (race == K_FOLK && (h >> 16) % 3 == 0) || (race == K_GRIM && (h >> 16) % 4 == 0));
+    longhair = race == K_SYLVAN || (h >> 18) % 3 == 0;
+    if (c->flags & CF_OUTLAW) cloth = 0x5a4632;
+    if (c->job == JOB_PRIEST || (c->flags & CF_PROPHET)) cloth = 0xe8e0d0;
+    if (c->job == JOB_SCHOLAR) cloth = 0x3a4a8a;
+#define PX(x, y, col) do { if ((x) >= 0 && (y) >= 0 && (x) < 32 && (y) < 32) px[(y) * 32 + (x)] = (col); } while (0)
+    /* the backdrop: its kingdom's colour, dark, lit from behind */
+    for (int y = 0; y < 32; y++)
+        for (int x = 0; x < 32; x++) {
+            int d = (x - 16) * (x - 16) + (y - 12) * (y - 12);
+            PX(x, y, mixc(sh(look->cloth2, 40), sh(look->cloth, 70), clampi(200 - d / 2, 0, 160)));
+        }
+    if (look->god && (c->flags & CF_PROPHET))
+        for (int y = 0; y < 32; y++)
+            for (int x = 0; x < 32; x++) {
+                int d = (x - 16) * (x - 16) + (y - 11) * (y - 11);
+                if (d < 150 && d > 100) PX(x, y, mixc(px[y * 32 + x], 0xfff0a0, 160));
+            }
+    /* long hair behind the shoulders */
+    if (longhair)
+        for (int y = 9; y < 26 - child * 4; y++)
+            for (int x = 8; x <= 23; x++)
+                if (abs(x - 16) >= 5 && abs(x - 16) <= 7 + (y > 16)) PX(x, y, sh(hair, 85));
+    /* shoulders and clothes, with a collar */
+    for (int y = 23; y < 32; y++)
+        for (int x = 2; x < 30; x++) {
+            int sx = abs(x - 16), edge = 13 - (y - 23 < 3 ? 3 - (y - 23) : 0) * 2;
+            uint32_t col = cloth;
+            if (child && sx > 10) continue;
+            if (sx > edge) continue;
+            if (x < 16) col = sh(cloth, 112); else col = sh(cloth, 86);
+            if (c->armor) {
+                uint32_t m = art_material(c->armor - 1);
+                col = mixc(col, x < 16 ? sh(m, 115) : sh(m, 85), 200);
+                if ((y - 23) % 3 == 0 && sx > 6) col = sh(col, 80);   /* plates */
+            }
+            if (sx < 3 && y < 26) col = sh(col, 70);                /* the collar */
+            PX(x, y, col);
+        }
+    if ((c->flags & CF_RULER) || (c->flags & CF_HERO)) {
+        for (int y = 24; y < 32; y++) { PX(4 + (y - 24) / 3, y, look->cloth2); PX(27 - (y - 24) / 3, y, look->cloth2); }
+        PX(16, 26, 0xf0c040);                                     /* a brooch */
+    }
+    if ((c->job == JOB_PRIEST || (c->flags & CF_PROPHET)) && look->god)
+        for (int y = 24; y < 32; y++) { PX(13, y, look->god); PX(19, y, look->god); }
+    /* the neck and face: an oval, lit from the left */
+    for (int y = 20; y < 25; y++)
+        for (int x = 14; x <= 18; x++) PX(x, y, sh(skin, x > 16 ? 80 : 92));
+    {
+        int top = 6 + child * 3, bot = 22, cx = 16, rw = child ? 5 : race == K_STOUT ? 7 : 6;
+        for (int y = top; y <= bot; y++) {
+            int dy = y - (top + bot) / 2, half = rw - (dy * dy * rw) / ((bot - top) * (bot - top) / 2 + 1);
+            if (y > bot - 3) half -= (y - (bot - 3));
+            for (int x = cx - half; x <= cx + half; x++) {
+                uint32_t col = skin;
+                if (x <= cx - half + 1) col = sh(skin, 92);
+                else if (x >= cx + half - 1) col = sh(skin, 78);
+                else if (x < cx - 1 && y < top + 6) col = sh(skin, 106);
+                PX(x, y, col);
+            }
+        }
+        /* ears; Sylvan ears are long and pointed */
+        if (race == K_SYLVAN) {
+            PX(cx - rw - 1, 13, skin); PX(cx - rw - 2, 12, skin); PX(cx - rw - 3, 11, sh(skin, 90));
+            PX(cx + rw + 1, 13, sh(skin, 85)); PX(cx + rw + 2, 12, sh(skin, 85)); PX(cx + rw + 3, 11, sh(skin, 75));
+        } else {
+            PX(cx - rw - 1, 14, sh(skin, 90)); PX(cx - rw - 1, 15, sh(skin, 85));
+            PX(cx + rw + 1, 14, sh(skin, 80)); PX(cx + rw + 1, 15, sh(skin, 75));
+        }
+        /* eyes, brows, nose, mouth */
+        {
+            int ey = top + 7 - child, ex1 = cx - 3, ex2 = cx + 2;
+            if (blink) {
+                PX(ex1, ey, sh(skin, 60)); PX(ex1 + 1, ey, sh(skin, 60));
+                PX(ex2, ey, sh(skin, 60)); PX(ex2 + 1, ey, sh(skin, 60));
+            } else {
+                PX(ex1, ey, 0xf4f0e8); PX(ex1 + 1, ey, eye);
+                PX(ex2, ey, 0xf4f0e8); PX(ex2 + 1, ey, eye);
+            }
+            PX(ex1, ey - 2, sh(hair, 80)); PX(ex1 + 1, ey - 2, sh(hair, 80));
+            PX(ex2, ey - 2, sh(hair, 80)); PX(ex2 + 1, ey - 2, sh(hair, 80));
+            if (c->traits & TR_MAD) { PX(ex1 + 1, ey, 0xc020e0); PX(ex2 + 1, ey, 0xc020e0); }
+            PX(cx, ey + 2, sh(skin, 80)); PX(cx, ey + 3, sh(skin, 72)); PX(cx - 1, ey + 3, sh(skin, 95));
+            {
+                int my = ey + 5, happy = c->mood > 60, sad = c->mood < 30;
+                PX(cx - 1, my, 0x8a3a30); PX(cx, my, 0x8a3a30); PX(cx + 1, my, 0x8a3a30);
+                if (happy) { PX(cx - 2, my - 1, 0x8a3a30); PX(cx + 2, my - 1, 0x8a3a30); }
+                if (sad) { PX(cx - 2, my + 1, 0x8a3a30); PX(cx + 2, my + 1, 0x8a3a30); }
+            }
+            if (old) {                                           /* lines of age */
+                PX(ex1 - 1, ey + 1, sh(skin, 80)); PX(ex2 + 2, ey + 1, sh(skin, 75));
+                PX(cx - 3, ey + 4, sh(skin, 85)); PX(cx + 3, ey + 4, sh(skin, 80));
+            }
+            if (race == K_GRIM) { PX(cx - 2, ey + 6, 0xf0f0e0); PX(cx + 2, ey + 6, 0xf0f0e0); PX(cx - 2, ey + 5, 0xf0f0e0); PX(cx + 2, ey + 5, 0xf0f0e0); }
+            if (c->strain) { PX(cx - 4, ey + 3, 0x80b040); PX(cx + 3, ey + 2, 0x80b040); }
+            if (c->kills > 3) { PX(cx + 3, ey - 1, 0xa04030); PX(cx + 4, ey, 0xa04030); PX(cx + 3, ey + 1, 0xa04030); }   /* a scar */
+            /* a beard */
+            if (bearded)
+                for (int y = ey + 3; y <= bot + (race == K_STOUT ? 5 : 2); y++)
+                    for (int x = cx - rw + 1; x <= cx + rw - 1; x++) {
+                        int inner = y < ey + 6 && abs(x - cx) < 2;
+                        if (y == ey + 5 && abs(x - cx) <= 1) continue;
+                        if (inner) continue;
+                        if (y > bot && abs(x - cx) > rw - (y - bot) * 2) continue;
+                        PX(x, y, (x + y) & 1 ? hair : sh(hair, 85));
+                    }
+        }
+        /* hair on top */
+        if (!(old && (h >> 20) % 3 == 0 && race != K_SYLVAN))
+            for (int y = top - 1; y < top + 4; y++)
+                for (int x = cx - rw - 1; x <= cx + rw + 1; x++) {
+                    int dy = y - top;
+                    if (dy >= 2 && abs(x - cx) < rw - 1) continue;
+                    if (dy == 3 && abs(x - cx) < rw) continue;
+                    PX(x, y, (x + y) & 1 ? hair : sh(hair, 110));
+                }
+        if (race == K_GRIM)
+            for (int y = top - 4; y < top; y++) { PX(cx, y, hair); PX(cx - 1, y + 1, hair); PX(cx + 1, y + 1, hair); }
+        /* what it wears on its head */
+        if (c->flags & CF_RULER) {
+            for (int x = cx - 5; x <= cx + 5; x++) { PX(x, top - 1, 0xe8b830); PX(x, top - 2, 0xd8a020); }
+            for (int x = cx - 5; x <= cx + 5; x += 5) { PX(x, top - 3, 0xffd848); PX(x, top - 4, 0xffd848); }
+            PX(cx, top - 2, 0xd02030); PX(cx - 3, top - 2, 0x3060d0); PX(cx + 3, top - 2, 0x30a050);
+        } else if (c->armor) {
+            uint32_t m = art_material(c->armor - 1);
+            for (int y = top - 3; y < top + 4; y++)
+                for (int x = cx - rw - 1; x <= cx + rw + 1; x++) {
+                    int dy = y - top + 3, half = dy < 3 ? 3 + dy * 2 : rw + 1;
+                    if (abs(x - cx) > half) continue;
+                    PX(x, y, x < cx ? sh(m, 118) : sh(m, 82));
+                }
+            PX(cx, top + 4, sh(m, 70)); PX(cx, top + 5, sh(m, 70));   /* the nasal */
+            if (c->flags & CF_CAPTAIN)
+                for (int y = top - 7; y < top - 2; y++) PX(cx + (top - 3 - y) / 2, y, 0xd03020);
+        } else if (c->flags & CF_OUTLAW || c->job == JOB_HUNTER) {
+            uint32_t hood = sh(cloth, 75);
+            for (int y = top - 2; y <= bot - 2; y++)
+                for (int x = cx - rw - 2; x <= cx + rw + 2; x++) {
+                    int inside = y > top + 1 && abs(x - cx) <= rw - 1;
+                    if (!inside && abs(x - cx) <= rw + 2 - (y < top ? (top - y) * 2 : 0)) PX(x, y, hood);
+                }
+            if (c->flags & CF_OUTLAW)
+                for (int x = cx - rw + 1; x <= cx + rw - 1; x++) PX(x, top + 10, 0x2a2420);
+        } else if (c->job == JOB_FARMER) {
+            for (int x = cx - rw - 4; x <= cx + rw + 4; x++) PX(x, top + 1, 0xd8b850);
+            for (int y = top - 3; y <= top; y++)
+                for (int x = cx - rw + 1; x <= cx + rw - 1; x++) PX(x, y, (x + y) & 1 ? 0xe8c860 : 0xc8a840);
+        } else if (c->job == JOB_MINER) {
+            for (int y = top - 2; y <= top + 1; y++)
+                for (int x = cx - rw - 1; x <= cx + rw + 1; x++) PX(x, y, 0x8a6a30);
+            PX(cx, top - 1, 0xfff0a0); PX(cx + 1, top - 1, 0xffe080);
+        } else if (c->flags & CF_PROPHET) {
+            for (int x = cx - rw; x <= cx + rw; x++) PX(x, top, 0xffe080);
+        }
+    }
+#undef PX
 }

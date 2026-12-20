@@ -51,6 +51,42 @@ const char *const fw_power_help[P_COUNT] = {
     [P_DISCORD] = "Stir a town against its rulers: unrest grows, plots ripen.",
     [P_BOUNTY] = "Fill a town's granary and spread its fields.",
     [P_ARMAGEDDON] = "The last battle: every people marches to your mark.",
+    [P_RAISE] = "Lift the land: shallows become shore, hills become mountains.",
+    [P_LOWER] = "Sink the land, until the sea comes in.",
+    [P_WATER] = "Pour water: lakes and seas where you paint.",
+    [P_SAND] = "Spread sand and beaches.",
+    [P_FOREST] = "Grow forest. Woodcutters will thank you; treants may wake.",
+    [P_LAVA] = "Pour molten rock. It burns, then cools to stone.",
+    [P_VOLCANO] = "Raise a volcano that will erupt again and again.",
+    [P_EARTHQUAKE] = "Shake the land: buildings fall, the ground cracks.",
+    [P_SEED_TEMPERATE] = "Make the land temperate: green fields and woods.",
+    [P_SEED_DESERT] = "Make the land desert: sand, palms and camels.",
+    [P_SEED_TUNDRA] = "Make the land cold: snow, pines and penguins.",
+    [P_SEED_JUNGLE] = "Make the land jungle: deep green, monkeys, swamps.",
+    [P_SEED_SAVANNA] = "Make the land savanna: golden grass and acacias.",
+    [P_SEED_CORRUPT] = "Corrupt the land. Tumours grow; monsters follow.",
+    [P_RAIN] = "Rain: puts out fires, waters the fields, answers droughts.",
+    [P_ACID_RAIN] = "Burning rain that sickens the land and those under it.",
+    [P_FIRE] = "Set fire. It spreads through forests and towns.",
+    [P_LIGHTNING] = "Strike with lightning.",
+    [P_TORNADO] = "Send a tornado. Over the sea it grows.",
+    [P_METEOR] = "Drop a meteor. Its crater holds star metal.",
+    [P_SUNFALL] = "Drop a piece of the sun. Little survives.",
+    [P_PLAGUE] = "Release a plague that spreads and changes as it goes.",
+    [P_BLESS] = "Bless: stronger, luckier, longer lived. Earns Grace.",
+    [P_CURSE] = "Curse: weaker and unlucky. Earns Dread.",
+    [P_MADNESS] = "Drive them mad: they turn on anyone near.",
+    [P_HEAL] = "Heal wounds and sickness. Earns Grace.",
+    [P_FOLK] = "Place the Folk: farmers and builders, quick to grow.",
+    [P_SYLVAN] = "Place the Sylvan: long lived, at home in forests.",
+    [P_STOUT] = "Place the Stoutkin: miners and smiths of the hills.",
+    [P_GRIM] = "Place the Grimlings: fierce, warlike, many.",
+    [P_MAGNET] = "Pick up creatures and put them down somewhere else.",
+    [P_ERASE] = "Remove creatures where you paint.",
+    [P_DRAGON] = "A dragon: it flies, burns and hoards.",
+    [P_VISITOR] = "Star Visitors: they take people up into the sky.",
+    [P_TITAN] = "A Titan you lead: click to move it, Option-click to stomp.",
+    [P_PHOENIX] = "A phoenix: it burns where it flies, and is reborn once.",
 };
 
 const char *const fw_building_names[BL_COUNT] = {
@@ -89,6 +125,13 @@ const char *const fw_era_text[ERA_COUNT] = {
 const char *const fw_law_names[LAW_COUNT] = {
     "Natural disasters", "Plagues arise", "Eras change", "Outlaws and barbarians", "The Forsaken",
     "Plots and schemes", "Kings make war", "Peoples grow", "Monsters breed", "Animals breed",
+};
+const char *const fw_law_help[LAW_COUNT] = {
+    "Quakes, storms and fires come of themselves", "Crowded towns breed sickness",
+    "The ages of the world turn", "The restless take to the roads",
+    "Betrayed faithful turn on their god", "Coups, murders and secessions",
+    "Kingdoms go to war on their own", "Towns grow, found others, build",
+    "Monsters wake and multiply", "The wild breeds and spreads",
 };
 
 /* ------------------------------------------------------ faith and plagues */

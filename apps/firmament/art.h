@@ -50,6 +50,9 @@ void art_tree(Stamp *s, int biome, uint32_t seed, int sway, int burnt);
 /* a mountain peak; snow on top */
 void art_peak(Stamp *s, uint32_t seed, int snow);
 
+/* a head-and-shoulders portrait, 32x32 pixels, for the Inspector */
+void art_portrait(uint32_t *px, const FwCreature *c, const ArtLook *look, uint32_t frame);
+
 /* the people's colours */
 extern const uint32_t art_race_cloth[5];
 uint32_t art_material(int mat);

@@ -69,6 +69,7 @@ int main(int argc, char **argv)
         cmd(5, 0, C_EVOLVE, f, 1, f & 1, 0);
     for (int t = 0; t < ticks; t++) {
         fw_tick(&w, 4);
+        fw_render_take_fx(&w);
         w.nfx = 0;
     }
     /* a busy moment to look at: fire, a meteor, rain, lightning, a tornado, a dragon */
@@ -145,6 +146,41 @@ int main(int argc, char **argv)
         fw_render_map(&w, &v, px, W, 11);
         snprintf(name, sizeof name, "overlay-%d", o);
         save(dir, name, px + FW_TOOLBAR_W, W - FW_TOOLBAR_W, H, W);
+    }
+    /* the Inspector: a person of note, a town, a kingdom */
+    {
+        FwSelection s;
+        int best = -1, score = -1;
+        for (int i = 0; i < w.ncr; i++) {
+            const FwCreature *k = &w.cr[i];
+            int sc;
+            if (!FW_IS_PERSON(k->kind)) continue;
+            sc = (k->flags & CF_RULER ? 8 : 0) + (k->armor ? 4 : 0) + (k->weapon ? 2 : 0) + (k->clan ? 1 : 0);
+            if (sc > score) score = sc, best = i;
+        }
+        memset(&s, 0, sizeof s);
+        if (best >= 0) {
+            s.kind = SEL_CREATURE;
+            s.id = w.cr[best].id;
+            fw_render_inspect(&w, &s, 0, px, W, 12);
+            save(dir, "inspect-person", px, FW_INSPECT_W, FW_INSPECT_H, W);
+            if (w.cr[best].village) {
+                s.kind = SEL_TOWN;
+                s.index = w.cr[best].village - 1;
+                fw_render_inspect(&w, &s, 0, px, W, 12);
+                save(dir, "inspect-town", px, FW_INSPECT_W, FW_INSPECT_H, W);
+                if (w.vil[s.index].kingdom) {
+                    s.kind = SEL_KINGDOM;
+                    s.index = w.vil[s.index].kingdom - 1;
+                    fw_render_inspect(&w, &s, 0, px, W, 12);
+                    save(dir, "inspect-kingdom", px, FW_INSPECT_W, FW_INSPECT_H, W);
+                }
+            }
+        }
+        fw_render_history(&w, 0, px, W);
+        save(dir, "history", px, FW_HIST_W, FW_HIST_H, W);
+        fw_render_laws(&w, 3, px, W, 12);
+        save(dir, "laws", px, FW_LAWS_W, FW_LAWS_H, W);
     }
     fw_render_evolution(&w, 0, FAM_STORM, 2, 1, px, W, 12);
     save(dir, "evolution", px, FW_EVO_W, FW_EVO_H, W);
