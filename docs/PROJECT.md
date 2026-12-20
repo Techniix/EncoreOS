@@ -754,7 +754,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Installer phrase tables per language with Tesseract language packs
   - [ ] EncoreOS's own strings in tables/`STR#` resources, chosen from the PC's and the Mac's language
   - [ ] UTF-8 to the system script's encoding (Text Encoding Converter) on non-Roman Mac OS
-  - [ ] Keyboard layout chosen in Setup and set in Mac OS; Linux apps' LANG from the Mac's region
+  - [x] Linux apps in the Mac's language (2026-12-20): the session records the disc's region code at install (`mac-region`), `encoreos.maclocale` maps it to a locale (Inside Macintosh region codes; US English otherwise), the Linux system generates that locale and Flatpak fetches its translations (`set_language`, also for systems set up before), encore-ws and the apps get LANG (C.UTF-8 until the locale exists). Unit-tested; not yet tried with a localised disc
+  - [ ] Keyboard layout chosen in Setup and set in Mac OS
   - [ ] Try mounting on the image (the sandbox kernel has no SMB client); WS-Discovery so Windows 10/11 PCs appear without typing their name; disconnect ejecting the volume on the desktop
 - [x] Encore Bridge schema (`bridge/schema.toml`) and `encored` skeleton (`host/encored`, Rust): length-prefixed CBOR over vsock or a Unix socket; `bridge.version`, `prefs.get/set` (known keys only, now vs at-restart), `icons.for_app` (classic icons with the switches); a test keeps dispatch and schema in step; CI `host.yml` (2026-12-18)
 - [x] Bridge guest side: EncoreBridgeLib core (`guest/bridge`, TinyCBOR 7.1) and typed calls generated from the schema (`encoreos bridge-gen`); tested on Linux against a live encored (all methods, host errors), built for PowerPC with Retro68; CI checks the generated files and runs the test (2026-12-18)

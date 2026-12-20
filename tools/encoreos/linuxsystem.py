@@ -182,15 +182,40 @@ def setup() -> None:
                       f"id linux >/dev/null 2>&1 || useradd -u {uid} -g {gid} -d /home/linux -s /bin/bash linux; "
                       "echo 'linux ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/linux; chmod 440 /etc/sudoers.d/linux"])
     _run(["flatpak", "remote-add", "--if-not-exists", "flathub", FLATHUB_REPO])
+    set_language()
     with open(os.path.join(ROOT, "etc/encoreos-linux-system"), "w") as f:
         f.write("Set up by EncoreOS: Debian 13 with Flatpak and Flathub.\n")
     status("ready", 100, "The Linux system is ready.")
+
+
+def set_language(locale: str | None = None) -> None:
+    """Linux apps in the language of the installed Mac OS: the locale is
+    generated in the Linux system (Debian's `locales`) and Flatpak fetches
+    translations for it. US English needs neither. Idempotent."""
+    from . import maclocale
+    locale = locale or maclocale.current()
+    mark = os.path.join(ROOT, "etc/encoreos-language")
+    try:
+        with open(mark) as f:
+            if f.read().strip() == locale:
+                return
+    except OSError:
+        pass
+    if locale == "en_US.UTF-8":
+        return
+    status("setting-up", 35, "Setting up the Linux system's language")
+    _run(["apt-get", "install", "-y", "--no-install-recommends", "locales"], progress=lambda ln: None)
+    _run(["sh", "-c", f"grep -qx '{locale} UTF-8' /etc/locale.gen || echo '{locale} UTF-8' >> /etc/locale.gen; locale-gen"])
+    _run(["flatpak", "config", "--system", "--set", "languages", maclocale.flatpak_languages(locale)])
+    with open(mark, "w") as f:
+        f.write(locale + "\n")
 
 
 def install(app: str) -> None:
     if not APP_ID.match(app):
         raise ValueError(f"not a Flathub app: {app}")
     setup()
+    set_language()  # a system set up before the language was known
     status("installing", 40, f"Installing {app}", app)
 
     def progress(line: str) -> None:

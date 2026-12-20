@@ -10,13 +10,18 @@ if [ ! -f "$ROOT/etc/encoreos-linux-system" ]; then
     exit 1
 fi
 uid=$(id -u)
+# the Mac's language when the Linux system has it (set up by
+# encoreos.linuxsystem.set_language), otherwise C.UTF-8 rather than a
+# locale glibc would warn about
+lang=C.UTF-8
+[ -n "${LANG:-}" ] && [ "$(cat "$ROOT/etc/encoreos-language" 2>/dev/null)" = "$LANG" ] && lang=$LANG
 set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev --proc /proc --ro-bind /sys /sys \
     --tmpfs /tmp --ro-bind /etc/resolv.conf /etc/resolv.conf --bind "$HOMEDIR" /home/linux \
     --tmpfs /run/user --dir "/run/user/$uid" \
     $( [ -S /run/encoreos-linux/wayland-0 ] && echo "--bind /run/encoreos-linux/wayland-0 /run/user/$uid/wayland-0" ) \
     $( [ -S /run/pipewire/pipewire-0 ] && echo "--bind /run/pipewire/pipewire-0 /run/user/$uid/pipewire-0" ) \
     --setenv HOME /home/linux --setenv USER linux --setenv XDG_RUNTIME_DIR "/run/user/$uid" \
-    --setenv WAYLAND_DISPLAY wayland-0 --setenv LANG C.UTF-8 \
+    --setenv WAYLAND_DISPLAY wayland-0 --setenv LANG "$lang" \
     --setenv XDG_DATA_DIRS /var/lib/flatpak/exports/share:/usr/local/share:/usr/share \
     --setenv PATH /usr/local/bin:/usr/bin:/bin \
     --chdir /home/linux -- \

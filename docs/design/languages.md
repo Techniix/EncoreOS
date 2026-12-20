@@ -12,7 +12,7 @@ other languages and for people whose PC is set up in another language.
 | EncoreOS Setup, alerts, control panels, Mac apps | English | Strings out of the code: a `.strings`-like table per language for the C programs (Setup, session alerts) and `STR#` resources for the Mac programs, chosen from the PC's language (Setup) and the Mac's region (`Gestalt('regn')`) |
 | Text from the PC (names of networks, files, apps) | UTF-8 converted to Mac OS Roman | Convert to the system script's encoding with Apple's Text Encoding Converter when Mac OS is not Roman (Japanese, Chinese, Korean, Cyrillic, Central European...) |
 | Keyboard | The PC's keys reach Mac OS by position (USB usage / scancode to Mac key code), so any Mac keyboard layout works; the layout is chosen in Mac OS's Keyboard control panel (localised discs default to their own) | Setup asks for the keyboard and sets Mac OS's layout through the Bridge on the first start |
-| Linux apps | `LANG=en_US.UTF-8` | From the Mac's region and Text control panel (rule 10) |
+| Linux apps | From the region of the installed Mac OS (recorded at install, `encoreos.maclocale`): LANG, the Debian locale and Flatpak's translation languages (2026-12-20) | Follow later changes in the Text control panel (rule 10) |
 | Fonts | Fira Sans (Latin, Greek, Cyrillic) in Setup and the boot chooser | Noto Sans CJK for Setup when the PC's language needs it |
 
 ## Region codes seen on discs

@@ -235,7 +235,13 @@ start_linux_apps() {
     monw=${mode%%x*}
     case "$monw$macw" in ''|*[!0-9]*) monw=$macw ;; esac
     scale=$(awk -v m="$monw" -v w="$macw" 'BEGIN { s = w > 0 ? m / w : 1; if (s < 1) s = 1; printf "%.3f", s }')
-    want="ENCORE_WS_SCALE=$scale"
+    # Linux apps speak the installed Mac OS's language (its region code,
+    # recorded at install; encoreos.maclocale)
+    lang=$(PYTHONPATH=/usr/lib/encoreos/python ENCOREOS_MAC_REGION="$data/mac-region" \
+        python3 -m encoreos.maclocale 2>/dev/null) || lang=en_US.UTF-8
+    case "$lang" in *[!A-Za-z_.0-9-]*|'') lang=en_US.UTF-8 ;; esac
+    want="ENCORE_WS_SCALE=$scale
+LANG=$lang"
     if [ "$(cat /run/encoreos/linux-apps.env 2>/dev/null)" != "$want" ] ||
        ! systemctl -q is-active encoreos-linux-apps.service; then
         mkdir -p /run/encoreos
@@ -443,6 +449,8 @@ install_from_disc() {
     # to the person, with the same explanation (docs: other languages)
     region=$(printf '%s' "$rest" | awk -F '\t' '{ print $3 }')
     case "$region" in ''|-1|0|2|15) english=1 ;; *) english="" ;; esac
+    # the language Linux apps will use (start_linux_apps)
+    case "$region" in ''|-1|*[!0-9]*) ;; *) printf '%s\n' "$region" > "$data/mac-region" ;; esac
     if [ -z "$english" ]; then
         log "the disc's region is $region: Apple's installer is left to the person"
         stop_splash
