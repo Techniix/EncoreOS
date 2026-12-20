@@ -140,10 +140,12 @@ static void centre_on(int tx, int ty)
 }
 
 /* zoom in steps that grow with the zoom: the close views (12 pixels a
-   tile and up) show people's faces, crafts and gear */
+   tile and up) show people's crafts and gear, and from 16 the land and
+   buildings are drawn from the art sheets */
 static void zoom(int dz)
 {
-    static const int steps[] = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48 };
+    /* from 16 up, whole multiples of 16, so each art pixel is a square */
+    static const int steps[] = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 32, 48, 64 };
     const int n = (int)(sizeof steps / sizeof steps[0]);
     int i = 0, z;
     int cx = gView.cam_x + gView.w / gView.zoom / 2, cy = gView.cam_y + gView.h / gView.zoom / 2;
@@ -154,7 +156,7 @@ static void zoom(int dz)
     if (i < 0 || i >= n)
         return;
     z = steps[i];
-    if (z > (gPres ? 48 : 24))
+    if (z > (gPres ? 64 : 32))
         return;
     gView.zoom = z;
     centre_on(cx, cy);

@@ -920,11 +920,21 @@ static int hd_path(const FwWorld *w, int ax, int ay, int *edge)
 
 static int hd_level(int h) { return h < 97 ? 0 : (h - 97) / 22 + 1; }
 
-/* the height for terraces: smooth, plus a wander so cliff lines curve */
+/* terraces follow the kinds of land, as plateaus: shore, lowland, hills,
+   mountains; the boundary wanders so the cliff lines curve */
+static const FwWorld *gHdWorld;
 static inline int hd_height(int ax, int ay)
 {
-    return height_at(ax * 16 + 8, ay * 16 + 8) + (vnoise(ax * 5, ay * 5, 13) - 128) / 8 +
-           (vnoise(ax * 14, ay * 14, 14) - 128) / 32;
+    const FwWorld *w = gHdWorld;
+    int wx = ax + (vnoise(ax * 4, ay * 4, 13) - 128) * 11 / 128 + (vnoise(ax * 16, ay * 16, 16) - 128) * 2 / 128;
+    int wy = ay + (vnoise(ax * 4, ay * 4, 15) - 128) * 11 / 128 + (vnoise(ax * 16, ay * 16, 17) - 128) * 2 / 128;
+    const FwTile *t = fw_ctile(w, clampi(wx >> 4, 0, w->w - 1), clampi(wy >> 4, 0, w->h - 1));
+    switch (t->terrain) {
+    case T_DEEP: case T_SHALLOW: case T_ICE: case T_SAND: case T_SWAMP: return 90;
+    case T_HILLS: case T_ROCK: return 97 + 22 * 2;
+    case T_MOUNTAIN: case T_SNOW: return 97 + 22 * 3;
+    }
+    return 97 + 1;
 }
 
 /* lv: the terrace level at (ax, ay) in a table of levels, whose rows are
@@ -1077,6 +1087,8 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
                 if (h % 19 == 0) c = r[4];
             }
             *emit = 0;
+        } else if (!hit && lv && (lv[-1] < l0 || lv[1] < l0)) {
+            c = HD_OUTLINE;                                              /* the plateau's side edge */
         } else if (!hit) {
             /* the grass lip over a cliff below is lit */
             int ld = lv ? lv[stride] : hd_level(hd_height(ax, ay + 1));
@@ -1158,6 +1170,7 @@ static void draw_band_hd(const Band *b)
     int ay0 = fdiv((b->y0 + b->oy + v->cam_y * z) * 16, z) - 12, ay1 = fdiv((b->y1 - 1 + b->oy + v->cam_y * z) * 16, z) + 1;
     int stride = ax1 - ax0 + 1;
     int8_t *lv = malloc((size_t)stride * (size_t)(ay1 - ay0 + 1));
+    gHdWorld = w;
     if (lv)
         for (int ay = ay0; ay <= ay1; ay++)
             for (int ax = ax0; ax <= ax1; ax++)
@@ -1452,7 +1465,7 @@ static int decor_at(const FwWorld *w, int tx, int ty)
     }
     if (t->terrain == T_GRASS || t->terrain == T_HILLS) {
         if (h % 17 == 0) return DE_BUSH;
-        if (h % 43 == 1 || (t->terrain == T_HILLS && h % 17 == 2)) return DE_ROCK;
+        if (h % 43 == 1 || (t->terrain == T_HILLS && h % 29 == 2)) return DE_ROCK;
     }
     if (t->terrain == T_SAND && h % 37 == 0) return DE_ROCK;
     return DE_NONE;
@@ -1479,8 +1492,24 @@ static uint32_t scale_col(uint32_t c, int v, int ref)
     return (uint32_t)(r << 16 | g << 8 | b);
 }
 
+typedef struct {
+    uint32_t team, god, skin, hair, metal;
+    int night;
+    uint32_t frame;
+} SpriteCtx;
+
+static void sprite_stamp_ctx(Stamp *s, const FwSprite *sp, const SpriteCtx *k);
+
 static void sprite_stamp(Stamp *s, const FwSprite *sp, uint32_t team, uint32_t god, int night, uint32_t frame)
 {
+    SpriteCtx k = { team, god, 0xe0b090, 0x5a3a20, 0xa8acb4, night, frame };
+    sprite_stamp_ctx(s, sp, &k);
+}
+
+static void sprite_stamp_ctx(Stamp *s, const FwSprite *sp, const SpriteCtx *k)
+{
+    uint32_t team = k->team, god = k->god, frame = k->frame;
+    int night = k->night;
     art_clear(s);
     for (int y = 0; y < sp->h; y++)
         for (int x = 0; x < sp->w; x++) {
@@ -1490,6 +1519,9 @@ static void sprite_stamp(Stamp *s, const FwSprite *sp, uint32_t team, uint32_t g
             if (a < 128 || dx < 0 || dy < 0 || dx >= ST_W || dy >= ST_H)
                 continue;
             if (r == 255 && b == 255) col = scale_col(team, g, 200);
+            else if (r == 5 && b == 5) col = scale_col(k->skin, g, 200);
+            else if (r == 4 && b == 4) col = scale_col(k->hair, g, 200);
+            else if (r == 3 && b == 3) col = scale_col(k->metal, g, 200);
             else if (r == 1 && b == 1) col = mix(scale_col(god, g, 220), 0xffffff, tri((int)frame * 10) / 5), emit = 1;
             else if (r == 2 && g == 2 && b == 2) {
                 if (night > 64) col = mix(0x3a4a5a, mix(0xffd870, 0xffb040, tri((int)frame * 3) / 2), night), emit = 1;
@@ -1526,6 +1558,45 @@ static const Stamp *sprite_cached(const FwSprite *sp)
         }
     }
     return NULL;
+}
+
+/* a person from the sheets: people, outfit by station and craft, a step of the walk */
+static int person_sprite(const FwWorld *w, const FwCreature *k, uint32_t frame, int night, Stamp *st)
+{
+    static const char *const peoples[5] = { "folk", "folk", "sylvan", "stout", "grim" };
+    static const char *const jobs[JOB_COUNT] = { "plain", "farmer", "woodcutter", "miner", "builder", "smith", "priest",
+                                                 "soldier", "trader", "fisher", "hunter", "scholar" };
+    static const char *const weapons[WP_COUNT] = { "spear", "club", "spear", "axe", "sword", "bow", "sword", "hammer" };
+    char nm[48], outfit[24];
+    const FwSprite *sp;
+    SpriteCtx cx;
+    int moving = k->tx != k->x || k->ty != k->y, f = moving ? 1 + ((k->step >> 1) & 1) : 0;
+    const FwVillage *home = k->village ? &w->vil[k->village - 1] : NULL;
+    if (k->age < 6) snprintf(outfit, sizeof outfit, "child");
+    else if (k->flags & CF_RULER) snprintf(outfit, sizeof outfit, "ruler");
+    else if (k->flags & (CF_CAPTAIN | CF_CHIEF)) snprintf(outfit, sizeof outfit, "captain");
+    else if (k->flags & CF_PROPHET) snprintf(outfit, sizeof outfit, "prophet");
+    else if (k->flags & CF_OUTLAW) snprintf(outfit, sizeof outfit, "outlaw");
+    else if (k->flags & CF_MISSION) snprintf(outfit, sizeof outfit, "priest");
+    else if (k->job == JOB_SOLDIER)
+        snprintf(outfit, sizeof outfit, "%s_%s", k->armor ? "guard" : "soldier", weapons[FW_WEAPON_TYPE(k->weapon) % WP_COUNT]);
+    else snprintf(outfit, sizeof outfit, "%s", jobs[k->job % JOB_COUNT]);
+    snprintf(nm, sizeof nm, "person_%s_%s%d", peoples[k->kind % 5], outfit, f);
+    if (!(sp = fw_sprite(nm)))
+        return 0;
+    memset(&cx, 0, sizeof cx);
+    cx.team = art_race_cloth[k->kind % 5];
+    cx.god = 0xfff0a0;
+    if (home && home->kingdom) cx.team = (uint32_t)(w->kin[home->kingdom - 1].r << 16 | w->kin[home->kingdom - 1].g << 8 | w->kin[home->kingdom - 1].b);
+    if (home && home->patron) cx.god = fw_god_colour[(home->patron - 1) % FW_MAX_GODS];
+    art_person_colours(k, &cx.skin, &cx.hair);
+    cx.metal = k->job == JOB_SOLDIER || (k->flags & (CF_CAPTAIN | CF_RULER | CF_OUTLAW | CF_CHIEF))
+                   ? art_material(k->armor ? k->armor - 1 : FW_WEAPON_MAT(k->weapon)) : art_material(MAT_IRON);
+    if (k->weapon && !k->armor) cx.metal = art_material(FW_WEAPON_MAT(k->weapon));
+    cx.night = night;
+    cx.frame = frame;
+    sprite_stamp_ctx(st, sp, &cx);
+    return 1;
 }
 
 static const char *building_sprite(int b, int race)
@@ -1791,7 +1862,9 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
                 fill(c, sx - sz / 2, sy - z / 2 - sz / 2, sz + (z > 2), sz + (z > 2), litc(col, L));
                 continue;
             }
-            if (FW_IS_PERSON(k->kind)) {
+            if (FW_IS_PERSON(k->kind) && z >= 16 && person_sprite(w, k, frame, night, &gSt)) {
+                u = z / 16;
+            } else if (FW_IS_PERSON(k->kind)) {
                 ArtLook look = { art_race_cloth[k->kind], sh_dark(art_race_cloth[k->kind]), 0 };
                 if (k->village) {
                     const FwVillage *vl = &w->vil[k->village - 1];

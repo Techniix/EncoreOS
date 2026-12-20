@@ -816,6 +816,17 @@ void art_peak(Stamp *s, uint32_t seed, int snow)
 
 /* ------------------------------------------------------------- portraits */
 
+void art_person_colours(const FwCreature *c, uint32_t *skin_out, uint32_t *hair_out)
+{
+    int race = c->kind >= K_FOLK && c->kind <= K_GRIM ? c->kind : 1;
+    uint32_t h = hashu(c->id * 2654435761u + 17), skin = kSkin[race], hair = kHair[race];
+    skin = mixc(skin, (h & 1) ? 0xffffff : 0x6a4030, (int)(h >> 8 & 31));
+    if (race != K_SYLVAN && race != K_GRIM) hair = mixc(hair, (h >> 4) & 1 ? 0x1a1410 : 0xb07a3a, (int)(h >> 12 & 127));
+    if (c->age >= 45) hair = mixc(hair, 0xe8e8e8, clampi((c->age - 40) * 8, 0, 230));
+    *skin_out = skin;
+    *hair_out = hair;
+}
+
 /* a head-and-shoulders picture, 32x32, for the Inspector: its people,
    age, hair, beard, eyes, its kingdom's colours, its station */
 void art_portrait(uint32_t *px, const FwCreature *c, const ArtLook *look, uint32_t frame)
@@ -826,9 +837,7 @@ void art_portrait(uint32_t *px, const FwCreature *c, const ArtLook *look, uint32
     int old = c->age >= 45, child = c->age < 6, bearded, longhair, blink = (frame + (h & 63)) % 90 < 3;
     uint32_t eye = race == K_GRIM ? 0xd02010 : race == K_SYLVAN ? 0x3a9a6a : (h >> 3) % 3 == 0 ? 0x3a6ab0 : 0x5a3a20;
     /* skin and hair vary within a people */
-    skin = mixc(skin, (h & 1) ? 0xffffff : 0x6a4030, (int)(h >> 8 & 31));
-    if (race != K_SYLVAN && race != K_GRIM) hair = mixc(hair, (h >> 4) & 1 ? 0x1a1410 : 0xb07a3a, (int)(h >> 12 & 127));
-    if (old) hair = mixc(hair, 0xe8e8e8, clampi((c->age - 40) * 8, 0, 230));
+    art_person_colours(c, &skin, &hair);
     bearded = !child && (race == K_STOUT || (race == K_FOLK && (h >> 16) % 3 == 0) || (race == K_GRIM && (h >> 16) % 4 == 0));
     longhair = race == K_SYLVAN || (h >> 18) % 3 == 0;
     if (c->flags & CF_OUTLAW) cloth = 0x5a4632;

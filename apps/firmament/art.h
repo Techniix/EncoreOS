@@ -53,6 +53,9 @@ void art_peak(Stamp *s, uint32_t seed, int snow);
 /* a head-and-shoulders portrait, 32x32 pixels, for the Inspector */
 void art_portrait(uint32_t *px, const FwCreature *c, const ArtLook *look, uint32_t frame);
 
+/* a person's own skin and hair (varied within its people, grey with age) */
+void art_person_colours(const FwCreature *c, uint32_t *skin, uint32_t *hair);
+
 /* the people's colours */
 extern const uint32_t art_race_cloth[5];
 uint32_t art_material(int mat);
