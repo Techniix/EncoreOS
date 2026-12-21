@@ -6,6 +6,13 @@
 
 wm_bridge gBridge;
 Boolean gQuit;
+
+Boolean sa_dialog_event(EventRecord *e, short *item, short quitItem)
+{
+    if (e->what == kHighLevelEvent) AEProcessAppleEvent(e);
+    if (gQuit) { *item = quitItem; return true; }
+    return false;
+}
 static uint8_t gBuf[65536];
 
 static pascal OSErr QuitEvent(const AppleEvent *e, AppleEvent *r, long ref)

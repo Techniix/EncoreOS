@@ -275,6 +275,7 @@ static ListHandle MakeList(DialogPtr d, short item)
 static pascal Boolean Filter(DialogPtr d, EventRecord *e, short *item)
 {
     short kind; Handle h; Rect r;
+    if (sa_dialog_event(e, item, iDone)) return true;
     if (e->what == nullEvent) { Poll(d); return false; }
     if (e->what == keyDown) {
         char ch = (char)(e->message & charCodeMask);

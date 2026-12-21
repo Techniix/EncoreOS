@@ -134,6 +134,7 @@ static void Poll(DialogPtr d)
 
 static pascal Boolean Filter(DialogPtr d, EventRecord *e, short *item)
 {
+    if (sa_dialog_event(e, item, 99)) return true;
     if (e->what == nullEvent) Poll(d);
     if (e->what == keyDown) {
         char ch = (char)(e->message & charCodeMask);
@@ -160,10 +161,9 @@ static void RestartMac(void)
         }
         AEDisposeDesc(&finder);
     }
-    /* The Event Manager refuses Apple events from applications that are not
-       high-level event aware (Retro68's default SIZE), so the Finder never
-       saw the request and nothing happened. As Startup System does: restart
-       through the Shutdown Manager then. */
+    /* The app is high-level event aware (sysapp.r), so the Finder gets the
+       request; should sending fail anyway, restart through the Shutdown
+       Manager, as Startup System does. */
     if (e != noErr) ShutDwnStart();
     gQuit = true;
 }

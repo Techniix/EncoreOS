@@ -252,6 +252,7 @@ static pascal void DrawShareList(DialogPtr d, short item)
 static pascal Boolean ShareFilter(DialogPtr d, EventRecord *e, short *item)
 {
     short kind; Handle h; Rect r;
+    if (sa_dialog_event(e, item, 2)) return true;       /* as Cancel; the main dialog then quits */
     if (e->what == keyDown) {
         char ch = (char)(e->message & charCodeMask);
         if (ch == 0x0D || ch == 0x03) { *item = 1; return true; }
@@ -390,6 +391,7 @@ static void ConnectTo(DialogPtr main, const char *host, const char *serverMac)
 static pascal Boolean MainFilter(DialogPtr d, EventRecord *e, short *item)
 {
     short kind; Handle h; Rect r;
+    if (sa_dialog_event(e, item, iDone)) return true;
     if (e->what == keyDown) {
         char ch = (char)(e->message & charCodeMask);
         if (ch == 0x0D || ch == 0x03) { *item = iConnect; return true; }

@@ -24,6 +24,12 @@ Boolean sa_menu(long choice, WindowPtr win);
 /* Standard window handling for a mouse-down; returns true when it was in
    the content of win (the caller handles the click). */
 Boolean sa_mouse(EventRecord *ev, WindowPtr win);
+/* For apps whose window is a dialog run by ModalDialog: call first in the
+   filter. Apple events are handled; once one asked the app to quit (the
+   Finder does at Restart and Shut Down), *item becomes quitItem and true
+   is returned, so the dialog ends as if the person had quit. The apps are
+   high-level event aware (sysapp.r), or Apple events would never come. */
+Boolean sa_dialog_event(EventRecord *e, short *item, short quitItem);
 
 /* Text: draw a C string (Mac OS Roman) at the pen; its width */
 void sa_draw(const char *s);
