@@ -133,6 +133,15 @@ eb_conn *wm_conn(wm_bridge *b)
 int wm_done(wm_bridge *b, int r)
 {
     if (r == EB_ERR_TRANSPORT || r == EB_ERR_REPLY) {
+        /* drop what is left of a reply cut off part-way (the driver's
+           kBridgeFlush), so the next call starts at a message boundary */
+        if (b->ref) {
+            CntrlParam cp;
+            memset(&cp, 0, sizeof cp);
+            cp.ioCRefNum = b->ref;
+            cp.csCode = 0x4246;         /* kBridgeFlush, guest/virtio-bridge */
+            PBControlSync((ParmBlkPtr)&cp);
+        }
         b->backoff = b->backoff ? (b->backoff * 2 > 18000 ? 18000 : b->backoff * 2) : 1800;
         b->retryAt = TickCount() + b->backoff;
     } else {

@@ -14,6 +14,26 @@
  * transport and virtqueues (MIT, Elliot Nunn), like EncoreOS's sound and
  * network drivers. Queue 0 receives (eight 512-byte buffers kept posted),
  * queue 1 transmits from one page.
+ *
+ * PBWrite and PBRead run with the Toolbox waiting on them, so neither may
+ * wait long. When encored is not there (not started yet, restarting) the
+ * device does not take transmit buffers, and the page stays the device's:
+ * PBWrite then gives up after two seconds and later writes fail at once
+ * until that transmit completes, instead of each waiting again and
+ * reusing a page the device may still read.
+ *
+ * While nothing is connected to the console, QEMU takes what is sent and
+ * drops it, so writes succeed and every reply wait ran its full ten
+ * seconds: with the Control Strip modules, Linux Windows and an open
+ * program each asking, Mac OS stood still for a minute and more when
+ * encored was missing. A read that times out with nothing received marks
+ * the host quiet; while it is, reads give up after half a second. The
+ * first byte from the host ends that.
+ *
+ * Control call kBridgeFlush (csCode 0x4246, "BF"; 1 is KillIO's) drops
+ * received bytes not read yet.
+ * EncoreBridgeLib calls it after a failed call, so a reply that was cut
+ * off part-way cannot leave the stream out of step for the next one.
  */
 #include <Devices.h>
 #include <DriverServices.h>
@@ -38,6 +58,11 @@ static volatile uint32_t rxlens[RXBUFS];
 static volatile uint8_t ring[RING];
 static volatile uint32_t ring_head, ring_tail;   /* head: written by interrupts */
 static volatile uint32_t txlen, txdone;
+static volatile uint32_t txbusy;                /* the page is the device's until it completes */
+
+static volatile uint32_t host_quiet;            /* last read got nothing at all */
+
+enum { kBridgeFlush = 0x4246, kWriteTicks = 120, kReadTicks = 600, kQuietReadTicks = 30 };
 
 DriverDescription TheDriverDescription = {
 	kTheDescriptionSignature,
@@ -79,11 +104,13 @@ void DNotified(uint16_t q, volatile uint32_t *retlen)
 {
 	if (q == 1) {                           /* transmit finished */
 		txdone = 1;
+		txbusy = 0;
 		return;
 	}
 	if (q != 0) return;
 	int i = retlen - rxlens;
 	uint32_t n = *retlen;
+	if (n) host_quiet = 0;
 	for (uint32_t k = 0; k < n; k++) {
 		uint32_t next = (ring_head + 1) % RING;
 		if (next == ring_tail) break;           /* full: drop (encored never sends that much unasked) */
@@ -99,6 +126,8 @@ int DriverWrite(IOParam *pb)
 {
 	const uint8_t *src = (const uint8_t *)pb->ioBuffer;
 	pb->ioActCount = 0;
+	/* an earlier transmit never completed: encored is not reading */
+	if (txbusy) return writErr;
 	while (pb->ioActCount < pb->ioReqCount) {
 		uint32_t n = pb->ioReqCount - pb->ioActCount;
 		if (n > 4096) n = 4096;
@@ -107,20 +136,22 @@ int DriverWrite(IOParam *pb)
 		   the device reports 0 for a buffer it only reads, so it never
 		   returned. Wait for the completion here instead. */
 		txdone = 0;
+		txbusy = 1;
 		QSend(1, 1, 0, (uint32_t []){ptxpage}, (uint32_t []){n}, &txlen, false);
-		uint32_t deadline = TickCount() + 600;
+		uint32_t deadline = TickCount() + kWriteTicks;
 		while (!txdone)
-			if (TickCount() > deadline) return writErr;
+			if (TickCount() > deadline) return writErr;   /* txbusy stays set */
 		pb->ioActCount += n;
 	}
 	return noErr;
 }
 
-/* wait for the requested bytes; give up after 10 s (encored not running) */
+/* wait for the requested bytes; give up after 10 s (a slow answer), or
+   half a second while the host is quiet (encored not running) */
 int DriverRead(IOParam *pb)
 {
 	uint8_t *dst = (uint8_t *)pb->ioBuffer;
-	uint32_t deadline = TickCount() + 600;
+	uint32_t deadline = TickCount() + (host_quiet ? kQuietReadTicks : kReadTicks);
 	pb->ioActCount = 0;
 	while (pb->ioActCount < pb->ioReqCount) {
 		if (ring_tail != ring_head) {
@@ -128,10 +159,21 @@ int DriverRead(IOParam *pb)
 			ring_tail = (ring_tail + 1) % RING;
 			continue;
 		}
-		if (TickCount() > deadline) return readErr;
+		if (TickCount() > deadline) {
+			if (pb->ioActCount == 0) host_quiet = 1;
+			return readErr;
+		}
 	}
 	return noErr;
 }
 
-int DriverCtl(CntrlParam *pb) { (void)pb; return controlErr; }
+int DriverCtl(CntrlParam *pb)
+{
+	if (pb->csCode == kBridgeFlush) {
+		/* ring_head moves only at interrupt time; the reader owns ring_tail */
+		ring_tail = ring_head;
+		return noErr;
+	}
+	return controlErr;
+}
 int DriverStatus(CntrlParam *pb) { (void)pb; return statusErr; }

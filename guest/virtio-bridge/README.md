@@ -29,6 +29,19 @@ bridge.version (protocol 1, three services), prefs.set
 which returned LibreOffice Writer's 14,452-byte classic icon family,
 converted on the PC, inside Mac OS 9.
 
+Waits (2026-12-21): PBWrite gives up after two seconds, and while that
+transmit is still outstanding later writes fail at once (the page stays
+the device's). With nothing connected to the console QEMU takes what is
+sent and drops it, so replies never come: a read that times out with
+nothing received marks the host quiet, and while it is, reads give up
+after half a second; the first byte from encored ends that. Control call
+0x4246 ("BF"; csCode 1 is KillIO) drops received bytes not read yet;
+EncoreBridgeLib's Mac programs call it after a failed call so a reply cut
+off part-way cannot leave the stream out of step. Checked on 9.2.2:
+without encored, opening PC Monitor held Mac OS for about a minute and a
+half before and under 18 seconds now; started afterwards, encored is used
+by the next call.
+
 The first version hung in PBWrite: classicvirtio's QSend waits for a
 non-zero used length, and the device reports 0 for a buffer it only
 reads. The driver now waits for the transmit completion itself (with a
