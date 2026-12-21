@@ -1,0 +1,224 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Menu Manager state: building menus and reading them back.
+# Reference: Inside Macintosh: Macintosh Toolbox Essentials, ch. 3 ("Menu
+# Manager"), and the Mac OS 8 Menu Manager additions. Only state is
+# recorded (item counts, text, marks, keys, styles, enabled state, and
+# what MenuKey finds), never drawing or handles. Menus use IDs from 30000
+# up, put in the menu list only while a case needs them, so the probe's
+# own menu bar is not involved. Cases that use the menu list call tb()
+# first: without InitMenus they crash (found 2026-12-21).
+suite: menus
+doc: AppendMenu metacharacters, item text, marks, command keys, styles, enabling, inserting and deleting, MenuKey (classic calls, as Mac OS 9 programs mostly use).
+includes: [Menus.h, TextUtils.h]
+prelude: |
+  static StringPtr P(const char *c)
+  {
+      static Str255 b[4];
+      static int i;
+      i = (i + 1) & 3;
+      pr_c2p(c, b[i]);
+      return b[i];
+  }
+
+  /* The Menu Manager, set up once. The probe's console window does this
+     only when it first prints, after the cases have run, and the calls
+     that use the menu list (InsertMenu, DeleteMenu, MenuKey, and
+     DeleteMenuItem, which redraws the menu bar) crash without it. */
+  static void tb(void)
+  {
+      static int done;
+      if (done) return;
+      done = 1;
+      InitFonts();
+      InitWindows();
+      InitMenus();
+  }
+
+  /* the enable bit of an item (0: the whole menu), from the menu record
+     (Inside Macintosh: Macintosh Toolbox Essentials, 3-87); items past
+     31 are always enabled */
+  static int enabled(MenuHandle m, short item)
+  {
+      return item > 31 ? 1 : (int)(((**m).enableFlags >> item) & 1);
+  }
+
+  /* each item's text, comma-separated, as one string */
+  static void items(MenuHandle m, char *out, int cap)
+  {
+      short i, n = CountMItems(m);
+      int len = 0;
+      Str255 t;
+      out[0] = 0;
+      for (i = 1; i <= n && len < cap - 1; i++) {
+          GetMenuItemText(m, i, t);
+          len += snprintf(out + len, cap - len, "%s%.*s", i > 1 ? "," : "", t[0], (char *)t + 1);
+      }
+  }
+cases:
+  - id: newmenu
+    doc: A new menu has no items and the title it was given.
+    body: |
+      MenuHandle m = NewMenu(30000, P("File"));
+      PR_BOOL("made", m != NULL);
+      PR_INT("count", CountMItems(m));
+      PR_PSTR("title", (**m).menuData);
+      PR_INT("id", (**m).menuID);
+      DisposeMenu(m);
+
+  - id: append-plain
+    doc: AppendMenu with ';' separating several items.
+    each: [['"One"'], ['"One;Two;Three"'], ['"A;;B"'], ['"-"'], ['"(-"']]
+    body: |
+      MenuHandle m = NewMenu(30000, P("T"));
+      char out[200];
+      AppendMenu(m, P($1));
+      PR_INT("count", CountMItems(m));
+      items(m, out, sizeof out);
+      PR_STR("items", out);
+      DisposeMenu(m);
+
+  - id: metacharacters
+    doc: Item metacharacters set command keys, marks, styles and disabling, and are not part of the text.
+    each: [['"Open/O"'], ['"Bold<B"'], ['"Checked!\x12"'], ['"(Dimmed"'], ['"Icon^1"'], ['"Plain"']]
+    body: |
+      MenuHandle m = NewMenu(30000, P("T"));
+      Str255 t; CharParameter key = 0; short mark = 0; Style st = 0;
+      AppendMenu(m, P($1));
+      GetMenuItemText(m, 1, t);
+      PR_PSTR("text", t);
+      GetItemCmd(m, 1, &key);
+      PR_INT("cmd", key);
+      GetItemMark(m, 1, &mark);
+      PR_INT("mark", mark);
+      GetItemStyle(m, 1, (short *)&st);   /* Style is one byte; Multiversal declares a short */
+      PR_INT("style", st);
+      PR_BOOL("enabled", enabled(m, 1));
+      DisposeMenu(m);
+
+  - id: setmenuitemtext
+    doc: SetMenuItemText keeps metacharacters as plain text.
+    body: |
+      MenuHandle m = NewMenu(30000, P("T"));
+      Str255 t; CharParameter key = 0;
+      AppendMenu(m, P("Item"));
+      SetMenuItemText(m, 1, P("Save/S;x"));
+      GetMenuItemText(m, 1, t);
+      PR_PSTR("text", t);
+      GetItemCmd(m, 1, &key);
+      PR_INT("cmd", key);
+      PR_INT("count", CountMItems(m));
+      DisposeMenu(m);
+
+  - id: insertmenuitem
+    doc: InsertMenuItem puts items after the given item (0 = at the top).
+    each: [[0], [1], [2], [99]]
+    body: |
+      MenuHandle m = NewMenu(30000, P("T"));
+      char out[200];
+      AppendMenu(m, P("A;B"));
+      InsertMenuItem(m, P("X;Y"), $1);
+      items(m, out, sizeof out);
+      PR_STR("items", out);
+      DisposeMenu(m);
+
+  - id: deletemenuitem
+    doc: DeleteMenuItem takes out one item; out of range does nothing.
+    each: [[1], [2], [3], [0], [9]]
+    body: |
+      MenuHandle m = NewMenu(30000, P("T"));
+      char out[200];
+      tb();
+      AppendMenu(m, P("A;B;C"));
+      DeleteMenuItem(m, $1);
+      items(m, out, sizeof out);
+      PR_STR("items", out);
+      DisposeMenu(m);
+
+  - id: marks
+    doc: CheckMenuItem and SetItemMark.
+    body: |
+      MenuHandle m = NewMenu(30000, P("T"));
+      short mark = 0;
+      AppendMenu(m, P("A;B"));
+      CheckMenuItem(m, 1, true);
+      GetItemMark(m, 1, &mark);
+      PR_INT("checked", mark);
+      CheckMenuItem(m, 1, false);
+      GetItemMark(m, 1, &mark);
+      PR_INT("unchecked", mark);
+      SetItemMark(m, 2, 0xA5);
+      GetItemMark(m, 2, &mark);
+      PR_INT("bullet", mark);
+      DisposeMenu(m);
+
+  - id: enabling
+    doc: Disabling an item, and the whole menu (item 0).
+    body: |
+      MenuHandle m = NewMenu(30000, P("T"));
+      AppendMenu(m, P("A;B"));
+      DisableItem(m, 2);
+      PR_BOOL("a", enabled(m, 1));
+      PR_BOOL("b", enabled(m, 2));
+      DisableItem(m, 0);
+      PR_BOOL("menu_off", enabled(m, 0));
+      PR_BOOL("a_menu_off", enabled(m, 1));
+      EnableItem(m, 0);
+      PR_BOOL("menu_on", enabled(m, 0));
+      PR_BOOL("b_still_off", enabled(m, 2));
+      DisposeMenu(m);
+
+  - id: styles
+    doc: SetItemStyle and GetItemStyle for each style bit.
+    each: [[bold], [italic], [underline], [outline], [shadow], [condense], [extend], [7]]
+    body: |
+      MenuHandle m = NewMenu(30000, P("T"));
+      Style st = 0;
+      AppendMenu(m, P("A"));
+      SetItemStyle(m, 1, $1);
+      GetItemStyle(m, 1, (short *)&st);   /* Style is one byte; Multiversal declares a short */
+      PR_INT("style", st);
+      DisposeMenu(m);
+
+  - id: menukey
+    doc: MenuKey finds the item with a command key in an inserted menu, case-insensitively; disabled items are skipped.
+    each: [["'o'"], ["'O'"], ["'s'"], ["'z'"], ["'d'"]]
+    body: |
+      MenuHandle m;
+      long r;
+      tb();
+      m = NewMenu(30001, P("T"));
+      AppendMenu(m, P("Open/O;Save/S;Dim/D"));
+      DisableItem(m, 3);
+      InsertMenu(m, 0);
+      r = MenuKey($1);
+      PR_INT("menu", (short)(r >> 16));
+      PR_INT("item", (short)r);
+      HiliteMenu(0);
+      DeleteMenu(30001);
+      DisposeMenu(m);
+
+  - id: getmenuhandle
+    doc: GetMenuHandle finds a menu only while it is in the menu list.
+    body: |
+      MenuHandle m;
+      tb();
+      m = NewMenu(30002, P("T"));
+      PR_BOOL("before", GetMenuHandle(30002) == m);
+      InsertMenu(m, 0);
+      PR_BOOL("inserted", GetMenuHandle(30002) == m);
+      DeleteMenu(30002);
+      PR_BOOL("after", GetMenuHandle(30002) == m);
+      DisposeMenu(m);
+
+  - id: setitemcmd
+    doc: SetItemCmd and GetItemCmd, including the hierarchical-menu marker 0x1B.
+    each: [["'K'"], ["0"], ["0x1B"]]
+    body: |
+      MenuHandle m = NewMenu(30000, P("T"));
+      CharParameter key = -1;
+      AppendMenu(m, P("A"));
+      SetItemCmd(m, 1, $1);
+      GetItemCmd(m, 1, &key);
+      PR_INT("cmd", key);
+      DisposeMenu(m);
