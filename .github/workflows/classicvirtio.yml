@@ -6,7 +6,7 @@ name: classicvirtio
 
 on:
   push:
-    paths: ['guest/classicvirtio/**', 'guest/virtio-net/**', 'guest/qemu-vga/**', '.github/workflows/classicvirtio.yml']
+    paths: ['guest/classicvirtio/**', 'guest/virtio-net/**', 'guest/virtio-sound/**', 'guest/virtio-bridge/**', 'guest/qemu-vga/**', '.github/workflows/classicvirtio.yml']
   workflow_dispatch:
 
 jobs:
