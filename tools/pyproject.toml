@@ -17,6 +17,7 @@ audit = ["PyYAML>=6", "tbxi>=0.13"]
 probe = ["PyYAML>=6"]
 sdk = ["PyYAML>=6"]
 icons = ["Pillow>=9"]
+oracle = ["machfs>=1.3"]
 test = ["pytest>=7"]
 
 [project.scripts]

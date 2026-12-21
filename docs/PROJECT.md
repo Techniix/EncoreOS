@@ -417,7 +417,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] 9.0.4 disc image and oracle run
 - [ ] Driver partitions without a second disc (e.g. from Drive Setup's resources on the same disc)
 - [x] Evaluate machfs to replace hfsutils for oracle image writes: good for the small Results volume (16 MB written in 0.01 s, forks and type/creator round-trip), not for the boot image (whole-volume rewrite, no partition map, 20 s just to read the 650 MB CD); hfsutils stays for in-place boot-image edits (2026-12-17)
-- [ ] Optional: Results volumes through machfs, so snapshot runs need no hfsutils
+- [x] Optional: Results volumes through machfs, so snapshot runs need no hfsutils (2026-12-21: `oracle/results.py` `ResultsVolume` writes the whole volume at once with machfs 1.3 when installed, else hformat/hcopy as before; `oracle run` and `oracle profile` use it. Same contents either way (test_oracle_results). The files probe, which writes to Results heavily, matches its 29 cases on a machfs-made volume)
 - [x] Booted snapshot to skip the 40 s boot per run: `oracle snapshot` + `oracle run --snapshot`, EncoreOS Launcher app; 467 probe cases in 6–7 s (2026-12-17)
 - [ ] Contribute `launchNoFileFlags` to Multiversal (missing from its Processes interface)
 - [x] Probe runtime (`probe/runtime/probe_rt.c`): JSON lines to `Results:probe-<suite>.jsonl`, a start marker per case for crash location, a `.done` file at the end (2026-12-17)
@@ -1038,8 +1038,8 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | Multiversal | Headers for guest code; audit interface index | Missing OS 8/9 APIs (Appearance) and some driver-level declarations | Contribute missing definitions upstream instead of keeping private patches |
 | classicvirtio (MIT) | virtio-input NDRV (pointer), built in CI from a pinned commit (`guest/classicvirtio`) | Builds with Multiversal + our clean-room `compat.h`; 9P/block need more interfaces | Extend `compat.h` for 9P and block; offer `compat.h` upstream (or to Multiversal); evaluate its 9P boot for `macrt` |
 | tbxi (MIT) | ROM dump in the audit | Only `dump` used so far | Use `tbxi build` and tbxi-patches for the ROM patch set in M3 |
-| hfsutils | Writing to HFS volumes for the oracle; independent checker in tests | Works, but is an external C tool needing a private HOME per call | Keep for in-place edits of the APM boot image (machfs can't); machfs is the candidate for Results volumes; keep hfsutils in tests as the independent checker |
-| machfs (Infinite Mac) | Evaluated 2026-12-17 | Fast whole-volume read/write in Python; no partition maps, rewrites the whole volume | Results volumes; building writable boot volumes from an extract |
+| hfsutils | Writing to HFS volumes for the oracle; independent checker in tests | Works, but is an external C tool needing a private HOME per call | Keep for in-place edits of the APM boot image (machfs can't) and as the Results fallback; keep in tests as the independent checker |
+| machfs 1.3 (Infinite Mac, MIT) | Results volumes for oracle runs (2026-12-21, optional `oracle` extra) | Fast whole-volume write in Python; no partition maps, rewrites the whole volume. Latest PyPI release. We use Volume/Folder/File, desktop database on, dates set (it leaves 0) | Building writable boot volumes from an extract |
 | Infinite Mac | Reference for disc-image build pipelines | Not used directly | Borrow its import-disks approach when building install volumes |
 | fsck.hfsplus (hfsprogs) | Independent validation of test HFS+ images | Complete for our use | none |
 | SheepShaver (kanjitalk755) | Design reference | Not used yet | Mine ROM patches, NQD acceleration and host driver designs in M3/M5 |
@@ -1080,7 +1080,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | Retro68 (autc04) | GPL-3 + runtime exceptions | Guest-side toolchain, LaunchAPPL (separate works, not linked into `macrt`) |
 | MacintoshPi (jaromaz) | GPL-2.0 | Launcher, autostart and boot-service approach; virtual modem idea |
 | Classix (zneak) | GPL-3.0 | Reference only for PEF/CFM ideas; not linkable into `macrt` |
-| machfs, Infinite Mac (mihaip) | check before vendoring | Disc-image build recipes |
+| machfs (elliotnunn), Infinite Mac (mihaip) | MIT (machfs, used as a pip dependency, not vendored); Infinite Mac: check before vendoring | Results volumes; disc-image build recipes |
 | ZacOS 9 | check before vendoring | Possible Platinum GTK/Qt theme assets |
 
 ## Mac OS 9 internals learned from real media

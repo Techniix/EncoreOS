@@ -256,6 +256,7 @@ def _cmd_oracle_run(args) -> int:
 
     from .mac import macbinary
     from .oracle import hfsutil, qemu
+    from .oracle.results import ResultsVolume
 
     if args.snapshot and args.boot:
         args.apps.insert(0, args.boot)     # no boot image in snapshot mode
@@ -268,12 +269,10 @@ def _cmd_oracle_run(args) -> int:
     expect = list(args.expect)
     try:
         results = Path(args.results) if args.results else work / "results.hfs"
-        hfsutil.make_volume(results, "Results", args.results_mb)
-        if args.put:
+        rvol = ResultsVolume("Results")
+        for f in args.put or ():
             # files a test program looks for on the Results volume
-            with hfsutil.HFSSession(results) as hfs:
-                for f in args.put:
-                    hfs.put("", Path(f).name, b"TEXT", b"ttxt", Path(f).read_bytes())
+            rvol.put("", Path(f).name, b"TEXT", b"ttxt", Path(f).read_bytes())
         if args.snapshot:
             # Booted snapshot: apps go to Results:Run for the EncoreOS Launcher
             snap = Path(args.snapshot)
@@ -282,17 +281,18 @@ def _cmd_oracle_run(args) -> int:
             if meta.get("qemu") != qemu.QEMU:
                 print(f"warning: snapshot made with {meta.get('qemu')}, running {qemu.QEMU}",
                       file=sys.stderr)
-            with hfsutil.HFSSession(results) as hfs:
-                hfs.mkdirs("Run")
-                for app in args.apps:
-                    blob = Path(app).read_bytes()
-                    hfs.put_macbinary("Run", blob)
-                    print(f"Added {macbinary.decode(blob).name} to Results:Run")
+            rvol.mkdirs("Run")
+            for app in args.apps:
+                blob = Path(app).read_bytes()
+                rvol.put_macbinary("Run", blob)
+                print(f"Added {macbinary.decode(blob).name} to Results:Run")
+            rvol.write(results, args.results_mb)
             if "launcher.done" not in expect:
                 expect.append("launcher.done")
         else:
             image = work / "boot.img"
             _shutil.copyfile(Path(args.boot), image)
+            rvol.write(results, args.results_mb)
             with hfsutil.HFSSession(image, hfsutil.hfs_partition_number(image)) as hfs:
                 hfs.mkdirs("System Folder:Startup Items")
                 for app in args.apps:
@@ -349,7 +349,8 @@ def _cmd_profile(args) -> int:
     import shutil as _shutil
     import tempfile as _tempfile
 
-    from .oracle import hfsutil, profile, qemu
+    from .oracle import profile, qemu
+    from .oracle.results import ResultsVolume
 
     if args.snapshot and args.boot:
         args.apps.insert(0, args.boot)     # no boot image in snapshot mode
@@ -390,13 +391,13 @@ def _cmd_profile(args) -> int:
         work = Path(_tempfile.mkdtemp(prefix="encoreos-profile-"))
         try:
             results = work / "results.hfs"
-            hfsutil.make_volume(results, "Results", 16)
-            with hfsutil.HFSSession(results) as hfs:
-                hfs.mkdirs("Run")
-                for app in args.apps:
-                    blob = Path(app).read_bytes()
-                    hfs.put_macbinary("Run", blob)
-                    print(f"Added {macbinary.decode(blob).name} to Results:Run")
+            rvol = ResultsVolume("Results")
+            rvol.mkdirs("Run")
+            for app in args.apps:
+                blob = Path(app).read_bytes()
+                rvol.put_macbinary("Run", blob)
+                print(f"Added {macbinary.decode(blob).name} to Results:Run")
+            rvol.write(results, 16)
             res = qemu.run(image, results, ["launcher.done"], timeout=args.timeout,
                            poll=1, state=state, monitor=mon)
             qemu.collect(results, out / "results")
