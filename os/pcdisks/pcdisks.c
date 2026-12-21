@@ -19,6 +19,11 @@
  * Mounting waits until TCP/IP is up; failures are retried with a pause so
  * a missing network costs nothing.
  *
+ * Once per Macintosh HD it puts an alias of the "EncoreOS" folder (EncoreOS's
+ * own programs, at the top of the disk) in the Apple menu, so they stay one
+ * menu away (MakeAppleMenuAlias). An alias the person throws away is not
+ * made again.
+ *
  * It also keeps Mac OS's clock and the PC's in step: the time every 20
  * seconds (FollowPCClock), and the time zone both ways (FollowZone):
  * Mac OS learns the PC's zone at start (WriteLocation: its city's place
@@ -31,6 +36,7 @@
 
 #include "../wifi/core/wifimac.h"
 #include "core/afpmount.h"
+#include "../installer/appearance_compat.h"   /* Folder Manager constants */
 
 pascal OSErr PBVolumeMount(ParmBlkPtr paramBlock);
 /* Process Manager, not in Retro68's interfaces; from the documented API */
@@ -364,11 +370,58 @@ static void FollowFront(void)
         strcpy(last, app);
 }
 
+/* --- the EncoreOS folder in the Apple menu --------------------------------- */
+
+/* Finder flag and file type of a folder alias (Inside Macintosh: Macintosh
+   Toolbox Essentials, 7-48; Finder Interface: 'fdrp' is a folder alias) */
+#define kIsAliasFlag 0x8000
+#define kFolderAliasType 'fdrp'
+#define kFinderCreator   'MACS'
+
+static void MakeAppleMenuAlias(void)
+{
+    short vref, mvref;
+    long dir, mdir;
+    FSSpec target, alias, flag;
+    AliasHandle h = NULL;
+    FInfo fi;
+    OSErr e;
+
+    if (FindFolder(kOnSystemDisk, kPreferencesFolderType, kCreateFolder, &vref, &dir) != noErr)
+        return;
+    /* made once: a marker in the Preferences folder */
+    if (FSMakeFSSpec(vref, dir, "\pEncoreOS Apple Menu Alias", &flag) == noErr) return;
+    /* the "EncoreOS" folder at the top of the startup disk */
+    if (FSMakeFSSpec(vref, 2, "\pEncoreOS", &target) != noErr) return;
+    if (FindFolder(kOnSystemDisk, kAppleMenuFolderType, kCreateFolder, &mvref, &mdir) != noErr)
+        return;
+    e = FSMakeFSSpec(mvref, mdir, "\pEncoreOS", &alias);
+    if (e == fnfErr && NewAlias(NULL, &target, &h) == noErr && h) {
+        FSpCreateResFile(&alias, kFinderCreator, kFolderAliasType, smSystemScript);
+        if (ResError() == noErr) {
+            short ref = FSpOpenResFile(&alias, fsRdWrPerm);
+            if (ref != -1) {
+                AddResource((Handle)h, 'alis', 0, "\p");
+                if (ResError() == noErr) h = NULL;     /* the resource map owns it now */
+                CloseResFile(ref);
+            }
+            if (FSpGetFInfo(&alias, &fi) == noErr) {
+                fi.fdFlags |= kIsAliasFlag;
+                FSpSetFInfo(&alias, &fi);
+            }
+        }
+    }
+    if (h) DisposeHandle((Handle)h);
+    /* remember, whether it was made now or was there already */
+    FSpCreate(&flag, 'EnDk', 'pref', smSystemScript);
+}
+
 int main(void)
 {
     EventRecord ev;
     unsigned long next = 0, nextClock = 0;
     wm_bridge_init(&gBridge, gBuf, sizeof gBuf);
+    MakeAppleMenuAlias();
     for (;;) {
         if (TickCount() >= next) {
             Check();
