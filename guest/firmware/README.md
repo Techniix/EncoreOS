@@ -48,7 +48,9 @@ PowerPC cross compiler (`gcc-powerpc-linux-gnu`):
    NDRV comes from fw_cfg `ndrv/qemu_vga.ndrv`. The standard VGA is put
    in the host's mode through its Bochs VBE registers (MMIO BAR 2).
 6. **ROM boot** (`boot.c`): reads the offset/size constants from the
-   Mac OS ROM file's boot script, checks its Adler-32, copies the
+   Mac OS ROM file's boot script, checks its Adler-32 over the file's
+   exact size (fw_cfg `opt/encoreos/macos-rom-size` from macrt patch
+   0025; machines without it: the last non-zero byte), copies the
    compressed Toolbox to 4 MiB-aligned memory and publishes it in
    `/rom/macos`, loads the Trampoline ELF, sets `bootpath` and the
    compatibility `copyright` property, and starts the client.

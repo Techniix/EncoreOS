@@ -466,7 +466,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] EncoreOS firmware: find the CD's ATA bus and unit (ATAPI signature on MacIO's two ATA buses) instead of assuming the first bus; checked with the CD on bus 0 unit 0 and bus 1 unit 1 (2026-12-18)
   - [x] EncoreOS firmware: boot from a CD image — the eMac install CD boots to its Finder (2026-12-18; ROM file from `macos-rom=`, Mac OS's own ATA driver reads the CD)
   - [ ] EncoreOS firmware: boot from 9P — `bootpath` now prefers a virtio 9P share like the loader did, and a "Host Files" share mounts next to the startup disk (2026-12-18); starting Mac OS from a System Folder on the share is untested
-  - [ ] EncoreOS firmware: hand the ROM file size over fw_cfg instead of finding the file's end in zeroed RAM
+  - [x] EncoreOS firmware: hand the ROM file size over fw_cfg instead of finding the file's end in zeroed RAM (2026-12-21: macrt patch 0025 adds `opt/encoreos/macos-rom-size`; the firmware uses it and keeps the old way for machines without it. Checked: Mac OS 9.2.2 boots, the firmware log shows 0x2a74fe = the ROM file's 2,782,462 bytes and a matching checksum; the series applies to QEMU v10.2.4)
   - [ ] Pieces 4–7: client interface (/chosen, MMU state), driver install, ROM boot, console
 - [x] virtio-net Open Transport (DLPI) driver to replace sungem (2026-12-18: `guest/virtio-net`, SheepShaver's DLPI code + classicvirtio transport; AppleTalk out, TCP/IP DHCP/ARP/DNS/HTTP in IE 5 checked)
 - [x] `paravirt`: virtio-net as the default NIC, drop sungem; re-run the probes (2026-12-18: default NIC is virtio-net-pci, `-nic model=sungem` still works; all 479 probe cases match; IE loads an HTTP page with no NIC options)

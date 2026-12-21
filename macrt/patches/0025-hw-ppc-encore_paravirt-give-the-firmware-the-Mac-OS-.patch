@@ -1,0 +1,65 @@
+From bcb378ebb21718737c9edc27a5822a3e032f1628 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 18:20:29 -0500
+Subject: [PATCH] hw/ppc/encore_paravirt: give the firmware the Mac OS ROM
+ file's size
+
+The EncoreOS firmware found the end of the user's Mac OS ROM file by
+looking for the last non-zero byte in the 4 MiB window the machine loads
+it into, since the RAM there starts zeroed. A file that ends in zero
+bytes would be measured short and fail its checksum.
+
+load_image_targphys() already returns the size, so keep it and hand it
+over as the fw_cfg file "opt/encoreos/macos-rom-size" (32-bit
+big-endian) when the machine loads a ROM file. The firmware reads it and
+falls back to the old way when the file is not there (an older machine).
+---
+ hw/ppc/encore_paravirt.c | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/hw/ppc/encore_paravirt.c b/hw/ppc/encore_paravirt.c
+index 8d36605..577e7db 100644
+--- a/hw/ppc/encore_paravirt.c
++++ b/hw/ppc/encore_paravirt.c
+@@ -163,6 +163,7 @@ static void paravirt_init(MachineState *machine)
+     Object *macio;
+     MACIOIDEState *macio_ide;
+     MacIONVRAMState *nvr;
++    ssize_t romfile_size = -1;   /* the Mac OS ROM file's, for the firmware */
+     DriveInfo *hd[MAX_IDE_BUS * MAX_IDE_DEVS];
+     void *fw_cfg;
+     SysBusDevice *s;
+@@ -428,8 +429,9 @@ static void paravirt_init(MachineState *machine)
+                 error_report("paravirt: could not load '%s'", pv->ndrvloader);
+                 exit(1);
+             }
+-            if (load_image_targphys(pv->macos_rom, PV_ROMFILE_ADDR,
+-                                    PV_ROMFILE_MAX, &error_fatal) < 0) {
++            romfile_size = load_image_targphys(pv->macos_rom, PV_ROMFILE_ADDR,
++                                               PV_ROMFILE_MAX, &error_fatal);
++            if (romfile_size < 0) {
+                 error_report("paravirt: could not load '%s'", pv->macos_rom);
+                 exit(1);
+             }
+@@ -502,6 +504,18 @@ static void paravirt_init(MachineState *machine)
+         g_free(filename);
+     }
+ 
++    /*
++     * The ROM file's exact size (32-bit big-endian), so the EncoreOS
++     * firmware need not find the file's end by looking for the last
++     * non-zero byte in RAM (a file ending in zeros would be cut short).
++     */
++    if (romfile_size >= 0) {
++        uint32_t *be = g_new(uint32_t, 1);
++
++        *be = cpu_to_be32((uint32_t)romfile_size);
++        fw_cfg_add_file(fw_cfg, "opt/encoreos/macos-rom-size", be, sizeof(*be));
++    }
++
+     /*
+      * EncoreOS hypercall (target/ppc/encore_hcall.c): the firmware turns
+      * this into the "encoreos,hypercall" property on the device tree's
+-- 
+2.43.0
+

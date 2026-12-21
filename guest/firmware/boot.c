@@ -340,12 +340,29 @@ int boot_rom_file(uint32_t addr)
     }
 
     /* checksum: the file ends with "\\ h# XXXXXXXX", the Adler-32 (hex) of
-       everything before its last 14 bytes. The machine loads the file
+       everything before its last 14 bytes. The machine says how long the
+       file is (fw_cfg "opt/encoreos/macos-rom-size", big-endian); a
+       machine that does not is handled as before: the file was loaded
        into zeroed RAM, so its end is the last non-zero byte in the 4 MiB
        window. */
-    const char *e = f + 0x400000;
-    while (e > f && !e[-1]) e--;
-    uint32_t file_size = e - f;
+    uint32_t file_size = 0, n = 0;
+    uint16_t key = fwcfg_file("opt/encoreos/macos-rom-size", &n);
+    if (key && n == 4) {
+        uint8_t b[4];
+        fwcfg_select(key);
+        fwcfg_read(b, 4);
+        file_size = (uint32_t)b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3];
+        if (file_size > 0x400000) file_size = 0;
+    }
+    if (!file_size) {
+        const char *z = f + 0x400000;
+        while (z > f && !z[-1]) z--;
+        file_size = z - f;
+        fw_log("boot: ROM file size from RAM, %x\n", file_size);
+    } else {
+        fw_log("boot: ROM file size %x (from the machine)\n", file_size);
+    }
+    const char *e = f + file_size;
     if (file_size < info_size + 14 || fw_strncmp(e - 13, "\\ h# ", 5)) {
         fw_log("boot: no checksum line at the end (size %x)\n", file_size);
         return -1;
