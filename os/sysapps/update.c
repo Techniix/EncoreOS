@@ -151,14 +151,20 @@ static void RestartMac(void)
     AppleEvent ev, reply;
     AEAddressDesc finder;
     OSType sig = 'MACS';
+    OSErr e = -1;
     if (c) wm_done(&gBridge, eb_system_restart_pc(c));
     if (AECreateDesc(typeApplSignature, &sig, sizeof sig, &finder) == noErr) {
         if (AECreateAppleEvent(kCoreEventClass, 'rest', &finder, kAutoGenerateReturnID, kAnyTransactionID, &ev) == noErr) {
-            AESend(&ev, &reply, kAENoReply, kAENormalPriority, kAEDefaultTimeout, NULL, NULL);
+            e = AESend(&ev, &reply, kAENoReply, kAENormalPriority, kAEDefaultTimeout, NULL, NULL);
             AEDisposeDesc(&ev);
         }
         AEDisposeDesc(&finder);
     }
+    /* The Event Manager refuses Apple events from applications that are not
+       high-level event aware (Retro68's default SIZE), so the Finder never
+       saw the request and nothing happened. As Startup System does: restart
+       through the Shutdown Manager then. */
+    if (e != noErr) ShutDwnStart();
     gQuit = true;
 }
 
