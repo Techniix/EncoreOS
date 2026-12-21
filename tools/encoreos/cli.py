@@ -298,7 +298,7 @@ def _cmd_oracle_run(args) -> int:
         res = qemu.run(image, results, expect, timeout=args.timeout,
                        poll=1 if state else 10,
                        screenshot=Path(args.screenshot) if args.screenshot else None,
-                       state=state)
+                       state=state, type_text=args.type)
         if args.collect:
             qemu.collect(results, Path(args.collect))
     finally:
@@ -619,6 +619,8 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("--screenshot", help="save a PNG of the screen at the end")
     o.add_argument("--collect", help="copy every file on the Results volume into this folder")
     o.add_argument("--snapshot", help="folder from 'oracle snapshot': restore instead of booting")
+    o.add_argument("--type", help="type this text over QMP once Results:probe-keys.ready exists, "
+                                  "then Return ({alt-x}, {ctrl-x}, {cmd-x} for modifiers)")
     o.set_defaults(func=_cmd_oracle_run)
 
     s = sub.add_parser("profile", help="host CPU, wake-ups, perf and benchmark report for a session")

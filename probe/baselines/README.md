@@ -23,3 +23,9 @@ QEMU build, `ENCOREOS_MACHINE=paravirt`, booted from the same disc image):
 `probe-resources`, `probe-files`, `probe-menus`, `probe-controls`,
 `probe-appearance` and `probe-desktopdb` all match these baselines (176 of
 176 cases).
+
+`probe-keys.jsonl` (2026-12-21): `probe/keys` while `encoreos oracle run
+--type 'Hello, World 123! Az-=[];,./`{alt-g}'` typed over QMP: each
+event's Mac OS Roman character, virtual key code and modifiers. The same on
+mac99's USB keyboard, on paravirt, and on paravirt with the virtio keyboard
+and EncoreOS's driver (`ENCOREOS_VIRTIO_KEYBOARD=1`).

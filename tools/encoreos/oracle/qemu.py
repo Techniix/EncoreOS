@@ -44,6 +44,11 @@ MACOS_ROM = os.environ.get("ENCOREOS_MACOS_ROM")
 # Keys to hold while Mac OS starts (EncoreOS firmware and virtio keyboard
 # driver), e.g. "shift" to start with extensions off.
 STARTUP_KEYS = os.environ.get("ENCOREOS_STARTUP_KEYS")
+# ENCOREOS_VIRTIO_KEYBOARD=1: the keyboard EncoreOS's session uses, a
+# virtio keyboard with EncoreOS's driver (from ENCOREOS_NDRVLOADER) in
+# place of the machine's USB keyboard (paravirt only), so typing probes
+# (oracle run --type) check that path.
+VIRTIO_KEYBOARD = os.environ.get("ENCOREOS_VIRTIO_KEYBOARD") == "1"
 
 
 @dataclass
@@ -102,6 +107,10 @@ def qemu_args(boot_image: Path, results_image: Path | None, qmp_path: Path,
             raise RuntimeError("ENCOREOS_FIRMWARE needs ENCOREOS_MACOS_ROM, "
                                "ENCOREOS_NDRVLOADER and the paravirt machine")
         machine += f",macos-rom={MACOS_ROM},ndrvloader={NDRVLOADER}"
+    if VIRTIO_KEYBOARD:
+        if not (NDRVLOADER and MACHINE.startswith("paravirt")):
+            raise RuntimeError("ENCOREOS_VIRTIO_KEYBOARD needs ENCOREOS_NDRVLOADER and the paravirt machine")
+        machine += ",usb-input=off"
     args = [
         QEMU, "-M", machine, "-cpu", "g4", "-m", str(memory_mb),
         "-g", "1024x768x32",
@@ -128,6 +137,8 @@ def qemu_args(boot_image: Path, results_image: Path | None, qmp_path: Path,
         args += ["-device", f"loader,addr=0x4000000,file={NDRVLOADER}",
                  "-prom-env", "boot-command=init-program go",
                  "-device", "virtio-tablet-pci"]
+    if VIRTIO_KEYBOARD and not (FIRMWARE and STARTUP_KEYS):
+        args += ["-device", "virtio-keyboard-pci"]
     if SHARE:
         args += ["-fsdev", f"local,id=hostfs,security_model=none,path={SHARE}",
                  "-device", "virtio-9p-pci,fsdev=hostfs,mount_tag=Host Files"]
@@ -211,6 +222,60 @@ def snapshot(boot_image: Path, state: Path, wait: float = 60,
     return time.monotonic() - start
 
 
+# Typing into the guest over QMP (send-key), for probes that read the
+# keyboard back (probe/keys). US layout, as on the reference disc.
+_SHIFTED = {"!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7",
+            "*": "8", "(": "9", ")": "0", "_": "minus", "+": "equal", "{": "bracket_left",
+            "}": "bracket_right", "|": "backslash", ":": "semicolon", '"': "apostrophe",
+            "<": "comma", ">": "dot", "?": "slash", "~": "grave_accent"}
+_PLAIN = {"-": "minus", "=": "equal", "[": "bracket_left", "]": "bracket_right",
+          "\\": "backslash", ";": "semicolon", "'": "apostrophe", ",": "comma",
+          ".": "dot", "/": "slash", "`": "grave_accent", " ": "spc", "\n": "ret",
+          "\t": "tab"}
+
+
+def key_chords(text: str) -> list[list[str]]:
+    """QEMU qcodes for each key press that types ``text``: a list of chords
+    (keys held together). ``{alt-x}``, ``{ctrl-x}`` and ``{cmd-x}`` press x
+    with Option, Control or Command (qcodes alt, ctrl, meta_l); ``{ret}``
+    is Return."""
+    def one(c: str) -> list[str]:
+        if c.isalpha() and c.isascii():
+            return (["shift"] if c.isupper() else []) + [c.lower()]
+        if c.isdigit():
+            return [c]
+        if c in _SHIFTED:
+            return ["shift", _SHIFTED[c]]
+        if c in _PLAIN:
+            return [_PLAIN[c]]
+        raise ValueError(f"no key for {c!r}")
+    chords, i = [], 0
+    while i < len(text):
+        if text[i] == "{":
+            end = text.index("}", i)
+            token = text[i + 1:end]
+            i = end + 1
+            if token == "ret":
+                chords.append(["ret"])
+                continue
+            mod, _, rest = token.partition("-")
+            held = {"alt": "alt", "ctrl": "ctrl", "cmd": "meta_l"}[mod]
+            chords.append([held] + one(rest))
+            continue
+        chords.append(one(text[i]))
+        i += 1
+    return chords
+
+
+def _type(qmp: "QMP", text: str) -> None:
+    for chord in key_chords(text):
+        reply = qmp.command("send-key", keys=[{"type": "qcode", "data": k} for k in chord],
+                            **{"hold-time": 60})
+        if "error" in reply:
+            raise RuntimeError(f"send-key: {reply['error']}")
+        time.sleep(0.15)
+
+
 def _read_results(results_image: Path, names: list[str]) -> dict[str, bytes]:
     found = {}
     try:
@@ -230,12 +295,15 @@ def _read_results(results_image: Path, names: list[str]) -> dict[str, bytes]:
 def run(boot_image: Path, results_image: Path, expect: list[str],
         timeout: float = 600, poll: float = 10, screenshot: Path | None = None,
         memory_mb: int = 512, state: Path | None = None,
-        monitor=None) -> RunResult:
+        monitor=None, type_text: str | None = None,
+        type_when: str = "probe-keys.ready") -> RunResult:
     """Boot (or, with ``state``, restore a booted snapshot and hot-plug the
     Results volume), wait until every file in ``expect`` exists on the
     Results volume (or ``timeout``), optionally save a screenshot, then stop
     QEMU. ``monitor`` (an ``oracle.profile.Monitor``) measures the window
-    from the start of the guest run to the last result."""
+    from the start of the guest run to the last result. ``type_text`` is
+    typed over QMP (see key_chords) once ``type_when`` is on the Results
+    volume, then Return."""
     if shutil.which(QEMU) is None:
         raise RuntimeError(f"{QEMU} is not installed (apt install qemu-system-ppc)")
     tmp = Path(tempfile.mkdtemp(prefix="encoreos-oracle-"))
@@ -260,6 +328,10 @@ def run(boot_image: Path, results_image: Path, expect: list[str],
             time.sleep(poll)
             if proc.poll() is not None:
                 break
+            if type_text is not None and _read_results(results_image, [type_when]):
+                time.sleep(1)       # the probe's window has come to the front
+                _type(qmp, type_text + "{ret}")
+                type_text = None
             result.found = _read_results(results_image, expect)
             if all(name in result.found for name in expect):
                 # Give Mac OS a moment to finish flushing, then read again.
