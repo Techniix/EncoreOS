@@ -65,7 +65,7 @@ int main(int argc, char **argv)
     uint32_t proto = 0;
     int r = eb_bridge_version(&c, &proto, svc, NULL);
     printf("bridge.version: %d protocol %u\n", r, proto);
-    bad |= r != EB_OK || proto != EB_PROTOCOL_VERSION || services != 11;
+    bad |= r != EB_OK || proto != EB_PROTOCOL_VERSION || services != 12;
 
     const char *k[] = { "linux-badge", "mac-memory-mb" }, *v[] = { "1", "1024" };
     r = eb_prefs_set(&c, k, v, 2, item, "applied", item, "at restart");
