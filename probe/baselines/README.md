@@ -17,3 +17,8 @@ are what EncoreOS's own implementations must reproduce. See
 Compare a new run against a baseline with:
 
     encoreos probe diff probe/baselines/9.2.2-emac/probe-regions.jsonl run/probe-regions.jsonl
+
+On macrt's `paravirt` machine (2026-12-21, `ENCOREOS_QEMU` = the macrt
+QEMU build, `ENCOREOS_MACHINE=paravirt`, booted from the same disc image):
+`probe-resources`, `probe-files`, `probe-menus` and `probe-controls` all
+match these baselines (141 of 141 cases).

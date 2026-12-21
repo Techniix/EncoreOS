@@ -162,7 +162,7 @@ part of the work.
     and AppleTalk; default NIC);
   - idle: vCPU ~10 % of a host core on the installed disk (the empty
     default CD drive cost 11 %, now gone);
-  - all 479 probe cases match on `paravirt`;
+  - all 479 probe cases match on `paravirt`, and the 141 cases of the four suites added 2026-12-21 (Resource Manager, File Manager, menus, windows and controls) match too (one boot of the eMac disc on macrt's QEMU build, all four probes);
   - the Open Firmware client interface the ROM uses is traced (~25
     standard services), the basis for replacing OpenBIOS.
 - **Reference test disc:** Mac OS 9.2.2 eMac Install CD (WinWorld). It
