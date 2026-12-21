@@ -11,7 +11,8 @@
  * EncoreOS runs is set here, inside EncoreOS (rule 10: nothing has to be
  * configured outside the operating environment):
  *
- *   Mac OS        memory, processor, multiprocessing, translation
+ *   Mac OS        memory, processor, multiprocessing, translation, growing
+ *                 Macintosh HD
  *                 (take effect when Mac OS restarts; "Restart Now")
  *   Display       screen size, refresh rate, double size on large displays
  *   Graphics      graphics card (standard or ATI Radeon 3D), video memory,
@@ -82,6 +83,12 @@ static struct Setting gSettings[] = {
       "Fastest;Most compatible", "fast;compatible", 1, true, NULL },
     { kSecMacOS, kKindCheck, "mac-mp-all-cores", "Run Multiprocessing tasks on all processors",
       NULL, NULL, 1, true, NULL },
+    /* grown before Mac OS starts (the session runs mkhfs -g on the Mac OS
+       Extended disk, never shrinking it); a size at or below the disk's
+       own changes nothing; installed EncoreOS only */
+    { kSecMacOS, kKindPopup, "mac-disk-grow", "Macintosh HD:",
+      "Keep its size;Grow to 16 GB;Grow to 32 GB;Grow to 64 GB;Grow to 128 GB;Grow into the free space",
+      "0;16384;32768;65536;131072;max", 1, true, NULL },
     { kSecDisplay, kKindPopup, "display-size", "Screen size:",
       "Same as the monitor;1024 x 768;1152 x 870;1280 x 720;1280 x 1024;1360 x 768;"
       "1600 x 900;1600 x 1200;1920 x 1080;1920 x 1200;2560 x 1440;"

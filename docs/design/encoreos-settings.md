@@ -43,6 +43,7 @@ to change how EncoreOS behaves.
 | Network | Web pages: Automatic / Simple / Full | `net-web` | auto | Simple: webgate (Protoweb, HTTPS gateway); Full: WRP drawing every page in headless Chromium (`encoreos-web.socket`, port 8086); Automatic: Full with 3.5 GB of RAM or more | next start |
 | Display | Size of items: Automatic / Actual size / 125% / 150% / 175% / 200% | `display-scale` | auto | Mac screen = monitor size / scale, scaled back up; Automatic from the EDID's physical size (about 72-100 dpi for Mac OS), 200% from 1440 lines without one; replaces "Double the size of everything" (`display-double`=0 still means 100%) | next start |
 | Mac OS | Memory: Automatic (1 GB, at most half the PC's memory) / 256 MB ... 1.5 GB | `mac-memory-mb` | auto | macrt -m | next start |
+| Mac OS | Macintosh HD: Keep its size / Grow to 16, 32, 64, 128 GB / Grow into the free space | `mac-disk-grow` | 0 (keep) | the session grows the Mac OS Extended disk with `mkhfs -g` before Mac OS starts (never shrinks; at most 128 GB; 1 GB of the data partition stays free; installed EncoreOS only; disks made before 2026-12-21 lack the room and are left as they are) | next start |
 | PC Disks | Show the PC's disks in the Finder | `disks-pc` | on | encored mounts and bridges them | at once |
 | PC Disks | Show my Linux home folder as a disk | `disks-home` | on | filesystem bridge (`platform-roadmap.md` §7) | at once |
 | Linux Apps | Use classic icons for Linux applications | `classic-linux-icons` | on | icon conversion (`linux-integration-extras.md` §1) | at once |

@@ -47,6 +47,7 @@ const KNOWN_KEYS: &[&str] = &[
     "disks-infinite-hd",
     "trackpad-tap", "trackpad-natural", "trackpad-speed",
     "time-zone", "time-network",
+    "mac-disk-grow",
 ];
 
 pub struct State {
@@ -623,7 +624,10 @@ fn prefs_set(st: &mut State, id: &Value, args: &Value) -> Value {
     for (k, v) in entries {
         match (k, v) {
             (Value::Text(k), Value::Text(v)) if KNOWN_KEYS.contains(&k.as_str()) && v.len() <= 64 => {
-                if !crate::power::valid(k, v) || (k == "time-zone" && !crate::timezone::valid_name(v)) {
+                // mac-disk-grow: the size Macintosh HD grows to at the next
+                // Mac OS start (the session, mkhfs -g); MB or "max"
+                let grow_ok = k != "mac-disk-grow" || v == "max" || v.parse::<u32>().map(|n| n <= 2 * 1024 * 1024).unwrap_or(false);
+                if !grow_ok || !crate::power::valid(k, v) || (k == "time-zone" && !crate::timezone::valid_name(v)) {
                     return reply_err(id, "bad-args", &format!("not a value for {k}: {v}"));
                 }
                 new.push((k.clone(), v.clone()))
@@ -779,6 +783,16 @@ mod tests {
         let r = call(&mut st, "prefs.set", map(vec![("settings", map(vec![("LD_PRELOAD", text("x"))]))]));
         assert_eq!(get(get(&r, "error").unwrap(), "code"), Some(&text("bad-args")));
         assert!(st.settings.is_empty());
+    }
+
+    #[test]
+    fn mac_disk_grow_takes_sizes_or_max() {
+        let mut st = tmp_state("g");
+        for (v, ok) in [("65536", true), ("max", true), ("0", true), ("big", false), ("-1", false), ("99999999", false)] {
+            let r = call(&mut st, "prefs.set", map(vec![("settings", map(vec![("mac-disk-grow", text(v))]))]));
+            assert_eq!(get(&r, "ok").is_some(), ok, "{v}");
+        }
+        assert_eq!(st.settings.get("mac-disk-grow").map(String::as_str), Some("0"));
     }
 
     #[test]

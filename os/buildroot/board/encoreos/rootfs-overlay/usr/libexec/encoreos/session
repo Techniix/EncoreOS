@@ -212,14 +212,15 @@ mac_disk_mb() {
 # mac_disk_mb; otherwise, or with mac-disk-format=hfs, Mac OS Standard,
 # 2 GB at most. On the data partition the space is reserved (-r), so Mac
 # OS never counts on space that is not there; in RAM it stays sparse.
-# On a live system (stick or memory), Mac OS Extended disks are made with
-# room to grow to 128 GB (mkhfs -G), so installing can copy the disk onto
-# a PC and grow it there to the size the PC has room for (grow_mac_disk).
+# Mac OS Extended disks are made with room to grow to 128 GB (mkhfs -G):
+# installing copies a live system's disk onto the PC and grows it there,
+# and an installed one grows when the control panel asks (grow_on_request).
+# The room costs a 4 MB allocation bitmap.
 make_mac_disk() {
     disk=$1 wrapsys=$2
     reserve= room=
     data_on_disk && reserve=-r
-    { data_on_stick || ! data_on_disk; } && room="-G 131072"
+    room="-G 131072"
     set --
     mac=$share/mac
     if [ -d "$mac" ]; then
@@ -258,6 +259,30 @@ grow_mac_disk() {
     else
         log "Macintosh HD kept at $now MB"
     fi
+}
+
+# The EncoreOS control panel's "Macintosh HD: Grow to ..." (mac-disk-grow,
+# MB or "max" for the free space less 4 GB, at most 128 GB), done before
+# Mac OS starts and so only while it is stopped. Installed EncoreOS only
+# (a stick keeps its room). Leaves at least 1 GB free on the data
+# partition; a size at or below the disk's own changes nothing, so the
+# setting can stay as it is.
+grow_on_request() {
+    data_on_disk && ! data_on_stick || return 0
+    [ -f "$disk" ] || return 0
+    want=$(setting mac-disk-grow)
+    case $want in ''|0) return 0 ;; esac
+    now=$(( $(stat -c %s "$disk") / 1048576 ))
+    free=$(df -Pm "$data" 2>/dev/null | awk 'NR == 2 { print $4 }')
+    case $free in ''|*[!0-9]*) return 0 ;; esac
+    room=$((now + free - 1024))
+    case $want in
+        max) want=$((now + free - 4096)) ;;
+        *[!0-9]*) return 0 ;;
+    esac
+    [ "$want" -gt 131072 ] && want=131072
+    [ "$want" -gt "$room" ] && want=$room
+    grow_mac_disk "$disk" "$want"
 }
 
 # Linux apps' window server (encoreos-linux-apps.service, encore-ws): its
@@ -745,6 +770,7 @@ while :; do
     if [ ! -f "$disk" ] || [ ! -f "$rom" ] || data_on_stick; then
         offer_setup
     fi
+    grow_on_request
     # a live system (memory, or kept on the stick) may be installed from
     # inside Mac OS (encored's install service, os/installer)
     if ! data_on_disk || data_on_stick; then
