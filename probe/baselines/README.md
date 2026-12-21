@@ -7,7 +7,7 @@ OS returned.
 
 | Folder | System | Disc | Notes |
 | --- | --- | --- | --- |
-| `9.2.2-emac/` | Mac OS 9.2.2 | eMac Install CD, booted from its own System Folder | 292 cases; identical across two separate boots (2026-12-17). Plus `probe-mathlib` (175 cases, Apple MathLib bit patterns and exception flags); its numbers come from QEMU's software FPU, so they show MathLib's behaviour on the emulated G4, not yet on real hardware |
+| `9.2.2-emac/` | Mac OS 9.2.2 | eMac Install CD, booted from its own System Folder | 292 cases; identical across two separate boots (2026-12-17). Plus `probe-mathlib` (175 cases, Apple MathLib bit patterns and exception flags); its numbers come from QEMU's software FPU, so they show MathLib's behaviour on the emulated G4, not yet on real hardware. Plus `probe-resources` (26 cases, Resource Manager on a scratch file on the Results volume; identical across two runs, 2026-12-21) |
 
 These files are observed behaviour (return values, error codes, structure
 contents and region data for given inputs) and contain no Apple code. They

@@ -424,7 +424,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] First suites: fixmath (124 cases), memory (38), qdgeom (55), regions (28, full region data), textutil (47) (2026-12-17)
 - [x] Baselines committed: `probe/baselines/9.2.2-emac/` (2026-12-17)
 - [x] Probe runtime flushes the Results volume at each case start, so a hang still shows which case it was in (runs ~1.5 s per 100 cases slower) (2026-12-17)
-- [ ] Suites still to write: Resource Manager, File Manager / Desktop DB, Appearance drawing (pixel hashes), Window/Menu/Control state
+- [x] Resource Manager suite (2026-12-21: `probe/suites/resources.yaml`, 26 cases on a scratch file on the oracle's Results volume, since the oracle starts from the read-only CD: create, add/get, missing, info, named and indexed lookup, Unique1ID, attributes, renumbering, removal, writing and reopening, ChangedResource/WriteResource, read-only files, sizes, adding twice; baseline identical across two runs. Found: a new resource starts with resChanged set; AddResource on a read-only file gives wrPermErr -61, and UpdateResFile afterwards noErr)
+- [ ] Suites still to write: File Manager / Desktop DB, Appearance drawing (pixel hashes), Window/Menu/Control state
 - [x] **Gate:** 292 probe cases, identical across two separate boots, 41 s per run (2026-12-17)
 
 ### M3 Headless Finder boot in `macrt`

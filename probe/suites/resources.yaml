@@ -1,0 +1,287 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Resource Manager behaviour on a scratch resource file of our own.
+# Reference: Inside Macintosh: More Macintosh Toolbox, ch. 1 ("Resource
+# Manager"). Every case makes a fresh file (on the oracle's Results volume),
+# works on it, closes and deletes it; nothing in the System file or the
+# probe itself is read, so the results do not depend on what is installed.
+# Never records addresses or file reference numbers, which vary; only
+# error codes, counts, sizes, contents, attributes, names and IDs.
+suite: resources
+doc: Making resource files; adding, finding, counting, changing, writing and removing resources.
+includes: [Resources.h, Files.h, MacMemory.h, TextUtils.h]
+prelude: |
+  /* Folder Manager constants (Inside Macintosh: Files, 9-34) */
+  #ifndef kOnSystemDisk
+  #define kOnSystemDisk ((short)0x8000)
+  #endif
+  #ifndef kCreateFolder
+  #define kCreateFolder true
+  #endif
+
+  static FSSpec scratch;
+
+  /* a Pascal copy of a C string (four kept, for calls taking two) */
+  static StringPtr P(const char *c)
+  {
+      static Str255 b[4];
+      static int i;
+      i = (i + 1) & 3;
+      pr_c2p(c, b[i]);
+      return b[i];
+  }
+
+  /* a new, empty resource file; its refnum or -1. On the Results volume,
+     the one writable disk the oracle is sure to have (it starts Mac OS
+     from the install CD); elsewhere, Temporary Items */
+  static short mkres(void)
+  {
+      short vref; long dir; short ref;
+      if (FSMakeFSSpec(0, 0, P("Results:EncoreOS probe res"), &scratch) != noErr &&
+          scratch.name[0] == 0) {
+          if (FindFolder(kOnSystemDisk, kTemporaryFolderType, kCreateFolder, &vref, &dir) != noErr) return -1;
+          FSMakeFSSpec(vref, dir, P("EncoreOS probe res"), &scratch);
+      }
+      FSpDelete(&scratch);
+      FSpCreateResFile(&scratch, 'Enpr', 'rsrc', smSystemScript);
+      if (ResError() != noErr) return -1;
+      ref = FSpOpenResFile(&scratch, fsRdWrPerm);
+      if (ref == -1) return -1;
+      UseResFile(ref);
+      return ref;
+  }
+
+  static void rmres(short ref)
+  {
+      if (ref != -1) CloseResFile(ref);
+      FSpDelete(&scratch);
+  }
+
+  /* a handle holding text, added as TYPE id with a name */
+  static Handle addtext(ResType t, short id, const char *name, const char *text)
+  {
+      Str255 n;
+      Handle h = NewHandle((Size)strlen(text));
+      if (!h) return NULL;
+      BlockMoveData(text, *h, (Size)strlen(text));
+      pr_c2p(name, n);
+      AddResource(h, t, id, n);
+      return h;
+  }
+cases:
+  - id: create-and-open
+    doc: A new resource file opens empty for the types and resources in it.
+    body: |
+      short ref = mkres();
+      PR_BOOL("opened", ref != -1);
+      PR_INT("types", Count1Types());
+      PR_INT("count_text", Count1Resources('TEXT'));
+      rmres(ref);
+
+  - id: add-and-get
+    doc: AddResource then Get1Resource returns the same contents; ResError after each.
+    each: [[128], [-1], [0], [32767]]
+    body: |
+      short ref = mkres();
+      Handle h = addtext('TEXT', $1, "probe", "Hello");
+      PR_INT("add_err", ResError());
+      Handle g = Get1Resource('TEXT', $1);
+      PR_INT("get_err", ResError());
+      PR_BOOL("same_handle", g == h);
+      if (g) { PR_INT("size", GetHandleSize(g)); PR_HEX("data", *g, GetHandleSize(g)); }
+      PR_INT("count", Count1Resources('TEXT'));
+      PR_INT("types", Count1Types());
+      rmres(ref);
+
+  - id: get-missing
+    doc: Get1Resource for a resource that is not there.
+    body: |
+      short ref = mkres();
+      Handle g = Get1Resource('TEXT', 999);
+      PR_BOOL("null", g == NULL);
+      PR_INT("err", ResError());
+      Handle n = Get1NamedResource('TEXT', P("nothing"));
+      PR_BOOL("named_null", n == NULL);
+      PR_INT("named_err", ResError());
+      rmres(ref);
+
+  - id: getresinfo
+    doc: GetResInfo reports the ID, type and name given to AddResource.
+    each: [['"probe"'], ['""'], ['"A longer resource name"']]
+    body: |
+      short ref = mkres();
+      short id = 0; ResType t = 0; Str255 name;
+      Handle h = addtext('STR ', 200, $1, "x");
+      GetResInfo(h, &id, &t, name);
+      PR_INT("err", ResError());
+      PR_INT("id", id);
+      PR_UINT("type", t);
+      PR_PSTR("name", name);
+      rmres(ref);
+
+  - id: named-lookup
+    doc: Get1NamedResource finds a resource by name.
+    body: |
+      short ref = mkres();
+      addtext('TEXT', 300, "first", "one");
+      addtext('TEXT', 301, "second", "two");
+      Handle g = Get1NamedResource('TEXT', P("second"));
+      PR_INT("err", ResError());
+      if (g) PR_HEX("data", *g, GetHandleSize(g));
+      rmres(ref);
+
+  - id: indexed
+    doc: Count1Resources and Get1IndResource walk every resource of a type.
+    body: |
+      short ref = mkres(), i, n;
+      long sum = 0;
+      addtext('TEXT', 10, "a", "1");
+      addtext('TEXT', 20, "b", "22");
+      addtext('TEXT', 30, "c", "333");
+      addtext('PICT', 10, "p", "4444");
+      n = Count1Resources('TEXT');
+      PR_INT("count", n);
+      for (i = 1; i <= n; i++) {
+        Handle h = Get1IndResource('TEXT', i);
+        if (h) sum += GetHandleSize(h);
+      }
+      PR_INT("total_size", sum);
+      PR_INT("types", Count1Types());
+      Handle beyond = Get1IndResource('TEXT', n + 1);
+      PR_BOOL("beyond_null", beyond == NULL);
+      PR_INT("beyond_err", ResError());
+      rmres(ref);
+
+  - id: uniqueid
+    doc: Unique1ID never returns an ID that is in use, and never one below 128.
+    body: |
+      short ref = mkres(), id;
+      addtext('TEXT', 128, "a", "1");
+      addtext('TEXT', 129, "b", "2");
+      id = Unique1ID('TEXT');
+      PR_BOOL("not_128", id != 128);
+      PR_BOOL("not_129", id != 129);
+      PR_BOOL("at_least_128", id >= 128);
+      PR_INT("err", ResError());
+      rmres(ref);
+
+  - id: attributes
+    doc: SetResAttrs and GetResAttrs round-trip; resChanged is not set by SetResAttrs.
+    each: [[0], [resPurgeable], [resLocked], [resPreload], [resProtected]]
+    body: |
+      short ref = mkres();
+      Handle h = addtext('TEXT', 128, "a", "abc");
+      PR_INT("after_add", GetResAttrs(h));
+      SetResAttrs(h, $1);
+      PR_INT("set_err", ResError());
+      PR_INT("attrs", GetResAttrs(h));
+      rmres(ref);
+
+  - id: setresinfo
+    doc: SetResInfo renumbers and renames a resource.
+    body: |
+      short ref = mkres(), id = 0; ResType t = 0; Str255 name;
+      Handle h = addtext('TEXT', 128, "old", "abc");
+      SetResInfo(h, 500, P("new"));
+      PR_INT("err", ResError());
+      GetResInfo(h, &id, &t, name);
+      PR_INT("id", id);
+      PR_PSTR("name", name);
+      PR_BOOL("old_gone", Get1Resource('TEXT', 128) == NULL);
+      PR_BOOL("new_found", Get1Resource('TEXT', 500) == h);
+      rmres(ref);
+
+  - id: remove
+    doc: RemoveResource takes a resource out of the map.
+    body: |
+      short ref = mkres();
+      Handle h = addtext('TEXT', 128, "a", "abc");
+      addtext('TEXT', 129, "b", "de");
+      RemoveResource(h);
+      PR_INT("err", ResError());
+      PR_INT("count", Count1Resources('TEXT'));
+      PR_BOOL("gone", Get1Resource('TEXT', 128) == NULL);
+      DisposeHandle(h);
+      rmres(ref);
+
+  - id: write-and-reopen
+    doc: Resources written with UpdateResFile are there, unchanged, after the file is closed and opened again.
+    body: |
+      short ref = mkres(), id = 0; ResType t = 0; Str255 name;
+      addtext('TEXT', 128, "kept", "Persistent");
+      addtext('STR#', 129, "", "\002ab");
+      UpdateResFile(ref);
+      PR_INT("update_err", ResError());
+      CloseResFile(ref);
+      ref = FSpOpenResFile(&scratch, fsRdPerm);
+      PR_BOOL("reopened", ref != -1);
+      UseResFile(ref);
+      PR_INT("types", Count1Types());
+      Handle h = Get1Resource('TEXT', 128);
+      if (h) {
+        PR_HEX("data", *h, GetHandleSize(h));
+        GetResInfo(h, &id, &t, name);
+        PR_PSTR("name", name);
+        PR_INT("attrs", GetResAttrs(h));
+      }
+      PR_INT("count_str", Count1Resources('STR#'));
+      rmres(ref);
+
+  - id: changed-and-written
+    doc: A changed resource's new contents are written by WriteResource.
+    body: |
+      short ref = mkres();
+      Handle h = addtext('TEXT', 128, "a", "abc");
+      UpdateResFile(ref);
+      SetHandleSize(h, 5);
+      BlockMoveData("vwxyz", *h, 5);
+      ChangedResource(h);
+      PR_INT("changed_err", ResError());
+      PR_BOOL("changed_attr", (GetResAttrs(h) & resChanged) != 0);
+      WriteResource(h);
+      PR_INT("write_err", ResError());
+      PR_BOOL("changed_after", (GetResAttrs(h) & resChanged) != 0);
+      CloseResFile(ref);
+      ref = FSpOpenResFile(&scratch, fsRdPerm);
+      UseResFile(ref);
+      Handle g = Get1Resource('TEXT', 128);
+      if (g) PR_HEX("data", *g, GetHandleSize(g));
+      rmres(ref);
+
+  - id: readonly-file
+    doc: Changes to a file opened read-only are refused when it is updated.
+    body: |
+      short ref = mkres();
+      addtext('TEXT', 128, "a", "abc");
+      UpdateResFile(ref);
+      CloseResFile(ref);
+      ref = FSpOpenResFile(&scratch, fsRdPerm);
+      UseResFile(ref);
+      addtext('TEXT', 129, "b", "de");
+      PR_INT("add_err", ResError());
+      UpdateResFile(ref);
+      PR_INT("update_err", ResError());
+      rmres(ref);
+
+  - id: getresourcesizeondisk
+    doc: GetResourceSizeOnDisk and GetMaxResourceSize for a written resource.
+    each: [[1], [100], [5000]]
+    body: |
+      short ref = mkres();
+      Handle h = NewHandleClear($1);
+      AddResource(h, 'DATA', 128, P(""));
+      UpdateResFile(ref);
+      PR_INT("on_disk", GetResourceSizeOnDisk(h));
+      PR_INT("err", ResError());
+      PR_INT("max", GetMaxResourceSize(h));
+      rmres(ref);
+
+  - id: addresource-twice
+    doc: AddResource with a handle that is already a resource fails with addResFailed.
+    body: |
+      short ref = mkres();
+      Handle h = addtext('TEXT', 128, "a", "abc");
+      AddResource(h, 'TEXT', 129, P("again"));
+      PR_INT("err", ResError());
+      PR_INT("count", Count1Resources('TEXT'));
+      rmres(ref);
