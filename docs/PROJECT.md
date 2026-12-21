@@ -425,7 +425,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Baselines committed: `probe/baselines/9.2.2-emac/` (2026-12-17)
 - [x] Probe runtime flushes the Results volume at each case start, so a hang still shows which case it was in (runs ~1.5 s per 100 cases slower) (2026-12-17)
 - [x] Resource Manager suite (2026-12-21: `probe/suites/resources.yaml`, 26 cases on a scratch file on the oracle's Results volume, since the oracle starts from the read-only CD: create, add/get, missing, info, named and indexed lookup, Unique1ID, attributes, renumbering, removal, writing and reopening, ChangedResource/WriteResource, read-only files, sizes, adding twice; baseline identical across two runs. Found: a new resource starts with resChanged set; AddResource on a read-only file gives wrPermErr -61, and UpdateResFile afterwards noErr)
-- [ ] Suites still to write: File Manager / Desktop DB, Appearance drawing (pixel hashes), Window/Menu/Control state
+- [x] File Manager suite (2026-12-21: `probe/suites/files.yaml`, 29 cases in a scratch folder on the Results volume: create and duplicate, FSMakeFSSpec for missing names, write/read, reading past the end, SetFPos from start/end/mark, SetEOF, open-mode conflicts, writing read-only, locking, renaming, Finder info, folders, catalog lengths, bad names; baseline identical across two runs. Found: reading exactly to the end returns eofErr with the bytes; SetFPos before the start gives posErr and keeps the mark; SetEOF past the mark keeps the mark; a folder with a file in it gives fBsyErr)
+- [ ] Suites still to write: Desktop DB, Appearance drawing (pixel hashes), Window/Menu/Control state
 - [x] **Gate:** 292 probe cases, identical across two separate boots, 41 s per run (2026-12-17)
 
 ### M3 Headless Finder boot in `macrt`
