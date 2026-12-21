@@ -74,7 +74,8 @@ class HFSSession:
         """Copy a file with both forks to ``mac_path`` (a folder)."""
         with tempfile.NamedTemporaryFile(suffix=".bin", dir=self._home, delete=False) as tmp:
             tmp.write(macbinary.encode(name, ftype, creator, data, rsrc, finder_flags))
-        dest = ":" + ":".join(p for p in mac_path.split(":") if p) + ":" + name
+        parts = [p for p in mac_path.split(":") if p]
+        dest = ":" + ":".join(parts + [name])     # "" is the volume's root
         self.run("hcopy", "-m", tmp.name, dest)
 
     def put_macbinary(self, mac_path: str, blob: bytes, name: str | None = None) -> None:

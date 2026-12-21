@@ -46,7 +46,8 @@ static void Need(short i, const char *name, ISpElementKind kind, ISpElementLabel
     memset(&gNeed[i], 0, sizeof gNeed[i]);
     gNeed[i].name[0] = (unsigned char)(strlen(name) < 63 ? strlen(name) : 63);
     memcpy(gNeed[i].name + 1, name, gNeed[i].name[0]);
-    gNeed[i].iconSuiteResourceId = 0;
+    /* icon suites 128-131 in ispcheck.r; the dialog shows them */
+    gNeed[i].iconSuiteResourceId = (short)(128 + i);
     gNeed[i].theKind = kind;
     gNeed[i].theLabel = label;
 }
@@ -94,6 +95,23 @@ int main(void)
         gInitErr = ISpInit(kNeeds, gNeed, gVirt, 'EnIC', 0, 0, 0, 0);
     SetRect(&r, 40, 60, 40 + W, 60 + H);
     gWin = NewCWindow(NULL, &r, "\pISp Check", true, noGrowDocProc, (WindowPtr)-1, true, 0);
+    /* test mode for the oracle (encoreos oracle run): with
+       "Results:ispcheck.auto" present, open the configuration dialog by
+       itself and, if it returns at once, write its result to
+       "Results:ispcheck.txt"; a dialog that opens stays on screen for the
+       harness's screenshot */
+    {
+        FSSpec spec;
+        if (FSMakeFSSpec(0, 0, "\pResults:ispcheck.auto", &spec) == noErr && gInitErr == noErr) {
+            FILE *f;
+            Draw();
+            gConfErr = ISpConfigure(NULL);
+            if ((f = fopen("Results:ispcheck.txt", "w")) != NULL) {
+                fprintf(f, "ISpInit %ld ISpConfigure %ld\n", (long)gInitErr, (long)gConfErr);
+                fclose(f);
+            }
+        }
+    }
     while (!gQuit) {
         short i;
         Boolean changed = false;

@@ -269,6 +269,11 @@ def _cmd_oracle_run(args) -> int:
     try:
         results = Path(args.results) if args.results else work / "results.hfs"
         hfsutil.make_volume(results, "Results", args.results_mb)
+        if args.put:
+            # files a test program looks for on the Results volume
+            with hfsutil.HFSSession(results) as hfs:
+                for f in args.put:
+                    hfs.put("", Path(f).name, b"TEXT", b"ttxt", Path(f).read_bytes())
         if args.snapshot:
             # Booted snapshot: apps go to Results:Run for the EncoreOS Launcher
             snap = Path(args.snapshot)
@@ -619,6 +624,8 @@ def main(argv: list[str] | None = None) -> int:
     o.add_argument("--screenshot", help="save a PNG of the screen at the end")
     o.add_argument("--collect", help="copy every file on the Results volume into this folder")
     o.add_argument("--snapshot", help="folder from 'oracle snapshot': restore instead of booting")
+    o.add_argument("--put", action="append", default=[],
+                   help="copy this host file to the Results volume first, as TEXT (repeatable)")
     o.add_argument("--type", help="type this text over QMP once Results:probe-keys.ready exists, "
                                   "then Return ({alt-x}, {ctrl-x}, {cmd-x} for modifiers)")
     o.set_defaults(func=_cmd_oracle_run)
