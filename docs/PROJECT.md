@@ -162,7 +162,7 @@ part of the work.
     and AppleTalk; default NIC);
   - idle: vCPU ~10 % of a host core on the installed disk (the empty
     default CD drive cost 11 %, now gone);
-  - all 479 probe cases match on `paravirt`, and the 141 cases of the four suites added 2026-12-21 (Resource Manager, File Manager, menus, windows and controls) match too (one boot of the eMac disc on macrt's QEMU build, all four probes);
+  - all 479 probe cases match on `paravirt`, and the 168 cases of the five suites added 2026-12-21 (Resource Manager, File Manager, menus, windows and controls, Appearance drawing) match too (one boot of the eMac disc on macrt's QEMU build, all four probes);
   - the Open Firmware client interface the ROM uses is traced (~25
     standard services), the basis for replacing OpenBIOS.
 - **Reference test disc:** Mac OS 9.2.2 eMac Install CD (WinWorld). It
@@ -428,7 +428,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] File Manager suite (2026-12-21: `probe/suites/files.yaml`, 29 cases in a scratch folder on the Results volume: create and duplicate, FSMakeFSSpec for missing names, write/read, reading past the end, SetFPos from start/end/mark, SetEOF, open-mode conflicts, writing read-only, locking, renaming, Finder info, folders, catalog lengths, bad names; baseline identical across two runs. Found: reading exactly to the end returns eofErr with the bytes; SetFPos before the start gives posErr and keeps the mark; SetEOF past the mark keeps the mark; a folder with a file in it gives fBsyErr)
 - [x] Menu Manager suite (2026-12-21: `probe/suites/menus.yaml`, 41 cases: NewMenu, AppendMenu with ';' and the metacharacters / < ! ( ^, SetMenuItemText, InsertMenuItem, DeleteMenuItem, marks, enable flags, styles, MenuKey, GetMenuHandle, SetItemCmd; baseline identical across two runs. Found: InsertMenuItem with several items puts them in reverse order except at the end; MenuKey ignores case and skips disabled items. Probes must call InitMenus themselves: the console does it only when it first prints, and menu-list calls crash before that)
 - [x] Window and Control Manager state suite (2026-12-21: `probe/suites/controls.yaml`, 45 cases on invisible windows: port rectangles, titles, refcons, SizeWindow, window order; control values, limits, clamping, checkbox mixed value, highlighting, visibility, titles, moving and sizing, TestControl part codes; baseline identical across two runs. Found: NewControl does not clamp its initial value or check its limits, SetControlValue and the limit setters do; SizeWindow ignores 0 x 0; the scroll bar's arrows are both at the bottom with the disc's Appearance setting)
-- [ ] Suites still to write: Desktop DB, Appearance drawing (pixel hashes)
+- [x] Appearance drawing suite (2026-12-21: `probe/suites/appearance.yaml`, 27 cases: list box and edit text frames, separators, primary and secondary groups, placard, window header, tab pane, wells, focus ring, push buttons (off, pressed, inactive, default), checkboxes and radio buttons, popup arrows; each drawn into a white 32-bit GWorld and recorded as an FNV-1a hash of the RGB bytes plus the count of non-white pixels; identical across two oracle runs and on paravirt)
+- [ ] Suites still to write: Desktop DB
 - [x] **Gate:** 292 probe cases, identical across two separate boots, 41 s per run (2026-12-17)
 
 ### M3 Headless Finder boot in `macrt`

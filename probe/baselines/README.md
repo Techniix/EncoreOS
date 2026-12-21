@@ -7,7 +7,7 @@ OS returned.
 
 | Folder | System | Disc | Notes |
 | --- | --- | --- | --- |
-| `9.2.2-emac/` | Mac OS 9.2.2 | eMac Install CD, booted from its own System Folder | 292 cases; identical across two separate boots (2026-12-17). Plus `probe-mathlib` (175 cases, Apple MathLib bit patterns and exception flags); its numbers come from QEMU's software FPU, so they show MathLib's behaviour on the emulated G4, not yet on real hardware. Plus `probe-resources` (26 cases, Resource Manager on a scratch file on the Results volume) `probe-files` (29 cases, File Manager in a scratch folder there) `probe-menus` (41 cases, Menu Manager state) and `probe-controls` (45 cases, Window and Control Manager state; the scroll bar's part codes follow the disc's Appearance setting, both arrows at the bottom); each identical across two runs, 2026-12-21 |
+| `9.2.2-emac/` | Mac OS 9.2.2 | eMac Install CD, booted from its own System Folder | 292 cases; identical across two separate boots (2026-12-17). Plus `probe-mathlib` (175 cases, Apple MathLib bit patterns and exception flags); its numbers come from QEMU's software FPU, so they show MathLib's behaviour on the emulated G4, not yet on real hardware. Plus `probe-resources` (26 cases, Resource Manager on a scratch file on the Results volume) `probe-files` (29 cases, File Manager in a scratch folder there) `probe-menus` (41 cases, Menu Manager state), `probe-appearance` (27 cases, theme drawing hashed from a 32-bit GWorld) and `probe-controls` (45 cases, Window and Control Manager state; the scroll bar's part codes follow the disc's Appearance setting, both arrows at the bottom); each identical across two runs, 2026-12-21 |
 
 These files are observed behaviour (return values, error codes, structure
 contents and region data for given inputs) and contain no Apple code. They
@@ -20,5 +20,5 @@ Compare a new run against a baseline with:
 
 On macrt's `paravirt` machine (2026-12-21, `ENCOREOS_QEMU` = the macrt
 QEMU build, `ENCOREOS_MACHINE=paravirt`, booted from the same disc image):
-`probe-resources`, `probe-files`, `probe-menus` and `probe-controls` all
-match these baselines (141 of 141 cases).
+`probe-resources`, `probe-files`, `probe-menus`, `probe-controls` and
+`probe-appearance` all match these baselines (168 of 168 cases).

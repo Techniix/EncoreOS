@@ -1,0 +1,188 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Appearance Manager drawing, as pixel hashes.
+# Reference: Mac OS 8 Toolbox Reference and Apple's "Appearance Manager"
+# documentation (prototypes and constant values only, declared below where
+# Retro68's Multiversal interfaces lack them). Each case draws one theme
+# primitive into a fresh 32-bit offscreen GWorld filled with white, then
+# records a hash of the pixels (FNV-1a over each row's visible bytes) and
+# how many pixels are not white, so a mismatch also says how far apart.
+# The results hold for the theme of the reference disc (Platinum, default
+# highlight colour); they are what EncoreOS's own drawing must match.
+suite: appearance
+doc: Theme frames, groups, separators, wells, placards, headers, focus rings, buttons and popup arrows, hashed.
+includes: [Multiverse.h]
+prelude: |
+  typedef UInt32 ThemeDrawState;
+  typedef UInt16 ThemeButtonKind, ThemeButtonValue, ThemeButtonAdornment;
+  typedef UInt16 ThemeArrowOrientation, ThemePopupArrowSize;
+  #pragma pack(push, 2)
+  typedef struct { ThemeDrawState state; ThemeButtonValue value; ThemeButtonAdornment adornment; } ThemeButtonDrawInfo;
+  #pragma pack(pop)
+  pascal OSStatus RegisterAppearanceClient(void);
+  pascal OSStatus DrawThemeListBoxFrame(const Rect *r, ThemeDrawState s);
+  pascal OSStatus DrawThemeEditTextFrame(const Rect *r, ThemeDrawState s);
+  pascal OSStatus DrawThemeSeparator(const Rect *r, ThemeDrawState s);
+  pascal OSStatus DrawThemePrimaryGroup(const Rect *r, ThemeDrawState s);
+  pascal OSStatus DrawThemeSecondaryGroup(const Rect *r, ThemeDrawState s);
+  pascal OSStatus DrawThemePlacard(const Rect *r, ThemeDrawState s);
+  pascal OSStatus DrawThemeWindowHeader(const Rect *r, ThemeDrawState s);
+  pascal OSStatus DrawThemeTabPane(const Rect *r, ThemeDrawState s);
+  pascal OSStatus DrawThemeGenericWell(const Rect *r, ThemeDrawState s, Boolean fillCenter);
+  pascal OSStatus DrawThemeFocusRect(const Rect *r, Boolean hasFocus);
+  pascal OSStatus DrawThemeButton(const Rect *r, ThemeButtonKind kind, const ThemeButtonDrawInfo *now,
+                                  const ThemeButtonDrawInfo *prev, void *eraseProc, void *labelProc,
+                                  UInt32 userData);
+  pascal OSStatus DrawThemePopupArrow(const Rect *r, ThemeArrowOrientation o, ThemePopupArrowSize size,
+                                      ThemeDrawState s, void *eraseProc, UInt32 userData);
+  enum { kInactive = 0, kActive = 1, kPressed = 2 };
+
+  static GWorldPtr gw;
+  static CGrafPtr savePort;
+  static GDHandle saveDev;
+  static Rect box;
+
+  /* a white 32-bit GWorld w x h, current port; false if none */
+  static Boolean begin(short w, short h)
+  {
+      static int registered;
+      if (!registered) { RegisterAppearanceClient(); registered = 1; }
+      SetRect(&box, 0, 0, w, h);
+      GetGWorld(&savePort, &saveDev);
+      if (NewGWorld(&gw, 32, &box, NULL, NULL, 0) != noErr || !gw) return false;
+      SetGWorld(gw, NULL);
+      LockPixels(GetGWorldPixMap(gw));
+      ForeColor(blackColor);
+      BackColor(whiteColor);
+      EraseRect(&box);
+      return true;
+  }
+
+  /* hash and count the GWorld's pixels, then dispose of it */
+  static void end(void)
+  {
+      PixMapHandle pm = GetGWorldPixMap(gw);
+      unsigned char *base = (unsigned char *)GetPixBaseAddr(pm);
+      long rowBytes = (**pm).rowBytes & 0x3FFF;
+      short w = box.right - box.left, h = box.bottom - box.top, x, y;
+      unsigned long hash = 2166136261UL, ink = 0;
+      char hex[9];
+      for (y = 0; y < h; y++) {
+          unsigned char *row = base + y * rowBytes;
+          for (x = 0; x < w; x++) {
+              unsigned char *p = row + x * 4;
+              int i;
+              for (i = 1; i < 4; i++) { hash ^= p[i]; hash *= 16777619UL; }  /* R, G, B; not the pad byte */
+              if (p[1] != 0xFF || p[2] != 0xFF || p[3] != 0xFF) ink++;
+          }
+      }
+      UnlockPixels(pm);
+      SetGWorld(savePort, saveDev);
+      DisposeGWorld(gw);
+      sprintf(hex, "%08lx", hash);
+      PR_STR("hash", hex);
+      PR_INT("ink", ink);
+  }
+
+  static Rect inset(short d)
+  {
+      Rect r = box;
+      InsetRect(&r, d, d);
+      return r;
+  }
+cases:
+  - id: listbox-frame
+    each: [[kActive], [kInactive]]
+    body: |
+      Rect r;
+      if (!begin(60, 40)) { PR_BOOL("gworld", 0); return; }
+      r = inset(4);
+      PR_INT("err", DrawThemeListBoxFrame(&r, $1));
+      end();
+
+  - id: edittext-frame
+    each: [[kActive], [kInactive]]
+    body: |
+      Rect r;
+      if (!begin(80, 30)) { PR_BOOL("gworld", 0); return; }
+      r = inset(4);
+      PR_INT("err", DrawThemeEditTextFrame(&r, $1));
+      end();
+
+  - id: separator
+    each: [[60, 6], [6, 60]]
+    body: |
+      Rect r;
+      if (!begin($1, $2)) { PR_BOOL("gworld", 0); return; }
+      r = inset(2);
+      PR_INT("err", DrawThemeSeparator(&r, kActive));
+      end();
+
+  - id: groups
+    each: [[0], [1]]
+    body: |
+      Rect r;
+      if (!begin(80, 50)) { PR_BOOL("gworld", 0); return; }
+      r = inset(4);
+      PR_INT("err", $1 ? DrawThemeSecondaryGroup(&r, kActive) : DrawThemePrimaryGroup(&r, kActive));
+      end();
+
+  - id: placard-header-tabpane
+    each: [[0], [1], [2]]
+    body: |
+      Rect r;
+      if (!begin(80, 30)) { PR_BOOL("gworld", 0); return; }
+      r = inset(2);
+      PR_INT("err", $1 == 0 ? DrawThemePlacard(&r, kActive)
+                    : $1 == 1 ? DrawThemeWindowHeader(&r, kActive) : DrawThemeTabPane(&r, kActive));
+      end();
+
+  - id: well
+    each: [[1], [0]]
+    body: |
+      Rect r;
+      if (!begin(40, 40)) { PR_BOOL("gworld", 0); return; }
+      r = inset(6);
+      PR_INT("err", DrawThemeGenericWell(&r, kActive, $1));
+      end();
+
+  - id: focus-rect
+    body: |
+      Rect r;
+      if (!begin(60, 30)) { PR_BOOL("gworld", 0); return; }
+      r = inset(6);
+      PR_INT("err", DrawThemeFocusRect(&r, true));
+      end();
+
+  - id: push-button
+    doc: Push buttons off, pressed, inactive and with the default ring (kind 0, push button).
+    each: [[kActive, 0], [kPressed, 0], [kInactive, 0], [kActive, 1]]
+    body: |
+      Rect r;
+      ThemeButtonDrawInfo info;
+      if (!begin(90, 36)) { PR_BOOL("gworld", 0); return; }
+      r = inset(8);
+      info.state = $1; info.value = 0; info.adornment = $2;
+      PR_INT("err", DrawThemeButton(&r, 0, &info, NULL, NULL, NULL, 0));
+      end();
+
+  - id: check-radio
+    doc: Checkboxes and radio buttons (kinds 1 and 2) off, on and mixed.
+    each: [[1, 0], [1, 1], [1, 2], [2, 0], [2, 1]]
+    body: |
+      Rect r;
+      ThemeButtonDrawInfo info;
+      if (!begin(24, 24)) { PR_BOOL("gworld", 0); return; }
+      SetRect(&r, 4, 4, 16, 16);
+      info.state = kActive; info.value = $2; info.adornment = 0;
+      PR_INT("err", DrawThemeButton(&r, $1, &info, NULL, NULL, NULL, 0));
+      end();
+
+  - id: popup-arrow
+    each: [[1, 0], [1, 1], [3, 0], [2, 1]]
+    body: |
+      Rect r;
+      if (!begin(20, 20)) { PR_BOOL("gworld", 0); return; }
+      SetRect(&r, 4, 4, 16, 16);
+      PR_INT("err", DrawThemePopupArrow(&r, $1, $2, kActive, NULL, 0));
+      end();

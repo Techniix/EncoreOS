@@ -21,5 +21,8 @@ foreach(src ${SUITE_SOURCES})
   if(stem STREQUAL "probe_mathlib")
     # Apple's MathLib from the System Folder, not a static libm
     target_link_libraries(${stem} MathLib)
+  elseif(stem STREQUAL "probe_appearance")
+    # the theme drawing routines live in AppearanceLib
+    target_link_libraries(${stem} AppearanceLib)
   endif()
 endforeach()
