@@ -22,7 +22,10 @@
  * Once per Macintosh HD it puts an alias of the "EncoreOS" folder (EncoreOS's
  * own programs, at the top of the disk) in the Apple menu, so they stay one
  * menu away (MakeAppleMenuAlias). An alias the person throws away is not
- * made again.
+ * made again. EncoreOS's programs that an older EncoreOS put in the Apple
+ * menu or at the top of the disk are moved into that folder at every start
+ * (TidyOldPrograms); where the folder already has a newer copy, the old one
+ * goes to the Trash rather than being deleted.
  *
  * It also keeps Mac OS's clock and the PC's in step: the time every 20
  * seconds (FollowPCClock), and the time zone both ways (FollowZone):
@@ -416,11 +419,76 @@ static void MakeAppleMenuAlias(void)
     FSpCreate(&flag, 'EnDk', 'pref', smSystemScript);
 }
 
+/* EncoreOS's programs that now live in the EncoreOS folder, by creator.
+   About EncoreOS stays in the Apple menu; Startup System, control panels
+   and extensions stay where Mac OS needs them. */
+static const OSType kMovedCreators[] = { 'EnPM', 'EnNS', 'EnSL', 'EnUp', 'EnWB' };
+
+static Boolean IsMovedProgram(const FInfo *fi)
+{
+    unsigned i;
+    if (fi->fdType != 'APPL') return false;
+    for (i = 0; i < sizeof kMovedCreators / sizeof kMovedCreators[0]; i++)
+        if (fi->fdCreator == kMovedCreators[i]) return true;
+    return false;
+}
+
+/* move the programs found directly in folder dirID of volume vref */
+static void TidyFolder(short vref, long dirID, long encoreDir, long trashDir)
+{
+    CInfoPBRec pb;
+    Str255 name;
+    short i;
+    for (i = 1; ; i++) {
+        FSSpec there;
+        memset(&pb, 0, sizeof pb);
+        pb.hFileInfo.ioVRefNum = vref;
+        pb.hFileInfo.ioDirID = dirID;
+        pb.hFileInfo.ioNamePtr = name;
+        pb.hFileInfo.ioFDirIndex = i;
+        if (PBGetCatInfoSync(&pb) != noErr) break;
+        if (pb.hFileInfo.ioFlAttrib & ioDirMask) continue;
+        if (!IsMovedProgram(&pb.hFileInfo.ioFlFndrInfo)) continue;
+        /* a newer copy in the folder wins; the old one goes to the Trash */
+        long to = FSMakeFSSpec(vref, encoreDir, name, &there) == noErr ? trashDir : encoreDir;
+        if (to) {
+            CMovePBRec mv;
+            memset(&mv, 0, sizeof mv);
+            mv.ioVRefNum = vref;
+            mv.ioDirID = dirID;
+            mv.ioNamePtr = name;
+            mv.ioNewDirID = to;
+            if (PBCatMoveSync(&mv) == noErr) i--;   /* the next one moved up */
+        }
+    }
+}
+
+static void TidyOldPrograms(void)
+{
+    short vref, mvref, tvref;
+    long dir, mdir, tdir = 0;
+    CInfoPBRec pb;
+    FSSpec folder;
+    if (FindFolder(kOnSystemDisk, kAppleMenuFolderType, kCreateFolder, &mvref, &mdir) != noErr) return;
+    vref = mvref;
+    if (FSMakeFSSpec(vref, 2, "\pEncoreOS", &folder) != noErr) return;
+    memset(&pb, 0, sizeof pb);
+    pb.dirInfo.ioVRefNum = vref;
+    pb.dirInfo.ioDrDirID = folder.parID;
+    pb.dirInfo.ioNamePtr = folder.name;
+    if (PBGetCatInfoSync(&pb) != noErr || !(pb.dirInfo.ioFlAttrib & ioDirMask)) return;
+    dir = pb.dirInfo.ioDrDirID;
+    if (FindFolder(vref, kTrashFolderType, kCreateFolder, &tvref, &tdir) != noErr || tvref != vref) tdir = 0;
+    TidyFolder(vref, mdir, dir, tdir);
+    TidyFolder(vref, 2, dir, tdir);
+}
+
 int main(void)
 {
     EventRecord ev;
     unsigned long next = 0, nextClock = 0;
     wm_bridge_init(&gBridge, gBuf, sizeof gBuf);
+    TidyOldPrograms();
     MakeAppleMenuAlias();
     for (;;) {
         if (TickCount() >= next) {
