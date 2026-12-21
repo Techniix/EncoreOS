@@ -1,0 +1,233 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Window and Control Manager state.
+# Reference: Inside Macintosh: Macintosh Toolbox Essentials, ch. 4
+# ("Window Manager") and ch. 5 ("Control Manager"). Windows are made
+# invisible, so nothing is drawn on the screen and nothing depends on
+# what else is there; only state is recorded (port rectangles, titles,
+# reference constants, control values, limits, highlighting, visibility,
+# part codes), never handles or pixels.
+suite: controls
+doc: Window titles, sizes and order; control values and limits, titles, highlighting, visibility and part codes.
+includes: [Multiverse.h]
+prelude: |
+  static StringPtr P(const char *c)
+  {
+      static Str255 b[4];
+      static int i;
+      i = (i + 1) & 3;
+      pr_c2p(c, b[i]);
+      return b[i];
+  }
+
+  /* The Font, Window and Menu Managers, set up once (the probe's console
+     does this only when it first prints, after the cases have run). */
+  static void tb(void)
+  {
+      static int done;
+      if (done) return;
+      done = 1;
+      InitFonts();
+      InitWindows();
+      InitMenus();
+  }
+
+  /* an invisible document window, 300 x 200, at (40, 60) */
+  static WindowPtr win(void)
+  {
+      Rect r;
+      tb();
+      SetRect(&r, 40, 60, 340, 260);
+      return NewWindow(NULL, &r, P("Probe"), false, documentProc, (WindowPtr)-1L, false, 7);
+  }
+
+  /* a control in w with the given bounds and settings */
+  static ControlHandle ctl(WindowPtr w, short procID, short v, short min, short max)
+  {
+      Rect r;
+      if (procID == scrollBarProc) SetRect(&r, 10, 10, 26, 150);
+      else SetRect(&r, 10, 10, 110, 30);
+      return NewControl(w, &r, P("Button"), false, v, min, max, procID, 0);
+  }
+cases:
+  - id: newwindow
+    doc: A new window's port rectangle, title, reference constant and visibility.
+    body: |
+      WindowPtr w = win();
+      Str255 t;
+      PR_BOOL("made", w != NULL);
+      PR_RECT("port", w->portRect);
+      GetWTitle(w, t);
+      PR_PSTR("title", t);
+      PR_INT("refcon", GetWRefCon(w));
+      PR_BOOL("visible", ((WindowPeek)w)->visible);
+      PR_INT("kind", ((WindowPeek)w)->windowKind);
+      DisposeWindow(w);
+
+  - id: settitle-refcon
+    doc: SetWTitle and SetWRefCon round-trip.
+    each: [['""'], ['"A window title"']]
+    body: |
+      WindowPtr w = win();
+      Str255 t;
+      SetWTitle(w, P($1));
+      GetWTitle(w, t);
+      PR_PSTR("title", t);
+      SetWRefCon(w, 0x12345678);
+      PR_UINT("refcon", GetWRefCon(w));
+      DisposeWindow(w);
+
+  - id: sizewindow
+    doc: SizeWindow changes the port rectangle; zero sizes are ignored.
+    each: [[100, 50], [400, 300], [0, 0], [1, 1]]
+    body: |
+      WindowPtr w = win();
+      SizeWindow(w, $1, $2, false);
+      PR_RECT("port", w->portRect);
+      DisposeWindow(w);
+
+  - id: window-order
+    doc: FrontWindow and the order of invisible and shown windows.
+    body: |
+      WindowPtr a = win(), b = win();
+      PR_BOOL("front_is_a_hidden", FrontWindow() == a);
+      PR_BOOL("front_is_b_hidden", FrontWindow() == b);
+      ShowHide(a, true);
+      PR_BOOL("a_visible", ((WindowPeek)a)->visible);
+      PR_BOOL("front_is_a", FrontWindow() == a);
+      ShowHide(a, false);
+      DisposeWindow(b);
+      DisposeWindow(a);
+
+  - id: newcontrol
+    doc: A new control's value, limits, title, visibility and highlighting.
+    each: [[pushButProc], [checkBoxProc], [radioButProc], [scrollBarProc]]
+    body: |
+      WindowPtr w = win();
+      ControlHandle c = ctl(w, $1, 5, 0, 10);
+      Str255 t;
+      PR_BOOL("made", c != NULL);
+      PR_INT("value", GetControlValue(c));
+      PR_INT("min", GetControlMinimum(c));
+      PR_INT("max", GetControlMaximum(c));
+      GetControlTitle(c, t);
+      PR_PSTR("title", t);
+      PR_INT("vis", (**c).contrlVis);
+      PR_INT("hilite", (**c).contrlHilite);
+      PR_RECT("rect", (**c).contrlRect);
+      DisposeWindow(w);
+
+  - id: value-clamp
+    doc: SetControlValue keeps the value within the limits.
+    each: [[-5], [0], [7], [10], [99]]
+    body: |
+      WindowPtr w = win();
+      ControlHandle c = ctl(w, scrollBarProc, 5, 0, 10);
+      SetControlValue(c, $1);
+      PR_INT("value", GetControlValue(c));
+      DisposeWindow(w);
+
+  - id: limits-move-value
+    doc: Changing the limits moves the value inside them.
+    each: [[8, 20], [0, 3], [6, 6]]
+    body: |
+      WindowPtr w = win();
+      ControlHandle c = ctl(w, scrollBarProc, 5, 0, 10);
+      SetControlMinimum(c, $1);
+      SetControlMaximum(c, $2);
+      PR_INT("min", GetControlMinimum(c));
+      PR_INT("max", GetControlMaximum(c));
+      PR_INT("value", GetControlValue(c));
+      DisposeWindow(w);
+
+  - id: newcontrol-clamp
+    doc: NewControl with a value outside the limits, or limits upside down.
+    each: [[20, 0, 10], [-3, 0, 10], [5, 10, 0]]
+    body: |
+      WindowPtr w = win();
+      ControlHandle c = ctl(w, scrollBarProc, $1, $2, $3);
+      PR_INT("value", GetControlValue(c));
+      PR_INT("min", GetControlMinimum(c));
+      PR_INT("max", GetControlMaximum(c));
+      DisposeWindow(w);
+
+  - id: checkbox-values
+    doc: A checkbox's value may be 0, 1 or 2 (mixed).
+    each: [[0], [1], [2], [3]]
+    body: |
+      WindowPtr w = win();
+      ControlHandle c = ctl(w, checkBoxProc, 0, 0, 2);
+      SetControlValue(c, $1);
+      PR_INT("value", GetControlValue(c));
+      DisposeWindow(w);
+
+  - id: hilite
+    doc: HiliteControl part codes, 254 and 255 (inactive).
+    each: [[0], [1], [254], [255]]
+    body: |
+      WindowPtr w = win();
+      ControlHandle c = ctl(w, pushButProc, 0, 0, 1);
+      HiliteControl(c, $1);
+      PR_INT("hilite", (**c).contrlHilite);
+      DisposeWindow(w);
+
+  - id: show-hide
+    doc: ShowControl and HideControl set the visible flag.
+    body: |
+      WindowPtr w = win();
+      ControlHandle c = ctl(w, pushButProc, 0, 0, 1);
+      ShowControl(c);
+      PR_INT("shown", (**c).contrlVis);
+      HideControl(c);
+      PR_INT("hidden", (**c).contrlVis);
+      DisposeWindow(w);
+
+  - id: settitle
+    doc: SetControlTitle and GetControlTitle round-trip.
+    each: [['""'], ['"OK"'], ['"A much longer button title"']]
+    body: |
+      WindowPtr w = win();
+      ControlHandle c = ctl(w, pushButProc, 0, 0, 1);
+      Str255 t;
+      SetControlTitle(c, P($1));
+      GetControlTitle(c, t);
+      PR_PSTR("title", t);
+      DisposeWindow(w);
+
+  - id: movesize
+    doc: MoveControl and SizeControl change the control's rectangle.
+    body: |
+      WindowPtr w = win();
+      ControlHandle c = ctl(w, pushButProc, 0, 0, 1);
+      MoveControl(c, 50, 60);
+      PR_RECT("moved", (**c).contrlRect);
+      SizeControl(c, 80, 24);
+      PR_RECT("sized", (**c).contrlRect);
+      DisposeWindow(w);
+
+  - id: testcontrol-scrollbar
+    doc: TestControl's part codes along a visible, active vertical scroll bar (10,10)-(26,150), value 5 of 0-10.
+    each: [[18, 12], [18, 30], [18, 60], [18, 80], [18, 120], [18, 147], [40, 80]]
+    body: |
+      WindowPtr w = win();
+      ControlHandle c = ctl(w, scrollBarProc, 5, 0, 10);
+      Point p;
+      ShowControl(c);
+      p.h = $1; p.v = $2;
+      PR_INT("part", TestControl(c, p));
+      HiliteControl(c, 255);
+      PR_INT("inactive_part", TestControl(c, p));
+      DisposeWindow(w);
+
+  - id: testcontrol-button
+    doc: TestControl for a push button, inside and outside, shown and hidden.
+    each: [[50, 20], [5, 5]]
+    body: |
+      WindowPtr w = win();
+      ControlHandle c = ctl(w, pushButProc, 0, 0, 1);
+      Point p;
+      p.h = $1; p.v = $2;
+      PR_INT("hidden_part", TestControl(c, p));
+      ShowControl(c);
+      PR_INT("part", TestControl(c, p));
+      DisposeWindow(w);
