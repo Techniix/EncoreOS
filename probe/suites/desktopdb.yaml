@@ -1,0 +1,174 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# The Desktop Manager (desktop database) on the oracle's Results volume.
+# Reference: Inside Macintosh: More Macintosh Toolbox, ch. 9 ("Finder
+# Interface"), "Desktop Manager". Each case adds entries under a creator
+# of its own ('Enp0'..'Enp9', never used by anything else), reads them
+# back and removes what the Desktop Manager lets it remove. Never records
+# reference numbers, directory IDs or dates.
+suite: desktopdb
+doc: Opening the desktop database, applications, comments and icons, by creator and type.
+includes: [Multiverse.h]
+prelude: |
+  static StringPtr P(const char *c)
+  {
+      static Str255 b[4];
+      static int i;
+      i = (i + 1) & 3;
+      pr_c2p(c, b[i]);
+      return b[i];
+  }
+
+  /* the root folder's directory ID (Inside Macintosh: Files, 2-20) */
+  #ifndef fsRtDirID
+  #define fsRtDirID 2
+  #endif
+
+  static short gVol;
+
+  /* the Results volume's desktop database reference number, or 0 */
+  static short dtref(void)
+  {
+      HParamBlockRec vp;
+      DTPBRec pb;
+      memset(&vp, 0, sizeof vp);
+      vp.volumeParam.ioNamePtr = P("Results:");
+      vp.volumeParam.ioVolIndex = -1;
+      if (PBHGetVInfoSync(&vp) != noErr) return 0;
+      gVol = vp.volumeParam.ioVRefNum;
+      memset(&pb, 0, sizeof pb);
+      pb.ioVRefNum = gVol;
+      if (PBDTGetPath(&pb) != noErr) return 0;
+      return pb.ioDTRefNum;
+  }
+
+  /* a file in the Results volume's root for the APPL and comment cases */
+  static OSErr mkfile(const char *name, OSType type, OSType creator, FSSpec *s)
+  {
+      FSMakeFSSpec(gVol, fsRtDirID, P(name), s);
+      FSpDelete(s);
+      return FSpCreate(s, creator, type, smSystemScript);
+  }
+cases:
+  - id: getpath
+    doc: PBDTGetPath finds the Results volume's desktop database.
+    body: |
+      PR_BOOL("found", dtref() != 0);
+
+  - id: appl
+    doc: PBDTAddAPPL then PBDTGetAPPL finds the application by creator; after PBDTRemoveAPPL it is gone.
+    body: |
+      DTPBRec pb; FSSpec s; Str255 name; short ref = dtref();
+      PR_INT("make", mkfile("EncoreOS probe app", 'APPL', 'Enp1', &s));
+      memset(&pb, 0, sizeof pb);
+      pb.ioDTRefNum = ref;
+      pb.ioNamePtr = s.name;
+      pb.ioDirID = s.parID;
+      pb.ioFileCreator = 'Enp1';
+      PR_INT("add", PBDTAddAPPLSync(&pb));
+      memset(&pb, 0, sizeof pb);
+      pb.ioDTRefNum = ref;
+      pb.ioNamePtr = name;
+      pb.ioIndex = 0;
+      pb.ioFileCreator = 'Enp1';
+      PR_INT("get", PBDTGetAPPLSync(&pb));
+      PR_PSTR("name", name);
+      PR_BOOL("in_root", pb.ioAPPLParID == fsRtDirID);
+      memset(&pb, 0, sizeof pb);
+      pb.ioDTRefNum = ref;
+      pb.ioNamePtr = s.name;
+      pb.ioDirID = s.parID;
+      pb.ioFileCreator = 'Enp1';
+      PR_INT("remove", PBDTRemoveAPPLSync(&pb));
+      memset(&pb, 0, sizeof pb);
+      pb.ioDTRefNum = ref;
+      pb.ioNamePtr = name;
+      pb.ioFileCreator = 'Enp1';
+      PR_INT("get_after", PBDTGetAPPLSync(&pb));
+      FSpDelete(&s);
+
+  - id: appl-missing
+    doc: PBDTGetAPPL for a creator nobody registered.
+    body: |
+      DTPBRec pb; Str255 name; short ref = dtref();
+      memset(&pb, 0, sizeof pb);
+      pb.ioDTRefNum = ref;
+      pb.ioNamePtr = name;
+      pb.ioFileCreator = 'Enp9';
+      PR_INT("err", PBDTGetAPPLSync(&pb));
+
+  - id: comment
+    doc: Finder comments are set, read back and removed by file.
+    each: [['"short"'], ['"A longer Finder comment for the probe file"']]
+    body: |
+      DTPBRec pb; FSSpec s; char buf[256]; short ref = dtref();
+      const char *text = $1;
+      mkfile("EncoreOS probe doc", 'TEXT', 'Enp2', &s);
+      memset(&pb, 0, sizeof pb);
+      pb.ioDTRefNum = ref;
+      pb.ioNamePtr = s.name;
+      pb.ioDirID = s.parID;
+      pb.ioDTBuffer = (Ptr)text;
+      pb.ioDTReqCount = (long)strlen(text);
+      PR_INT("set", PBDTSetCommentSync(&pb));
+      memset(&pb, 0, sizeof pb);
+      pb.ioDTRefNum = ref;
+      pb.ioNamePtr = s.name;
+      pb.ioDirID = s.parID;
+      pb.ioDTBuffer = buf;
+      pb.ioDTReqCount = sizeof buf;
+      PR_INT("get", PBDTGetCommentSync(&pb));
+      PR_INT("len", pb.ioDTActCount);
+      if (pb.ioDTActCount > 0 && pb.ioDTActCount <= (long)sizeof buf) PR_HEX("text", buf, pb.ioDTActCount);
+      memset(&pb, 0, sizeof pb);
+      pb.ioDTRefNum = ref;
+      pb.ioNamePtr = s.name;
+      pb.ioDirID = s.parID;
+      PR_INT("remove", PBDTRemoveCommentSync(&pb));
+      memset(&pb, 0, sizeof pb);
+      pb.ioDTRefNum = ref;
+      pb.ioNamePtr = s.name;
+      pb.ioDirID = s.parID;
+      pb.ioDTBuffer = buf;
+      pb.ioDTReqCount = sizeof buf;
+      PR_INT("get_after", PBDTGetCommentSync(&pb));
+      FSpDelete(&s);
+
+  - id: icon
+    doc: An icon added for a creator and type is read back byte for byte, by kind.
+    each: [[1, 256], [4, 64]]   # kLarge1BitMask (ICN#), kSmall1BitMask (ics#)
+    body: |
+      DTPBRec pb; unsigned char icon[256], back[256]; short i, ref = dtref();
+      for (i = 0; i < $2; i++) icon[i] = (unsigned char)(i * 7 + 3);
+      memset(&pb, 0, sizeof pb);
+      pb.ioDTRefNum = ref;
+      pb.ioDTBuffer = (Ptr)icon;
+      pb.ioDTReqCount = $2;
+      pb.ioIconType = $1;
+      pb.ioFileCreator = 'Enp3';
+      pb.ioFileType = 'TEXT';
+      PR_INT("add", PBDTAddIconSync(&pb));
+      memset(&pb, 0, sizeof pb);
+      memset(back, 0, sizeof back);
+      pb.ioDTRefNum = ref;
+      pb.ioDTBuffer = (Ptr)back;
+      pb.ioDTReqCount = sizeof back;
+      pb.ioIconType = $1;
+      pb.ioFileCreator = 'Enp3';
+      pb.ioFileType = 'TEXT';
+      PR_INT("get", PBDTGetIconSync(&pb));
+      PR_INT("len", pb.ioDTActCount);
+      PR_BOOL("same", memcmp(icon, back, $2) == 0);
+
+  - id: icon-missing
+    doc: PBDTGetIcon for a type with no icon.
+    body: |
+      DTPBRec pb; unsigned char back[256]; short ref = dtref();
+      memset(&pb, 0, sizeof pb);
+      pb.ioDTRefNum = ref;
+      pb.ioDTBuffer = (Ptr)back;
+      pb.ioDTReqCount = sizeof back;
+      pb.ioIconType = 1;
+      pb.ioFileCreator = 'Enp9';
+      pb.ioFileType = 'NONE';
+      PR_INT("err", PBDTGetIconSync(&pb));

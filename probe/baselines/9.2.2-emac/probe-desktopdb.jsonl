@@ -1,0 +1,16 @@
+{"start":"getpath"}
+{"case":"getpath","r":{"found":true}}
+{"start":"appl"}
+{"case":"appl","r":{"make":0,"add":0,"get":0,"name":"EncoreOS probe app","in_root":true,"remove":0,"get_after":-5012}}
+{"start":"appl-missing"}
+{"case":"appl-missing","r":{"err":-5012}}
+{"start":"comment.0"}
+{"case":"comment.0","r":{"set":0,"get":0,"len":5,"text":"73686f7274","remove":0,"get_after":-5012}}
+{"start":"comment.1"}
+{"case":"comment.1","r":{"set":0,"get":0,"len":42,"text":"41206c6f6e6765722046696e64657220636f6d6d656e7420666f72207468652070726f62652066696c65","remove":0,"get_after":-5012}}
+{"start":"icon.0"}
+{"case":"icon.0","r":{"add":0,"get":0,"len":256,"same":true}}
+{"start":"icon.1"}
+{"case":"icon.1","r":{"add":0,"get":0,"len":64,"same":true}}
+{"start":"icon-missing"}
+{"case":"icon-missing","r":{"err":-5012}}
