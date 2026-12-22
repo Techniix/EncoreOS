@@ -574,6 +574,51 @@ int eb_wifi_forget(eb_conn *c, const char *ssid, uint32_t *removed)
     return EB_OK;
 }
 
+int eb_wifi_saved(eb_conn *c, void (*networks_each)(void *user, const char *item), void *networks_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "wifi.saved", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "networks", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (networks_each) networks_each(networks_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_wifi_prefer_args {
+    const char *ssid;
+    uint32_t place;
+};
+static CborError eb_wifi_prefer_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_wifi_prefer_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "ssid");
+    e |= cbor_encode_text_stringz(m, a->ssid);
+    e |= cbor_encode_text_stringz(m, "place");
+    e |= cbor_encode_uint(m, a->place);
+    return e;
+}
+int eb_wifi_prefer(eb_conn *c, const char *ssid, uint32_t place)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_wifi_prefer_args a = { ssid, place };
+    int r = eb_call(c, "wifi.prefer", eb_wifi_prefer_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 struct eb_wifi_power_args {
     uint32_t on;
 };

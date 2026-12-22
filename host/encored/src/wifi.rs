@@ -293,6 +293,55 @@ impl Wifi {
         Ok(n)
     }
 
+    /// Saved networks, preferred first, each with its profiles' UUIDs.
+    /// NetworkManager joins the saved network in range with the highest
+    /// `connection.autoconnect-priority`; profiles left at its default (0)
+    /// keep NetworkManager's listing order among themselves.
+    fn saved_ordered(&self) -> Vec<(String, Vec<String>, i64)> {
+        let mut v: Vec<(String, Vec<String>, i64)> = Vec::new();
+        for (ssid, uuid) in self.known() {
+            let prio = self.nm(&["-g", "connection.autoconnect-priority", "connection", "show", "uuid", &uuid])
+                .ok().and_then(|o| o.trim().parse::<i64>().ok()).unwrap_or(0);
+            match v.iter_mut().find(|e| e.0 == ssid) {
+                Some(e) => { e.1.push(uuid); e.2 = e.2.max(prio); }
+                None => v.push((ssid, vec![uuid], prio)),
+            }
+        }
+        v.sort_by_key(|e| std::cmp::Reverse(e.2));   // stable: ties keep their order
+        v
+    }
+
+    /// The saved networks' names, preferred first (the panel's list).
+    pub fn saved(&self) -> Vec<String> {
+        self.saved_ordered().into_iter().map(|e| e.0).collect()
+    }
+
+    /// Move a saved network to `place` in the preferred order (0 = first;
+    /// past the end = last). The whole order is written out as priorities
+    /// N-1 .. 0, so it stays exact however NetworkManager lists profiles;
+    /// only profiles whose priority changes are touched.
+    pub fn prefer(&self, ssid: &str, place: u32) -> Result<(), (String, String)> {
+        let mut v = self.saved_ordered();
+        let Some(at) = v.iter().position(|e| e.0 == ssid) else {
+            return Err(("not-saved".into(), format!("\u{201c}{ssid}\u{201d} is not a saved network.")));
+        };
+        let e = v.remove(at);
+        let place = (place as usize).min(v.len());
+        v.insert(place, e);
+        let n = v.len() as i64;
+        for (i, (_, uuids, old)) in v.iter().enumerate() {
+            let prio = n - 1 - i as i64;
+            if prio == *old && uuids.len() == 1 {
+                continue;
+            }
+            for uuid in uuids {
+                self.nm(&["connection", "modify", "uuid", uuid, "connection.autoconnect-priority", &prio.to_string()])
+                    .map_err(|e| ("failed".to_string(), e))?;
+            }
+        }
+        Ok(())
+    }
+
     /// Turn the radio on or off (AirPort's "Turn AirPort Off").
     pub fn power(&self, on: bool) -> Result<(), (String, String)> {
         let r = self.nm(&["radio", "wifi", if on { "on" } else { "off" }]).map(|_| ()).map_err(|e| ("failed".into(), e));
@@ -732,6 +781,27 @@ pub mod tests {
         assert!(nets.iter().find(|n| n.ssid == "Old Router").unwrap().known);
         assert_eq!(w.forget("Old Router").unwrap(), 1);
         assert!(fake.calls.lock().unwrap().iter().any(|c| *c == ["connection", "delete", "uuid", "cccc-3"]));
+    }
+
+    #[test]
+    fn preferred_order_is_kept_as_priorities() {
+        let fake = Fake::new(&[
+            (&["-t", "-e", "yes", "-f", "UUID,TYPE", "connection", "show"],
+             Ok("u-a:802-11-wireless\nu-b:802-11-wireless\nu-c:802-11-wireless\nu-e:802-3-ethernet\n")),
+            (&["-g", "802-11-wireless.ssid", "connection", "show", "uuid", "u-a"], Ok("Home\n")),
+            (&["-g", "802-11-wireless.ssid", "connection", "show", "uuid", "u-b"], Ok("Office\n")),
+            (&["-g", "802-11-wireless.ssid", "connection", "show", "uuid", "u-c"], Ok("Phone\n")),
+            (&["-g", "connection.autoconnect-priority", "connection", "show", "uuid", "u-c"], Ok("5\n"))]);
+        let w = wifi(&fake, "prefer");
+        // Phone has the highest priority; the rest keep NetworkManager's order
+        assert_eq!(w.saved(), ["Phone", "Home", "Office"]);
+        w.prefer("Office", 0).unwrap();
+        let mods: Vec<Vec<String>> = fake.calls.lock().unwrap().iter()
+            .filter(|c| c[..2] == ["connection", "modify"]).cloned().collect();
+        let prio = |u: &str| mods.iter().find(|c| c[3] == u).map(|c| c[5].clone());
+        // Office 2, Phone 1; Home is already at 0 and is left alone
+        assert_eq!((prio("u-b"), prio("u-c"), prio("u-a")), (Some("2".into()), Some("1".into()), None));
+        assert_eq!(w.prefer("Nowhere", 0).unwrap_err().0, "not-saved");
     }
 
     #[test]

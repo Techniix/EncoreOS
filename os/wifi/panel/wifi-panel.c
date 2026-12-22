@@ -11,7 +11,7 @@
  *   | Signal:   Excellent (5 GHz, WPA2/WPA3)                          |
  *   | Address:  192.168.86.31                                         |
  *   +-----------------------------------------------------------------+
- *   Networks in range:
+ *   Networks in range:                          [Preferred Networks...]
  *   +-----------------------------------------------------------+-+
  *   | [fan+lock] Singleton Mesh            5 GHz   Connected     |^|
  *   | [fan]      Shop Guest                2.4 GHz Saved         | |
@@ -22,6 +22,10 @@
  * NetworkManager); Mac OS keeps its ordinary Ethernet link throughout.
  * The status follows by itself every two seconds; the list every ten, or
  * at once with Refresh (which waits for a new scan, a few seconds).
+ *
+ * Preferred Networks... lists the saved networks, in range or not, in the
+ * order they are joined when several are in range (Move Up, Move Down;
+ * the order is kept as NetworkManager connection priorities).
  */
 #include <Multiverse.h>
 #include <string.h>
@@ -40,7 +44,7 @@ enum { kProcPushButton = 368, kProcGroupBoxPrimary = 160, kProcScrollBar = 16 };
 
 static WindowPtr gWin;
 static Boolean gQuit;
-static ControlHandle gGroup, gPower, gRefresh, gOther, gForget, gJoin, gScroll;
+static ControlHandle gGroup, gPower, gRefresh, gOther, gForget, gJoin, gScroll, gPreferred;
 static Rect gList;
 static wm_bridge gBridge;
 static uint8_t gBuf[16384];
@@ -230,6 +234,7 @@ static void Buttons(void)
     HiliteControl(gPower, gBridgeDown || !strcmp(gState, "no-device") ? 255 : 0);
     HiliteControl(gRefresh, on ? 0 : 255);
     HiliteControl(gOther, on ? 0 : 255);
+    HiliteControl(gPreferred, gBridgeDown ? 255 : 0);
     HiliteControl(gForget, on && sel && gNets[gSel].saved ? 0 : 255);
     HiliteControl(gJoin, on && sel && !gNets[gSel].current ? 0 : 255);
     SetControlMaximum(gScroll, gCount > kRows ? gCount - kRows : 0);
@@ -320,6 +325,139 @@ static void Forget(void)
     ReadStatus();
 }
 
+/* --- preferred networks ---------------------------------------------------- */
+
+#define kPrefMax  32
+#define kPrefRows 8
+enum { kPrefDone = 1, kPrefUp, kPrefDown, kPrefText, kPrefList };
+static char gPref[kPrefMax][96];
+static short gPrefCount, gPrefSel = -1;
+
+static void AddSaved(void *user, const char *line)
+{
+    (void)user;
+    if (gPrefCount < kPrefMax) {
+        strncpy(gPref[gPrefCount], line, sizeof gPref[0] - 1);
+        gPref[gPrefCount][sizeof gPref[0] - 1] = 0;
+        gPrefCount++;
+    }
+}
+
+static void ReadSaved(void)
+{
+    eb_conn *c = wm_conn(&gBridge);
+    gPrefCount = 0;
+    if (c) wm_done(&gBridge, eb_wifi_saved(c, AddSaved, NULL));
+}
+
+static pascal void DrawPrefList(DialogPtr d, short item)
+{
+    short kind;
+    Handle h;
+    Rect r, row;
+    RGBColor white = { 0xffff, 0xffff, 0xffff }, hilite = { 0xcccc, 0xcccc, 0xffff }, black = { 0, 0, 0 },
+             grey = { 0x7777, 0x7777, 0x7777 };
+    char name[64], line[80];
+    GetDialogItem(d, item, &kind, &h, &r);
+    InsetRect(&r, -1, -1);
+    DrawThemeListBoxFrame(&r, kThemeStateActive);
+    InsetRect(&r, 1, 1);
+    RGBForeColor(&white);
+    PaintRect(&r);
+    RGBForeColor(&black);
+    TextFont(1);
+    TextSize(12);
+    if (gPrefCount == 0) {
+        RGBForeColor(&grey);
+        Text((short)(r.left + 10), (short)(r.top + 18), "No saved networks.");
+        RGBForeColor(&black);
+    }
+    for (short i = 0; i < kPrefRows && i < gPrefCount; i++) {
+        SetRect(&row, r.left, (short)(r.top + i * kRowH), r.right, (short)(r.top + (i + 1) * kRowH));
+        if (i == gPrefSel) { RGBForeColor(&hilite); PaintRect(&row); RGBForeColor(&black); }
+        wc_utf8_to_mac(gPref[i], name, sizeof name);
+        snprintf(line, sizeof line, "%d.  %s", i + 1, name);
+        Text((short)(row.left + 8), (short)(row.bottom - 6), line);
+    }
+}
+
+static void PrefButtons(DialogPtr d)
+{
+    short kind;
+    Handle h;
+    Rect r;
+    GetDialogItem(d, kPrefUp, &kind, &h, &r);
+    HiliteControl((ControlHandle)h, gPrefSel > 0 ? 0 : 255);
+    GetDialogItem(d, kPrefDown, &kind, &h, &r);
+    HiliteControl((ControlHandle)h, gPrefSel >= 0 && gPrefSel < gPrefCount - 1 ? 0 : 255);
+}
+
+/* Saved networks in the order they are joined; Move Up and Move Down
+ * change it at once (encored writes NetworkManager priorities). Only the
+ * first kPrefRows are shown: more saved networks than that is rare, and
+ * the rest keep their order below them. */
+static void Preferred(void)
+{
+    Handle items = NewHandle(2);
+    DialogPtr d;
+    short hit = 0, kind;
+    Handle h;
+    Rect r;
+    static UserItemUPP drawUPP;
+    if (!items) return;
+    ReadSaved();
+    gPrefSel = gPrefCount ? 0 : -1;
+    *(short *)*items = -1;                       /* count minus one */
+    wm_add_item(items, 236, 296, 256, 366, 4, "Done");
+    wm_add_item(items, 70, 286, 90, 366, 4, "Move Up");
+    wm_add_item(items, 98, 286, 118, 366, 4, "Move Down");
+    wm_add_item(items, 12, 16, 60, 366, 8 | 128,
+                "When more than one saved network is in range, this computer joins the one nearest the top of the list.");
+    wm_add_item(items, 68, 17, (short)(68 + kPrefRows * kRowH), 271, 0, "");     /* the list (user item) */
+    SetRect(&r, 0, 0, 382, 268);
+    {
+        Rect sc = (*GetMainDevice())->gdRect;
+        OffsetRect(&r, (short)((sc.right - sc.left - 382) / 2), (short)((sc.bottom - sc.top - 268) / 3));
+    }
+    /* a colour port, or the selection colour comes out white */
+    d = NewColorDialog(NULL, &r, "\pPreferred Networks", false, 5 /* movableDBoxProc */, (WindowPtr)-1, false, 0, items);
+    if (!d) return;
+    if (!drawUPP) drawUPP = NewUserItemUPP(DrawPrefList);
+    GetDialogItem(d, kPrefList, &kind, &h, &r);
+    SetDialogItem(d, kPrefList, userItem, (Handle)drawUPP, &r);
+    SetDialogDefaultItem(d, kPrefDone);
+    SetPort(d);
+    PrefButtons(d);
+    ShowWindow(d);
+    do {
+        ModalDialog(NULL, &hit);
+        if (hit == kPrefList) {
+            Point pt;
+            short row;
+            GetMouse(&pt);                       /* local to the dialog */
+            row = (short)((pt.v - r.top) / kRowH);
+            if (row >= 0 && row < gPrefCount && row < kPrefRows) gPrefSel = row;
+        } else if ((hit == kPrefUp && gPrefSel > 0) || (hit == kPrefDown && gPrefSel >= 0 && gPrefSel < gPrefCount - 1)) {
+            short to = (short)(gPrefSel + (hit == kPrefUp ? -1 : 1));
+            char keep[96];
+            eb_conn *c = wm_conn(&gBridge);
+            strcpy(keep, gPref[gPrefSel]);
+            if (c && wm_done(&gBridge, eb_wifi_prefer(c, keep, (uint32_t)to)) == EB_OK) {
+                ReadSaved();
+                gPrefSel = -1;
+                for (short i = 0; i < gPrefCount; i++)
+                    if (!strcmp(gPref[i], keep)) gPrefSel = i;
+            } else SysBeep(1);
+        }
+        if (hit == kPrefList || hit == kPrefUp || hit == kPrefDown) {
+            PrefButtons(d);
+            DrawPrefList(d, kPrefList);
+        }
+    } while (hit != kPrefDone);
+    DisposeDialog(d);
+    SetPort(gWin);
+}
+
 static void Power(void)
 {
     eb_conn *c = wm_conn(&gBridge);
@@ -384,6 +522,7 @@ static void Click(Point where, short modifiers, unsigned long when)
     else if (c == gRefresh) Scan(true);
     else if (c == gOther) JoinOther();
     else if (c == gForget) Forget();
+    else if (c == gPreferred) Preferred();
     else if (c == gJoin) JoinSelected();
     Redraw();
 }
@@ -419,6 +558,8 @@ static void Setup(void)
     SetRect(&gList, 16, 142, kWinW - 16 - 16, 142 + kRows * kRowH);
     SetRect(&r, gList.right, gList.top - 1, gList.right + 16, gList.bottom + 1);
     gScroll = NewControl(gWin, &r, "\p", true, 0, 0, 0, kProcScrollBar, 0);
+    SetRect(&r, kWinW - 192, 115, kWinW - 16, 135);
+    gPreferred = NewControl(gWin, &r, "\pPreferred Networks\311", true, 0, 0, 1, kProcPushButton, 0);
     SetRect(&r, 16, kWinH - 36, 104, kWinH - 16);
     gRefresh = NewControl(gWin, &r, "\pRefresh", true, 0, 0, 1, kProcPushButton, 0);
     SetRect(&r, kWinW - 336, kWinH - 36, kWinW - 200, kWinH - 16);

@@ -67,6 +67,12 @@ int eb_wifi_join(eb_conn *c, const char *ssid, const char *password, uint32_t hi
 /* Forget a saved network and its password */
 int eb_wifi_forget(eb_conn *c, const char *ssid, uint32_t *removed);
 
+/* Saved networks, in range or not, preferred first: when several are in range, the first of them is joined */
+int eb_wifi_saved(eb_conn *c, void (*networks_each)(void *user, const char *item), void *networks_user);
+
+/* Move a saved network to place (0 = first) in the preferred order; error not-saved for a network with no saved profile */
+int eb_wifi_prefer(eb_conn *c, const char *ssid, uint32_t place);
+
 /* Turn the Wi-Fi radio on (on=1) or off (on=0) */
 int eb_wifi_power(eb_conn *c, uint32_t on);
 #define EB_SYSTEM_VERSION 1

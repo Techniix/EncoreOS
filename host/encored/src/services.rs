@@ -17,7 +17,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("prefs", 1, &["get", "set"]),
     ("icons", 1, &["for_app"]),
     ("disks", 1, &["eject", "list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
-    ("wifi", 1, &["status", "scan", "join", "forget", "power"]),
+    ("wifi", 1, &["status", "scan", "join", "forget", "power", "saved", "prefer"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness"]),
@@ -604,6 +604,14 @@ fn wifi(st: &mut State, id: &Value, method: &str, args: &Value) -> Value {
         "wifi.forget" => match get(args, "ssid") {
             Some(Value::Text(ssid)) => match w.forget(ssid) {
                 Ok(n) => reply_ok(id, map(vec![("removed", Value::Integer(n.into()))])),
+                Err(e) => err(e),
+            },
+            _ => reply_err(id, "bad-args", "ssid must be text"),
+        },
+        "wifi.saved" => reply_ok(id, map(vec![("networks", Value::Array(w.saved().iter().map(|n| text(n)).collect()))])),
+        "wifi.prefer" => match get(args, "ssid") {
+            Some(Value::Text(ssid)) => match w.prefer(ssid, uint_arg(args, "place") as u32) {
+                Ok(()) => reply_ok(id, map(vec![])),
                 Err(e) => err(e),
             },
             _ => reply_err(id, "bad-args", "ssid must be text"),

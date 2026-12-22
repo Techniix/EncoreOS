@@ -106,6 +106,14 @@ returns = { state = "text" }
 doc = "Forget a saved network and its password"
 args = { ssid = "text" }
 returns = { removed = "uint" }
+[services.wifi.methods.saved]
+doc = "Saved networks, in range or not, preferred first: when several are in range, the first of them is joined"
+args = {}
+returns = { networks = "array<text>" }
+[services.wifi.methods.prefer]
+doc = "Move a saved network to place (0 = first) in the preferred order; error not-saved for a network with no saved profile"
+args = { ssid = "text", place = "uint" }
+returns = {}
 [services.wifi.methods.power]
 doc = "Turn the Wi-Fi radio on (on=1) or off (on=0)"
 args = { on = "uint" }

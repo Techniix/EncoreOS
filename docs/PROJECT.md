@@ -702,7 +702,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] ATI Radeon: start Mac OS at the target size instead of 640x480 (ATI's driver ignores the EDID until EncoreOS Display switches it; see persistent NVRAM)
   - [ ] Touchpad helper: check on real touchpads (not testable in the build workspace: no uinput, no touchpad)
   - [x] Trackpad settings in the EncoreOS control panel (2026-12-20): new Trackpad section with tap to click (on), scrolling in the direction the fingers move (off, classic Mac behaviour) and tracking speed (slow, medium, fast); stored as trackpad-tap, trackpad-natural, trackpad-speed; encored applies them at once by restarting the touchpad helpers, which read them through libinput's tap, natural-scroll and acceleration settings
-- [ ] Wi-Fi: preferred-order settings; captive portals (open the sign-in page in the browser). Hidden networks: Other Network… in the panel and the strip
+- [x] Wi-Fi preferred order (2026-12-21): Wi-Fi control panel, Preferred Networks...: the saved networks, in range or not, in the order they are joined when several are in range, with Move Up and Move Down. encored `wifi.saved` and `wifi.prefer` keep the order as NetworkManager `connection.autoconnect-priority` values (N-1 .. 0, touching only profiles whose value changes; unset profiles keep NetworkManager's order). Checked on 9.2.2 with a fake nmcli: two Move Ups put the third network first, the order was still there after a Mac OS restart
+- [x] Wi-Fi hidden networks: Other Network... in the panel and the Control Strip joins with `hidden=1`, written to the keyfile (done with the panel and strip, 2026-12-19; ticked 2026-12-21)
+- [ ] Wi-Fi captive portals: open the sign-in page in the browser
 - [ ] **Gate:** Classilla browses; an OpenGL game runs accelerated
 
 ### M8 Native Toolbox overlay
