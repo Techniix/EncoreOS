@@ -6,6 +6,7 @@
 #include "eb.h"
 
 #define EB_PROTOCOL_VERSION 1
+#define EB_SERVICE_COUNT 14
 
 #define EB_BRIDGE_VERSION 1
 

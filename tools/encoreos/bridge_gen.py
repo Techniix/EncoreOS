@@ -130,7 +130,8 @@ def decode_result(name: str, t: str) -> list[str]:
 def generate(schema_path: Path) -> tuple[str, str]:
     schema = tomllib.loads(schema_path.read_text())
     h = [HEADER, "#ifndef EB_METHODS_H", "#define EB_METHODS_H", "", '#include "eb.h"', "",
-         f"#define EB_PROTOCOL_VERSION {schema['bridge']['version']}", ""]
+         f"#define EB_PROTOCOL_VERSION {schema['bridge']['version']}",
+         f"#define EB_SERVICE_COUNT {len(schema['services'])}", ""]
     c = [HEADER, '#include "eb_methods.h"', ""]
     for service, sdef in schema["services"].items():
         h.append(f"#define EB_{service.upper()}_VERSION {sdef['version']}")
