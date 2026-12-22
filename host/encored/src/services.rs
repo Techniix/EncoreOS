@@ -16,6 +16,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("bridge", 1, &["version"]),
     ("prefs", 1, &["get", "set"]),
     ("icons", 1, &["for_app"]),
+    ("programs", 1, &["list", "read"]),
     ("disks", 1, &["eject", "list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power", "saved", "prefer", "portal"]),
     ("bluetooth", 1, &["status", "devices", "scan", "power", "pair", "answer", "connect", "forget"]),
@@ -180,6 +181,15 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         }
         "prefs.set" => prefs_set(st, &id, args),
         "icons.for_app" => icons_for_app(st, &id, args),
+        "programs.list" => reply_ok(&id, map(vec![("programs", Value::Array(
+            crate::programs::list(crate::programs::all(), uint_arg(args, "from")).iter().map(|l| text(l)).collect()))])),
+        "programs.read" => {
+            let path = get(args, "path").and_then(|v| v.as_text()).unwrap_or("");
+            match crate::programs::read(crate::programs::all(), path, uint_arg(args, "fork"), uint_arg(args, "offset")) {
+                Some(d) => reply_ok(&id, map(vec![("data", Value::Bytes(d))])),
+                None => reply_err(&id, "unknown", "no such program"),
+            }
+        }
         "disks.list" => reply_ok(&id, map(vec![("disks", Value::Array(crate::disks::list(&st.sysfs).iter().map(|d| text(d)).collect()))])),
         "disks.info" => match get(args, "disk") {
             Some(Value::Text(d)) => match crate::disks::info(&st.sysfs, &st.dev, d) {

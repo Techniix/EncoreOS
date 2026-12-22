@@ -38,6 +38,19 @@ doc = "A classic icon family ('icns' data) for a Linux program, converted and ca
 args = { app = "text" }
 returns = { icns = "bytes", source = "text" }
 
+# EncoreOS's own Mac programs as this version ships them; EncoreOS Disks
+# keeps the ones on the startup disk up to date (os/pcdisks/programs.c).
+[services.programs]
+version = 1
+[services.programs.methods.list]
+doc = "Up to 24 programs from number from on: path (colons between folders) TAB type and creator (hex) TAB Finder flags (hex) TAB data length TAB resource length TAB CRC-32 of both forks (hex)"
+args = { from = "uint" }
+returns = { programs = "array<text>" }
+[services.programs.methods.read]
+doc = "Up to 4096 bytes of a program's data (fork 0) or resource fork (1); empty at its end"
+args = { path = "text", fork = "uint", offset = "uint" }
+returns = { data = "bytes" }
+
 [services.disks]
 version = 1
 [services.disks.methods.list]

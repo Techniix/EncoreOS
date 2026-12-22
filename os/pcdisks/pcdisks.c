@@ -38,6 +38,9 @@
  * Mac OS's own output volume by a sixteenth, the power key opens "EncoreOS
  * Power Key", which asks whether to shut down.
  *
+ * EncoreOS's own programs on this disk are kept up to date with the
+ * system (programs.c).
+ *
  * It carries out what is set in Apple's Energy Saver and Special > Sleep
  * (EnergySaver): the PC's sleep, a laptop panel's light.
  */
@@ -47,6 +50,7 @@
 
 #include "../wifi/core/wifimac.h"
 #include "core/afpmount.h"
+#include "programs.h"
 #include "../installer/appearance_compat.h"   /* Folder Manager constants */
 
 pascal OSErr PBVolumeMount(ParmBlkPtr paramBlock);
@@ -657,6 +661,7 @@ int main(void)
 {
     EventRecord ev;
     unsigned long next = 0, nextClock = 0, nextFront = 0;
+    Boolean busy;
     wm_bridge_init(&gBridge, gBuf, sizeof gBuf);
     TidyOldPrograms();
     MakeAppleMenuAlias();
@@ -677,7 +682,8 @@ int main(void)
         }
         SpecialKeys();
         EnergySaver();
-        if (WaitNextEvent(everyEvent, &ev, 12, NULL) && ev.what == kHighLevelEvent)
+        busy = ProgramsStep(&gBridge, Notify);
+        if (WaitNextEvent(everyEvent, &ev, busy ? 1 : 12, NULL) && ev.what == kHighLevelEvent)
             AEProcessAppleEvent(&ev);
     }
     return 0;

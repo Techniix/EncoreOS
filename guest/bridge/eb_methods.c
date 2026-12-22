@@ -139,6 +139,73 @@ int eb_icons_for_app(eb_conn *c, const char *app, void *icns, size_t icns_cap, s
     return EB_OK;
 }
 
+struct eb_programs_list_args {
+    uint32_t from;
+};
+static CborError eb_programs_list_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_programs_list_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "from");
+    e |= cbor_encode_uint(m, a->from);
+    return e;
+}
+int eb_programs_list(eb_conn *c, uint32_t from, void (*programs_each)(void *user, const char *item), void *programs_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_programs_list_args a = { from };
+    int r = eb_call(c, "programs.list", eb_programs_list_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "programs", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (programs_each) programs_each(programs_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_programs_read_args {
+    const char *path;
+    uint32_t fork;
+    uint32_t offset;
+};
+static CborError eb_programs_read_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_programs_read_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "path");
+    e |= cbor_encode_text_stringz(m, a->path);
+    e |= cbor_encode_text_stringz(m, "fork");
+    e |= cbor_encode_uint(m, a->fork);
+    e |= cbor_encode_text_stringz(m, "offset");
+    e |= cbor_encode_uint(m, a->offset);
+    return e;
+}
+int eb_programs_read(eb_conn *c, const char *path, uint32_t fork, uint32_t offset, void *data, size_t data_cap, size_t *data_len)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_programs_read_args a = { path, fork, offset };
+    int r = eb_call(c, "programs.read", eb_programs_read_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "data", &v) == CborNoError) {
+        size_t l = data_cap;
+        if (!cbor_value_is_byte_string(&v) ||
+            (data && cbor_value_copy_byte_string(&v, data, &l, NULL)))
+            return EB_ERR_REPLY;
+        if (data_len) *data_len = l;
+    }
+    return EB_OK;
+}
+
 int eb_disks_list(eb_conn *c, void (*disks_each)(void *user, const char *item), void *disks_user)
 {
     CborParser p;

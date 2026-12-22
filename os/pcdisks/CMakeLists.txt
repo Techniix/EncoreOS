@@ -10,7 +10,7 @@ set(TC ${B}/vendor/tinycbor)
 set(W ${CMAKE_CURRENT_SOURCE_DIR}/../wifi/core)
 add_application(EncoreOSDisks
     TYPE appe CREATOR EnDk
-    FILES pcdisks.c core/afpmount.c ${W}/wificore.c ${W}/wifimac.c ${B}/eb.c ${B}/eb_methods.c
+    FILES pcdisks.c programs.c core/afpmount.c ${W}/wificore.c ${W}/wifimac.c ${B}/eb.c ${B}/eb_methods.c
     ${TC}/cborencoder.c ${TC}/cborencoder_close_container_checked.c
     ${TC}/cborparser.c ${TC}/cborparser_dup_string.c ${TC}/cborerrorstrings.c
     pcdisks.r)

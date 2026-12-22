@@ -6,7 +6,7 @@
 #include "eb.h"
 
 #define EB_PROTOCOL_VERSION 1
-#define EB_SERVICE_COUNT 14
+#define EB_SERVICE_COUNT 15
 
 #define EB_BRIDGE_VERSION 1
 
@@ -23,6 +23,13 @@ int eb_prefs_set(eb_conn *c, const char *const *settings_keys, const char *const
 
 /* A classic icon family ('icns' data) for a Linux program, converted and cached on the host; honours classic-linux-icons and linux-badge */
 int eb_icons_for_app(eb_conn *c, const char *app, void *icns, size_t icns_cap, size_t *icns_len, char *source, size_t source_size);
+#define EB_PROGRAMS_VERSION 1
+
+/* Up to 24 programs from number from on: path (colons between folders) TAB type and creator (hex) TAB Finder flags (hex) TAB data length TAB resource length TAB CRC-32 of both forks (hex) */
+int eb_programs_list(eb_conn *c, uint32_t from, void (*programs_each)(void *user, const char *item), void *programs_user);
+
+/* Up to 4096 bytes of a program's data (fork 0) or resource fork (1); empty at its end */
+int eb_programs_read(eb_conn *c, const char *path, uint32_t fork, uint32_t offset, void *data, size_t data_cap, size_t *data_len);
 #define EB_DISKS_VERSION 1
 
 /* The PC's disks the installer may show (internal and USB; not CD drives, RAM or loop devices), by kernel name */

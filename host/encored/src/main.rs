@@ -23,6 +23,7 @@ mod library;
 mod pcdisks;
 mod report;
 mod power;
+mod programs;
 mod linuxroot;
 mod linuxwin;
 mod netshares;
