@@ -19,7 +19,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("icons", 1, &["for_app"]),
     ("programs", 1, &["list", "read"]),
     ("disks", 1, &["eject", "list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
-    ("network", 1, &["list", "set", "change"]),
+    ("network", 1, &["list", "set", "change", "vpns", "vpn_add", "vpn_switch", "vpn_remove"]),
     ("wifi", 1, &["status", "scan", "join", "join_enterprise", "forget", "power", "saved", "prefer", "portal"]),
     ("bluetooth", 1, &["status", "devices", "scan", "power", "pair", "answer", "connect", "forget"]),
     ("sound", 1, &["devices", "choose"]),
@@ -341,6 +341,19 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 Ok(()) => reply_ok(&id, map(vec![])),
                 Err((code, message)) => reply_err(&id, &code, &message),
             }
+        }
+        "network.vpns" => match st.network.vpns() {
+            Ok(v) => reply_ok(&id, map(vec![("vpns", Value::Array(v.iter().map(|l| text(l)).collect()))])),
+            Err(e) => reply_err(&id, "failed", &e),
+        },
+        m @ ("network.vpn_add" | "network.vpn_switch" | "network.vpn_remove") => {
+            let t = |k: &str| match get(&args, k) { Some(Value::Text(s)) => s.clone(), _ => String::new() };
+            let r = match m {
+                "network.vpn_add" => st.network.vpn_add(&t("name"), &t("config"), &st.run).map(|n| vec![("added", text(&n))]),
+                "network.vpn_switch" => st.network.vpn_switch(&t("uuid"), uint_arg(&args, "on") != 0).map(|_| vec![]),
+                _ => st.network.vpn_remove(&t("uuid")).map(|_| vec![]),
+            };
+            match r { Ok(v) => reply_ok(&id, map(v)), Err((code, message)) => reply_err(&id, &code, &message) }
         }
         "network.change" => {
             use crate::network::Change;

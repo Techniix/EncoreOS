@@ -576,6 +576,104 @@ int eb_network_change(eb_conn *c, char *state, size_t state_size, char *message,
     return EB_OK;
 }
 
+int eb_network_vpns(eb_conn *c, void (*vpns_each)(void *user, const char *item), void *vpns_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "network.vpns", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "vpns", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (vpns_each) vpns_each(vpns_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_network_vpn_add_args {
+    const char *name;
+    const char *config;
+};
+static CborError eb_network_vpn_add_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_network_vpn_add_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "name");
+    e |= cbor_encode_text_stringz(m, a->name);
+    e |= cbor_encode_text_stringz(m, "config");
+    e |= cbor_encode_text_stringz(m, a->config);
+    return e;
+}
+int eb_network_vpn_add(eb_conn *c, const char *name, const char *config, char *added, size_t added_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_network_vpn_add_args a = { name, config };
+    int r = eb_call(c, "network.vpn_add", eb_network_vpn_add_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "added", &v) == CborNoError) {
+        size_t l = added_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (added && cbor_value_copy_text_string(&v, added, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
+struct eb_network_vpn_switch_args {
+    const char *uuid;
+    uint32_t on;
+};
+static CborError eb_network_vpn_switch_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_network_vpn_switch_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "uuid");
+    e |= cbor_encode_text_stringz(m, a->uuid);
+    e |= cbor_encode_text_stringz(m, "on");
+    e |= cbor_encode_uint(m, a->on);
+    return e;
+}
+int eb_network_vpn_switch(eb_conn *c, const char *uuid, uint32_t on)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_network_vpn_switch_args a = { uuid, on };
+    int r = eb_call(c, "network.vpn_switch", eb_network_vpn_switch_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+struct eb_network_vpn_remove_args {
+    const char *uuid;
+};
+static CborError eb_network_vpn_remove_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_network_vpn_remove_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "uuid");
+    e |= cbor_encode_text_stringz(m, a->uuid);
+    return e;
+}
+int eb_network_vpn_remove(eb_conn *c, const char *uuid)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_network_vpn_remove_args a = { uuid };
+    int r = eb_call(c, "network.vpn_remove", eb_network_vpn_remove_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 int eb_wifi_status(eb_conn *c, char *state, size_t state_size, char *ssid, size_t ssid_size, uint32_t *signal, char *security, size_t security_size, char *band, size_t band_size, char *address, size_t address_size, char *message, size_t message_size)
 {
     CborParser p;

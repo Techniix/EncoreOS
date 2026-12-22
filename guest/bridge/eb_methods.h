@@ -71,6 +71,18 @@ int eb_network_set(eb_conn *c, const char *device, uint32_t manual, const char *
 
 /* How far the last network.set has come: none, running, done or failed, with the reason */
 int eb_network_change(eb_conn *c, char *state, size_t state_size, char *message, size_t message_size);
+
+/* The PC's WireGuard VPNs, one line each: name TAB uuid TAB on (0/1) */
+int eb_network_vpns(eb_conn *c, void (*vpns_each)(void *user, const char *item), void *vpns_user);
+
+/* Add a VPN from the text of a WireGuard configuration file (any line ends); it starts switched off. Returns the name it got */
+int eb_network_vpn_add(eb_conn *c, const char *name, const char *config, char *added, size_t added_size);
+
+/* Switch a VPN on or off; one that is on comes back at the next start */
+int eb_network_vpn_switch(eb_conn *c, const char *uuid, uint32_t on);
+
+/* Remove a VPN and its key */
+int eb_network_vpn_remove(eb_conn *c, const char *uuid);
 #define EB_WIFI_VERSION 1
 
 /* The radio and the current network: state (no-device, off, idle, joining, connected, bad-password, not-found, unsupported, failed), network name, signal 0-100, security, band, IPv4 address, and the reason when a join failed */

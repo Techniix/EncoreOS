@@ -6,6 +6,9 @@
  * addresses. encored (network.rs) gives them to NetworkManager and takes
  * back settings the PC cannot connect with. Mac OS's own TCP/IP settings
  * are behind the PC's connection and need no change.
+ *
+ * VPN... lists the PC's WireGuard VPNs: add one from its configuration
+ * file, switch it on and off, remove it. The whole PC uses it, Mac OS too.
  */
 #include "sysapp.h"
 
@@ -15,7 +18,7 @@
 
 enum { kBtn = 4, kRadio = 6, kStat = 8 | 128, kEdit = 16, kUser = 0 | 128 };
 enum { iApply = 1, iDone, iListLabel, iList, iConfigure, iDHCP, iManual, iL1, iAddr, iL2, iMask, iL3, iRouter, iL4, iDNS,
-       iNote, iIdle = 99 };
+       iNote, iVPN, iIdle = 99 };
 
 typedef struct {
     char device[24], kind[12], state[16], name[96], method[8], address[20], mask[20], router[20], dns[128], own[4], speed[16];
@@ -239,6 +242,201 @@ static void Follow(DialogPtr d)
     }
 }
 
+/* --- VPN --------------------------------------------------------------------- */
+
+enum { vDone = 1, vSwitch, vAdd, vRemove, vLabel, vList, vNote };
+static ListHandle gVpnList;
+static struct { char uuid[40], name[64]; Boolean on; } gVpn[16];
+static short gVpns;
+
+static void VpnEach(void *u, const char *line)
+{
+    char on[4] = "";
+    (void)u;
+    if (gVpns < 16 && sscanf(line, "%63[^\t]\t%39[^\t]\t%3s", gVpn[gVpns].name, gVpn[gVpns].uuid, on) == 3)
+        gVpn[gVpns++].on = on[0] == '1';
+}
+
+static short VpnSel(void)
+{
+    Cell c = { 0, 0 };
+    return gVpns && LGetSelect(true, &c, gVpnList) && c.v < gVpns ? c.v : -1;
+}
+
+static void VpnButtons(DialogPtr d)
+{
+    Rect r;
+    short i = VpnSel();
+    SetControlTitle((ControlHandle)Item(d, vSwitch, &r), i >= 0 && gVpn[i].on ? "\pTurn Off" : "\pTurn On");
+    HiliteControl((ControlHandle)Item(d, vSwitch, &r), i >= 0 ? 0 : 255);
+    HiliteControl((ControlHandle)Item(d, vRemove, &r), i >= 0 ? 0 : 255);
+}
+
+static void VpnRefresh(DialogPtr d, const char *select)
+{
+    eb_conn *c;
+    char row[100], name[64];
+    Cell cell = { 0, 0 };
+    Rect r;
+    short i;
+    gVpns = 0;
+    if (!(c = wm_conn(&gBridge)) || wm_done(&gBridge, eb_network_vpns(c, VpnEach, NULL)) != EB_OK)
+        SetText(d, vNote, "EncoreOS\325s services are not answering.");
+    else SetText(d, vNote, gVpns ? "A VPN that is on works for Mac OS and the whole PC, and comes back at the next start."
+                                 : "Add a VPN with the WireGuard configuration file (.conf) from your VPN service, router or company.");
+    LSetDrawingMode(false, gVpnList);
+    LDelRow(0, 0, gVpnList);
+    if (gVpns) LAddRow(gVpns, 0, gVpnList);
+    for (i = 0; i < gVpns; i++) {
+        cell.v = i;
+        wc_utf8_to_mac(gVpn[i].name, name, sizeof name);
+        snprintf(row, sizeof row, "%s \320 %s", name, gVpn[i].on ? "On" : "Off");
+        LSetCell(row, (short)strlen(row), cell, gVpnList);
+        if (select && !strcmp(select, gVpn[i].name)) LSetSelect(true, cell, gVpnList);
+    }
+    LSetDrawingMode(true, gVpnList);
+    SetPort(d);
+    Item(d, vList, &r);
+    InvalRect(&r);
+    VpnButtons(d);
+}
+
+static void VpnSay(const char *what, eb_conn *c)
+{
+    char why[256];
+    wc_utf8_to_mac(c && c->message[0] ? c->message : "EncoreOS\342\200\231s services are not answering.", why, sizeof why);
+    wm_alert(ModalApp, what, why, "OK", NULL);
+}
+
+/* Add...: a configuration file, in Mac OS Roman or UTF-8 (its keys and
+   addresses are plain ASCII either way) */
+static void VpnAdd(DialogPtr d)
+{
+    StandardFileReply reply;
+    char *buf, name[200], got[64] = "";
+    long n = 16384;
+    short ref;
+    eb_conn *c;
+    OSErr err;
+    StandardGetFile(NULL, -1, NULL, &reply);
+    if (!reply.sfGood) return;
+    if (!(buf = NewPtrClear(n + 1))) { SysBeep(1); return; }
+    if ((err = FSpOpenDF(&reply.sfFile, fsRdPerm, &ref)) == noErr) {
+        err = FSRead(ref, &n, buf);
+        FSClose(ref);
+        if (err == eofErr) err = noErr;
+    }
+    if (err != noErr) wm_alert(ModalApp, "The file could not be read.", "", "OK", NULL);
+    else {
+        long i;
+        for (i = 0; i < n; i++) if ((unsigned char)buf[i] >= 0x80 || !buf[i]) buf[i] = '?';     /* comments only */
+        buf[n] = 0;
+        wc_mac_to_utf8((const char *)reply.sfFile.name + 1, reply.sfFile.name[0], name, sizeof name);
+        if (!(c = wm_conn(&gBridge)) || wm_done(&gBridge, eb_network_vpn_add(c, name, buf, got, sizeof got)) != EB_OK)
+            VpnSay("The VPN was not added.", c);
+        else VpnRefresh(d, got);
+    }
+    memset(buf, 0, 16384);                  /* it held a private key */
+    DisposePtr(buf);
+}
+
+static pascal void DrawVpns(DialogPtr d, short item)
+{
+    Rect r;
+    Item(d, item, &r);
+    InsetRect(&r, -1, -1);
+    FrameRect(&r);
+    LUpdate(d->visRgn, gVpnList);
+}
+
+static pascal Boolean VpnFilter(DialogPtr d, EventRecord *e, short *item)
+{
+    Rect r;
+    if (sa_dialog_event(e, item, vDone)) return true;
+    if (e->what == keyDown) {
+        char ch = (char)(e->message & charCodeMask);
+        if (ch == 0x0D || ch == 0x03 || ch == 0x1B || (ch == '.' && (e->modifiers & cmdKey))) { *item = vDone; return true; }
+    } else if (e->what == mouseDown) {
+        Point p = e->where;
+        SetPort(d);
+        GlobalToLocal(&p);
+        Item(d, vList, &r);
+        if (PtInRect(p, &r)) { *item = LClick(p, e->modifiers, gVpnList) && VpnSel() >= 0 ? vSwitch : vList; return true; }
+    }
+    return false;
+}
+
+static void VPNs(void)
+{
+    Handle items = NewHandle(2), h;
+    DialogPtr d;
+    short hit = 0, kind;
+    Rect r, view, bounds, sc = (*GetMainDevice())->gdRect;
+    Point cs;
+    ModalFilterUPP filter;
+    UserItemUPP draw;
+    if (!items) return;
+    *(short *)*items = -1;
+    wm_add_item(items, 200, 330, 220, 400, kBtn, "Done");
+    wm_add_item(items, 36, 310, 56, 400, kBtn, "Turn On");
+    wm_add_item(items, 64, 310, 84, 400, kBtn, "Add\311");
+    wm_add_item(items, 92, 310, 112, 400, kBtn, "Remove");
+    wm_add_item(items, 12, 16, 28, 300, kStat, "VPNs of this PC (WireGuard):");
+    wm_add_item(items, 37, 17, 133, 293, kUser, "");
+    wm_add_item(items, 146, 16, 194, 400, kStat, "");
+    SetRect(&r, 0, 0, 416, 232);
+    OffsetRect(&r, (short)((sc.right - sc.left - 416) / 2), (short)(40 + (sc.bottom - sc.top - 40 - 232) / 3));
+    if (!(d = NewDialog(NULL, &r, "\pVPN", false, 5, (WindowPtr)-1, false, 0, items))) return;
+    SetPort(d);
+    Item(d, vList, &view);
+    view.right -= 15;
+    SetRect(&bounds, 0, 0, 1, 0);
+    cs.h = (short)(view.right - view.left);
+    cs.v = 16;
+    gVpnList = LNew(&view, &bounds, cs, 0, d, true, false, false, true);
+    (*gVpnList)->selFlags = 0x80;
+    draw = NewUserItemUPP(DrawVpns);
+    GetDialogItem(d, vList, &kind, &h, &r);
+    SetDialogItem(d, vList, kind, (Handle)draw, &r);
+    SetDialogDefaultItem(d, vDone);
+    VpnRefresh(d, NULL);
+    ShowWindow(d);
+    filter = NewModalFilterUPP(VpnFilter);
+    while (!gQuit && hit != vDone) {
+        eb_conn *c;
+        short i;
+        ModalDialog(filter, &hit);
+        i = VpnSel();
+        if (hit == vList) VpnButtons(d);
+        else if (hit == vAdd) VpnAdd(d);
+        else if (hit == vSwitch && i >= 0) {
+            char name[64];
+            strcpy(name, gVpn[i].name);
+            SetCursor(*GetCursor(watchCursor));
+            if (!(c = wm_conn(&gBridge)) || wm_done(&gBridge, eb_network_vpn_switch(c, gVpn[i].uuid, !gVpn[i].on)) != EB_OK) {
+                InitCursor();
+                VpnSay(gVpn[i].on ? "The VPN is still on." : "The VPN was not turned on.", c);
+            }
+            InitCursor();
+            VpnRefresh(d, name);
+        } else if (hit == vRemove && i >= 0) {
+            char name[64], q[120];
+            wc_utf8_to_mac(gVpn[i].name, name, sizeof name);
+            snprintf(q, sizeof q, "Remove the VPN \322%s\323?", name);
+            if (wm_alert(ModalApp, q, "Its key is deleted from this PC. To use it again you need the configuration file.",
+                         "Remove", "Cancel")) {
+                if (!(c = wm_conn(&gBridge)) || wm_done(&gBridge, eb_network_vpn_remove(c, gVpn[i].uuid)) != EB_OK)
+                    VpnSay("The VPN was not removed.", c);
+                VpnRefresh(d, NULL);
+            }
+        }
+    }
+    LDispose(gVpnList);
+    DisposeRoutineDescriptor((UniversalProcPtr)filter);
+    DisposeRoutineDescriptor((UniversalProcPtr)draw);
+    DisposeDialog(d);
+}
+
 static pascal void DrawList(DialogPtr d, short item)
 {
     Rect r;
@@ -298,6 +496,7 @@ int main(void)
         wm_add_item(items, (short)(t - 1), 130, (short)(t + 15), i == 3 ? 398 : 270, kEdit, "");
     }
     wm_add_item(items, 238, 16, 286, 400, kStat, "");
+    wm_add_item(items, 294, 16, 314, 86, kBtn, "VPN\311");
     SetRect(&r, 0, 0, 416, 326);
     {
         Rect sc = (*GetMainDevice())->gdRect;
@@ -339,6 +538,9 @@ int main(void)
             Cell c = { 0, 0 };
             if (!LGetSelect(true, &c, gList) || c.v >= gCount) { c.v = gSel; if (gCount) LSetSelect(true, c, gList); }
             else if (c.v != gSel) { gSel = c.v; ShowSel(d); }
+        } else if (hit == iVPN) {
+            VPNs();
+            SetPort(d);
         } else if (hit == iApply) {
             Apply(d);
         } else if (hit == iDHCP && gManual) {

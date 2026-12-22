@@ -138,6 +138,8 @@ def generate(schema_path: Path) -> tuple[str, str]:
         for method, mdef in sdef["methods"].items():
             name = c_name(service, method)
             args, rets = mdef.get("args", {}), mdef.get("returns", {})
+            if both := set(args) & set(rets):       # they become one function's parameters
+                raise ValueError(f"{service}.{method}: argument and result share a name: {', '.join(sorted(both))}")
             params = ["eb_conn *c"]
             for a, t in args.items():
                 params += arg_params(a, t)

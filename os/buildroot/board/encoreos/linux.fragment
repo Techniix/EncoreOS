@@ -126,6 +126,8 @@ CONFIG_UHID=m
 CONFIG_BT_HCIBTUSB=m
 CONFIG_BT_HCIBTUSB_MTK=y
 CONFIG_TUN=m
+# VPNs (PC Network)
+CONFIG_WIREGUARD=m
 CONFIG_VSOCKETS=m
 # power and sandboxing (Flatpak/bubblewrap user namespaces)
 CONFIG_USER_NS=y

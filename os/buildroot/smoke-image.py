@@ -29,7 +29,7 @@ OVMF = "/usr/share/OVMF/OVMF_"
 CHECKS = [
     # name, command, what its output must (or, with "!", must not) contain
     ("failed units", "systemctl --failed --no-legend --plain --no-pager; echo done", "done\n"),
-    ("drivers", "for m in mt7921e iwlwifi r8169 btusb hid_multitouch i2c_hid_acpi snd_usb_audio cifs; do "
+    ("drivers", "for m in mt7921e iwlwifi r8169 btusb hid_multitouch i2c_hid_acpi snd_usb_audio cifs wireguard; do "
                 "modprobe $m || echo NO $m; done; for m in i915 amdgpu nouveau; do "
                 "modprobe -n $m || echo NO $m; done; echo done", "done\n"),
     ("network card", "lsmod | grep -c ^e1000e", "1\n"),

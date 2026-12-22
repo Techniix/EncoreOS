@@ -163,6 +163,99 @@ impl Network {
     }
 }
 
+// --- VPN (WireGuard) ---------------------------------------------------------
+// The configuration file a VPN service or a router gives is all WireGuard
+// needs; NetworkManager imports it. A VPN that is on when the PC is shut
+// down is on again at the next start (autoconnect follows the switch).
+
+impl Network {
+    /// "name TAB uuid TAB on(0/1)" lines.
+    pub fn vpns(&self) -> Result<Vec<String>, String> {
+        let out = self.runner.run(&["-t", "-e", "yes", "-f", "NAME,UUID,TYPE,ACTIVE", "connection", "show"])?;
+        let mut v: Vec<String> = out.lines().map(crate::wifi::split_terse)
+            .filter(|f| f.len() == 4 && f[2] == "wireguard")
+            .map(|f| format!("{}\t{}\t{}", f[0].replace('\t', " "), f[1], u8::from(f[3] == "yes")))
+            .collect();
+        v.sort_by_key(|l| l.to_lowercase());
+        Ok(v)
+    }
+
+    /// Add a VPN from the text of its configuration file. The text holds a
+    /// private key: it goes to nmcli in a file only root can read, which is
+    /// removed at once, and NetworkManager keeps its own the same way.
+    pub fn vpn_add(&self, name: &str, config: &str, run: &Path) -> Result<String, (String, String)> {
+        let bad = |m: &str| Err(("bad-args".to_string(), m.to_string()));
+        let text = config.replace("\r\n", "\n").replace('\r', "\n"); // Mac and Windows line ends
+        let has = |k: &str| text.lines().any(|l| l.trim().to_ascii_lowercase().starts_with(k));
+        if !(has("[interface]") && has("privatekey") && has("[peer]") && has("publickey")) {
+            return bad("This is not a WireGuard configuration. It is a text file with [Interface] and [Peer] parts, \
+                        often called something.conf.");
+        }
+        // the file's name becomes the network interface's: 15 plain letters
+        let name = name.strip_suffix(".conf").unwrap_or(name);
+        let mut iface: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+            .take(12).collect();
+        iface = iface.trim_matches('-').to_string();
+        if iface.is_empty() {
+            iface = "vpn".into();
+        }
+        let have = self.vpns().map_err(|e| ("failed".to_string(), e))?;
+        let taken = |n: &str| have.iter().any(|l| l.split('\t').next().is_some_and(|h| h.eq_ignore_ascii_case(n)))
+            || self.sysfs.join("class/net").join(n).exists();
+        let base = iface.clone();
+        let mut i = 2;
+        while taken(&iface) {
+            iface = format!("{base}-{i}");
+            i += 1;
+        }
+        let dir = run.join(format!("vpn-{}", std::process::id()));
+        let file = dir.join(format!("{iface}.conf"));
+        let result = private_file(&dir, &file, &text).map_err(|e| e.to_string())
+            .and_then(|_| self.runner.run(&["connection", "import", "type", "wireguard", "file", &file.to_string_lossy()]));
+        let _ = std::fs::remove_dir_all(&dir);
+        if let Err(e) = result {
+            eprintln!("encored: VPN not imported: {}", e.lines().next().unwrap_or(""));
+            return bad("The PC does not understand this WireGuard configuration.");
+        }
+        // importing switches it on; the person does that
+        let _ = self.runner.run(&["connection", "modify", "id", &iface, "connection.autoconnect", "no"]);
+        let _ = self.runner.run(&["connection", "down", "id", &iface]);
+        Ok(iface)
+    }
+
+    fn vpn(&self, uuid: &str) -> Result<(), (String, String)> {
+        let known = self.vpns().unwrap_or_default().iter().any(|l| l.split('\t').nth(1) == Some(uuid));
+        if known { Ok(()) } else { Err(("bad-args".into(), "There is no such VPN.".into())) }
+    }
+
+    pub fn vpn_switch(&self, uuid: &str, on: bool) -> Result<(), (String, String)> {
+        self.vpn(uuid)?;
+        let run = |a: &[&str]| self.runner.run(a).map_err(|e| {
+            eprintln!("encored: VPN: {e}");
+            ("failed".to_string(), "The VPN could not be switched. Check that the PC is connected to the Internet.".to_string())
+        });
+        if on {
+            run(&["--wait", "15", "connection", "up", "uuid", uuid])?;
+        } else {
+            run(&["--wait", "15", "connection", "down", "uuid", uuid])?;
+        }
+        run(&["connection", "modify", "uuid", uuid, "connection.autoconnect", if on { "yes" } else { "no" }]).map(|_| ())
+    }
+
+    pub fn vpn_remove(&self, uuid: &str) -> Result<(), (String, String)> {
+        self.vpn(uuid)?;
+        self.runner.run(&["connection", "delete", "uuid", uuid]).map(|_| ()).map_err(|e| ("failed".into(), e))
+    }
+}
+
+fn private_file(dir: &Path, file: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(file)?.write_all(text.as_bytes())
+}
+
 const KEYS: [&str; 5] = ["ipv4.method", "ipv4.addresses", "ipv4.gateway", "ipv4.dns", "ipv4.ignore-auto-dns"];
 
 /// The values for KEYS, or what is wrong with the input.
@@ -260,6 +353,13 @@ mod tests {
                 l if l.contains("CON-UUID") => "u-1\n",
                 l if l.starts_with("-g ipv4.method") => "auto\n",
                 l if l.starts_with("-g ipv4.ignore") => "no\n",
+                l if l.ends_with("NAME,UUID,TYPE,ACTIVE connection show") =>
+                    "Wired connection 1:u-1:802-3-ethernet:yes\noffice:u-9:wireguard:no\nAlps:u-8:wireguard:yes\n",
+                l if l.contains("import type wireguard") => {
+                    let f = l.rsplit(' ').next().unwrap();
+                    assert!(std::fs::read_to_string(f).unwrap().contains("\nPrivateKey = abc\n"));
+                    ""
+                }
                 l if l.contains("connection up") && self.up_fails && manual_now => return Err("Error: timed out".into()),
                 _ => "",
             }.into())
@@ -284,6 +384,27 @@ mod tests {
                                  192.168.86.1\t192.168.86.1 1.1.1.1\t0\t");
         assert_eq!(v[1].connection, "Home: upstairs");
         assert_eq!((v[2].state, v[2].method), ("unplugged", ""));
+    }
+
+    #[test]
+    fn vpns_are_added_switched_and_removed() {
+        let (f, n) = net(false);
+        assert_eq!(n.vpns().unwrap(), ["Alps\tu-8\t1", "office\tu-9\t0"]);
+        let run = std::env::temp_dir().join(format!("encored-vpn-{}", std::process::id()));
+        let conf = "[Interface]\rPrivateKey = abc\rAddress = 10.8.0.2/24\r[Peer]\rPublicKey = def\r";
+        assert_eq!(n.vpn_add("My home (new).conf", conf, &run).unwrap(), "My-home--new");
+        assert_eq!(n.vpn_add("Office.conf", conf, &run).unwrap(), "Office-2", "names are not used twice");
+        assert_eq!(n.vpn_add("\u{e9}\u{e9}", conf, &run).unwrap(), "vpn");
+        assert!(n.vpn_add("x", "client\nremote example.com", &run).unwrap_err().1.contains("not a WireGuard"));
+        assert_eq!(std::fs::read_dir(&run).unwrap().count(), 0, "the key is not left behind");
+        let _ = std::fs::remove_dir_all(&run);
+        n.vpn_switch("u-9", true).unwrap();
+        n.vpn_remove("u-8").unwrap();
+        assert!(n.vpn_switch("u-1", false).is_err(), "only VPNs");
+        let calls = f.calls.lock().unwrap();
+        assert!(calls.iter().any(|c| c == "connection modify uuid u-9 connection.autoconnect yes"));
+        assert!(calls.iter().any(|c| c == "connection delete uuid u-8"));
+        assert!(calls.iter().all(|c| !c.contains("abc")), "the key on a command line");
     }
 
     #[test]

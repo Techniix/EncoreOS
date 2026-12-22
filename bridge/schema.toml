@@ -114,6 +114,23 @@ doc = "How far the last network.set has come: none, running, done or failed, wit
 args = {}
 returns = { state = "text", message = "text" }
 
+[services.network.methods.vpns]
+doc = "The PC's WireGuard VPNs, one line each: name TAB uuid TAB on (0/1)"
+args = {}
+returns = { vpns = "array<text>" }
+[services.network.methods.vpn_add]
+doc = "Add a VPN from the text of a WireGuard configuration file (any line ends); it starts switched off. Returns the name it got"
+args = { name = "text", config = "text" }
+returns = { added = "text" }
+[services.network.methods.vpn_switch]
+doc = "Switch a VPN on or off; one that is on comes back at the next start"
+args = { uuid = "text", on = "uint" }
+returns = {}
+[services.network.methods.vpn_remove]
+doc = "Remove a VPN and its key"
+args = { uuid = "text" }
+returns = {}
+
 # Wi-Fi managed inside Mac OS 9: the AirPort-style Control Strip module and
 # the Wi-Fi control panel (docs/PROJECT.md). NetworkManager on the Linux
 # side; Mac OS only ever sees an ordinary Ethernet link. Text is UTF-8;
