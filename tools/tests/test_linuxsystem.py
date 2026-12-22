@@ -87,6 +87,28 @@ def test_notification_packages_added_once(tmp_path, monkeypatch):
     assert ran == []
 
 
+def test_fonts_added_once_and_by_language(tmp_path, monkeypatch):
+    from encoreos import maclocale
+    monkeypatch.setattr(ls, "ROOT", str(tmp_path))
+    monkeypatch.setattr(ls, "status", lambda *a, **k: None)
+    monkeypatch.setattr(maclocale, "current", lambda: "en_US.UTF-8")
+    ran = []
+    monkeypatch.setattr(ls, "_run", lambda cmd, **k: ran.append(cmd))
+    info = tmp_path / "var/lib/dpkg/info"
+    info.mkdir(parents=True)
+    (info / "fonts-liberation.list").write_text("")
+    ls.add_fonts()
+    assert ran[0][4:] == ["fonts-noto-color-emoji", "fonts-droid-fallback"]
+    for p in ls.FONTS:
+        (info / f"{p}.list").write_text("")
+    ran.clear()
+    ls.add_fonts()
+    assert ran == []
+    monkeypatch.setattr(maclocale, "current", lambda: "ja_JP.UTF-8")
+    ls.add_fonts()
+    assert ran[0][4:] == ["fonts-noto-cjk"]
+
+
 def test_resolv_conf_can_be_mounted_over(tmp_path):
     (tmp_path / "etc").mkdir()
     f = tmp_path / "etc/resolv.conf"

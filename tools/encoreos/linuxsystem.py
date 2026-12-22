@@ -199,6 +199,7 @@ def setup() -> None:
                       "echo 'linux ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/linux; chmod 440 /etc/sudoers.d/linux"])
     _run(["flatpak", "remote-add", "--if-not-exists", "flathub", FLATHUB_REPO])
     set_language()
+    add_fonts()
     set_theme()
     with open(os.path.join(ROOT, "etc/encoreos-linux-system"), "w") as f:
         f.write("Set up by EncoreOS: Debian 13 with Flatpak and Flathub.\n")
@@ -254,6 +255,28 @@ def add_notifications() -> None:
     _run(["apt-get", "install", "-y", "--no-install-recommends", *NOTIFY_PACKAGES], progress=lambda ln: None)
 
 
+# Without these, web pages show boxes for emoji and for Chinese, Japanese and
+# Korean text, and Arial and Times (Liberation has their widths) look wrong.
+FONTS = ("fonts-liberation", "fonts-noto-color-emoji", "fonts-droid-fallback")
+
+
+def font_packages(locale: str) -> list[str]:
+    """The small fallback font covers East Asian text everywhere; a Mac in
+    one of those languages gets the full family (57 MB)."""
+    return [*FONTS, *(["fonts-noto-cjk"] if locale[:2] in ("ja", "ko", "zh") else [])]
+
+
+def add_fonts() -> None:
+    """The fonts, also for a Linux system set up before they were part of
+    it or in another language. Idempotent."""
+    from . import maclocale
+    missing = [p for p in font_packages(maclocale.current())
+               if not os.path.exists(os.path.join(ROOT, "var/lib/dpkg/info", p + ".list"))]
+    if missing:
+        status("setting-up", 36, "Getting fonts for Linux applications")
+        _run(["apt-get", "install", "-y", "--no-install-recommends", *missing], progress=lambda ln: None)
+
+
 def install(app: str) -> None:
     if not APP_ID.match(app):
         raise ValueError(f"not a Flathub app: {app}")
@@ -261,6 +284,7 @@ def install(app: str) -> None:
     set_language()  # a system set up before the language was known
     set_theme()
     add_notifications()
+    add_fonts()
     status("installing", 40, f"Installing {app}", app)
 
     def progress(line: str) -> None:
