@@ -647,6 +647,29 @@ static void on_unmap(struct wl_listener *l, void *data) {
 		w->srv->pointer_win = NULL;
 }
 
+/* The most a window takes by itself: the Mac screen without its menu bar,
+ * the title bar and a strip that leaves the desktop's icons in reach, and
+ * on a large screen no more than is of use. */
+static void room(struct server *s, int *w, int *h) {
+	int sw = s->screen_w > 0 ? s->screen_w : 1024;
+	int sh = s->screen_h > 0 ? s->screen_h : 768;
+	*w = sw - 100 < 1400 ? sw - 100 : 1400;
+	*h = sh - 100 < 1000 ? sh - 100 : 1000;
+	if (*w < 320)
+		*w = 320;
+	if (*h < 240)
+		*h = 240;
+}
+
+/* A window that wants to open maximised (a browser's first start) opens
+ * large. Mac OS has no maximised state, and left to itself such an app
+ * opens at its smallest size. */
+static void open_large(struct win *w) {
+	int rw, rh;
+	room(w->srv, &rw, &rh);
+	wlr_xdg_toplevel_set_size(w->xs->toplevel, rw, rh);
+}
+
 static void on_commit(struct wl_listener *l, void *data) {
 	(void)data;
 	struct win *w = wl_container_of(l, w, commit_l);
@@ -661,8 +684,19 @@ static void on_commit(struct wl_listener *l, void *data) {
 		} else {
 			/* Decorations are settled by deco_commit. No size: let the app choose, as on a Mac where the app
 			 * opens its window at the size it wants. */
-			if (!w->tl_gone)
-				wlr_xdg_toplevel_set_size(w->xs->toplevel, 0, 0);
+			if (!w->tl_gone) {
+				struct wlr_xdg_toplevel *t = w->xs->toplevel;
+				/* xdg_toplevel.configure_bounds came with version 4 */
+				if (wl_resource_get_version(t->resource) >= 4) {
+					int rw, rh;
+					room(w->srv, &rw, &rh);
+					wlr_xdg_toplevel_set_bounds(t, rw, rh);
+				}
+				if (t->requested.maximized || t->requested.fullscreen)
+					open_large(w);
+				else
+					wlr_xdg_toplevel_set_size(t, 0, 0);
+			}
 		}
 		return;
 	}
@@ -692,7 +726,17 @@ static void on_appid(struct wl_listener *l, void *data) {
 			wlr_xdg_surface_schedule_configure(w->xs); \
 	}
 WANTS(on_req_min, req_min_l, "minimise")
-WANTS(on_req_max, req_max_l, "maximise")
+static void on_req_max(struct wl_listener *l, void *data) {
+	(void)data;
+	struct win *w = wl_container_of(l, w, req_max_l);
+	emit(w->srv, "wants %u maximise", w->id);
+	if (!w->xs->initialized)
+		return; /* the first commit looks at it */
+	if (!w->mapped && w->xs->toplevel->requested.maximized)
+		open_large(w);
+	else
+		wlr_xdg_surface_schedule_configure(w->xs);
+}
 WANTS(on_req_full, req_full_l, "fullscreen")
 WANTS(on_req_move, req_move_l, "move")
 WANTS(on_req_resize, req_resize_l, "resize")
