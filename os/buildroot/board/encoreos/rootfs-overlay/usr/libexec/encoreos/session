@@ -453,7 +453,7 @@ run_macrt() {
         -M "$machine" -cpu "$cpu" -m "$mem" -g "${res}x32" \
         "$@" $gpu \
         -device virtio-tablet-pci -device virtio-keyboard-pci \
-        -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+        -netdev user,id=net0,hostfwd=tcp:127.0.0.1:5548-:548 -device virtio-net-pci,netdev=net0 \
         $bridge \
         $ihd \
         -audiodev "$audio,id=snd0" -device virtio-sound-pci,audiodev=snd0 \

@@ -927,7 +927,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] EncoreOS Update: system images, firmware (fwupd), update indicator
   - [ ] Repertoire: Linux app permissions (files, camera, mic, network), storage; camera/mic in-use indicator
   - [ ] Notifications panel for Linux apps
-  - [ ] File Sharing made real (netatalk + Samba)
+  - [x] File Sharing made real for AppleShare clients (2026-12-22, `host/encored/src/macshare.rs`): while Apple's File Sharing is on with TCP/IP, port 548 of the PC's private addresses leads to Mac OS's own file server and Bonjour announces it; off closes it. Users and privileges are Mac OS's. Checked on 9.2.2: off, on, off from another address (server status; no full mount, as no AFP client is here)
+  - [ ] The same folders over SMB for Windows and current Macs (Samba cannot see inside Mac OS's own disk: needs a shared folder both sides use)
   - [ ] Security panel: disk encryption, firewall, secure boot status
   - [ ] Apple System Profiler shows the PC (CPUs, memory, disks, PCI/USB, GPU, battery); Backstage for live details
   - [ ] Accessibility: CloseView and Easy Access made real; Orca for Linux apps

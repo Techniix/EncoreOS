@@ -31,6 +31,7 @@ mod services;
 mod timezone;
 mod bluetooth;
 mod lpd;
+mod macshare;
 mod sound;
 mod wifi;
 
@@ -77,6 +78,7 @@ fn main() {
     state.lock().unwrap().apply_time();
     // a laptop's brightness keys move the backlight
     lpd::start(&state.lock().unwrap().run);
+    macshare::start();
     brightkeys::spawn(state.lock().unwrap().sysfs.clone());
     // Infinite HD: carry on with a download that a restart interrupted
     {
