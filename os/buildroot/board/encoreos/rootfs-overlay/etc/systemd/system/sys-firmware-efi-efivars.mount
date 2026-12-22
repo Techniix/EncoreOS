@@ -1,0 +1,16 @@
+# The PC's firmware variables: EncoreOS Setup writes its startup entry
+# there, and Startup System and the chooser read the other systems'.
+# systemd mounts them itself only when built with EFI support, which
+# Buildroot turns off. The directory exists only on PCs started by UEFI.
+[Unit]
+Description=EncoreOS: the PC's firmware variables
+DefaultDependencies=no
+Conflicts=umount.target
+Before=local-fs.target umount.target
+ConditionPathIsDirectory=/sys/firmware/efi/efivars
+
+[Mount]
+What=efivarfs
+Where=/sys/firmware/efi/efivars
+Type=efivarfs
+Options=nosuid,nodev,noexec

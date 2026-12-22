@@ -17,11 +17,14 @@ it visible in the list of files.
 """
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
 import tempfile
 import time
+
+OVMF = "/usr/share/OVMF/OVMF_"
 
 CHECKS = [
     # name, command, what its output must (or, with "!", must not) contain
@@ -52,6 +55,16 @@ CHECKS = [
     # macrt's own way to the screen (SDL on KMS), with OpenBIOS to show
     ("picture", "(qemu-system-ppc -M mac99 -display sdl -full-screen -monitor none -serial none -audio none "
                 ">/tmp/pic 2>&1 & p=$!; sleep 25; kill $p && echo ran); grep -c 'ERROR\\|Could not' /tmp/pic", "ran\n0\n"),
+    # the numbers files on the PC's disk are kept under (users.table)
+    ("owners' numbers", "echo $(id -u linux) $(id -g linux) $(id -u encore-app) $(id -g encore-app); "
+                        "find /var/lib/encoreos/linux-home -maxdepth 0 -user 1000", "1000 1000 970 970\n/var/lib/encoreos/linux-home\n"),
+    # EncoreOS Setup's own work, on the empty disk; as a UEFI PC the
+    # firmware has the startup entry afterwards, first in line
+    ("install", "cd /tmp; export PYTHONPATH=/usr/lib/encoreos/python; "
+                "python3 -m encoreos.setup plan /dev/nvme0n1 erase --mac-gb 8 > plan.json; "
+                "python3 -m encoreos.setup apply plan.json | tail -1", "done /dev/nvme0n1p3\n"),
+    ("startup entry", "[ -d /sys/firmware/efi ] || echo EncoreOS; "
+                      "[ -d /sys/firmware/efi ] && n=$(efibootmgr 2>/dev/null | grep ^BootOrder | cut -c12-15); efibootmgr 2>/dev/null | grep ^Boot$n | cut -c11-18", "EncoreOS\n"),
     ("sudo for Linux apps", "test -S /run/encoreos/linux-root/sock && echo done", "done\n"),
 ]
 
@@ -61,7 +74,17 @@ class Machine:
         self.qmp_path, self.ser_path = os.path.join(work, "qmp"), os.path.join(work, "ser")
         kvm = os.access("/dev/kvm", os.W_OK)
         self.slow = 1 if kvm else 6
-        args = ["qemu-system-x86_64", "-M", "q35", "-smp", "2", "-m", "3000", "-kernel", kernel, "-initrd", initrd,
+        disk = os.path.join(work, "disk.img")           # an empty PC disk
+        with open(disk, "wb") as f:
+            f.truncate(40 << 30)
+        firmware = []
+        if os.path.exists(OVMF + "CODE_4M.fd"):         # a UEFI PC, as they are today
+            shutil.copy(OVMF + "VARS_4M.fd", os.path.join(work, "vars.fd"))
+            firmware = ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF}CODE_4M.fd",
+                        "-drive", f"if=pflash,format=raw,file={work}/vars.fd"]
+        args = ["qemu-system-x86_64", *firmware,
+                "-drive", f"file={disk},format=raw,if=none,id=disk,discard=unmap,detect-zeroes=unmap",
+                "-device", "nvme,drive=disk,serial=SMOKE", "-M", "q35", "-smp", "2", "-m", "3000", "-kernel", kernel, "-initrd", initrd,
                 *(["-enable-kvm", "-cpu", "host"] if kvm else ["-cpu", "max"]),
                 "-drive", f"file={iso},format=raw,if=virtio,readonly=on",
                 "-append", "console=ttyS0 systemd.debug_shell=ttyS0 systemd.show_status=0 "
