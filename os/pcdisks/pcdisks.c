@@ -254,6 +254,18 @@ static Boolean gLocKnown;
 static void FollowPCClock(void);
 static unsigned long gClockMac, gClockTick;   /* the Mac clock at the last look */
 
+/* Date & Time's preferences, or -1: made when the panel is first used. */
+static short OpenTimePrefs(char perm)
+{
+    short vref;
+    long dir;
+    FSSpec spec;
+    if (FindFolder(kOnSystemDisk, kPreferencesFolderType, false, &vref, &dir) != noErr ||
+        FSMakeFSSpec(vref, dir, "\pDate & Time Preferences", &spec) != noErr)
+        return -1;
+    return FSpOpenResFile(&spec, perm);
+}
+
 static void FollowZone(void)
 {
     eb_conn *c;
@@ -290,6 +302,76 @@ static void FollowZone(void)
             FollowPCClock();       /* the PC's local time in the new zone */
         }
     }
+}
+
+/* Date & Time's "Use a Network Time Server" is the PC's setting (encored's
+ * time-network): the PC keeps the time, Mac OS follows it, and the
+ * checkbox shows and changes what the PC does. The panel keeps it in "Date
+ * & Time Preferences", 'pref' 1998 (seen by comparing the file with the
+ * box on and off, and with "manually" chosen in Server Options): a long, 1
+ * for on, then a short, -1 for "automatically", 1 for "manually". It is
+ * kept at "manually", so that Mac OS's own time client does not set the
+ * clock as well; at start it would only complain about the time zone,
+ * which Mac OS does not know yet by then. The panel writes the file when
+ * it quits and is left alone while it is open. */
+enum { kTimeUnknown = -1 };
+static short gNetPC = kTimeUnknown;        /* what both had at the last look */
+
+static void NetTimeSetting(void *user, const char *key, const char *value)
+{
+    if (!strcmp(key, "time-network")) *(short *)user = strcmp(value, "0") != 0;
+}
+
+static Boolean Running(OSType signature)
+{
+    ProcessSerialNumber psn = { 0, kNoProcess };
+    ProcessInfoRec info;
+    while (GetNextProcess(&psn) == noErr) {
+        memset(&info, 0, sizeof info);
+        info.processInfoLength = sizeof info;
+        if (GetProcessInformation(&psn, &info) == noErr && info.processSignature == signature) return true;
+    }
+    return false;
+}
+
+static void FollowNetTime(void)
+{
+    eb_conn *c;
+    short pc = 1, mac, ref, saved = CurResFile();           /* on unless set to 0 */
+    Handle h;
+
+    if (Running('tim2') || !(c = wm_conn(&gBridge)) ||
+        wm_done(&gBridge, eb_prefs_get(c, NetTimeSetting, &pc)) != EB_OK)
+        return;
+    ref = OpenTimePrefs(fsRdPerm);
+    if (ref == -1) return;
+    h = Get1Resource('pref', 1998);
+    if (h && GetHandleSize(h) >= 6) {
+        long on = ((long *)*h)[0];
+        short how = ((short *)*h)[2];
+        mac = on != 0;
+        CloseResFile(ref);
+        ref = -1;
+        if (gNetPC != kTimeUnknown && mac != gNetPC && pc == gNetPC) {
+            /* changed in Date & Time */
+            const char *key = "time-network", *value = mac ? "1" : "0";
+            if (wm_done(&gBridge, eb_prefs_set(c, &key, &value, 1, NULL, NULL, NULL, NULL)) != EB_OK) {
+                UseResFile(saved);
+                return;                     /* again at the next look */
+            }
+            pc = mac;
+        }
+        if ((mac != pc || (pc && how != 1)) && (ref = OpenTimePrefs(fsRdWrPerm)) != -1) {
+            if ((h = Get1Resource('pref', 1998)) != NULL && GetHandleSize(h) >= 6) {
+                ((long *)*h)[0] = pc;
+                ((short *)*h)[2] = 1;
+                ChangedResource(h);
+            }
+        }
+        gNetPC = pc;
+    }
+    if (ref != -1) CloseResFile(ref);
+    UseResFile(saved);
 }
 
 /* Mac OS keeps the PC's time. Every 20 seconds: when the Mac clock moved
@@ -674,6 +756,7 @@ int main(void)
         if (TickCount() >= nextClock) {
             FollowZone();
             FollowPCClock();
+            FollowNetTime();
             nextClock = TickCount() + 20 * 60;      /* every 20 seconds */
         }
         if (TickCount() >= nextFront) {

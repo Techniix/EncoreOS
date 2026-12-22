@@ -20,6 +20,12 @@
 //! has it. Mac OS is then told the zone's real offset.
 //! PC to Mac: the zone's principal city's coordinates and its offset now.
 //!
+//! The place Mac OS chose is kept, too ("time-place"), and given back
+//! exactly at the next start: a city that shares its zone with a larger one
+//! stays the person's city, and Mac OS 9.2.2's network time calls a zone
+//! "not valid" unless the place is one of its own cities to the last bit
+//! (tzdata puts Chicago a few kilometres from where Mac OS does).
+//!
 //! The zone is kept as the "time-zone" setting; the initramfs links
 //! /etc/localtime to it before the system starts (iso/init) and encored
 //! re-links it when it changes. Linux reads /etc/localtime again on its
@@ -51,6 +57,22 @@ fn coords(s: &str) -> Option<(f64, f64)> {
         Some(sign * (deg + min / 60.0 + sec / 3600.0))
     };
     Some((part(&s[..split], 2)?, part(&s[split..], 3)?))
+}
+
+/// The "time-place" setting: the zone, then the place's latitude and
+/// longitude as Mac OS keeps them (Fract bits, hexadecimal).
+pub fn place_text(zone: &str, lat: u32, lon: u32) -> String {
+    format!("{zone} {lat:08x} {lon:08x}")
+}
+
+/// The place kept for this zone; None when the zone was changed elsewhere.
+pub fn place_in(text: &str, zone: &str) -> Option<(u32, u32)> {
+    let mut f = text.split(' ');
+    if f.next()? != zone {
+        return None;
+    }
+    let mut n = || u32::from_str_radix(f.next()?, 16).ok();
+    Some((n()?, n()?))
 }
 
 /// The zones of zone1970.tab (one per region with its own clock history).
@@ -273,5 +295,13 @@ mod tests {
         assert_eq!(std_offset(zi, "Australia/Sydney"), Some(10 * 3600));
         assert_eq!(offset_now(zi, "Nowhere/Else"), None);
         assert!(zones(zi).iter().any(|z| z.name == "Europe/Paris"));
+    }
+
+    #[test]
+    fn the_place_chosen_in_mac_os_comes_back_exactly() {
+        let t = place_text("America/Chicago", 0x1dbf_86a3, 0xc199_999a);
+        assert_eq!(place_in(&t, "America/Chicago"), Some((0x1dbf_86a3, 0xc199_999a)));
+        assert_eq!(place_in(&t, "Europe/Paris"), None);
+        assert_eq!(place_in("America/Chicago zz", "America/Chicago"), None);
     }
 }

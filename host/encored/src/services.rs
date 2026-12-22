@@ -366,11 +366,15 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             let place = crate::timezone::zones(&zi).into_iter().find(|z| z.name == zone);
             let off = crate::timezone::offset_now(&zi, &zone).unwrap_or(0);
             let std_off = crate::timezone::std_offset(&zi, &zone).unwrap_or(off);
-            let (lat, lon) = place.map(|p| (p.lat, p.lon)).unwrap_or((0.0, 0.0));
+            // the very place Mac OS chose while it is still in this zone
+            let (lat, lon) = st.settings.get("time-place")
+                .and_then(|p| crate::timezone::place_in(p, &zone))
+                .unwrap_or_else(|| place.map(|p| (crate::timezone::degrees_to_fract(p.lat) as u32,
+                    crate::timezone::degrees_to_fract(p.lon) as u32)).unwrap_or((0, 0)));
             reply_ok(&id, map(vec![
                 ("zone", text(&zone)),
-                ("latitude", Value::Integer((crate::timezone::degrees_to_fract(lat) as u32).into())),
-                ("longitude", Value::Integer((crate::timezone::degrees_to_fract(lon) as u32).into())),
+                ("latitude", Value::Integer(lat.into())),
+                ("longitude", Value::Integer(lon.into())),
                 ("gmt_delta", Value::Integer(crate::timezone::gmt_delta_raw(off, off != std_off).into())),
             ]))
         }
@@ -384,6 +388,8 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 return reply_err(&id, "unavailable", "no time zone information on this system");
             };
             st.settings.insert("time-zone".into(), zone.clone());
+            st.settings.insert("time-place".into(), crate::timezone::place_text(&zone,
+                uint_arg(&args, "latitude"), uint_arg(&args, "longitude")));
             if let Err(e) = st.save() {
                 return reply_err(&id, "io", &e.to_string());
             }
