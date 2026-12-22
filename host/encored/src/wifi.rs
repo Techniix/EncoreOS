@@ -814,18 +814,18 @@ pub mod tests {
         let login = |user: &str, verify| Some(Login { user: user.into(), verify });
         w.join("Office", "secret", false).unwrap();
         assert_eq!(w.status().state, "unsupported");
-        w.join_as("Singleton Mesh", "longenough", false, login("dee", true)).unwrap();
+        w.join_as("Singleton Mesh", "longenough", false, login("wynn", true)).unwrap();
         assert_eq!(w.status().state, "unsupported");
         assert_eq!(w.join_as("Office", "x", false, login("", true)).unwrap_err().0, "bad-args");
-        w.join_as("Office", "secret", false, login("dee@example.com", true)).unwrap();
+        w.join_as("Office", "secret", false, login("wynn@example.com", true)).unwrap();
         assert_eq!(w.status().state, "bad-password");
         assert!(w.status().message.contains("genuine"));
-        assert!(fake.calls.lock().unwrap().iter().all(|c| !c.iter().any(|a| a.contains("secret") || a.contains("dee"))));
-        let k = keyfile("u", "Office", "Enterprise", "secret", false, login("dee@example.com", true).as_ref());
-        assert!(k.contains("key-mgmt=wpa-eap\n") && k.contains("identity=dee@example.com\npassword=secret\n"));
+        assert!(fake.calls.lock().unwrap().iter().all(|c| !c.iter().any(|a| a.contains("secret") || a.contains("wynn"))));
+        let k = keyfile("u", "Office", "Enterprise", "secret", false, login("wynn@example.com", true).as_ref());
+        assert!(k.contains("key-mgmt=wpa-eap\n") && k.contains("identity=wynn@example.com\npassword=secret\n"));
         assert!(k.contains("system-ca-certs=true\ndomain-suffix-match=example.com\n") && !k.contains("psk="));
-        let k = keyfile("u", "Office", "Enterprise", "secret", false, login("CORP\\dee", false).as_ref());
-        assert!(k.contains("identity=CORP\\\\dee\n") && !k.contains("system-ca") && !k.contains("domain-suffix"));
+        let k = keyfile("u", "Office", "Enterprise", "secret", false, login("CORP\\wynn", false).as_ref());
+        assert!(k.contains("identity=CORP\\\\wynn\n") && !k.contains("system-ca") && !k.contains("domain-suffix"));
     }
 
     #[test]
