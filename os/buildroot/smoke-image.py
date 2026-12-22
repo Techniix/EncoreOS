@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Start a built EncoreOS image in QEMU and ask it how it is.
 
-    os/buildroot/smoke-image.py IMAGE.iso BZIMAGE INITRD [--keep]
+    os/buildroot/smoke-image.py IMAGE.iso BZIMAGE INITRD [UPDATE.tar] [--keep]
 
 IMAGE.iso is the start medium (iso/build-proto.sh with ROOTFS), INITRD from
 iso/mkinitrd-proto.sh. The real kernel, initramfs and system start with a
@@ -11,10 +11,18 @@ this test gives) and the Mac OS session masked. Then: no unit may have
 failed, the drivers must be loadable, the services EncoreOS needs must run,
 and the machine must sleep and wake up. Uses KVM when there is one.
 
+With UPDATE.tar (build-proto.sh's UPDATE_TAR, the same system again) the
+EncoreOS that the "install" check put on the disk is started from there, by
+its own boot loader, and updates itself from a stand-in release server: once
+not confirmed, which must bring the old system back, and once kept.
+
 This found on its first run (2026-12-22) that no kernel module could be
 loaded at all, that logind was missing and that CUPS held port 515: none of
 it visible in the list of files.
 """
+import base64
+import hashlib
+import http.server
 import json
 import os
 import shutil
@@ -22,6 +30,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 OVMF = "/usr/share/OVMF/OVMF_"
@@ -81,27 +90,55 @@ CHECKS = [
     ("sudo for Linux apps", "test -S /run/encoreos/linux-root/sock && echo done", "done\n"),
 ]
 
+# An installed EncoreOS starts by its own boot loader, whose kernel arguments
+# are not ours to give: the shell and the masked session come as systemd
+# credentials in the firmware's tables instead.
+SHELL_UNIT = """[Service]
+ExecStart=/bin/sh -i
+StandardInput=tty
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/ttyS0
+Environment=TERM=dumb
+Restart=always
+# an interactive shell ignores SIGTERM: a restart would wait 90 s for it
+KillSignal=SIGHUP
+"""
+CREDENTIALS = {
+    "systemd.extra-unit.smoke-shell.service": SHELL_UNIT,
+    "systemd.unit-dropin.multi-user.target": "[Unit]\nWants=smoke-shell.service\n",
+    "systemd.extra-unit.encoreos-session.service": "[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/bin/true\n",
+}
+
 
 class Machine:
-    def __init__(self, iso, kernel, initrd, work, uefi):
+    def __init__(self, iso, kernel, initrd, work, uefi, installed=False):
         self.qmp_path, self.ser_path = os.path.join(work, "qmp"), os.path.join(work, "ser")
         kvm = os.access("/dev/kvm", os.W_OK)
         self.slow = 1 if kvm else 6
         disk = os.path.join(work, "disk.img")           # an empty PC disk
-        with open(disk, "wb") as f:
-            f.truncate(40 << 30)
+        if not installed:
+            with open(disk, "wb") as f:
+                f.truncate(40 << 30)
         firmware = []
         if uefi and os.path.exists(OVMF + "CODE_4M.fd"):         # a UEFI PC, as they are today
-            shutil.copy(OVMF + "VARS_4M.fd", os.path.join(work, "vars.fd"))
+            if not installed:
+                shutil.copy(OVMF + "VARS_4M.fd", os.path.join(work, "vars.fd"))
             firmware = ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF}CODE_4M.fd",
                         "-drive", f"if=pflash,format=raw,file={work}/vars.fd"]
-        args = ["qemu-system-x86_64", *firmware,
+        if installed:
+            system = [a for name, text in CREDENTIALS.items() for a in (
+                "-smbios", f"type=11,value=io.systemd.credential.binary:{name}="
+                           + base64.b64encode(text.encode()).decode())]
+        else:
+            system = ["-kernel", kernel, "-initrd", initrd,
+                      "-drive", f"file={iso},format=raw,if=virtio,readonly=on",
+                      "-append", "console=ttyS0 systemd.debug_shell=ttyS0 systemd.show_status=0 "
+                                 "systemd.mask=encoreos-session.service"]
+        args = ["qemu-system-x86_64", *firmware, *system,
                 "-drive", f"file={disk},format=raw,if=none,id=disk,discard=unmap,detect-zeroes=unmap",
-                "-device", "nvme,drive=disk,serial=SMOKE", "-M", "q35", "-smp", "2", "-m", "3000", "-kernel", kernel, "-initrd", initrd,
+                "-device", "nvme,drive=disk,serial=SMOKE", "-M", "q35", "-smp", "2", "-m", "3000",
                 *(["-enable-kvm", "-cpu", "host"] if kvm else ["-cpu", "max"]),
-                "-drive", f"file={iso},format=raw,if=virtio,readonly=on",
-                "-append", "console=ttyS0 systemd.debug_shell=ttyS0 systemd.show_status=0 "
-                           "systemd.mask=encoreos-session.service",
                 "-display", "none", "-vga", "none", "-device", "virtio-gpu-pci",
                 "-audiodev", "none,id=a", "-device", "intel-hda", "-device", "hda-output,audiodev=a",
                 "-netdev", "user,id=n", "-device", "e1000e,netdev=n",
@@ -153,37 +190,112 @@ class Machine:
         return None
 
 
-def start(args, work, uefi):
+def start(args, work, uefi, installed=False):
     """A started image with everything up."""
-    m = Machine(*args, work, uefi)
-    for _ in range(20 * m.slow):                # until the shell answers
-        if m.sh("echo up", 3):
+    m = Machine(*args, work, uefi, installed)
+    wait_up(m)
+    return m
+
+
+def wait_up(m, after=None):
+    """Until the shell answers (from another start than `after`, a boot id)
+    and everything is up."""
+    end = time.time() + 90 * m.slow
+    while time.time() < end:
+        boot = m.sh("cat /proc/sys/kernel/random/boot_id", 3)
+        if boot and boot != after:
             break
+        time.sleep(1)
     else:
         m.proc.kill()
         raise SystemExit("the image did not start")
     m.sh("i=0; while [ $i -lt 120 ] && ! systemctl -q is-active multi-user.target; do sleep 1; i=$((i+1)); done",
          150 * m.slow)
-    return m
+
+
+def restart(m):
+    boot = m.sh("cat /proc/sys/kernel/random/boot_id", 10 * m.slow)
+    m.serial.sendall(b"\nsync; systemctl reboot\n")
+    wait_up(m, after=boot)
+
+
+def serve_release(bundle, work):
+    """A stand-in for GitHub's releases, with the bundle as a newer system.
+    The port it listens on; the PC reaches it at 10.0.2.2."""
+    www = os.path.join(work, "www")
+    rel = os.path.join(www, "repos/Techniix/EncoreOS")
+    os.makedirs(rel)
+    os.symlink(os.path.abspath(bundle), os.path.join(www, "encoreos-update.tar"))
+    with open(bundle, "rb") as f, open(os.path.join(www, "SHA256SUMS"), "w") as out:
+        out.write(hashlib.file_digest(f, "sha256").hexdigest() + "  encoreos-update.tar\n")
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a):
+            super().__init__(*a, directory=www)
+
+        def log_message(self, *a):
+            pass
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
+    port = server.server_address[1]
+    with open(os.path.join(rel, "releases"), "w") as f:
+        json.dump([{"tag_name": "preview-20990101-0000-0000000", "published_at": "2099-01-01T00:00:00Z", "body": "smoke test",
+                    "assets": [{"name": n, "size": os.path.getsize(os.path.join(www, n)),
+                                "browser_download_url": f"http://10.0.2.2:{port}/{n}"}
+                               for n in ("encoreos-update.tar", "SHA256SUMS")]}], f)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return port
+
+
+def check_updates(m, port):
+    """[(name, answer, wanted)] of an installed system updating itself."""
+    update = (f"ENCOREOS_UPDATE_API=http://10.0.2.2:{port} PYTHONPATH=/usr/lib/encoreos/python "
+              "python3 -m encoreos.update")
+    state = "python3 -c 'import json; print(json.load(open(\"/var/lib/encoreos/update.json\"))[\"state\"])'"
+    which = "grep -o encoreos.system=next /proc/cmdline || echo own"
+    yield ("installed: its disk, no failed units",
+           m.sh("grep -c ' /var/lib/encoreos ext4' /proc/mounts; systemctl --failed --no-legend --plain --no-pager", 60 * m.slow), "1\n")
+    yield "update: fetched", m.sh(f"{update} install >/dev/null 2>&1; {state}", 200 * m.slow), "ready\n"
+    restart(m)
+    yield "update: tried", m.sh(which, 20 * m.slow), "encoreos.system=next\n"
+    restart(m)                                  # nobody confirmed it
+    yield "update: the old system again", m.sh(f"{which}; {update} confirm", 40 * m.slow), "own\nundone\n"
+    yield "update: fetched again", m.sh(f"{update} install >/dev/null 2>&1; {state}", 200 * m.slow), "ready\n"
+    restart(m)
+    yield "update: kept", m.sh(f"{which}; {update} confirm", 40 * m.slow), "encoreos.system=next\nkept\n"
+    restart(m)
+    yield ("update: the new system from now on",
+           m.sh(f"{which}; echo $(ls /media/encoreos-boot/encoreos)", 20 * m.slow),
+           "own\ndata-partuuid installed rootfs.squashfs\n")
 
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    if len(args) != 3:
+    if len(args) not in (3, 4):
         sys.exit(__doc__)
+    bundle = args.pop() if len(args) == 4 else None
     work = tempfile.mkdtemp(prefix="smoke-")
     bad = 0
     m = start(args, work, uefi=True)
+
+    def report(name, got, want):
+        nonlocal bad
+        ok = got is not None and got.lstrip("\n") == want
+        bad += not ok
+        print(f"{'ok  ' if ok else 'FAIL'}  {name}" + ("" if ok else f": {got!r}"), flush=True)
     try:
         for name, command, want in CHECKS:
-            got = m.sh(command, 60 * m.slow)
-            ok = got is not None and got.lstrip("\n") == want
-            bad += not ok
-            print(f"{'ok  ' if ok else 'FAIL'}  {name}" + ("" if ok else f": {got!r}"), flush=True)
+            report(name, m.sh(command, 60 * m.slow), want)
         if bad:
             print(m.sh("journalctl -b -p warning --no-pager | tail -60", 60 * m.slow))
+        m.sh("sync", 60 * m.slow)
         m.proc.kill()
         m.proc.wait()                           # its sockets are used again
+        if bundle:
+            m = start(args, work, uefi=True, installed=True)
+            for check in check_updates(m, serve_release(bundle, work)):
+                report(*check)
+            m.proc.kill()
+            m.proc.wait()
         # sleep and wake up, as a BIOS PC: QEMU's UEFI firmware (Ubuntu's
         # ovmf 2024.02) crashes on the way back, before it reaches any system
         m = start(args, work, uefi=False)

@@ -348,15 +348,17 @@ jobs:
       # after the check, but the image is uploaded either way: a service that
       # fails here is best looked at in the image itself
       - name: Start the image and ask it how it is
-        timeout-minutes: 20
+        timeout-minutes: 30
         run: |
           sudo apt-get install -y -qq --no-install-recommends grub-pc-bin grub-efi-amd64-bin grub-common \
             xorriso mtools cpio busybox-static python3-pil qemu-system-x86 ovmf grub2-common libasound2-dev >/dev/null
           [ -e /dev/kvm ] && sudo chmod 666 /dev/kvm
           i="$RUNNER_TEMP/out/images"
-          ROOTFS="$i/rootfs.squashfs" iso/build-proto.sh "$RUNNER_TEMP/smoke.iso" "$i/bzImage"
+          UPDATE_TAR="$RUNNER_TEMP/smoke-update.tar" \
+            ROOTFS="$i/rootfs.squashfs" iso/build-proto.sh "$RUNNER_TEMP/smoke.iso" "$i/bzImage"
           iso/mkinitrd-proto.sh "$RUNNER_TEMP/smoke-initrd.gz"
-          os/buildroot/smoke-image.py "$RUNNER_TEMP/smoke.iso" "$i/bzImage" "$RUNNER_TEMP/smoke-initrd.gz"
+          os/buildroot/smoke-image.py "$RUNNER_TEMP/smoke.iso" "$i/bzImage" "$RUNNER_TEMP/smoke-initrd.gz" \
+            "$RUNNER_TEMP/smoke-update.tar"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
