@@ -72,6 +72,9 @@ int eb_wifi_scan(eb_conn *c, uint32_t fresh, void (*networks_each)(void *user, c
 /* Start joining a network (password empty for open or saved networks; hidden=1 for one that does not broadcast its name); returns at once, the outcome shows in wifi.status. The password is kept in a root-only NetworkManager file, never on a command line */
 int eb_wifi_join(eb_conn *c, const char *ssid, const char *password, uint32_t hidden, char *state, size_t state_size);
 
+/* Start joining a company or school network (security Enterprise) with a user name and password (PEAP or TTLS with MSCHAPv2), like join; verify=1 accepts only a network whose certificate the PC's certificate authorities vouch for, and, when the user name is an address, that belongs to its domain */
+int eb_wifi_join_enterprise(eb_conn *c, const char *ssid, const char *user, const char *password, uint32_t verify, char *state, size_t state_size);
+
 /* Forget a saved network and its password */
 int eb_wifi_forget(eb_conn *c, const char *ssid, uint32_t *removed);
 

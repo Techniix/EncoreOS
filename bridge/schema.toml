@@ -115,6 +115,10 @@ returns = { networks = "array<text>" }
 doc = "Start joining a network (password empty for open or saved networks; hidden=1 for one that does not broadcast its name); returns at once, the outcome shows in wifi.status. The password is kept in a root-only NetworkManager file, never on a command line"
 args = { ssid = "text", password = "text", hidden = "uint" }
 returns = { state = "text" }
+[services.wifi.methods.join_enterprise]
+doc = "Start joining a company or school network (security Enterprise) with a user name and password (PEAP or TTLS with MSCHAPv2), like join; verify=1 accepts only a network whose certificate the PC's certificate authorities vouch for, and, when the user name is an address, that belongs to its domain"
+args = { ssid = "text", user = "text", password = "text", verify = "uint" }
+returns = { state = "text" }
 [services.wifi.methods.forget]
 doc = "Forget a saved network and its password"
 args = { ssid = "text" }

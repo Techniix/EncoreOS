@@ -111,8 +111,11 @@ static void Poll(State *st)
         int n;
         wc_utf8_to_mac(st->ssid, name, sizeof name);
         if (!strcmp(st->state, "bad-password"))
-            n = snprintf(msg, sizeof msg, "Wi-Fi could not join \322%s\323 because the password is not correct. "
-                         "Choose the network again in the Control Strip to type it again.", name);
+            n = snprintf(msg, sizeof msg, strcmp(st->security, "Enterprise") && !strstr(st->message, "user name")
+                         ? "Wi-Fi could not join \322%s\323 because the password is not correct. "
+                           "Choose the network again in the Control Strip to type it again."
+                         : "Wi-Fi could not join \322%s\323. The user name or password is not correct, or the network "
+                           "could not prove that it is genuine.", name);
         else {
             char why[160];
             wc_utf8_to_mac(st->message, why, sizeof why);
@@ -209,6 +212,20 @@ static void Join(State *st, const char *ssid, const char *password, Boolean hidd
     }
 }
 
+static void JoinAs(State *st, const char *ssid, const char *user, const char *password, Boolean verify)
+{
+    eb_conn *c;
+    char state[24];
+    if ((c = wm_conn(&st->bridge)) &&
+        wm_done(&st->bridge, eb_wifi_join_enterprise(c, ssid, user, password, verify, state, sizeof state)) == EB_OK) {
+        strcpy(st->state, "joining");
+        st->joinedHere = true;
+        strncpy(st->ssid, ssid, sizeof st->ssid - 1);
+    } else {
+        SysBeep(1);
+    }
+}
+
 static void Click(State *st, const Rect *cell)
 {
     MenuHandle m;
@@ -289,6 +306,14 @@ static void Click(State *st, const Rect *cell)
         if (n->current) return;
         if (n->saved || !wc_needs_password(n->security)) {
             Join(st, n->ssid, "", false);
+        } else if (!strcmp(n->security, "Enterprise")) {
+            char user[160];
+            Boolean verify;
+            wc_utf8_to_mac(n->ssid, name, sizeof name);
+            if (wm_ask_enterprise(InContext, wm_glyph(&st->glyphs, WM_GLYPH_BARS1 + 3, 1), name,
+                                  user, sizeof user, pw, sizeof pw, &verify))
+                JoinAs(st, n->ssid, user, pw, verify);
+            memset(pw, 0, sizeof pw);
         } else {
             wc_utf8_to_mac(n->ssid, name, sizeof name);
             if (wm_ask_join(InContext, wm_glyph(&st->glyphs, WM_GLYPH_BARS1 + 3, 1), name, NULL, 0, pw, sizeof pw))

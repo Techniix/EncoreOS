@@ -234,6 +234,15 @@ impl Wifi {
     /// Start joining a network; the outcome shows in `status`.
     /// `password` is empty for open networks and for saved ones.
     pub fn join(&self, ssid: &str, password: &str, hidden: bool) -> Result<(), (String, String)> {
+        self.join_as(ssid, password, hidden, None)
+    }
+
+    /// Join with a user name as well (Enterprise networks).
+    pub fn join_as(&self, ssid: &str, password: &str, hidden: bool, login: Option<Login>)
+        -> Result<(), (String, String)> {
+        if login.as_ref().is_some_and(|l| l.user.is_empty() || l.user.len() > 128 || l.user.chars().any(|c| c.is_control())) {
+            return Err(("bad-args".into(), "That user name cannot be used.".into()));
+        }
         if ssid.is_empty() || ssid.len() > 32 {
             return Err(("bad-args".into(), "A network name is 1 to 32 bytes.".into()));
         }
@@ -265,7 +274,7 @@ impl Wifi {
         };
         let (ssid, password) = (ssid.to_string(), password.to_string());
         let work = move || {
-            let outcome = join_now(&*runner, &nm_dir, &dev, &ssid, &password, hidden, security, &known);
+            let outcome = join_now(&*runner, &nm_dir, &dev, &ssid, &password, hidden, security, login.as_ref(), &known);
             *job.lock().unwrap() = match outcome {
                 Ok(()) => Join::None,
                 Err((code, message)) => Join::Failed { ssid, code, message },
@@ -412,8 +421,16 @@ fn device(nm: &dyn Runner) -> Option<(String, String)> {
 
 /// The work of one join, off the Bridge thread.
 #[allow(clippy::too_many_arguments)]
+/// Who joins an Enterprise network, and whether the network must prove
+/// itself with a certificate the PC trusts.
+pub struct Login {
+    pub user: String,
+    pub verify: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
 fn join_now(nm: &dyn Runner, nm_dir: &std::path::Path, dev: &str, ssid: &str, password: &str, hidden: bool,
-            security: Option<String>, known: &[(String, String)]) -> Result<(), (String, String)> {
+            security: Option<String>, login: Option<&Login>, known: &[(String, String)]) -> Result<(), (String, String)> {
     let existing = known.iter().find(|(s, _)| s == ssid).map(|(_, u)| u.clone());
     let uuid = match (&existing, password.is_empty()) {
         // a saved network: its stored password is used
@@ -423,8 +440,16 @@ fn join_now(nm: &dyn Runner, nm_dir: &std::path::Path, dev: &str, ssid: &str, pa
             else {
                 return Err(("not-found".into(), format!("The network \u{201c}{ssid}\u{201d} is not in range.")));
             };
-            if sec == "Enterprise" || sec == "WEP" {
-                return Err(("unsupported".into(), format!("{sec} networks are not supported yet.")));
+            if sec == "WEP" {
+                return Err(("unsupported".into(), "WEP is not secure any more, and EncoreOS cannot join it. Change the \
+                    network to WPA2 or WPA3.".into()));
+            }
+            if (sec == "Enterprise") != login.is_some() {
+                return Err(("unsupported".into(), if login.is_some() {
+                    "This network does not take a user name.".into()
+                } else {
+                    "This network needs a user name as well: choose it from the list of networks.".into()
+                }));
             }
             if !sec.is_empty() && sec != "Enhanced Open" && password.is_empty() {
                 return Err(("bad-password".into(), "This network needs a password.".into()));
@@ -439,7 +464,7 @@ fn join_now(nm: &dyn Runner, nm_dir: &std::path::Path, dev: &str, ssid: &str, pa
             }
             let uuid = new_uuid();
             let path = nm_dir.join(format!("encoreos-{uuid}.nmconnection"));
-            write_keyfile(&path, &uuid, ssid, &sec, password, hidden)
+            write_keyfile(&path, &uuid, ssid, &sec, password, hidden, login)
                 .map_err(|e| ("failed".to_string(), format!("Could not save the network: {e}")))?;
             let p = path.to_string_lossy().into_owned();
             if let Err(e) = nm.run(&["connection", "load", &p]) {
@@ -460,6 +485,9 @@ fn join_now(nm: &dyn Runner, nm_dir: &std::path::Path, dev: &str, ssid: &str, pa
                 }
             }
             let message = match code {
+                "bad-password" if login.is_some_and(|l| l.verify) => "The user name or password is not correct, or the \
+                    network could not prove that it is genuine.".into(),
+                "bad-password" if login.is_some() => "The user name or password is not correct.".into(),
                 "bad-password" => format!("The password for \u{201c}{ssid}\u{201d} is not correct."),
                 "not-found" => format!("The network \u{201c}{ssid}\u{201d} is not in range."),
                 _ => e,
@@ -500,7 +528,7 @@ fn new_uuid() -> String {
 /// A NetworkManager keyfile (nm-settings-keyfile(5)). The SSID is written
 /// as its byte list, which is exact for any name (spaces, semicolons,
 /// non-ASCII); the password with GKeyFile's escapes.
-fn keyfile(uuid: &str, ssid: &str, security: &str, password: &str, hidden: bool) -> String {
+fn keyfile(uuid: &str, ssid: &str, security: &str, password: &str, hidden: bool, login: Option<&Login>) -> String {
     let bytes: String = ssid.bytes().map(|b| format!("{b};")).collect();
     let mut k = format!(
         "[connection]\nid={}\nuuid={uuid}\ntype=wifi\nautoconnect=true\n\n[wifi]\nmode=infrastructure\nssid={bytes}\n",
@@ -515,7 +543,19 @@ fn keyfile(uuid: &str, ssid: &str, security: &str, password: &str, hidden: bool)
         "WPA3" => Some("sae"),
         _ => Some("wpa-psk"), // WPA, WPA2 and WPA2/WPA3 transition networks
     };
-    if let Some(m) = mgmt {
+    if let Some(l) = login {
+        // PEAP and TTLS with MSCHAPv2 inside: Active Directory, eduroam.
+        // Without a check of the certificate anyone who names a network
+        // the same gets the password's hash, so it is the default.
+        k.push_str(&format!("\n[wifi-security]\nkey-mgmt=wpa-eap\n\n[802-1x]\neap=peap;ttls;\nidentity={}\npassword={}\n\
+            phase2-auth=mschapv2\n", escape(&l.user), escape(password)));
+        if l.verify {
+            k.push_str("system-ca-certs=true\n");
+            if let Some((_, domain)) = l.user.rsplit_once('@').filter(|(_, d)| d.contains('.')) {
+                k.push_str(&format!("domain-suffix-match={}\n", escape(domain)));
+            }
+        }
+    } else if let Some(m) = mgmt {
         k.push_str(&format!("\n[wifi-security]\nkey-mgmt={m}\n"));
         if m != "owe" {
             k.push_str(&format!("psk={}\n", escape(password)));
@@ -525,13 +565,13 @@ fn keyfile(uuid: &str, ssid: &str, security: &str, password: &str, hidden: bool)
     k
 }
 
-fn write_keyfile(path: &std::path::Path, uuid: &str, ssid: &str, security: &str, password: &str, hidden: bool)
-    -> std::io::Result<()> {
+fn write_keyfile(path: &std::path::Path, uuid: &str, ssid: &str, security: &str, password: &str, hidden: bool,
+                 login: Option<&Login>) -> std::io::Result<()> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
     let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
-    f.write_all(keyfile(uuid, ssid, security, password, hidden).as_bytes())?;
+    f.write_all(keyfile(uuid, ssid, security, password, hidden, login).as_bytes())?;
     f.sync_all()
 }
 
@@ -728,13 +768,13 @@ pub mod tests {
 
     #[test]
     fn keyfile_is_exact_for_odd_names_and_passwords() {
-        let k = keyfile("u-1", "Caf\u{e9}; Net", "WPA3", " p\\w", false);
+        let k = keyfile("u-1", "Caf\u{e9}; Net", "WPA3", " p\\w", false, None);
         assert!(k.contains("ssid=67;97;102;195;169;59;32;78;101;116;\n"), "{k}");
         assert!(k.contains("key-mgmt=sae\npsk=\\sp\\\\w\n"), "{k}");
-        let k = keyfile("u-2", "Shop Guest", "", "", true);
+        let k = keyfile("u-2", "Shop Guest", "", "", true, None);
         assert!(!k.contains("wifi-security") && k.contains("hidden=true"));
-        assert!(keyfile("u-3", "x", "WPA2/WPA3", "12345678", false).contains("key-mgmt=wpa-psk"));
-        assert!(!keyfile("u-4", "x", "Enhanced Open", "", false).contains("psk="));
+        assert!(keyfile("u-3", "x", "WPA2/WPA3", "12345678", false, None).contains("key-mgmt=wpa-psk"));
+        assert!(!keyfile("u-4", "x", "Enhanced Open", "", false, None).contains("psk="));
     }
 
     fn wifi(fake: &Arc<Fake>, name: &str) -> Wifi {
@@ -762,6 +802,28 @@ pub mod tests {
         assert!(calls.iter().any(|c| c[..2] == ["connection", "load"]));
         assert!(calls.iter().any(|c| c.starts_with(&["--wait".into(), "45".into(), "connection".into(), "up".into()])
                                      && c.ends_with(&["ifname".into(), "wlp5s0".into()])));
+    }
+
+    #[test]
+    fn enterprise_networks_take_a_user_name() {
+        let fake = Fake::new(&[(DEV, Ok("wlp5s0:wifi:disconnected\n")), (LIST, Ok(SCAN)),
+            (&["--wait"], Err("Error: Connection activation failed: The 802.1X supplicant took too long to authenticate."))]);
+        let w = wifi(&fake, "eap");
+        let login = |user: &str, verify| Some(Login { user: user.into(), verify });
+        w.join("Office", "secret", false).unwrap();
+        assert_eq!(w.status().state, "unsupported");
+        w.join_as("Singleton Mesh", "longenough", false, login("dee", true)).unwrap();
+        assert_eq!(w.status().state, "unsupported");
+        assert_eq!(w.join_as("Office", "x", false, login("", true)).unwrap_err().0, "bad-args");
+        w.join_as("Office", "secret", false, login("dee@example.com", true)).unwrap();
+        assert_eq!(w.status().state, "bad-password");
+        assert!(w.status().message.contains("genuine"));
+        assert!(fake.calls.lock().unwrap().iter().all(|c| !c.iter().any(|a| a.contains("secret") || a.contains("dee"))));
+        let k = keyfile("u", "Office", "Enterprise", "secret", false, login("dee@example.com", true).as_ref());
+        assert!(k.contains("key-mgmt=wpa-eap\n") && k.contains("identity=dee@example.com\npassword=secret\n"));
+        assert!(k.contains("system-ca-certs=true\ndomain-suffix-match=example.com\n") && !k.contains("psk="));
+        let k = keyfile("u", "Office", "Enterprise", "secret", false, login("CORP\\dee", false).as_ref());
+        assert!(k.contains("identity=CORP\\\\dee\n") && !k.contains("system-ca") && !k.contains("domain-suffix"));
     }
 
     #[test]

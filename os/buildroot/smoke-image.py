@@ -39,6 +39,7 @@ CHECKS = [
                        "systemctl is-active network-online.target cups-browsed | sort -u", "active\n"),
     ("printing for Mac OS", "netstat -ltn | awk '$4 ~ /:515$/ { print $4 }'", "127.0.0.1:515\n"),
     ("one network manager", "test -e /usr/lib/systemd/systemd-networkd || echo done", "done\n"),
+    ("company Wi-Fi", "grep -q MSCHAPV2 $(which wpa_supplicant) && echo done", "done\n"),
     ("programs", "for p in cupsd gs bwrap bluetoothctl wpctl nmcli mkhfs qemu-system-ppc encore-ws; do "
                  "which $p >/dev/null || echo NO $p; done; echo done", "done\n"),
     ("Linux user's sandbox", "setpriv --reuid $(id -u linux) --regid $(id -g linux) --clear-groups "

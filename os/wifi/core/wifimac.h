@@ -59,6 +59,12 @@ typedef void (*wm_modal_fn)(ModalFilterUPP filter, short *item);
 Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
                     char *nameOut, size_t nameSize, char *pwOut, size_t pwSize);
 
+/* The same for a company or school network (security "Enterprise"): user
+ * name, password, and whether the network must prove itself with a
+ * certificate the PC trusts (on unless the person switches it off). */
+Boolean wm_ask_enterprise(wm_modal_fn modal, Handle icon, const char *macName,
+                          char *userOut, size_t userSize, char *pwOut, size_t pwSize, Boolean *verify);
+
 /* A caution alert that works inside the Control Strip too (StandardAlert
  * drew no text there); cancel may be NULL. True for OK. */
 Boolean wm_alert(wm_modal_fn modal, const char *message, const char *explain, const char *ok, const char *cancel);

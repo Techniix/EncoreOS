@@ -19,7 +19,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("icons", 1, &["for_app"]),
     ("programs", 1, &["list", "read"]),
     ("disks", 1, &["eject", "list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
-    ("wifi", 1, &["status", "scan", "join", "forget", "power", "saved", "prefer", "portal"]),
+    ("wifi", 1, &["status", "scan", "join", "join_enterprise", "forget", "power", "saved", "prefer", "portal"]),
     ("bluetooth", 1, &["status", "devices", "scan", "power", "pair", "answer", "connect", "forget"]),
     ("sound", 1, &["devices", "choose"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
@@ -694,6 +694,14 @@ fn wifi(st: &mut State, id: &Value, method: &str, args: &Value) -> Value {
             let Some(Value::Text(ssid)) = get(args, "ssid") else { return reply_err(id, "bad-args", "ssid must be text") };
             let password = match get(args, "password") { Some(Value::Text(p)) => p.as_str(), _ => "" };
             match w.join(ssid, password, uint_arg(args, "hidden") != 0) {
+                Ok(()) => reply_ok(id, map(vec![("state", text("joining"))])),
+                Err(e) => err(e),
+            }
+        }
+        "wifi.join_enterprise" => {
+            let t = |k: &str| match get(args, k) { Some(Value::Text(s)) => s.clone(), _ => String::new() };
+            let login = crate::wifi::Login { user: t("user"), verify: uint_arg(args, "verify") != 0 };
+            match w.join_as(&t("ssid"), &t("password"), false, Some(login)) {
                 Ok(()) => reply_ok(id, map(vec![("state", text("joining"))])),
                 Err(e) => err(e),
             }

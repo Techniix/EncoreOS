@@ -246,8 +246,10 @@ pascal Boolean wm_password_filter(DialogPtr d, EventRecord *e, short *item)
     return false;
 }
 
-Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
-                    char *nameOut, size_t nameSize, char *pwOut, size_t pwSize)
+/* verify: NULL for a password, or the "Verify" checkbox of an Enterprise
+ * network, which asks for a user name (nameOut) as well. */
+static Boolean AskJoin(wm_modal_fn modal, Handle icon, const char *macName,
+                       char *nameOut, size_t nameSize, char *pwOut, size_t pwSize, Boolean *verify)
 {
     Handle items = NewHandle(2);
     DialogPtr d;
@@ -258,21 +260,24 @@ Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
     char prompt[160];
     ModalFilterUPP upp;
     Typed typed;
-    Boolean other = macName == NULL;
+    Boolean other = macName == NULL || verify != NULL;     /* two fields */
+    short more = verify ? 22 : 0;
 
     if (!items) return false;
     memset(&typed, 0, sizeof typed);
     *(short *)*items = -1;                       /* count minus one */
-    wm_add_item(items, 124, 300, 144, 370, kBtn, "Join");
-    wm_add_item(items, 124, 214, 144, 284, kBtn, "Cancel");
-    if (other)
+    wm_add_item(items, (short)(124 + more), 300, (short)(144 + more), 370, kBtn, "Join");
+    wm_add_item(items, (short)(124 + more), 214, (short)(144 + more), 284, kBtn, "Cancel");
+    if (verify)
+        snprintf(prompt, sizeof prompt, "The Wi-Fi network \322%s\323 needs a user name and password.", macName);
+    else if (other)
         snprintf(prompt, sizeof prompt, "Type the name of the Wi-Fi network to join, and its password if it has one.");
     else
         snprintf(prompt, sizeof prompt, "The Wi-Fi network \322%s\323 needs a password.", macName);
     wm_add_item(items, 12, 64, 44, 370, kStat, prompt);
     top = 52;
     if (other) {
-        wm_add_item(items, (short)(top + 3), 64, (short)(top + 19), 140, kStat, "Name:");
+        wm_add_item(items, (short)(top + 3), 64, (short)(top + 19), 140, kStat, verify ? "User name:" : "Name:");
         wm_add_item(items, (short)(top + 2), 144, (short)(top + 18), 366, kEdit, "");
         nameItem = 5;
         typed.item = 7;
@@ -286,7 +291,9 @@ Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
     wm_add_item(items, (short)(top + 3), 64, (short)(top + 19), 140, kStat, "Password:");
     wm_add_item(items, (short)(top + 2), 144, (short)(top + 18), 366, kEdit, "");
     wm_add_item(items, (short)(top + 24), 142, (short)(top + 42), 366, kCheck, "Show password");
-    SetRect(&r, 0, 0, 382, 156);
+    if (verify)
+        wm_add_item(items, (short)(top + 44), 142, (short)(top + 62), 366, kCheck, "Verify the network\325s certificate");
+    SetRect(&r, 0, 0, 382, (short)(156 + more));
     {
         Rect sc = (*GetMainDevice())->gdRect;
         OffsetRect(&r, (short)((sc.right - sc.left - 382) / 2), (short)((sc.bottom - sc.top - 156) / 3));
@@ -295,6 +302,10 @@ Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
     if (!d) return false;
     SetDialogDefaultItem(d, 1);
     SetDialogCancelItem(d, 2);
+    if (verify) {
+        GetDialogItem(d, (short)(typed.item + 2), &kind, &ih, &r);
+        SetControlValue((ControlHandle)ih, *verify);
+    }
     ShowWindow(d);
     SelectDialogItemText(d, other ? nameItem : typed.item, 0, 32767);
     {
@@ -309,6 +320,13 @@ Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
     upp = NewModalFilterUPP(wm_password_filter);
     do {
         modal(upp, &hit);
+        if (verify && hit == typed.item + 2) {
+            GetDialogItem(d, hit, &kind, &ih, &r);
+            *verify = !*verify;
+            SetControlValue((ControlHandle)ih, *verify);
+            hit = 0;
+            continue;
+        }
         if (hit == typed.item + 1) {
             /* Show password: the field shows what was typed, or bullets */
             char shown[96];
@@ -364,6 +382,19 @@ Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
     DisposeRoutineDescriptor((UniversalProcPtr)upp);
     DisposeDialog(d);
     return hit == 1;
+}
+
+Boolean wm_ask_join(wm_modal_fn modal, Handle icon, const char *macName,
+                    char *nameOut, size_t nameSize, char *pwOut, size_t pwSize)
+{
+    return AskJoin(modal, icon, macName, nameOut, nameSize, pwOut, pwSize, NULL);
+}
+
+Boolean wm_ask_enterprise(wm_modal_fn modal, Handle icon, const char *macName,
+                          char *userOut, size_t userSize, char *pwOut, size_t pwSize, Boolean *verify)
+{
+    *verify = true;
+    return AskJoin(modal, icon, macName, userOut, userSize, pwOut, pwSize, verify);
 }
 
 /* An alert for code that runs inside the Control Strip: StandardAlert

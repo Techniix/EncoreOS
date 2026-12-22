@@ -614,6 +614,43 @@ int eb_wifi_join(eb_conn *c, const char *ssid, const char *password, uint32_t hi
     return EB_OK;
 }
 
+struct eb_wifi_join_enterprise_args {
+    const char *ssid;
+    const char *user;
+    const char *password;
+    uint32_t verify;
+};
+static CborError eb_wifi_join_enterprise_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_wifi_join_enterprise_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "ssid");
+    e |= cbor_encode_text_stringz(m, a->ssid);
+    e |= cbor_encode_text_stringz(m, "user");
+    e |= cbor_encode_text_stringz(m, a->user);
+    e |= cbor_encode_text_stringz(m, "password");
+    e |= cbor_encode_text_stringz(m, a->password);
+    e |= cbor_encode_text_stringz(m, "verify");
+    e |= cbor_encode_uint(m, a->verify);
+    return e;
+}
+int eb_wifi_join_enterprise(eb_conn *c, const char *ssid, const char *user, const char *password, uint32_t verify, char *state, size_t state_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_wifi_join_enterprise_args a = { ssid, user, password, verify };
+    int r = eb_call(c, "wifi.join_enterprise", eb_wifi_join_enterprise_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "state", &v) == CborNoError) {
+        size_t l = state_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (state && cbor_value_copy_text_string(&v, state, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
 struct eb_wifi_forget_args {
     const char *ssid;
 };

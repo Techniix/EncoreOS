@@ -164,7 +164,7 @@ static void DrawStatus(void)
 {
     char line[200], name[64];
     Rect r;
-    SetRect(&r, 20, 28, 350, 96);
+    SetRect(&r, 20, 28, kWinW - 138, 96);     /* up to the buttons */
     EraseRect(&r);
     TextFont(0);
     TextSize(12);
@@ -280,15 +280,25 @@ static void JoinSelected(void)
 {
     wc_net *n;
     eb_conn *c;
-    char pw[160] = "", st[24], name[64];
+    char pw[160] = "", st[24], name[64], user[160] = "";
+    Boolean verify = true, login = false;
+    int err;
     if (gSel < 0 || gSel >= gCount) return;
     n = &gNets[gSel];
     if (n->current) return;
     if (!n->saved && wc_needs_password(n->security)) {
         wc_utf8_to_mac(n->ssid, name, sizeof name);
-        if (!wm_ask_join(ModalApp, wm_glyph(&gGlyphs, WM_GLYPH_BARS1 + 3, 1), name, NULL, 0, pw, sizeof pw)) return;
+        login = !strcmp(n->security, "Enterprise");
+        if (login ? !wm_ask_enterprise(ModalApp, wm_glyph(&gGlyphs, WM_GLYPH_BARS1 + 3, 1), name,
+                                       user, sizeof user, pw, sizeof pw, &verify)
+                  : !wm_ask_join(ModalApp, wm_glyph(&gGlyphs, WM_GLYPH_BARS1 + 3, 1), name, NULL, 0, pw, sizeof pw))
+            return;
     }
-    if ((c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_wifi_join(c, n->ssid, pw, 0, st, sizeof st)) == EB_OK) {
+    err = EB_OK + 1;
+    if ((c = wm_conn(&gBridge)))
+        err = wm_done(&gBridge, login ? eb_wifi_join_enterprise(c, n->ssid, user, pw, verify, st, sizeof st)
+                                      : eb_wifi_join(c, n->ssid, pw, 0, st, sizeof st));
+    if (err == EB_OK) {
         strcpy(gState, "joining");
         strcpy(gSsid, n->ssid);
         gShownMsg[0] = 0;
