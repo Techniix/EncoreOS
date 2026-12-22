@@ -14,3 +14,9 @@ System Folder/Startup Items/Linux Windows.bin	linux-windows.png
 System Folder/Extensions/EncoreOS Disks.bin	encoreos-disks.png
 System Folder/Extensions/EncoreOS Display.bin	encoreos-display.png
 System Folder/Extensions/EncoreOS Web Proxy.bin	encoreos-web-proxy.png
+System Folder/Extensions/EncoreOS Power Key.bin	power-key.png
+System Folder/Control Strip Modules/EncoreOS Power.bin	strip-power.png
+System Folder/Control Strip Modules/EncoreOS Wi-Fi.bin	strip-wi-fi.png
+System Folder/Control Strip Modules/EncoreOS Battery.bin	strip-battery.png
+System Folder/Control Strip Modules/EncoreOS Brightness.bin	strip-brightness.png
+EncoreOS/EncoreOS Web/EncoreOS Web.bin	web-browser.png

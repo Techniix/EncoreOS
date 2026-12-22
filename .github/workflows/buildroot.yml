@@ -110,6 +110,8 @@ jobs:
             cp /tmp/sya/WebBrowser.bin "out/guest/mac/EncoreOS/Web Browser.bin" &&
             cp /tmp/sya/StartupSystem.bin "out/guest/mac/System Folder/Control Panels/Startup System.bin" &&
             cp /tmp/sya/GameControllers.bin "out/guest/mac/System Folder/Control Panels/Game Controllers.bin" &&
+            # opened by EncoreOS Disks when the power key is pressed
+            cp /tmp/sya/PowerKey.bin "out/guest/mac/System Folder/Extensions/EncoreOS Power Key.bin" &&
             # Install EncoreOS: installs the live system, with its Mac OS,
             # on the PC (encored'"'"'s install service; says so when EncoreOS
             # is already installed)

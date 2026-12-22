@@ -230,6 +230,48 @@ def sym_proxy(d):
     d.ellipse([cx - 35, cy - r, cx + 35, cy + r], outline=INK, width=6)
 
 
+def sym_power(d):
+    cx, cy, r = 255, 295, 70
+    d.arc([cx - r, cy - r, cx + r, cy + r], 305, 595, fill=INK, width=34)
+    d.arc([cx - r + 8, cy - r + 8, cx + r - 8, cy + r - 8], 308, 592, fill=BLUE, width=18)
+    d.line([(cx, cy - r - 14), (cx, cy - 4)], fill=INK, width=34)
+    d.line([(cx, cy - r - 8), (cx, cy - 10)], fill=BLUE, width=18)
+
+
+def sym_wifi(d):
+    cx, cy = 255, 365
+    for r in (150, 95):
+        d.arc([cx - r, cy - r, cx + r, cy + r], 225, 315, fill=INK, width=36)
+        d.arc([cx - r + 8, cy - r + 8, cx + r - 8, cy + r - 8], 228, 312, fill=BLUE, width=20)
+    d.ellipse([cx - 24, cy - 24, cx + 24, cy + 24], fill=BLUE, outline=INK, width=8)
+
+
+def sym_battery(d):
+    d.rectangle([165, 240, 335, 340], fill=(250, 250, 250), outline=INK, width=12)
+    d.rectangle([335, 268, 355, 312], fill=INK)
+    d.rectangle([180, 255, 285, 325], fill=(80, 200, 110))
+
+
+def sym_brightness(d):
+    import math
+    cx, cy = 255, 290
+    for k in range(8):
+        a = k * math.pi / 4
+        d.line([(cx + 62 * math.cos(a), cy + 62 * math.sin(a)),
+                (cx + 98 * math.cos(a), cy + 98 * math.sin(a))], fill=INK, width=18)
+    d.ellipse([cx - 45, cy - 45, cx + 45, cy + 45], fill=(255, 205, 60), outline=INK, width=12)
+
+
+def power_key():
+    img, d = new()
+    d.rounded_rectangle([96, 96, 416, 416], radius=60, fill=GREY, outline=INK, width=W)
+    d.rounded_rectangle([130, 122, 382, 372], radius=44, fill=(245, 245, 245), outline=DARK, width=8)
+    cx, cy, r = 256, 256, 72
+    d.arc([cx - r, cy - r, cx + r, cy + r], 305, 595, fill=BLUE, width=28)
+    d.line([(cx, cy - r - 14), (cx, cy)], fill=BLUE, width=28)
+    save(img, "power-key")
+
+
 if __name__ == "__main__":
     about()
     pc_monitor()
@@ -245,3 +287,8 @@ if __name__ == "__main__":
     extension("encoreos-disks", sym_disks)
     extension("encoreos-display", sym_display)
     extension("encoreos-web-proxy", sym_proxy)
+    extension("strip-power", sym_power)
+    extension("strip-wi-fi", sym_wifi)
+    extension("strip-battery", sym_battery)
+    extension("strip-brightness", sym_brightness)
+    power_key()

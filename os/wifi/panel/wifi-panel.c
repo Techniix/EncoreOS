@@ -436,6 +436,7 @@ static void Preferred(void)
     /* a colour port, or the selection colour comes out white */
     d = NewColorDialog(NULL, &r, "\pPreferred Networks", false, 5 /* movableDBoxProc */, (WindowPtr)-1, false, 0, items);
     if (!d) return;
+    SetThemeWindowBackground(d, kThemeBrushDialogBackgroundActive, false);
     if (!drawUPP) drawUPP = NewUserItemUPP(DrawPrefList);
     GetDialogItem(d, kPrefList, &kind, &h, &r);
     SetDialogItem(d, kPrefList, userItem, (Handle)drawUPP, &r);

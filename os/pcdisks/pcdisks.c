@@ -32,6 +32,11 @@
  * Mac OS learns the PC's zone at start (WriteLocation: its city's place
  * and offset, so Date & Time shows it), and a city chosen in Date & Time
  * ("Set Time Zone...") becomes the PC's zone (system.set_location).
+ *
+ * And it acts on the PC's volume, mute and power keys (SpecialKeys), which
+ * EncoreOS's keyboard driver shows in KeyMap only: the volume keys move
+ * Mac OS's own output volume by a sixteenth, the power key opens "EncoreOS
+ * Power Key", which asks whether to shut down.
  */
 #include <Multiverse.h>
 #include <string.h>
@@ -373,6 +378,89 @@ static void FollowFront(void)
         strcpy(last, app);
 }
 
+/* --- volume, mute and power keys ------------------------------------------- */
+
+/* Virtual key codes (guest/classicvirtio/src/keyboard.c) */
+enum { kVKVolumeUp = 0x48, kVKVolumeDown = 0x49, kVKMute = 0x4A, kVKPower = 0x7F };
+#define kFullVolume  256         /* one channel at full, Sound Manager */
+#define kVolumeStep  16
+
+static void OpenPowerAlert(void)
+{
+    ProcessSerialNumber psn;
+    ProcessInfoRec info;
+    LaunchParamBlockRec lp;
+    FSSpec spec;
+    short vref;
+    long dir;
+
+    /* already asking? */
+    psn.highLongOfPSN = 0; psn.lowLongOfPSN = 0;
+    while (GetNextProcess(&psn) == noErr) {
+        memset(&info, 0, sizeof info);
+        info.processInfoLength = sizeof info;
+        if (GetProcessInformation(&psn, &info) == noErr && info.processSignature == 'EnPK') return;
+    }
+    if (FindFolder(kOnSystemDisk, 'extn', false, &vref, &dir) != noErr ||
+        FSMakeFSSpec(vref, dir, "\pEncoreOS Power Key", &spec) != noErr) return;
+    memset(&lp, 0, sizeof lp);
+    lp.launchBlockID = extendedBlock;
+    lp.launchEPBLength = extendedBlockLen;
+    lp.launchControlFlags = launchContinue | 0x0800;     /* launchNoFileFlags */
+    lp.launchAppSpec = &spec;
+    LaunchApplication(&lp);
+}
+
+/* Looked at five times a second. The driver keeps a tapped key in KeyMap
+ * for a quarter of a second, so each tap is seen once or twice; a volume
+ * key acts on the first look and, held, on every look after the third. */
+static void SpecialKeys(void)
+{
+    static short held;              /* looks the current key has been down */
+    static short lastKey;
+    static LONGINT unmuted;         /* the volume Mute took away */
+    uint8_t keys[16];
+    short key = 0;
+    LONGINT vol;
+    short left, right;
+
+    GetKeys(keys);
+#define DOWN(vk) (keys[(vk) >> 3] >> ((vk) & 7) & 1)
+    if (DOWN(kVKPower)) key = kVKPower;
+    else if (DOWN(kVKMute)) key = kVKMute;
+    else if (DOWN(kVKVolumeUp)) key = kVKVolumeUp;
+    else if (DOWN(kVKVolumeDown)) key = kVKVolumeDown;
+#undef DOWN
+    if (key != lastKey) held = 0;
+    lastKey = key;
+    if (!key) return;
+    held++;
+    if (held != 1 && (key == kVKPower || key == kVKMute || held < 4)) return;
+    if (key == kVKPower) { OpenPowerAlert(); return; }
+
+    if (GetDefaultOutputVolume(&vol) != noErr) return;
+    if (key == kVKMute) {
+        if (vol) { unmuted = vol; vol = 0; }
+        else vol = unmuted ? unmuted : (LONGINT)(kFullVolume / 2) << 16 | kFullVolume / 2;
+        SetDefaultOutputVolume(vol);
+        return;
+    }
+    if (!vol && unmuted) vol = unmuted;             /* a volume key ends Mute */
+    unmuted = 0;
+    left = (short)(vol >> 16);                      /* balance is kept */
+    right = (short)(vol & 0xFFFF);
+    {
+        short top = left > right ? left : right, to;
+        to = (short)((top + (key == kVKVolumeUp ? kVolumeStep : -1)) / kVolumeStep * kVolumeStep);
+        if (to > kFullVolume) to = kFullVolume;
+        if (to < 0) to = 0;
+        if (top) { left = (short)((long)left * to / top); right = (short)((long)right * to / top); }
+        else left = right = to;
+    }
+    SetDefaultOutputVolume((LONGINT)left << 16 | (unsigned short)right);
+    if (held == 1) SysBeep(1);                      /* hear the new volume, as on a Mac */
+}
+
 /* --- the EncoreOS folder in the Apple menu --------------------------------- */
 
 /* Finder flag and file type of a folder alias (Inside Macintosh: Macintosh
@@ -486,7 +574,7 @@ static void TidyOldPrograms(void)
 int main(void)
 {
     EventRecord ev;
-    unsigned long next = 0, nextClock = 0;
+    unsigned long next = 0, nextClock = 0, nextFront = 0;
     wm_bridge_init(&gBridge, gBuf, sizeof gBuf);
     TidyOldPrograms();
     MakeAppleMenuAlias();
@@ -501,8 +589,12 @@ int main(void)
             FollowPCClock();
             nextClock = TickCount() + 20 * 60;      /* every 20 seconds */
         }
-        FollowFront();
-        if (WaitNextEvent(everyEvent, &ev, 30, NULL) && ev.what == kHighLevelEvent)
+        if (TickCount() >= nextFront) {
+            FollowFront();
+            nextFront = TickCount() + 30;
+        }
+        SpecialKeys();
+        if (WaitNextEvent(everyEvent, &ev, 12, NULL) && ev.what == kHighLevelEvent)
             AEProcessAppleEvent(&ev);
     }
     return 0;

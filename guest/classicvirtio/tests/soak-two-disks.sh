@@ -26,6 +26,9 @@
 #   MEDIACREATOR  EncoreOSMediaCreator.bin (MacBinary)
 #   REFERENCE     install image from an earlier good run
 #   OUT      folder for logs and stall screenshots (default ./soak-out)
+#   QEMU_EXTRA  more QEMU options, e.g. tracing:
+#            "-trace virtio_queue_notify -trace virtio_notify -D trace-%d.log"
+#            (%d becomes the run number)
 #
 # Media Creator's window is driven with fixed clicks for its 2026-12-18
 # layout at 1024x768; update CLICKS when the app's layout changes.
@@ -56,7 +59,7 @@ for i in $(seq 1 "$RUNS"); do
         -device virtio-tablet-pci -device virtio-keyboard-pci \
         -drive "file=$sys,format=raw,if=none,id=hd0" -device virtio-blk-pci,drive=hd0 \
         -drive "file=$WORKVOL,format=raw,if=none,id=hd1" -device virtio-blk-pci,drive=hd1 \
-        -display none -qmp "unix:$VMCTL_QMP,server,nowait" >"$OUT/qemu-$i.log" 2>&1 &
+        -display none -qmp "unix:$VMCTL_QMP,server,nowait" ${QEMU_EXTRA:+${QEMU_EXTRA//%d/$i}} >"$OUT/qemu-$i.log" 2>&1 &
     sleep 115
     set -- $WAITS
     for c in $CLICKS; do

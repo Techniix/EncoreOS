@@ -31,6 +31,13 @@
  *    driver), until the first key or mouse-button event from the host or
  *    15 seconds after the driver started.
  *
+ *  - Power, Mute, Volume Down and Volume Up post no events: Mac OS 9 has
+ *    no use for them from this driver (tried on 9.2.2: keyDown with 0x7F
+ *    in several forms went to the front program as typing). They only
+ *    show in KeyMap, at least kLatchMs long so that a quick tap is seen
+ *    by a program that looks a few times a second. EncoreOS Disks does
+ *    (os/pcdisks): it sets the volume and brings up the shut-down alert.
+ *
  * Not done yet: the keypad/function keys' special cases beyond what
  * KeyTranslate gives.
  */
@@ -93,6 +100,8 @@ static const uint8_t linux_to_mac[256] = {
     [107] = 0x77, [108] = 0x7D, [109] = 0x79,     /* End Down PageDown */
     [110] = 0x72,                                 /* Insert = Help */
     [111] = 0x75,                                 /* Delete = Del (forward) */
+    [113] = 0x4A, [114] = 0x49, [115] = 0x48,     /* Mute, Volume Down, Up */
+    [116] = 0x7F,                                 /* Power */
     [117] = 0x51,                                 /* keypad = */
     [125] = 0x37, [126] = 0x37,                   /* Meta = Command */
     [183] = 0x69, [184] = 0x6B, [185] = 0x71,     /* F13 F14 F15 */
@@ -304,6 +313,44 @@ void KeyStartupRelease(void)
     startup_count = 0;
 }
 
+/* ---- keys that only show in KeyMap ---- */
+
+enum { kLatchMs = 260 };
+
+static int is_latched_key(int vk) { return vk == 0x7F || (vk >= 0x48 && vk <= 0x4A); }
+
+static uint32_t latch_serial[128];   /* counts presses, so that a timer from an
+                                        earlier tap leaves a newer press alone */
+static uint8_t latch_down[128];
+
+/* secondary interrupt, kLatchMs after the press; p1 is the press's number
+   (25 bits) and the key (7 bits) */
+static OSStatus latch_timer(void *p1, void *p2)
+{
+    int vk = (int)((uint32_t)p1 & 127);
+    (void)p2;
+    if ((latch_serial[vk] << 7) == ((uint32_t)p1 & ~127UL)) {
+        latch_serial[vk]++;                     /* the time is over */
+        if (!latch_down[vk]) set_key(vk, 0);
+    }
+    return noErr;
+}
+
+static void latched_key(int vk, int down)
+{
+    latch_down[vk] = (uint8_t)down;
+    if (down) {
+        TimerID id;
+        AbsoluteTime when = AddAbsoluteToAbsolute(UpTime(), DurationToAbsolute(kLatchMs));
+        uint32_t serial = latch_serial[vk] = (latch_serial[vk] | 1) + 2;    /* odd: running */
+        set_key(vk, 1);
+        if (SetInterruptTimer(&when, latch_timer, (void *)(serial << 7 | (uint32_t)vk), &id) != noErr)
+            latch_serial[vk]++;
+    } else if (!(latch_serial[vk] & 1)) {
+        set_key(vk, 0);                         /* held longer than kLatchMs */
+    }                                           /* else the timer clears it */
+}
+
 void KeyEvent(int code, int value)
 {
     int vk, up;
@@ -317,6 +364,11 @@ void KeyEvent(int code, int value)
     if (vk == 0xFF)
         return;
     up = (value == 0);
+
+    if (is_latched_key(vk)) {
+        latched_key(vk, !up);
+        return;
+    }
 
     bit = modifier_bit(vk);
     if (bit) {
