@@ -375,6 +375,14 @@ returns = {}
 doc = "Rumble a controller briefly (the test button)"
 args = { slot = "uint" }
 returns = {}
+[services.pads.methods.learn]
+doc = "Report the inputs of the controller with this GUID through pads.learned, for Map Buttons; empty: stop"
+args = { guid = "text" }
+returns = {}
+[services.pads.methods.learned]
+doc = "The controller being learned: count goes up with each move from rest; held is 1 until everything is at rest again; inputs, those moved together, in SDL mapping notation (b3 h0.1 +a2 a5)"
+args = {}
+returns = { count = "uint", held = "uint", inputs = "text" }
 [services.pads.methods.add_mapping]
 doc = "Save an SDL mapping line for a controller SDL does not know; used by Mac OS and Linux apps alike"
 args = { line = "text" }

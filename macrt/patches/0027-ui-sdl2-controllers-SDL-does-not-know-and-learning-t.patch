@@ -1,0 +1,436 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 01:22:51 -0500
+Subject: [PATCH] ui/sdl2: controllers SDL does not know, and learning their
+ buttons
+
+Joysticks without an SDL mapping are opened too and listed in the status
+file (slots from 10, type "unmapped"). For the controller named in
+$ENCOREOS_PADS/learn its own inputs are written to $ENCOREOS_PADS/raw in
+SDL's mapping notation, so that Game Controllers in Mac OS 9 can build a
+mapping line. When new mappings arrive, controllers they fit become game
+pads at once. While one is being learned no pad types keys.
+
+The test hook plugs in such a joystick with "connect 2".
+---
+ ui/sdl2-pads.c | 292 ++++++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 279 insertions(+), 13 deletions(-)
+
+diff --git a/ui/sdl2-pads.c b/ui/sdl2-pads.c
+index 699eef7..8277cbc 100644
+--- a/ui/sdl2-pads.c
++++ b/ui/sdl2-pads.c
+@@ -48,6 +48,22 @@
+  *                            given to Linux apps (SDL_GAMECONTROLLERCONFIG
+  *                            _FILE), so one fix serves both sides
+  *
++ * Controllers SDL has no mapping for are opened as plain joysticks and
++ * listed in the status with the slots from 10 up and the type "unmapped".
++ * To make a mapping, for them or anew for a known one ("Map Buttons" in
++ * Game Controllers):
++ *
++ *   $ENCOREOS_PADS/learn     "SEQ GUID": report that controller's own
++ *                            inputs; "SEQ -": stop
++ *   $ENCOREOS_PADS/raw       written here: "SEQ COUNT HELD INPUT...", the
++ *                            inputs moved together since everything was
++ *                            last at rest, in the order they came and in
++ *                            SDL's mapping notation (b3 a button, h0.1 a
++ *                            hat, +a2 or -a2 half of an axis, a5 a whole
++ *                            axis that rests at one end, such as a
++ *                            trigger). COUNT goes up with each such move;
++ *                            HELD is 0 once it is over
++ *
+  * The files are looked at a few times a second, by modification time.
+  */
+ 
+@@ -118,6 +134,29 @@ static char front[64];
+ static bool front_linux;
+ static unsigned rumble_seq;
+ static int64_t settings_mtime, front_mtime, rumble_mtime, mappings_mtime;
++static int64_t learn_mtime;
++
++/* controllers SDL has no mapping for */
++#define MAX_RAW 4
++#define RAW_SLOT 10
++typedef struct {
++    SDL_Joystick *js;
++    SDL_JoystickID id;
++    char guid[33];
++    char name[64];
++    char nodes[160];
++} RawPad;
++static RawPad raws[MAX_RAW];
++
++/* the controller whose buttons are being mapped */
++static struct {
++    bool on;
++    unsigned seq, count;
++    SDL_JoystickID id;
++    int held;                       /* inputs away from rest now */
++    bool axis_out[SDL_CONTROLLER_AXIS_MAX * 2];
++    char inputs[128];
++} learn;
+ static int64_t last_check, last_battery_check;
+ static bool pads_ready;
+ 
+@@ -253,7 +292,7 @@ static int key_for(const char *what, const char *name)
+     const char *prof = active_profile();
+     const PadMap *m;
+ 
+-    if (!keys_on || keys_suspended || find_map(prof, "off", NULL)) {
++    if (!keys_on || keys_suspended || learn.on || find_map(prof, "off", NULL)) {
+         return 0;
+     }
+     m = find_map(prof, what, name);
+@@ -504,6 +543,13 @@ static void write_status(void)
+         g_string_append_printf(s, "%d\t%s\t%s\t%s\t%s\t%s\n", slot, p->name,
+                                p->type, bat, p->guid, p->nodes);
+     }
++    for (slot = 0; slot < MAX_RAW; slot++) {
++        if (raws[slot].js) {
++            g_string_append_printf(s, "%d\t%s\tunmapped\tunknown\t%s\t%s\n",
++                                   RAW_SLOT + slot, raws[slot].name,
++                                   raws[slot].guid, raws[slot].nodes);
++        }
++    }
+     g_mkdir_with_parents(pads_dir(), 0755);
+     if (g_file_set_contents(tmp, s->str, s->len, NULL)) {
+         rename(tmp, path);
+@@ -511,12 +557,15 @@ static void write_status(void)
+     g_string_free(s, true);
+ }
+ 
++static void load_learn(const char *path);
++static void raws_now_mapped(void);
++
+ /* Called from the UI's event loop: follow the files a few times a second. */
+ void encore_pads_tick(void)
+ {
+     int64_t now = g_get_monotonic_time();
+     const char *sp = g_getenv("ENCOREOS_PAD_SETTINGS");
+-    g_autofree char *fp = NULL, *rp = NULL, *mp = NULL;
++    g_autofree char *fp = NULL, *rp = NULL, *mp = NULL, *lp = NULL;
+     int64_t t;
+     int slot;
+ 
+@@ -527,6 +576,7 @@ void encore_pads_tick(void)
+     fp = pads_file("front");
+     rp = pads_file("rumble");
+     mp = pads_file("mappings");
++    lp = pads_file("learn");
+     if (sp && (t = file_mtime(sp)) != settings_mtime) {
+         settings_mtime = t;
+         load_settings(sp);
+@@ -540,13 +590,17 @@ void encore_pads_tick(void)
+         load_rumble(rp);
+     }
+     if ((t = file_mtime(mp)) != mappings_mtime) {
+-        /* new mappings apply to controllers plugged in after; SDL tells
+-           us about pads that just became usable with an "added" event */
++        /* an open controller follows its new mapping by itself */
+         mappings_mtime = t;
+         if (t) {
+             SDL_GameControllerAddMappingsFromFile(mp);
++            raws_now_mapped();
+         }
+     }
++    if ((t = file_mtime(lp)) != learn_mtime) {
++        learn_mtime = t;
++        load_learn(lp);
++    }
+     for (slot = 0; slot < ENCORE_PAD_MAX; slot++) {
+         if (pads[slot].gc && pads[slot].escape_since) {
+             map_keys(slot);
+@@ -606,28 +660,28 @@ static const char *type_of(SDL_GameController *gc)
+  * drivers use those). encored lists them for linux-run when the pad is set
+  * to "Mac OS only".
+  */
+-static void find_nodes(Pad *p, const char *path)
++static void find_nodes(char *nodes, size_t size, const char *path)
+ {
+     g_autofree char *dir = NULL;
+     GDir *d;
+     const char *e;
+ 
+-    p->nodes[0] = 0;
++    nodes[0] = 0;
+     if (!path || !g_str_has_prefix(path, "/dev/input/event")) {
+         if (path && g_str_has_prefix(path, "/dev/hidraw")) {
+-            pstrcpy(p->nodes, sizeof p->nodes, path);
++            pstrcpy(nodes, size, path);
+         }
+         return;
+     }
+-    pstrcpy(p->nodes, sizeof p->nodes, path);
++    pstrcpy(nodes, size, path);
+     dir = g_strdup_printf("/sys/class/input/%s/device/device/hidraw",
+                           path + strlen("/dev/input/"));
+     d = g_dir_open(dir, 0, NULL);
+     while (d && (e = g_dir_read_name(d))) {
+         if (g_str_has_prefix(e, "hidraw") &&
+-            strlen(p->nodes) + strlen(e) + 7 < sizeof p->nodes) {
+-            g_strlcat(p->nodes, ",/dev/", sizeof p->nodes);
+-            g_strlcat(p->nodes, e, sizeof p->nodes);
++            strlen(nodes) + strlen(e) + 7 < size) {
++            g_strlcat(nodes, ",/dev/", size);
++            g_strlcat(nodes, e, size);
+         }
+     }
+     if (d) {
+@@ -667,7 +721,7 @@ static void pad_added(int device_index)
+     name = SDL_GameControllerName(gc);
+     pstrcpy(p->name, sizeof p->name, name && *name ? name : "Game Controller");
+     p->type = type_of(gc);
+-    find_nodes(p, SDL_GameControllerPath(gc));
++    find_nodes(p->nodes, sizeof p->nodes, SDL_GameControllerPath(gc));
+     apply_tune(p);
+     /* light the player number, where the pad has lights */
+     SDL_GameControllerSetPlayerIndex(gc, i);
+@@ -689,12 +743,212 @@ static void pad_removed(SDL_JoystickID id)
+     write_status();
+ }
+ 
++/* --- controllers SDL does not know, and mapping one's buttons ---------- */
++
++static void raw_added(int device_index)
++{
++    RawPad *r;
++    SDL_Joystick *js;
++    const char *name;
++    int i;
++
++    if (SDL_IsGameController(device_index)) {
++        return;                     /* its own event follows */
++    }
++    for (i = 0; i < MAX_RAW && raws[i].js; i++) {
++    }
++    if (i == MAX_RAW || !(js = SDL_JoystickOpen(device_index))) {
++        return;
++    }
++    r = &raws[i];
++    r->js = js;
++    r->id = SDL_JoystickInstanceID(js);
++    SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(js), r->guid, sizeof r->guid);
++    name = SDL_JoystickName(js);
++    pstrcpy(r->name, sizeof r->name, name && *name ? name : "Game Controller");
++    find_nodes(r->nodes, sizeof r->nodes, SDL_JoystickPath(js));
++    write_status();
++}
++
++static void raw_removed(SDL_JoystickID id)
++{
++    int i;
++    for (i = 0; i < MAX_RAW; i++) {
++        if (raws[i].js && raws[i].id == id) {
++            SDL_JoystickClose(raws[i].js);
++            memset(&raws[i], 0, sizeof raws[i]);
++            write_status();
++        }
++    }
++}
++
++/* After new mappings: the ones that are game controllers now. */
++static void raws_now_mapped(void)
++{
++    int d;
++    for (d = 0; d < SDL_NumJoysticks(); d++) {
++        SDL_JoystickID id = SDL_JoystickGetDeviceInstanceID(d);
++        int i;
++        for (i = 0; i < MAX_RAW; i++) {
++            if (raws[i].js && raws[i].id == id && SDL_IsGameController(d)) {
++                SDL_JoystickClose(raws[i].js);
++                memset(&raws[i], 0, sizeof raws[i]);
++                pad_added(d);       /* writes the status */
++            }
++        }
++    }
++}
++
++static void write_raw(void)
++{
++    g_autofree char *path = pads_file("raw");
++    g_autofree char *tmp = g_strconcat(path, ".new", NULL);
++    g_autofree char *s = g_strdup_printf("%u %u %d%s\n", learn.seq, learn.count,
++                                         learn.held > 0, learn.inputs);
++    if (g_file_set_contents(tmp, s, -1, NULL)) {
++        rename(tmp, path);
++    }
++}
++
++static void load_learn(const char *path)
++{
++    g_autofree char *text = NULL;
++    char guid[33];
++    unsigned seq;
++    int i;
++
++    memset(&learn, 0, sizeof learn);
++    if (!g_file_get_contents(path, &text, NULL, NULL) ||
++        sscanf(text, "%u %32s", &seq, guid) != 2) {
++        return;
++    }
++    learn.seq = seq;
++    for (i = 0; i < MAX_RAW; i++) {
++        if (raws[i].js && !strcmp(raws[i].guid, guid)) {
++            learn.on = true;
++            learn.id = raws[i].id;
++        }
++    }
++    for (i = 0; i < ENCORE_PAD_MAX && !learn.on; i++) {
++        if (pads[i].gc && !strcmp(pads[i].guid, guid)) {
++            learn.on = true;
++            learn.id = pads[i].id;
++        }
++    }
++    for (i = 0; learn.on && i < ENCORE_PAD_MAX; i++) {
++        if (pads[i].gc) {
++            release_keys(i);
++        }
++    }
++    write_raw();
++}
++
++static void learn_input(const char *input)
++{
++    if (learn.held++ == 0) {
++        learn.count++;
++        learn.inputs[0] = 0;
++    }
++    if (strlen(learn.inputs) + strlen(input) + 2 < sizeof learn.inputs) {
++        g_strlcat(learn.inputs, " ", sizeof learn.inputs);
++        g_strlcat(learn.inputs, input, sizeof learn.inputs);
++    }
++    write_raw();
++}
++
++static void learn_rest(void)
++{
++    if (learn.held > 0 && --learn.held == 0) {
++        write_raw();
++    }
++}
++
++static void learn_axis(int axis, int v)
++{
++    SDL_Joystick *js = SDL_JoystickFromInstanceID(learn.id);
++    Sint16 rest = 0;
++    char s[8];
++
++    if (axis >= ARRAY_SIZE(learn.axis_out)) {
++        return;
++    }
++    SDL_JoystickGetAxisInitialState(js, axis, &rest);
++    if (!learn.axis_out[axis] && abs(v - rest) > 16000) {
++        learn.axis_out[axis] = true;
++        if (abs(rest) > 24000) {
++            snprintf(s, sizeof s, "a%d", axis);     /* rests at one end */
++        } else {
++            snprintf(s, sizeof s, "%ca%d", v > rest ? '+' : '-', axis);
++        }
++        learn_input(s);
++    } else if (learn.axis_out[axis] && abs(v - rest) < 8000) {
++        learn.axis_out[axis] = false;
++        learn_rest();
++    }
++}
++
++/* The mapped controller's own events; the usual ones go on as well. */
++static void learn_event(SDL_Event *ev)
++{
++    char s[16];
++    static Uint8 hats[4];
++
++    if (!learn.on) {
++        memset(hats, 0, sizeof hats);
++        return;
++    }
++    switch (ev->type) {
++    case SDL_JOYBUTTONDOWN:
++        if (ev->jbutton.which == learn.id) {
++            snprintf(s, sizeof s, "b%d", ev->jbutton.button);
++            learn_input(s);
++        }
++        break;
++    case SDL_JOYBUTTONUP:
++        if (ev->jbutton.which == learn.id) {
++            learn_rest();
++        }
++        break;
++    case SDL_JOYHATMOTION:
++        if (ev->jhat.which == learn.id && ev->jhat.hat < ARRAY_SIZE(hats)) {
++            Uint8 was = hats[ev->jhat.hat], bit;
++            hats[ev->jhat.hat] = ev->jhat.value;
++            for (bit = 1; bit <= 8; bit <<= 1) {
++                if ((ev->jhat.value & bit) && !(was & bit)) {
++                    snprintf(s, sizeof s, "h%d.%d", ev->jhat.hat, bit);
++                    learn_input(s);
++                } else if (!(ev->jhat.value & bit) && (was & bit)) {
++                    learn_rest();
++                }
++            }
++        }
++        break;
++    case SDL_JOYAXISMOTION:
++        if (ev->jaxis.which == learn.id) {
++            learn_axis(ev->jaxis.axis, ev->jaxis.value);
++        }
++        break;
++    }
++}
++
+ bool encore_pads_event(SDL_Event *ev)
+ {
+     int slot;
+     Pad *p;
+ 
+     switch (ev->type) {
++    case SDL_JOYDEVICEADDED:
++        raw_added(ev->jdevice.which);
++        return true;
++    case SDL_JOYDEVICEREMOVED:
++        raw_removed(ev->jdevice.which);
++        return true;
++    case SDL_JOYBUTTONDOWN:
++    case SDL_JOYBUTTONUP:
++    case SDL_JOYHATMOTION:
++    case SDL_JOYAXISMOTION:
++        learn_event(ev);
++        return true;
+     case SDL_CONTROLLERDEVICEADDED:
+         pad_added(ev->cdevice.which);
+         return true;
+@@ -741,7 +995,8 @@ bool encore_pads_event(SDL_Event *ev)
+ /*
+  * Tests: "connect 1" plugs in an SDL virtual controller (shown as an Xbox
+  * pad by SDL's virtual driver) in place of a real one; "button N 0|1" and
+- * "axis N VALUE" move it. Its events then take the same way a real pad's
++ * "axis N VALUE" move it. "connect 2" plugs in one SDL has no mapping
++ * for (13 buttons, 6 axes, a hat: "hat 0 VALUE"). Its events then take the same way a real pad's
+  * do (tuning, the front-window rule, keys).
+  */
+ static SDL_Joystick *test_js[ENCORE_PAD_MAX];
+@@ -759,6 +1014,15 @@ static bool test_hook(int index, const char *op, int a, int b)
+             d.naxes = SDL_CONTROLLER_AXIS_MAX;
+             d.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
+             d.name = "EncoreOS Test Controller";
++            if (a == 2) {
++                d.type = SDL_JOYSTICK_TYPE_UNKNOWN;
++                d.naxes = 6;
++                d.nbuttons = 13;
++                d.nhats = 1;
++                d.name = "Old Joypad";
++                d.vendor_id = 0x1234;
++                d.product_id = 0x5678;
++            }
+             di = SDL_JoystickAttachVirtualEx(&d);
+             if (di >= 0) {
+                 test_js[index] = SDL_JoystickOpen(di);
+@@ -784,6 +1048,8 @@ static bool test_hook(int index, const char *op, int a, int b)
+     }
+     if (!strcmp(op, "button")) {
+         SDL_JoystickSetVirtualButton(test_js[index], a, b ? 1 : 0);
++    } else if (!strcmp(op, "hat")) {
++        SDL_JoystickSetVirtualHat(test_js[index], a, (Uint8)b);
+     } else if (!strcmp(op, "axis")) {
+         SDL_JoystickSetVirtualAxis(test_js[index], a, (Sint16)b);
+     } else {

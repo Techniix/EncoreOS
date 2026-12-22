@@ -1958,6 +1958,54 @@ int eb_pads_rumble(eb_conn *c, uint32_t slot)
     return EB_OK;
 }
 
+struct eb_pads_learn_args {
+    const char *guid;
+};
+static CborError eb_pads_learn_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_pads_learn_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "guid");
+    e |= cbor_encode_text_stringz(m, a->guid);
+    return e;
+}
+int eb_pads_learn(eb_conn *c, const char *guid)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_pads_learn_args a = { guid };
+    int r = eb_call(c, "pads.learn", eb_pads_learn_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+int eb_pads_learned(eb_conn *c, uint32_t *count, uint32_t *held, char *inputs, size_t inputs_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "pads.learned", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "count", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (count) *count = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "held", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (held) *held = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "inputs", &v) == CborNoError) {
+        size_t l = inputs_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (inputs && cbor_value_copy_text_string(&v, inputs, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
 struct eb_pads_add_mapping_args {
     const char *line;
 };

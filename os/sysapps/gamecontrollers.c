@@ -18,7 +18,9 @@
  *                   symbols, Nintendo's layout); what it is used with
  *                   (Mac OS and Linux apps, Mac OS only, Linux apps only);
  *                   stick dead zone, trigger point, A/B swap; a rumble
- *                   test; the battery
+ *                   test; the battery; Map Buttons, which learns the
+ *                   buttons of a controller EncoreOS does not know (or
+ *                   learns a known one anew), for Mac OS and Linux apps
  *   Keyboard Keys   controllers as a keyboard for programs without
  *                   controller support, Mac or Linux: a key per button,
  *                   the d-pad and left stick as arrows or WASD; for all
@@ -45,7 +47,7 @@ static const char *const kSections[kSectionCount] = { "Controllers", "Keyboard K
 
 /* --- settings (gamepads.conf, through encored) --- */
 
-enum { kMaxPads = 4, kMaxTunes = 32, kMaxProfiles = 32, kButtons = 12 };
+enum { kMaxPads = 8, kMaxTunes = 32, kMaxProfiles = 32, kButtons = 12 };
 static const char *const kBtnKey[kButtons] = { "a", "b", "x", "y", "lb", "rb", "lt", "rt", "back", "start", "l3", "r3" };
 
 typedef struct { char guid[33]; short dz, tr; Boolean swap; char side; } Tune;   /* side: b m l */
@@ -79,6 +81,7 @@ typedef struct {
     short which[24];         /* button number (0-based) or axis (0 X, 1 Y,
                                 2 Rx, 3 Ry, 4 Z, 5 Rz); -1 unknown */
     UInt32 state[24];
+    Boolean moved[24];       /* InputSprocket says 0 (one end) for an axis until it first moves */
 } Pad;
 
 static Pad gPad[kMaxPads];
@@ -90,7 +93,7 @@ static WindowPtr gWin;
 static short gSection;
 static ControlHandle gGroup;
 /* Controllers */
-static ControlHandle gPadPop, gUsePop, gSwap, gDzPop, gTrPop, gRumble;
+static ControlHandle gPadPop, gUsePop, gSwap, gDzPop, gTrPop, gRumble, gMap, gSkip, gBack, gCancel;
 /* Keyboard Keys */
 static ControlHandle gKeysOnBox, gProfPop, gOffBox, gBtnPop[kButtons], gDpadPop, gStickPop;
 /* Mac OS & Linux */
@@ -403,6 +406,16 @@ static void MatchIsp(void)
     }
 }
 
+/* No buttons known yet (macrt's "unmapped"): Mac OS does not get it. */
+static Boolean Unmapped(const Pad *d) { return !strcmp(d->type, "unmapped"); }
+
+/* One Mac OS never sees, so there is no use in waiting for it. */
+static Boolean NotForMac(const Pad *d)
+{
+    Tune *t = TuneFor(d->guid, false);
+    return Unmapped(d) || (t && t->side == 'l');
+}
+
 /* Ask for the pads again; true when the list changed. */
 static Boolean LoadPads(void)
 {
@@ -416,14 +429,14 @@ static Boolean LoadPads(void)
     same = oldN == gPads;
     for (i = 0; same && i < gPads; i++)
         same = !strcmp(old[i].guid, gPad[i].guid) && !strcmp(old[i].battery, gPad[i].battery) &&
-               old[i].isp != NULL;
+               !strcmp(old[i].type, gPad[i].type) && (old[i].isp != NULL || NotForMac(&gPad[i]));
     MatchIsp();
     /*
      * InputSprocket learns its devices when it starts, so a controller
      * plugged in after that is found by starting it again (USB needs a
      * moment to set a new pad up first).
      */
-    for (i = 0; i < gPads && gPad[i].isp; i++) ;
+    for (i = 0; i < gPads && (gPad[i].isp || NotForMac(&gPad[i])); i++) ;
     if (i == gPads || !gIsp) {
         gUnmatchedSince = 0;
     } else if (!gUnmatchedSince) {
@@ -437,15 +450,62 @@ static Boolean LoadPads(void)
     for (i = 0; same && i < gPads; i++)
         same = gPad[i].isp == old[i].isp;
     if (same)
-        for (i = 0; i < gPads; i++) memcpy(gPad[i].state, old[i].state, sizeof gPad[i].state);
-    if (gSel >= gPads) gSel = 0;
+        for (i = 0; i < gPads; i++) {
+            memcpy(gPad[i].state, old[i].state, sizeof gPad[i].state);
+            memcpy(gPad[i].moved, old[i].moved, sizeof gPad[i].moved);
+        }
+    /* the same controller stays chosen when the others change places */
+    {
+        short was = gSel, now = -1;
+        for (i = 0; i < gPads && oldN; i++)
+            if (!strcmp(gPad[i].guid, old[was].guid) && (now < 0 || gPad[i].slot == old[was].slot)) now = i;
+        gSel = now < 0 ? 0 : now;
+    }
     return !same;
 }
+
+/*
+ * Map Buttons: what to press, in this order. While it runs, the picture
+ * shows the control asked for as pressed (Btn and Axis below), macrt
+ * reports the controller's own inputs (pads.learned), and the result is
+ * one SDL mapping line, which Mac OS and Linux apps then both follow.
+ */
+typedef struct { const char *field; signed char btn, axis; short value; const char *ask; } Step;
+static const Step kSteps[] = {
+    { "a", 0, -1, 0, "Press the bottom face button (A)." },
+    { "b", 1, -1, 0, "Press the right face button (B)." },
+    { "x", 2, -1, 0, "Press the left face button (X)." },
+    { "y", 3, -1, 0, "Press the top face button (Y)." },
+    { "leftshoulder", 4, -1, 0, "Press the left shoulder button." },
+    { "rightshoulder", 5, -1, 0, "Press the right shoulder button." },
+    { "lefttrigger", -1, 4, 1000, "Press the left trigger, all the way." },
+    { "righttrigger", -1, 5, 1000, "Press the right trigger, all the way." },
+    { "back", 6, -1, 0, "Press Back (Select)." },
+    { "start", 7, -1, 0, "Press Start." },
+    { "guide", 10, -1, 0, "Press the button in the middle (Home), if there is one." },
+    { "dpup", 11, -1, 0, "Press up on the d-pad." },
+    { "dpdown", 12, -1, 0, "Press down on the d-pad." },
+    { "dpleft", 13, -1, 0, "Press left on the d-pad." },
+    { "dpright", 14, -1, 0, "Press right on the d-pad." },
+    { "leftx", -1, 0, 1000, "Push the left stick to the right." },
+    { "lefty", -1, 1, 1000, "Push the left stick down." },
+    { "rightx", -1, 2, 1000, "Push the right stick to the right." },
+    { "righty", -1, 3, 1000, "Push the right stick down." },
+    { "leftstick", 8, -1, 0, "Click the left stick." },
+    { "rightstick", 9, -1, 0, "Click the right stick." },
+};
+enum { kStepCount = sizeof kSteps / sizeof kSteps[0] };
+static short gStep = -1;                /* -1: not mapping */
+static char gGot[kStepCount][8];        /* "" skipped */
+static char gMapGuid[33];
+static uint32_t gSeen;
+static Boolean gUsed;                   /* the last input was taken already */
 
 /* the pad's state as the Mac sees it: button n (0-based, macrt's order) */
 static Boolean Btn(const Pad *d, short n)
 {
     short i;
+    if (gStep >= 0) return kSteps[gStep].btn == n;
     for (i = 0; i < d->nEl; i++)
         if (d->kind[i] == kISpElementKind_Button && d->which[i] == n) return d->state[i] != 0;
     return false;
@@ -456,9 +516,11 @@ static Boolean Btn(const Pad *d, short n)
 static short Axis(const Pad *d, short n)
 {
     short i;
+    if (gStep >= 0) return kSteps[gStep].axis == n ? kSteps[gStep].value : 0;
     for (i = 0; i < d->nEl; i++)
         if (d->kind[i] == kISpElementKind_Axis && d->which[i] == n) {
             long v = (long)(d->state[i] >> 16) - 0x8000;          /* -32768..32767 */
+            if (!d->moved[i] && !d->state[i]) return 0;
             if (n >= 4) return (short)((d->state[i] >> 16) * 1000L / 0xFFFF);
             if (n == 1 || n == 3) v = -v;                         /* InputSprocket: up is high */
             return (short)(v * 1000L / 32768);
@@ -582,7 +644,13 @@ static void DrawTester(void)
         Centered(cx, (short)(cy + 8), "Plug one into the PC, or pair one in Bluetooth.");
         goto out;
     }
-    if (!d->isp) {
+    if (gStep < 0 && Unmapped(d)) {
+        Dark();
+        Centered(cx, (short)(cy - 8), "EncoreOS does not know this controller's buttons yet.");
+        Centered(cx, (short)(cy + 8), "Click Map Buttons and press each one when it is asked for.");
+        goto out;
+    }
+    if (gStep < 0 && !d->isp) {
         Dark();
         Centered(cx, cy, (t && t->side == 'l') ? "This controller is set for Linux apps only."
                                               : "Mac OS is still finding this controller\311");
@@ -780,14 +848,31 @@ static void Draw(void)
     if (gSection == kSecPads) {
         if (gPads) Label(kPaneL + 14, kPaneT + 28, "Controller:");
         DrawTester();
-        if (gPads) {
+        if (gStep >= 0) {
+            Rect r;
+            Label(kPaneL + 106, kPaneT + 29, gPad[gSel].name);
+            Label(kPaneL + 14, kPaneT + 242, kSteps[gStep].ask);
+            SetRect(&r, kPaneL + 14, kPaneT + 268, kPaneR - 14, kPaneB - 40);
+            TextFont(1);
+            TextSize(10);
+            snprintf(s, sizeof s, "%d of %d.  %s", gStep + 1, (int)kStepCount,
+                     gUsed ? "That one is in use already; press another." : "");
+            sa_para(s, &r, 13);
+            OffsetRect(&r, 0, 20);
+            sa_para("Press it and let go. Skip what this controller does not have. "
+                    "Mac OS games and Linux apps both use the result.", &r, 13);
+            TextFont(0);
+            TextSize(12);
+        } else if (gPads && Unmapped(&gPad[gSel])) {
+            ;
+        } else if (gPads) {
             Label(kPaneL + 14, kPaneT + 242, "Use with:");
             Label(kPaneL + 14, kPaneT + 294, "Stick dead zone:");
             Label(kPaneL + 14, kPaneT + 320, "Triggers press at:");
             TextFont(1);
             TextSize(10);
             Battery(&gPad[gSel], s, sizeof s);
-            MoveTo(kPaneL + 14, kPaneB - 20);
+            MoveTo(kPaneL + 14, kPaneB - 46);
             sa_draw(s);
             TextFont(0);
             TextSize(12);
@@ -823,7 +908,7 @@ static void Draw(void)
 /* --- controls --- */
 
 static const char *gPadNames[kMaxPads];
-static char gPadLabels[kMaxPads][80];
+static char gPadLabels[kMaxPads][96];
 
 /* "Settings for": all programs, the programs running now, then ones that
    have settings of their own */
@@ -912,7 +997,8 @@ static void Refresh(void)
     if (gPads) {
         Tune *t = TuneFor(gPad[gSel].guid, false);
         for (i = 0; i < gPads; i++) {
-            snprintf(gPadLabels[i], sizeof gPadLabels[i], "%s (player %d)", gPad[i].name, gPad[i].slot + 1);
+            if (Unmapped(&gPad[i])) snprintf(gPadLabels[i], sizeof gPadLabels[i], "%s (buttons not known)", gPad[i].name);
+            else snprintf(gPadLabels[i], sizeof gPadLabels[i], "%s (player %d)", gPad[i].name, gPad[i].slot + 1);
             gPadNames[i] = gPadLabels[i];
         }
         SetPopupItems(gPadPop, gPadNames, gPads);
@@ -950,8 +1036,13 @@ static void ShowSection(short sec)
     PStr(t, kSections[sec]);
     SetControlTitle(gGroup, t);
     for (i = 0; i < 6; i++) {
-        if (sec == kSecPads && gPads) ShowControl(pads[i]); else HideControl(pads[i]);
+        /* for one whose buttons are not known only the choice of controller */
+        if (sec == kSecPads && gPads && gStep < 0 && (i == 0 || !Unmapped(&gPad[gSel]))) ShowControl(pads[i]);
+        else HideControl(pads[i]);
     }
+    if (sec == kSecPads && gPads && gStep < 0) ShowControl(gMap); else HideControl(gMap);
+    if (gStep >= 0) { ShowControl(gSkip); ShowControl(gBack); ShowControl(gCancel); HiliteControl(gBack, gStep ? 0 : 255); }
+    else { HideControl(gSkip); HideControl(gBack); HideControl(gCancel); }
     if (keys) { ShowControl(gKeysOnBox); ShowControl(gProfPop); ShowControl(gOffBox); }
     else { HideControl(gKeysOnBox); HideControl(gProfPop); HideControl(gOffBox); }
     for (i = 0; i < kButtons; i++)
@@ -995,6 +1086,14 @@ static void Setup(void)
     gTrPop = Popup(&r, tr, 5);
     SetRect(&r, kPaneR - 114, kPaneB - 34, kPaneR - 14, kPaneB - 14);
     gRumble = NewControl(gWin, &r, "\pRumble", false, 0, 0, 1, kProcPushButton, 0);
+    SetRect(&r, kPaneR - 244, kPaneB - 34, kPaneR - 126, kPaneB - 14);
+    gMap = NewControl(gWin, &r, "\pMap Buttons\311", false, 0, 0, 1, kProcPushButton, 0);
+    SetRect(&r, kPaneR - 94, kPaneB - 34, kPaneR - 14, kPaneB - 14);
+    gSkip = NewControl(gWin, &r, "\pSkip", false, 0, 0, 1, kProcPushButton, 0);
+    SetRect(&r, kPaneR - 186, kPaneB - 34, kPaneR - 106, kPaneB - 14);
+    gBack = NewControl(gWin, &r, "\pBack", false, 0, 0, 1, kProcPushButton, 0);
+    SetRect(&r, kPaneL + 14, kPaneB - 34, kPaneL + 94, kPaneB - 14);
+    gCancel = NewControl(gWin, &r, "\pCancel", false, 0, 0, 1, kProcPushButton, 0);
 
     /* Keyboard Keys */
     SetRect(&r, kPaneL + 14, kPaneT + 26, kPaneR - 14, kPaneT + 44);
@@ -1023,6 +1122,119 @@ static void Setup(void)
     Refresh();
 }
 
+/* --- Map Buttons --- */
+
+static void EndMapping(void)
+{
+    eb_conn *c;
+    if (gStep < 0) return;
+    gStep = -1;
+    if ((c = wm_conn(&gBridge))) wm_done(&gBridge, eb_pads_learn(c, ""));
+}
+
+static void StartMapping(void)
+{
+    eb_conn *c;
+    if (!gPads) return;
+    strcpy(gMapGuid, gPad[gSel].guid);
+    if (!(c = wm_conn(&gBridge)) || wm_done(&gBridge, eb_pads_learn(c, gMapGuid)) != EB_OK) {
+        SysBeep(1);
+        return;
+    }
+    memset(gGot, 0, sizeof gGot);
+    gStep = 0;
+    gSeen = 0;
+    gUsed = false;
+    Refresh();
+}
+
+/* The mapping line, once every control was asked for. */
+static void FinishMapping(void)
+{
+    static char line[1024];
+    char name[128], *p;
+    size_t n;
+    short i, got = 0;
+    eb_conn *c;
+    wc_mac_to_utf8(gPad[gSel].name, strlen(gPad[gSel].name), name, sizeof name);
+    for (p = name; *p; p++) if (*p == ',') *p = ' ';
+    n = (size_t)snprintf(line, sizeof line, "%s,%s,", gMapGuid, name);
+    for (i = 0; i < kStepCount; i++)
+        if (gGot[i][0]) {
+            n += (size_t)snprintf(line + n, sizeof line - n, "%s:%s,", kSteps[i].field, gGot[i]);
+            got++;
+        }
+    snprintf(line + n, sizeof line - n, "platform:Linux,");
+    EndMapping();
+    if (got && (!(c = wm_conn(&gBridge)) || wm_done(&gBridge, eb_pads_add_mapping(c, line)) != EB_OK)) SysBeep(1);
+    Refresh();
+}
+
+static void NextStep(void)
+{
+    gUsed = false;
+    if (++gStep >= kStepCount) {
+        gStep = kStepCount - 1;
+        FinishMapping();
+    } else {
+        Refresh();
+    }
+}
+
+/* Inputs moved together, as macrt lists them: "b6 a3" for a trigger that
+   is a button and an axis at once. */
+static void TakeInput(const char *inputs)
+{
+    char w[8], best[8] = "";
+    const Step *st = &kSteps[gStep];
+    Boolean stick = st->axis >= 0 && st->axis < 4;
+    short i, n;
+    while (*inputs) {
+        for (n = 0; *inputs && *inputs != ' '; inputs++) if (n < 7) w[n++] = *inputs;
+        w[n] = 0;
+        while (*inputs == ' ') inputs++;
+        /* a stick or trigger is best read as an axis */
+        if (!best[0] || (st->axis >= 0 && strchr(w, 'a') && !strchr(best, 'a'))) strcpy(best, w);
+    }
+    if (stick) {
+        char *a = strchr(best, 'a');
+        Boolean back = best[0] == '-';
+        if (!a) { SysBeep(1); return; }
+        memmove(best, a, strlen(a) + 1);
+        n = (short)strlen(best);
+        if (back && n < 7) { best[n] = '~'; best[n + 1] = 0; }      /* the other way round */
+    }
+    for (i = 0; i < gStep; i++)
+        if (gGot[i][0] && !strcmp(gGot[i], best)) {
+            gUsed = true;
+            SysBeep(1);
+            Refresh();
+            return;
+        }
+    strcpy(gGot[gStep], best);
+    NextStep();
+}
+
+static void PollMapping(void)
+{
+    static unsigned long next;
+    char inputs[128];
+    uint32_t count, held;
+    eb_conn *c;
+    if (gStep < 0 || TickCount() < next) return;
+    next = TickCount() + 6;
+    if (!gPads || strcmp(gPad[gSel].guid, gMapGuid)) {      /* unplugged */
+        EndMapping();
+        Refresh();
+        return;
+    }
+    if (!(c = wm_conn(&gBridge)) ||
+        wm_done(&gBridge, eb_pads_learned(c, &count, &held, inputs, sizeof inputs)) != EB_OK) return;
+    if (count == gSeen || held || !inputs[0]) return;
+    gSeen = count;
+    TakeInput(inputs);
+}
+
 /* --- clicks --- */
 
 static void Click(EventRecord *ev)
@@ -1037,6 +1249,7 @@ static void Click(EventRecord *ev)
     if (PtInRect(pt, &lr)) {
         i = (short)((pt.v - kListT - 2) / kRowH);
         if (i >= 0 && i < kSectionCount && i != gSection) {
+            EndMapping();
             gSection = i;
             if (i == kSecKeys) FillProfiles();
             Refresh();
@@ -1054,6 +1267,10 @@ static void Click(EventRecord *ev)
         Refresh();
         return;
     }
+    if (c == gMap) { StartMapping(); return; }
+    if (c == gCancel) { EndMapping(); Refresh(); return; }
+    if (c == gSkip) { gGot[gStep][0] = 0; NextStep(); return; }
+    if (c == gBack) { if (gStep) gStep--; gUsed = false; Refresh(); return; }
     if (c == gRumble) {
         eb_conn *bc;
         if (gPads && (bc = wm_conn(&gBridge))) wm_done(&gBridge, eb_pads_rumble(bc, (uint32_t)gPad[gSel].slot));
@@ -1099,7 +1316,7 @@ static void Poll(void)
     Pad *d;
     short k;
     Boolean changed = false;
-    if (gSection != kSecPads || !gPads) return;
+    if (gSection != kSecPads || !gPads || gStep >= 0) return;
     d = &gPad[gSel];
     if (!d->isp) return;
     for (k = 0; k < d->nEl; k++) {
@@ -1107,6 +1324,7 @@ static void Poll(void)
         if (ISpElement_GetSimpleState(d->el[k], &v) == noErr && v != d->state[k]) {
             if (d->kind[k] != kISpElementKind_Axis || (v >> 26) != (d->state[k] >> 26)) changed = true;
             d->state[k] = v;
+            d->moved[k] = true;
         }
     }
     if (changed) {
@@ -1154,12 +1372,14 @@ int main(void)
             }
         }
         Poll();
+        PollMapping();
         /* controllers come and go: look again every two seconds */
         if (TickCount() - lastScan > 120) {
             lastScan = TickCount();
             if (LoadPads()) Refresh();
         }
     }
+    EndMapping();
     if (gIsp) ISpShutdown();
     return 0;
 }

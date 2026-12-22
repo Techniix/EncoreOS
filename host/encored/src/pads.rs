@@ -15,6 +15,10 @@
 //!   RUN/pads/rumble       "SEQ SLOT": the test button
 //!   RUN/pads/status       written by macrt: connected pads
 //!   RUN/pads/mappings     SDL mapping lines; macrt and Linux apps read it
+//!                         (a copy of STATE/gamepad-mappings, which is kept)
+//!   RUN/pads/learn        "SEQ GUID": macrt reports that controller's own
+//!                         inputs for "Map Buttons"; "SEQ -" stops
+//!   RUN/pads/raw          written by macrt: "SEQ COUNT HELD INPUT..."
 //!   RUN/pads/linux-hidden the event and hidraw nodes of pads set to
 //!                         "Mac OS only", for linux-run to leave out of
 //!                         Linux apps' /dev (rewritten with the status)
@@ -34,6 +38,7 @@ pub fn settings_path(state: &Path) -> PathBuf {
 
 /// The connected controllers, as macrt reports them:
 /// SLOT TAB NAME TAB TYPE TAB BATTERY TAB GUID TAB USE (both, mac, linux).
+/// TYPE "unmapped" (slots from 10): SDL does not know its buttons yet.
 pub fn list(run: &Path, state: &Path) -> Vec<String> {
     let status = std::fs::read_to_string(run_dir(run).join("status")).unwrap_or_default();
     let settings = std::fs::read_to_string(settings_path(state)).unwrap_or_default();
@@ -135,18 +140,56 @@ pub fn rumble(run: &Path, slot: u64) -> Result<(), (String, String)> {
 /// Add an SDL mapping line (from Game Controllers' "Map Buttons..."),
 /// replacing an older one for the same controller. Mac OS and Linux apps
 /// both use the file.
-pub fn add_mapping(run: &Path, line: &str) -> Result<(), (String, String)> {
+pub fn add_mapping(run: &Path, state: &Path, line: &str) -> Result<(), (String, String)> {
     let line = line.trim();
     let guid = line.split(',').next().unwrap_or("");
     if guid.len() != 32 || !guid.chars().all(|c| c.is_ascii_hexdigit()) || line.split(',').count() < 3
         || line.contains('\n') || line.len() > 1024 {
         return Err(("invalid".into(), "not an SDL mapping line".into()));
     }
-    let path = run_dir(run).join("mappings");
+    let path = state.join("gamepad-mappings");
     let mut out: Vec<String> = std::fs::read_to_string(&path).unwrap_or_default().lines()
         .filter(|l| !l.starts_with(guid)).map(String::from).collect();
     out.push(line.to_string());
-    write_atomic(&path, &(out.join("\n") + "\n")).map_err(|e| ("io".into(), e.to_string()))
+    write_atomic(&path, &(out.join("\n") + "\n")).map_err(|e| ("io".to_string(), e.to_string()))?;
+    restore_mappings(run, state).map_err(|e| ("io".into(), e.to_string()))
+}
+
+/// The kept mappings where macrt and linux-run look (RUN is empty after a
+/// start of the PC).
+pub fn restore_mappings(run: &Path, state: &Path) -> std::io::Result<()> {
+    match std::fs::read_to_string(state.join("gamepad-mappings")) {
+        Ok(t) => write_atomic(&run_dir(run).join("mappings"), &t),
+        Err(_) => Ok(()),
+    }
+}
+
+/// Have macrt report the inputs of the controller with this GUID; an empty
+/// one ends it.
+pub fn learn(run: &Path, guid: &str) -> Result<(), (String, String)> {
+    if !guid.is_empty() && (guid.len() != 32 || !guid.chars().all(|c| c.is_ascii_hexdigit())) {
+        return Err(("invalid".into(), "not a controller".into()));
+    }
+    let seq = learn_seq(run) + 1;
+    let text = format!("{seq} {}\n", if guid.is_empty() { "-" } else { guid });
+    write_atomic(&run_dir(run).join("learn"), &text).map_err(|e| ("io".into(), e.to_string()))
+}
+
+fn learn_seq(run: &Path) -> u64 {
+    std::fs::read_to_string(run_dir(run).join("learn")).ok()
+        .and_then(|t| t.split_whitespace().next()?.parse().ok()).unwrap_or(0)
+}
+
+/// (count, held, inputs): what the controller being learned last did. All
+/// zero until macrt has taken up the request.
+pub fn learned(run: &Path) -> (u64, u64, String) {
+    let t = std::fs::read_to_string(run_dir(run).join("raw")).unwrap_or_default();
+    let mut w = t.split_whitespace();
+    let mut n = || w.next().and_then(|x| x.parse::<u64>().ok());
+    match (n(), n(), n()) {
+        (Some(seq), Some(count), Some(held)) if seq == learn_seq(run) => (count, held, w.collect::<Vec<_>>().join(" ")),
+        _ => (0, 0, String::new()),
+    }
 }
 
 /// The device nodes of controllers kept from Linux apps ("Mac OS only"),
@@ -205,10 +248,21 @@ mod tests {
         rumble(&run, 1).unwrap();
         assert_eq!(std::fs::read_to_string(run_dir(&run).join("rumble")).unwrap(), "2 1\n");
         let g = "03000000de280000ff11000001000000";
-        add_mapping(&run, &format!("{g},Pad,a:b0,b:b1")).unwrap();
-        add_mapping(&run, &format!("{g},Pad,a:b1,b:b0")).unwrap();
+        add_mapping(&run, &state, &format!("{g},Pad,a:b0,b:b1")).unwrap();
+        add_mapping(&run, &state, &format!("{g},Pad,a:b1,b:b0")).unwrap();
         assert_eq!(std::fs::read_to_string(run_dir(&run).join("mappings")).unwrap(), format!("{g},Pad,a:b1,b:b0\n"));
-        assert!(add_mapping(&run, "nonsense").is_err());
+        assert!(add_mapping(&run, &state, "nonsense").is_err());
+        std::fs::remove_file(run_dir(&run).join("mappings")).unwrap();     // the PC started again
+        restore_mappings(&run, &state).unwrap();
+        assert_eq!(std::fs::read_to_string(run_dir(&run).join("mappings")).unwrap(), format!("{g},Pad,a:b1,b:b0\n"));
+        learn(&run, g).unwrap();
+        assert_eq!(std::fs::read_to_string(run_dir(&run).join("learn")).unwrap(), format!("1 {g}\n"));
+        assert_eq!(learned(&run), (0, 0, String::new()));
+        std::fs::write(run_dir(&run).join("raw"), "1 3 1 b6 a3\n").unwrap();
+        assert_eq!(learned(&run), (3, 1, "b6 a3".into()));
+        learn(&run, "").unwrap();
+        assert_eq!(learned(&run), (0, 0, String::new()));                  // of the request before
+        assert!(learn(&run, "../x").is_err());
         std::fs::remove_dir_all(t).unwrap();
     }
 }

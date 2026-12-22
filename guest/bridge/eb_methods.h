@@ -244,6 +244,12 @@ int eb_pads_front(eb_conn *c, const char *app);
 /* Rumble a controller briefly (the test button) */
 int eb_pads_rumble(eb_conn *c, uint32_t slot);
 
+/* Report the inputs of the controller with this GUID through pads.learned, for Map Buttons; empty: stop */
+int eb_pads_learn(eb_conn *c, const char *guid);
+
+/* The controller being learned: count goes up with each move from rest; held is 1 until everything is at rest again; inputs, those moved together, in SDL mapping notation (b3 h0.1 +a2 a5) */
+int eb_pads_learned(eb_conn *c, uint32_t *count, uint32_t *held, char *inputs, size_t inputs_size);
+
 /* Save an SDL mapping line for a controller SDL does not know; used by Mac OS and Linux apps alike */
 int eb_pads_add_mapping(eb_conn *c, const char *line);
 #define EB_INSTALL_VERSION 1

@@ -87,6 +87,12 @@ fn main() {
             power::arm_start(&settings, &sysfs);
         });
     }
+    {
+        let s = state.lock().unwrap();
+        if let Err(e) = pads::restore_mappings(&s.run, &s.dir_path()) {
+            eprintln!("encored: controller mappings: {e}");
+        }
+    }
     linuxroot::start(state.lock().unwrap().linux.asks.clone());
     lpd::start(&state.lock().unwrap().run);
     macshare::start();

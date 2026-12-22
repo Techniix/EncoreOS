@@ -25,7 +25,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
     ("linux", 1, &["poll", "send", "allow", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
-    ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "add_mapping"]),
+    ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
     ("install", 1, &["disks", "plan", "schedule", "cancel"]),
 ];
 
@@ -567,14 +567,20 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             reply_ok(&id, map(vec![("pads", Value::Array(
                 crate::pads::list(&st.run, &st.dir).iter().map(|l| text(l)).collect()))]))
         }
+        "pads.learned" => {
+            let (count, held, inputs) = crate::pads::learned(&st.run);
+            reply_ok(&id, map(vec![("count", Value::Integer(count.into())), ("held", Value::Integer(held.into())),
+                                   ("inputs", text(&inputs))]))
+        }
         "pads.settings" => reply_ok(&id, map(vec![("text", text(&crate::pads::settings(&st.dir)))])),
-        "pads.set_settings" | "pads.front" | "pads.rumble" | "pads.add_mapping" => {
+        "pads.set_settings" | "pads.front" | "pads.rumble" | "pads.learn" | "pads.add_mapping" => {
             let s = |k: &str| get(&args, k).and_then(|v| v.as_text()).unwrap_or("").to_string();
             let r = match method {
                 "pads.set_settings" => crate::pads::set_settings(&st.dir, &st.run, &s("text")),
                 "pads.front" => crate::pads::set_front(&st.run, &s("app")),
                 "pads.rumble" => crate::pads::rumble(&st.run, uint_arg(&args, "slot")),
-                _ => crate::pads::add_mapping(&st.run, &s("line")),
+                "pads.learn" => crate::pads::learn(&st.run, &s("guid")),
+                _ => crate::pads::add_mapping(&st.run, &st.dir, &s("line")),
             };
             match r {
                 Ok(()) => reply_ok(&id, map(vec![])),
