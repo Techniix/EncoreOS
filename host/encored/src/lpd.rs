@@ -8,11 +8,15 @@
 //! job to CUPS (`lp`). CUPS prints on any printer it knows or finds on the
 //! network (IPP Everywhere, AirPrint).
 //!
-//! CUPS's own cups-lpd does not work here: LaserWriter 8.7 sends more than
-//! it should after the control file, one more zero byte or the whole file a
-//! second time (both seen on 9.2.2), which cups-lpd takes for an unknown
-//! command and hangs up. Here anything between two subcommands that is not
-//! one is skipped.
+//! CUPS's own cups-lpd does not work here: LaserWriter 8.7 sends one more
+//! zero byte after the control file and its terminator (seen on 9.2.2),
+//! which cups-lpd takes for an unknown command and hangs up. Here anything
+//! between two subcommands that is not one is skipped. A file must only be
+//! acknowledged once its terminating zero has come: answered a byte
+//! earlier, LaserWriter sent the control file again or stopped for good.
+//! It also stops for good now and then when the answer comes at once, as
+//! it can only here, inside one computer: answers wait ACK_DELAY, about
+//! what a printer on a network takes.
 //!
 //! The queue names a CUPS printer; empty, or a name CUPS does not have
 //! ("Printer"), means the default printer, else the first one found.
@@ -23,6 +27,12 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 const FILE_MAX: u64 = 2 << 30;
+const ACK_DELAY: Duration = Duration::from_millis(50);
+
+fn answer(mut w: &TcpStream, code: u8) -> std::io::Result<()> {
+    std::thread::sleep(ACK_DELAY);
+    w.write_all(&[code])
+}
 
 fn tool(var: &str, default: &str) -> Command {
     let mut c = Command::new(std::env::var(var).unwrap_or_else(|_| default.into()));
@@ -82,13 +92,13 @@ fn serve(conn: &TcpStream, spool: &std::path::Path) -> std::io::Result<usize> {
             w.write_all(t.as_bytes())?;
             return Ok(0);
         }
-        _ => { w.write_all(&[0])?; return Ok(0) }
+        _ => { answer(conn, 0)?; return Ok(0) }
     }
     let Some(printer) = printer else {
-        w.write_all(&[1])?;             // the Mac says the printer refused the job
+        answer(conn, 1)?;             // the Mac says the printer refused the job
         return Ok(0);
     };
-    w.write_all(&[0])?;
+    answer(conn, 0)?;
     let (mut control, mut files) = (Vec::new(), Vec::new());
     let result = (|| -> std::io::Result<()> {
         loop {
@@ -99,24 +109,26 @@ fn serve(conn: &TcpStream, spool: &std::path::Path) -> std::io::Result<usize> {
             r.by_ref().take(1024).read_line(&mut l)?;
             let size: u64 = l.split_whitespace().next().and_then(|n| n.parse().ok()).unwrap_or(0);
             match sub[0] {
-                1 => { control.clear(); files.clear(); w.write_all(&[0])?; }
+                1 => { control.clear(); files.clear(); answer(conn, 0)?; }
                 2 if size <= 65536 => {
-                    w.write_all(&[0])?;
+                    answer(conn, 0)?;
                     control = vec![0; size as usize];
                     r.read_exact(&mut control)?;
-                    w.write_all(&[0])?;
+                    r.read_exact(&mut sub)?;
+                    answer(conn, 0)?;
                 }
                 3 if size <= FILE_MAX => {
-                    w.write_all(&[0])?;
+                    answer(conn, 0)?;
                     let path = spool.join(format!("job-{}-{}-{}", std::process::id(), conn.peer_addr()?.port(), files.len()));
                     let mut f = std::fs::File::create(&path)?;
                     files.push(path);
                     // no size given: the file ends with the connection
                     let n = std::io::copy(&mut r.by_ref().take(if size == 0 { FILE_MAX } else { size }), &mut f)?;
                     if n < size { return Err(std::io::ErrorKind::UnexpectedEof.into()); }
-                    w.write_all(&[0])?;
+                    if size > 0 { r.read_exact(&mut sub)?; }
+                    answer(conn, 0)?;
                 }
-                _ => { w.write_all(&[1])?; return Err(std::io::ErrorKind::InvalidData.into()); }
+                _ => { answer(conn, 1)?; return Err(std::io::ErrorKind::InvalidData.into()); }
             }
         }
     })();
