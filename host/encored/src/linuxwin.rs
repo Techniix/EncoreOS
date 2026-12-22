@@ -135,6 +135,10 @@ impl LinuxWin {
         let mut g = self.inner.lock().unwrap();
         let n = g.events.len().min(POLL_MAX);
         let mut out: Vec<String> = g.events.drain(..n).collect();
+        drop(g);                    // reading desktop files needs no lock
+        for l in out.iter_mut().filter(|l| l.starts_with("app ")) {
+            *l = with_desktop_id(std::mem::take(l), &app_dirs());
+        }
         out.extend(notifications(&notify_spool()));
         if out.is_empty() && !up {
             out.push("down".into());
@@ -193,12 +197,36 @@ impl LinuxWin {
     }
 }
 
-/// Installed Linux apps that can be started from Mac OS: "ID TAB Name"
-/// for each desktop entry of Type=Application that is meant to be shown,
-/// sorted by name. The first file found for an ID wins, as in XDG.
-pub fn apps(dirs: &[PathBuf]) -> Vec<String> {
+/// An installed app that is meant to be shown, from its desktop entry.
+struct Entry {
+    id: String,
+    name: String,
+    /// StartupWMClass: what the app calls its windows, when that is not the ID
+    wm_class: String,
+    /// the program it runs (last path component; Flatpak's --command)
+    program: String,
+}
+
+/// The program a desktop entry's Exec line runs, for matching windows.
+/// Wrappers that say nothing about the app are left out.
+fn exec_program(exec: &str) -> String {
+    if let Some(c) = exec.split_whitespace().find_map(|w| w.strip_prefix("--command=")) {
+        return c.rsplit('/').next().unwrap_or("").to_string();
+    }
+    let word = exec.split_whitespace()
+        .find(|w| !w.contains('=') && w.trim_matches('"').rsplit('/').next() != Some("env"))
+        .unwrap_or("").trim_matches('"');
+    match word.rsplit('/').next().unwrap_or("") {
+        "flatpak" | "sh" | "bash" | "python3" | "python" => String::new(),
+        p => p.to_string(),
+    }
+}
+
+/// Desktop entries of Type=Application that are meant to be shown. The
+/// first file found for an ID wins, as in XDG.
+fn entries(dirs: &[PathBuf]) -> Vec<Entry> {
     let mut seen = std::collections::BTreeSet::new();
-    let mut out: Vec<(String, String)> = Vec::new();
+    let mut out = Vec::new();
     for d in dirs {
         let Ok(rd) = std::fs::read_dir(d.join("applications")) else { continue };
         let mut files: Vec<_> = rd.flatten().map(|e| e.path()).collect();
@@ -211,7 +239,8 @@ pub fn apps(dirs: &[PathBuf]) -> Vec<String> {
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(&f) else { continue };
-            let (mut entry, mut name, mut ok, mut app) = (false, String::new(), true, false);
+            let (mut entry, mut ok, mut app) = (false, true, false);
+            let (mut name, mut wm_class, mut program) = (String::new(), String::new(), String::new());
             for line in text.lines() {
                 if line.starts_with('[') {
                     entry = line == "[Desktop Entry]";
@@ -223,6 +252,8 @@ pub fn apps(dirs: &[PathBuf]) -> Vec<String> {
                 match line.split_once('=') {
                     Some(("Name", v)) if name.is_empty() => name = v.trim().to_string(),
                     Some(("Type", v)) => app = v.trim() == "Application",
+                    Some(("StartupWMClass", v)) => wm_class = v.trim().to_string(),
+                    Some(("Exec", v)) => program = exec_program(v),
                     Some(("NoDisplay" | "Hidden" | "Terminal", v)) if v.trim() == "true" => ok = false,
                     _ => {}
                 }
@@ -230,12 +261,44 @@ pub fn apps(dirs: &[PathBuf]) -> Vec<String> {
             let valid_id = !id.is_empty() && !id.starts_with('.')
                 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
             if ok && app && !name.is_empty() && valid_id && !name.contains('\t') {
-                out.push((id.to_string(), name));
+                out.push(Entry { id: id.to_string(), name, wm_class, program });
             }
         }
     }
-    out.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
-    out.into_iter().map(|(id, n)| format!("{id}\t{n}")).collect()
+    out
+}
+
+/// Installed Linux apps that can be started from Mac OS: "ID TAB Name",
+/// sorted by name.
+pub fn apps(dirs: &[PathBuf]) -> Vec<String> {
+    let mut out = entries(dirs);
+    out.sort_by_key(|e| e.name.to_lowercase());
+    out.into_iter().map(|e| format!("{}\t{}", e.id, e.name)).collect()
+}
+
+/// The desktop ID of the installed app a window belongs to, from what the
+/// window calls its app (Wayland app_id, X11 class). Mac OS matches windows
+/// to the Finder icons by that ID, but Debian's names and many X11 classes
+/// differ ("Navigator", "Gimp-2.10", "libreoffice-writer"). In order: the
+/// ID, StartupWMClass, the ID's last part ("org.gnome.TextEditor" and
+/// "TextEditor"), the program run; case ignored. None when nothing fits.
+fn desktop_id(app: &str, entries: &[Entry]) -> Option<String> {
+    let same = |s: &str| !s.is_empty() && s.eq_ignore_ascii_case(app);
+    entries.iter().find(|e| same(&e.id))
+        .or_else(|| entries.iter().find(|e| same(&e.wm_class)))
+        .or_else(|| entries.iter().find(|e| e.id.contains('.') && same(e.id.rsplit('.').next().unwrap_or(""))))
+        .or_else(|| entries.iter().find(|e| same(&e.program)))
+        .map(|e| e.id.clone())
+}
+
+/// "app N NAME" from the window server with NAME as the desktop ID.
+fn with_desktop_id(line: String, dirs: &[PathBuf]) -> String {
+    let mut w = line.splitn(3, ' ');
+    let (Some("app"), Some(win), Some(name)) = (w.next(), w.next(), w.next()) else { return line };
+    match desktop_id(&decode(name), &entries(dirs)) {
+        Some(id) => format!("app {win} {}", encode(&id)),
+        None => line,
+    }
 }
 
 /// Where apps are installed: the Linux user's own, then the system's and
@@ -518,7 +581,22 @@ mod tests {
         w(&sys, "link.desktop", "[Desktop Entry]\nType=Link\nName=Web\n");
         // the user's copy of an ID hides the system's
         w(&user, "gimp.desktop", "[Desktop Entry]\nType=Application\nName=GIMP (mine)\n");
-        assert_eq!(apps(&[user, sys]), ["foot\tFoot", "gimp\tGIMP (mine)"]);
+        assert_eq!(apps(&[user.clone(), sys.clone()]), ["foot\tFoot", "gimp\tGIMP (mine)"]);
+
+        // windows find their app by ID, StartupWMClass, last part or program
+        w(&sys, "firefox-esr.desktop", "[Desktop Entry]\nType=Application\nName=Firefox\nStartupWMClass=Navigator\nExec=/usr/lib/firefox-esr/firefox-esr %u\n");
+        w(&sys, "org.gnome.TextEditor.desktop", "[Desktop Entry]\nType=Application\nName=Text Editor\nExec=/usr/bin/flatpak run --branch=stable --command=gnome-text-editor org.gnome.TextEditor\n");
+        w(&sys, "debian-xterm.desktop", "[Desktop Entry]\nType=Application\nName=XTerm\nExec=env LANG=C /usr/bin/xterm\n");
+        let dirs = [user, sys];
+        let app = |a: &str| with_desktop_id(format!("app 7 {}", encode(a)), &dirs);
+        assert_eq!(app("navigator"), "app 7 firefox-esr");
+        assert_eq!(app("TextEditor"), "app 7 org.gnome.TextEditor");
+        assert_eq!(app("gnome-text-editor"), "app 7 org.gnome.TextEditor");
+        assert_eq!(app("XTerm"), "app 7 debian-xterm");
+        assert_eq!(app("GIMP"), "app 7 gimp");
+        assert_eq!(app("flatpak"), "app 7 flatpak", "a wrapper is not an app");
+        assert_eq!(app("My App"), "app 7 My%20App", "unknown names pass unchanged");
+        assert_eq!(with_desktop_id("title 7 GIMP".into(), &dirs), "title 7 GIMP");
     }
 
     #[test]
