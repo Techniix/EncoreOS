@@ -121,3 +121,19 @@ EncoreOS with the stick still inserted starts the installed system.
   away. After Setup's step 1 the session runs its existing Mac OS install
   (Apple's installer, driven) with the new partition as its data
   directory, then asks to restart.
+
+## Why Mac OS comes from Apple's installer, not from unpacked archives
+
+Mac OS 9 install discs keep most of the system inside installer archives
+(".tome" files and "System Morsels" pools) that only Apple's Installer
+and its scripts know how to expand into a working System Folder: which
+pieces go on which Mac, extension order, resource merging, the Finder's
+first-run state. EncoreOS does not read or unpack them. Every Mac OS
+install, on the PC and in the oracle VM, runs **Apple's own Mac OS
+Install from the person's disc**, driven by the scripted clicks of
+`encoreos oracle install` (screens found by OCR, the licence agreed only
+with the person's consent). The result is exactly the System Folder
+Apple's installer makes, for any disc that installer accepts, and no
+Apple file or format knowledge lives in this repository
+(docs/clean-room.md). The cost is the installer's few minutes on the
+first start, which the boot experience covers.
