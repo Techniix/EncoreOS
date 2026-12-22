@@ -1,0 +1,40 @@
+#!/bin/sh
+# Gives the Linux user and the native applications' user their own files
+# again when their numbers have changed (encoreos-linux-apps.service, before
+# the window server starts). Until 2026-12-22 the image build picked the
+# numbers, so another package in the image could move them, and after an
+# update the files belonged to nobody, or to the other of the two. They are
+# fixed now (users.table); this repairs EncoreOS partitions from before.
+data=${ENCOREOS_DATA:-/var/lib/encoreos}
+luser=${ENCOREOS_LINUX_USER:-linux}
+auser=${ENCOREOS_APP_USER:-encore-app}
+home=$data/linux-home
+sys=$data/linux-system
+mkdir -p "$home" && chown "$luser:$luser" "$home"
+
+uid=$(id -u "$luser") && gid=$(id -g "$luser") || exit 1
+now="$uid $gid $(id -u "$auser") $(id -g "$auser")"
+[ "$(cat "$data/file-owners" 2>/dev/null)" = "$now" ] && exit 0
+
+# only files that need it are touched, never through a link
+find "$home" -xdev \( ! -user "$uid" -o ! -group "$gid" \) -exec chown -h "$uid:$gid" {} +
+if [ -d "$data/native-data" ]; then
+    find "$data/native-data" -xdev \( ! -user "$auser" -o ! -group "$auser" \) \
+        -exec chown -h "$auser:$auser" {} +
+fi
+
+# the Linux system knows its user by number, too: the entries in its own
+# lists, and the few files it has outside the home folder
+old=$(sed -n 's/^linux:[^:]*:\([0-9]*\):.*/\1/p' "$sys/etc/passwd" 2>/dev/null)
+oldg=$(sed -n 's/^linux:[^:]*:\([0-9]*\):.*/\1/p' "$sys/etc/group" 2>/dev/null)
+if [ -n "$old" ] && [ -n "$oldg" ] && [ "$old $oldg" != "$uid $gid" ]; then
+    # another user or group of the Linux system with the number: left alone
+    # (the files are still the person's; only the name shown is the other's)
+    if ! grep -q "^[^:]*:[^:]*:$uid:" "$sys/etc/passwd" && ! grep -q "^[^:]*:[^:]*:$gid:" "$sys/etc/group"; then
+        sed -i "s/^\(linux:[^:]*\):$old:$oldg:/\1:$uid:$gid:/" "$sys/etc/passwd"
+        sed -i "s/^\(linux:[^:]*\):$oldg:/\1:$gid:/" "$sys/etc/group"
+        find "$sys" -xdev -user "$old" -exec chown -h "$uid" {} +
+        find "$sys" -xdev -group "$oldg" -exec chgrp -h "$gid" {} +
+    fi
+fi
+echo "$now" > "$data/file-owners"

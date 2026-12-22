@@ -1300,12 +1300,60 @@ def sparse_copy(src: str, dst: str, pct0: int, pct1: int, text: str) -> None:
         os.fsync(fo.fileno())
 
 
+def carry_tree(src: str, dst: str, pct0: int, pct1: int, text: str) -> bool:
+    """A directory of the live system with everything in it as it is: owners,
+    permissions, hard links (Flatpak's store is made of them) and extended
+    attributes, which is what tar keeps and shutil.copytree does not. All or
+    nothing: what does not fit or fails is taken away again and the install
+    goes on, because Linux applications can be fetched again."""
+    if not os.path.isdir(src) or os.path.exists(dst):
+        return False
+    used = int(subprocess.run(["du", "-skx", src], capture_output=True, text=True).stdout.split()[0]) * 1024
+    st = os.statvfs(os.path.dirname(dst))
+    if used + 2 * GIB > st.f_bavail * st.f_frsize:
+        say(pct1, "Your Linux applications do not fit on this computer and were left out")
+        return False
+    part = dst + ".part"
+    os.mkdir(part)
+    # the wrapper's own mounts are never entered; ids as numbers, because the
+    # Linux system has its own list of users; -P: links as they are
+    keep = ["-P", "--numeric-owner", "--xattrs", "--xattrs-include=*"]
+    out = subprocess.Popen(["tar", "-C", src, "--one-file-system", "--sparse", *keep, "-cf", "-", "."],
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    into = subprocess.Popen(["tar", "-C", part, "-p", *keep, "-xf", "-"],
+                            stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    done, last = 0, -1
+    try:
+        while True:
+            b = out.stdout.read(MIB)
+            if not b:
+                break
+            into.stdin.write(b)
+            done += len(b)
+            pct = min(pct1, pct0 + (pct1 - pct0) * done // max(used, 1))
+            if pct != last:
+                say(pct, text)
+                last = pct
+        into.stdin.close()
+    except BrokenPipeError:
+        pass
+    out.stdout.close()
+    # tar answers 1 when a file changed while it was read: the copy is good
+    if into.wait() == 0 and out.wait() in (0, 1):
+        os.rename(part, dst)
+        return True
+    out.wait()
+    shutil.rmtree(part, ignore_errors=True)
+    say(pct1, "Your Linux applications could not be copied and were left out")
+    return False
+
+
 def carry_into(src: str, dst: str, installed=mac_installed, grow=grow_mac_disk) -> bool:
     """The live system's files (src) onto the PC's new EncoreOS partition
     (dst, mounted). Returns whether an installed Mac OS was carried."""
     say(1, "Bringing your settings along")
     merge_settings(os.path.join(src, "settings.conf"), os.path.join(dst, "settings.conf"))
-    for f in ("gamepads.conf", "maclocale"):
+    for f in ("gamepads.conf", "gamepad-mappings", "maclocale"):
         if os.path.isfile(os.path.join(src, f)) and not os.path.exists(os.path.join(dst, f)):
             shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
     # joined Wi-Fi networks and paired Bluetooth devices (keep-state)
@@ -1319,7 +1367,7 @@ def carry_into(src: str, dst: str, installed=mac_installed, grow=grow_mac_disk) 
     now_mb = os.path.getsize(img) // MIB
     part = os.path.join(dst, "macos.img.part")
     try:
-        sparse_copy(img, part, 2, 95, "Copying the Mac OS you tried")
+        sparse_copy(img, part, 2, 80, "Copying the Mac OS you tried")
         shutil.copy2(rom, os.path.join(dst, "macos-rom.bin"))
         os.rename(part, os.path.join(dst, "macos.img"))
     except OSError as e:
@@ -1328,13 +1376,14 @@ def carry_into(src: str, dst: str, installed=mac_installed, grow=grow_mac_disk) 
                 os.remove(f)
         raise SetupError(f"the Mac OS disk could not be copied ({e.strerror or e}). EncoreOS is installed; "
                          "Mac OS will be installed from your disc at its first start instead.", "carry")
+    # before the Mac OS disk grows, so it takes only what is left
+    for name, text in (("linux-home", "Copying your Linux applications' files"),
+                       ("linux-system", "Copying your Linux applications")):
+        carry_tree(os.path.join(src, name), os.path.join(dst, name), 80, 95, text)
     say(96, "Making the Mac OS disk the size you chose")
     target = mac_disk_target_mb(dst, now_mb)
     if target > now_mb:
         grow(os.path.join(dst, "macos.img"), target)
-    if os.path.isdir(os.path.join(src, "linux-home")) and not os.path.exists(os.path.join(dst, "linux-home")):
-        say(98, "Copying your Linux applications' files")
-        shutil.copytree(os.path.join(src, "linux-home"), os.path.join(dst, "linux-home"), symlinks=True)
     say(100, "The Mac OS you tried is on this computer")
     return True
 

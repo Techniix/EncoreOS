@@ -509,6 +509,34 @@ def test_carry_copies_the_mac_os_tried_and_grows_it(tmp_path, monkeypatch, capsy
     assert "progress 100" in capsys.readouterr().out
 
 
+def test_carry_tree_keeps_links_modes_and_owners(tmp_path, monkeypatch):
+    src = tmp_path / "linux-system"
+    (src / "usr").mkdir(parents=True)
+    (src / "usr" / "a").write_bytes(b"object" * 1000)
+    os.link(src / "usr" / "a", src / "usr" / "b")
+    (src / "bin").symlink_to("usr")
+    (src / "usr" / "su").write_text("x")
+    if os.geteuid() == 0:
+        os.chown(src / "usr" / "su", 1234, 4321)
+    os.chmod(src / "usr" / "su", 0o4755)
+    pc = tmp_path / "pc"
+    pc.mkdir()
+    monkeypatch.setattr(S, "GIB", 1)            # the room asked for on top
+    assert S.carry_tree(str(src), str(pc / "linux-system"), 80, 95, "t")
+    out = pc / "linux-system"
+    assert os.stat(out / "usr" / "a").st_ino == os.stat(out / "usr" / "b").st_ino
+    assert os.readlink(out / "bin") == "usr"
+    st = os.stat(out / "usr" / "su")
+    assert st.st_mode & 0o7777 == 0o4755
+    if os.geteuid() == 0:
+        assert (st.st_uid, st.st_gid) == (1234, 4321)
+    # one already there is kept, and a tree that does not fit is left out whole
+    assert not S.carry_tree(str(src), str(out), 80, 95, "t")
+    monkeypatch.setattr(S, "GIB", 1 << 50)
+    assert not S.carry_tree(str(src), str(pc / "other"), 80, 95, "t")
+    assert not (pc / "other").exists() and not (pc / "other.part").exists()
+
+
 def test_carry_leaves_out_a_mac_os_not_installed(tmp_path):
     src, dst = tmp_path / "live", tmp_path / "pc"
     src.mkdir()
