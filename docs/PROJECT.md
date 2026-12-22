@@ -56,7 +56,29 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-20 (evening).*
+*Updated 2026-12-21 (evening).*
+
+- **2026-12-21:** pre-release `preview-20261221-c1d1383` published.
+  Mac OS side: EncoreOS's system programs are high-level-event aware
+  (Restart and Shut Down quit them); Macintosh HD can be grown from the
+  EncoreOS control panel (HFS Plus volumes are made growable to 128 GB);
+  the Apple menu gets an EncoreOS folder alias once, and older EncoreOS
+  programs left loose are tidied into the EncoreOS folder. Wi-Fi:
+  Preferred Networks (order kept as NetworkManager priorities) and
+  captive portals (NetworkManager's connectivity check on; Sign In in
+  the panel and the Control Strip opens the page through Internet
+  Config). Bridge driver: no more long stalls when encored is not there
+  (quiet-host reads, write timeouts, flush). Firmware gets the ROM file's
+  size from the machine (macrt patch 0025). Probes: six new suites
+  (resources, files, menus, controls, appearance, desktop database) and a
+  keyboard probe, all with 9.2.2 baselines that also match on paravirt;
+  oracle Results volumes are written with machfs. The two-disk block
+  driver soak is in the repo and passed every run that started (12 of
+  12 since patches 0007/0008). Open: the guest-drivers release still
+  carries the old Bridge driver (the owner uploads the new package; this
+  session cannot edit releases); ISp Check's ISpConfigure returns -108
+  on paravirt (no InputSprocket devices suspected); captive portals and
+  the grown disk still need checking on real hardware.
 
 - **Live EncoreOS (evening):** the first start no longer just runs the installer from the disc. On a stick of 8 GB or more the live system is kept on the stick (the Media Creator leaves an empty ENCOREOS-DATA partition, the first start formats it; older sticks are asked), so Mac OS is installed once and later starts go straight to the desktop. Installing, from Setup at startup or from *Install EncoreOS* inside the live Mac OS, copies that Mac OS onto the PC (no second run of Apple's installer) and grows its disk to the size chosen (`mkhfs -G`/`-g`). Next: the whole flow on a real stick and PC; the menu-bar "Live" note; Advanced partitioning from Mac OS.
 
