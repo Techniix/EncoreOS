@@ -114,6 +114,15 @@ BR2_PACKAGE_LIBOSTREE=y
 BR2_PACKAGE_UDISKS=y
 BR2_PACKAGE_POLKIT=y
 
+# Printing from Mac OS (encored's lpd.rs) and Linux apps: CUPS finds
+# network printers through Avahi and prints without drivers (IPP
+# Everywhere, AirPrint); Ghostscript turns LaserWriter 8's PostScript into
+# what they take
+BR2_PACKAGE_CUPS=y
+BR2_PACKAGE_CUPS_FILTERS=y
+BR2_PACKAGE_GHOSTSCRIPT=y
+BR2_PACKAGE_GHOSTSCRIPT_FONTS=y
+
 # Images: a SquashFS root the initramfs mounts from the boot media
 BR2_TARGET_ROOTFS_SQUASHFS=y
 BR2_TARGET_ROOTFS_SQUASHFS4_ZSTD=y

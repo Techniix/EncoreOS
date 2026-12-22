@@ -662,7 +662,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Chromium in the image: neither Buildroot nor the image has it; a prebuilt CEF or Chromium payload like WebOne's, kept up to date (security); disk (~200 MB) and memory (several hundred MB) cost mean "Full" is off by default and refused below ~4 GB of RAM
   - [ ] Seamless (rules 8, 9): the Mac's browser just visits sites; the EncoreOS Web Proxy extension points it at the renderer in "Full"; typing, scrolling, back/forward and downloads checked; pages sized to the browser window
 - [x] Open Transport driver over virtio-net (TCP/IP panel works for real) (2026-12-18, done early in M3; see above)
-- [ ] Chooser printer driver → CUPS
+- [x] Printing from Mac OS → CUPS (2026-12-21): Apple's own LaserWriter 8 prints to an LPR printer at 10.0.2.2 (Desktop Printer Utility, Printer (LPR)); encored receives the job (`lpd.rs`, loopback only) and hands it to CUPS. cups-lpd hangs up on LaserWriter's extra bytes. CUPS, cups-filters and Ghostscript are in the image. Checked on 9.2.2 with a real CUPS here: a Finder window printed in colour, to a PDF queue
+  - [ ] The printer made by itself on the desktop (found printers offered in Mac OS; no address to type); USB printers; a real AirPrint printer from the image
 - [ ] NSL plug-in: SMB shares and DNS-SD services in Network Browser (`docs/design/system-apps.md`, Disks, networks and sharing)
 - [ ] File Sharing panel and Users & Groups configure netatalk (AFP) and Samba (SMB) on the host for the same folders
 - [ ] Virtual modem for Modem / Remote Access
@@ -908,7 +909,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Date & Time: a time set by hand goes to the PC (2026-12-20): EncoreOS Disks notices the Mac clock moving apart from its own tick count (more than 10 s since the last look, and no time-zone change), and the PC takes that local time (clock_settime, hwclock) with network time turned off so it stays. Checked on 9.2.2: set two hours ahead in Date & Time, it stayed, and time-network=0 reached the PC
   - [ ] Date & Time: its "Use a Network Time Server" checkbox mapped to time-network; ask for the time zone in EncoreOS Setup
   - [ ] Text/Numbers/Keyboard synced to the PC locale; input methods for Linux apps
-  - [ ] Printers through the Chooser (CUPS); scanners for Linux apps
+  - [x] Printers (CUPS) through Mac OS's desktop printers (2026-12-21, see M7)
+  - [ ] Scanners for Linux apps
   - [ ] Disks: PC disks in the Finder, eject, SMART health in Apple System Profiler, Drive Setup companion
   - [x] Startup Disk lists Windows and EncoreOS installs and sets the boot default (2026-12-20: "Startup System" in the Control Panels folder, laid out like Startup Disk: each system the firmware can start with a disk icon, its kind and the one running now; selecting one makes it the default at once (front of BootOrder); Restart… restarts into it through the Finder so documents are saved first; BIOS PCs get an explanation pointing to the Option-key chooser. Checked on 9.2.2 with a stand-in UEFI list: EncoreOS, Windows, ubuntu listed; selecting ubuntu gave BootOrder 4,3,0,1; Restart set BootNext 4 and Mac OS shut down)
   - [ ] EncoreOS Update: system images, firmware (fwupd), update indicator
