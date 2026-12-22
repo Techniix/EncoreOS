@@ -25,3 +25,4 @@
 0025-hw-ppc-encore_paravirt-give-the-firmware-the-Mac-OS-.patch
 0026-accel-tcg-vCPU-threads-start-with-the-default-host-F.patch
 0027-ui-sdl2-controllers-SDL-does-not-know-and-learning-t.patch
+0028-ui-sdl2-game-pads-driven-by-SDL-s-own-HIDAPI-drivers.patch

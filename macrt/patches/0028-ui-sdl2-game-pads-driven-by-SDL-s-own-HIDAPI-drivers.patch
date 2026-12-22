@@ -1,0 +1,124 @@
+From 233e82f9de1b42cdf67d99b7708cfe5ca164442d Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 07:42:36 -0500
+Subject: [PATCH] ui/sdl2: game pads driven by SDL's own HIDAPI drivers
+
+With SDL's HIDAPI drivers built in, SDL names a pad by its hidraw node, and
+only that node was listed for Linux apps to leave out when the pad is set
+to "Mac OS only"; the kernel's evdev nodes of the same pad stayed visible.
+Look up the evdev nodes too (a DualSense has three).
+
+Rumble over Bluetooth is off by default in SDL's PlayStation drivers;
+ask for it, as the kernel's driver gives it without asking.
+---
+ ui/sdl2-pads.c | 77 +++++++++++++++++++++++++++++++++++---------------
+ 1 file changed, 55 insertions(+), 22 deletions(-)
+
+diff --git a/ui/sdl2-pads.c b/ui/sdl2-pads.c
+index 8277cbc..28e5fbe 100644
+--- a/ui/sdl2-pads.c
++++ b/ui/sdl2-pads.c
+@@ -654,38 +654,63 @@ static const char *type_of(SDL_GameController *gc)
+     }
+ }
+ 
++/* Adds /dev/PREFIX/NAME for each NAME in dir that starts with want. */
++static void add_nodes(char *nodes, size_t size, const char *dir,
++                      const char *want, const char *prefix)
++{
++    GDir *d = g_dir_open(dir, 0, NULL);
++    const char *e;
++
++    while (d && (e = g_dir_read_name(d))) {
++        if (g_str_has_prefix(e, want) &&
++            strlen(nodes) + strlen(prefix) + strlen(e) + 1 < size) {
++            g_strlcat(nodes, prefix, size);
++            g_strlcat(nodes, e, size);
++        }
++    }
++    if (d) {
++        g_dir_close(d);
++    }
++}
++
+ /*
+- * The pad's device nodes as Linux apps would open them: its evdev node and
+- * the hidraw node(s) of the same USB or Bluetooth device (SDL's HIDAPI
+- * drivers use those). encored lists them for linux-run when the pad is set
+- * to "Mac OS only".
++ * The pad's device nodes as Linux apps would open them: its evdev node(s)
++ * and the hidraw node(s) of the same USB or Bluetooth device. SDL names one
++ * of them, the hidraw node when one of its own (HIDAPI) drivers has the pad,
++ * and the kernel's driver offers the other all the same, so the rest are
++ * looked up. encored lists them for linux-run when the pad is set to "Mac
++ * OS only".
+  */
+ static void find_nodes(char *nodes, size_t size, const char *path)
+ {
+     g_autofree char *dir = NULL;
+-    GDir *d;
+-    const char *e;
+ 
+     nodes[0] = 0;
+-    if (!path || !g_str_has_prefix(path, "/dev/input/event")) {
+-        if (path && g_str_has_prefix(path, "/dev/hidraw")) {
+-            pstrcpy(nodes, size, path);
+-        }
++    if (!path) {
+         return;
+     }
+-    pstrcpy(nodes, size, path);
+-    dir = g_strdup_printf("/sys/class/input/%s/device/device/hidraw",
+-                          path + strlen("/dev/input/"));
+-    d = g_dir_open(dir, 0, NULL);
+-    while (d && (e = g_dir_read_name(d))) {
+-        if (g_str_has_prefix(e, "hidraw") &&
+-            strlen(nodes) + strlen(e) + 7 < size) {
+-            g_strlcat(nodes, ",/dev/", size);
+-            g_strlcat(nodes, e, size);
++    if (g_str_has_prefix(path, "/dev/hidraw")) {
++        GDir *d;
++        const char *e;
++
++        pstrcpy(nodes, size, path);
++        /* a DualSense has three: buttons, motion sensors, touchpad */
++        dir = g_strdup_printf("/sys/class/hidraw/%s/device/input",
++                              path + strlen("/dev/"));
++        d = g_dir_open(dir, 0, NULL);
++        while (d && (e = g_dir_read_name(d))) {
++            g_autofree char *input = g_build_filename(dir, e, NULL);
++
++            add_nodes(nodes, size, input, "event", ",/dev/input/");
+         }
+-    }
+-    if (d) {
+-        g_dir_close(d);
++        if (d) {
++            g_dir_close(d);
++        }
++    } else if (g_str_has_prefix(path, "/dev/input/event")) {
++        pstrcpy(nodes, size, path);
++        dir = g_strdup_printf("/sys/class/input/%s/device/device/hidraw",
++                              path + strlen("/dev/input/"));
++        add_nodes(nodes, size, dir, "hidraw", ",/dev/");
+     }
+ }
+ 
+@@ -1065,6 +1090,14 @@ void encore_pads_init(void)
+     /* controllers keep working while a Linux app's window has the focus;
+        without the subsystem the Mac simply sees no pads */
+     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
++    /* SDL's own PlayStation drivers leave rumble off over Bluetooth unless
++       asked, for the sake of Windows programs that read the pad directly */
++#ifdef SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE
++    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS4_RUMBLE, "1");
++#endif
++#ifdef SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE
++    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_PS5_RUMBLE, "1");
++#endif
+     if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER)) {
+         warn_report("SDL: no game controller support: %s", SDL_GetError());
+         return;
+-- 
+2.43.0
+

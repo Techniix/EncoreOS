@@ -12,3 +12,10 @@ QEMU_OPTS += --audio-drv-list=pipewire
 endif
 QEMU_OPTS += --enable-virtfs --enable-plugins
 QEMU_DEPENDENCIES += libcap-ng attr
+
+# SDL's own drivers for game controllers (HIDAPI, over hidraw). Buildroot
+# turns them off; with them a DualSense or Switch Pro shows its player
+# light and rumbles with its own motors' strength, and pads the kernel has
+# no driver for work. The libusb way stays off: hidraw reaches the same
+# pads without taking them from the kernel.
+SDL2_CONF_OPTS += --enable-hidapi-joystick
