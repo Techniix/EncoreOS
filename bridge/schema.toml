@@ -217,6 +217,14 @@ returns = { available = "uint", percent = "uint" }
 doc = "Set the backlight's brightness in percent (5-100: never black); returns what was set"
 args = { percent = "uint" }
 returns = { now = "uint" }
+[services.power.methods.idle_sleep]
+doc = "Energy Saver's sleep time has passed without anyone using the computer: put the PC to sleep, unless a sound is playing (slept=0); returns after it has woken up (slept=1)"
+args = {}
+returns = { slept = "uint" }
+[services.power.methods.display]
+doc = "Energy Saver's display sleep: turn a laptop panel's light off (on=0; not while a sound is playing) or on again; done=0 when nothing was changed, as on PCs without a backlight"
+args = { on = "uint" }
+returns = { done = "uint" }
 [services.power.methods.sleep]
 doc = "Put the PC to sleep now (Mac OS pauses with it and carries on when it wakes)"
 args = {}

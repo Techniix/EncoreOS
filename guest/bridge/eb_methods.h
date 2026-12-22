@@ -139,6 +139,12 @@ int eb_power_brightness(eb_conn *c, uint32_t *available, uint32_t *percent);
 /* Set the backlight's brightness in percent (5-100: never black); returns what was set */
 int eb_power_set_brightness(eb_conn *c, uint32_t percent, uint32_t *now);
 
+/* Energy Saver's sleep time has passed without anyone using the computer: put the PC to sleep, unless a sound is playing (slept=0); returns after it has woken up (slept=1) */
+int eb_power_idle_sleep(eb_conn *c, uint32_t *slept);
+
+/* Energy Saver's display sleep: turn a laptop panel's light off (on=0; not while a sound is playing) or on again; done=0 when nothing was changed, as on PCs without a backlight */
+int eb_power_display(eb_conn *c, uint32_t on, uint32_t *done);
+
 /* Put the PC to sleep now (Mac OS pauses with it and carries on when it wakes) */
 int eb_power_sleep(eb_conn *c);
 #define EB_LINUX_VERSION 1

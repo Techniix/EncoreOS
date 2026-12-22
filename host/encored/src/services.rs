@@ -20,7 +20,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("wifi", 1, &["status", "scan", "join", "forget", "power", "saved", "prefer", "portal"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
-    ("power", 1, &["status", "sleep", "brightness", "set_brightness"]),
+    ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
     ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "add_mapping"]),
@@ -560,6 +560,21 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 Ok(()) => reply_ok(&id, map(vec![])),
                 Err((code, message)) => reply_err(&id, &code, &message),
             }
+        }
+        "power.idle_sleep" => {
+            if crate::power::sound_playing(&crate::power::proc_asound()) {
+                return reply_ok(&id, map(vec![("slept", Value::Integer(0.into()))]));
+            }
+            match crate::power::sleep() {
+                Ok(()) => reply_ok(&id, map(vec![("slept", Value::Integer(1.into()))])),
+                Err((code, message)) => reply_err(&id, &code, &message),
+            }
+        }
+        "power.display" => {
+            let on = uint_arg(args, "on") != 0;
+            let done = (on || !crate::power::sound_playing(&crate::power::proc_asound()))
+                && crate::power::panel_light(&st.sysfs, on);
+            reply_ok(&id, map(vec![("done", Value::Integer(u64::from(done).into()))]))
         }
         "power.sleep" => match crate::power::sleep() {
             Ok(()) => reply_ok(&id, map(vec![])),

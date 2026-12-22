@@ -112,6 +112,9 @@ jobs:
             cp /tmp/sya/GameControllers.bin "out/guest/mac/System Folder/Control Panels/Game Controllers.bin" &&
             # opened by EncoreOS Disks when the power key is pressed
             cp /tmp/sya/PowerKey.bin "out/guest/mac/System Folder/Extensions/EncoreOS Power Key.bin" &&
+            # EncoreOS Sleep: Special > Sleep puts the PC to sleep
+            sh os/power/sleep/build.sh /tmp/slp &&
+            cp /tmp/slp/EncoreOSSleep.bin "out/guest/mac/System Folder/Extensions/EncoreOS Sleep.bin" &&
             # Install EncoreOS: installs the live system, with its Mac OS,
             # on the PC (encored'"'"'s install service; says so when EncoreOS
             # is already installed)

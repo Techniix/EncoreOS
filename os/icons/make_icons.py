@@ -262,6 +262,12 @@ def sym_brightness(d):
     d.ellipse([cx - 45, cy - 45, cx + 45, cy + 45], fill=(255, 205, 60), outline=INK, width=12)
 
 
+def sym_moon(d):
+    d.ellipse([195, 225, 325, 355], fill=(255, 215, 90), outline=INK, width=12)
+    d.ellipse([238, 205, 352, 319], fill=GREY, outline=INK, width=12)
+    d.rectangle([330, 215, 360, 330], fill=GREY)
+
+
 def power_key():
     img, d = new()
     d.rounded_rectangle([96, 96, 416, 416], radius=60, fill=GREY, outline=INK, width=W)
@@ -292,3 +298,4 @@ if __name__ == "__main__":
     extension("strip-battery", sym_battery)
     extension("strip-brightness", sym_brightness)
     power_key()
+    extension("sleep", sym_moon)

@@ -37,6 +37,9 @@
  * EncoreOS's keyboard driver shows in KeyMap only: the volume keys move
  * Mac OS's own output volume by a sixteenth, the power key opens "EncoreOS
  * Power Key", which asks whether to shut down.
+ *
+ * It carries out what is set in Apple's Energy Saver and Special > Sleep
+ * (EnergySaver): the PC's sleep, a laptop panel's light.
  */
 #include <Multiverse.h>
 #include <string.h>
@@ -461,6 +464,85 @@ static void SpecialKeys(void)
     if (held == 1) SysBeep(1);                      /* hear the new volume, as on a Mac */
 }
 
+/* --- Energy Saver ----------------------------------------------------------- */
+
+/* Power Manager (PowerMgrLib; Inside Macintosh: Devices, and Technote 1190):
+ * what the person set in Energy Saver. Timeouts count in 15 seconds. */
+extern unsigned char GetSleepTimeout(void);
+extern unsigned char GetDimmingTimeout(void);
+#define kTimeoutTicks (15L * 60)
+
+/* Ticks at the last keyDown (low memory KeyTime, $186); the address goes
+ * through a register so that GCC does not take it for a null pointer. */
+static unsigned long KeyTime(void)
+{
+    unsigned long at = 0x186;
+    __asm__("" : "+r"(at));
+    return *(volatile unsigned long *)at;
+}
+
+/* Energy Saver keeps its settings where the Power Manager's calls read
+ * them, but on this machine nothing acts on them, so this does: after the
+ * sleep time without a key, a click or a mouse movement the PC goes to
+ * sleep (not while a sound plays: encored looks), after the display's time
+ * a laptop's panel goes dark. (Its Schedule tab's startup time cannot be
+ * read: without Apple's hardware GetStartupTimer always says none.) Special > Sleep reaches us through the "EncoreOS
+ * Sleep" extension (os/power/sleep), which counts requests. */
+static void EnergySaver(void)
+{
+    static long *requests;
+    static long seenRequests;
+    static Boolean looked, dark;
+    static Point lastMouse;
+    static unsigned long lastKey, active;
+    unsigned long now = TickCount(), idle;
+    unsigned char keys[16], sleep, dim;
+    Boolean used = false;
+    Point m;
+    eb_conn *c;
+    uint32_t r;
+    int i;
+
+    if (!looked) {
+        looked = true;
+        if (Gestalt('EnSl', (long *)&requests) != noErr) requests = NULL;
+        if (requests) seenRequests = *requests;
+        active = now;
+    }
+    GetMouse(&m);
+    LocalToGlobal(&m);
+    if (m.h != lastMouse.h || m.v != lastMouse.v || Button()) used = true;
+    if (KeyTime() != lastKey) used = true;     /* KeyTime: the last keyDown */
+    GetKeys(keys);
+    for (i = 0; i < 16; i++) if (keys[i] && i != 7) used = true;       /* 7: Caps Lock may stay down */
+    lastMouse = m;
+    lastKey = KeyTime();
+
+    if (used) {
+        active = now;
+        if (dark && (c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_power_display(c, 1, &r)) == EB_OK) dark = false;
+    }
+    if (requests && *requests != seenRequests) {
+        seenRequests = *requests;
+        if ((c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_power_sleep(c)) != EB_OK) SysBeep(1);
+        active = TickCount();
+        return;
+    }
+    idle = now - active;
+    sleep = GetSleepTimeout();                      /* 0: never */
+    dim = GetDimmingTimeout();
+    if (sleep && idle >= sleep * kTimeoutTicks) {
+        /* returns after waking up, or at once when a sound is playing;
+           either way the time starts again */
+        if ((c = wm_conn(&gBridge))) wm_done(&gBridge, eb_power_idle_sleep(c, &r));
+        active = TickCount();
+        return;
+    }
+    if (!dark && dim && idle >= dim * kTimeoutTicks && idle < dim * kTimeoutTicks + 60) {
+        if ((c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_power_display(c, 0, &r)) == EB_OK && r) dark = true;
+    }
+}
+
 /* --- the EncoreOS folder in the Apple menu --------------------------------- */
 
 /* Finder flag and file type of a folder alias (Inside Macintosh: Macintosh
@@ -594,6 +676,7 @@ int main(void)
             nextFront = TickCount() + 30;
         }
         SpecialKeys();
+        EnergySaver();
         if (WaitNextEvent(everyEvent, &ev, 12, NULL) && ev.what == kHighLevelEvent)
             AEProcessAppleEvent(&ev);
     }

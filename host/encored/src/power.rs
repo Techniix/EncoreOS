@@ -312,6 +312,32 @@ pub fn sleep() -> Result<(), (String, String)> {
     }
 }
 
+/// Whether a sound is playing on any of the PC's sound cards (ALSA's
+/// stream states), from Mac OS or a Linux app: music, a film or a game is
+/// then in use even if nobody touches the keyboard.
+pub fn sound_playing(proc_asound: &Path) -> bool {
+    let dirs = |p: &Path, start: &str| -> Vec<PathBuf> {
+        fs::read_dir(p).map(|d| d.flatten().map(|e| e.path())
+            .filter(|x| x.file_name().is_some_and(|n| n.to_string_lossy().starts_with(start)))
+            .collect()).unwrap_or_default()
+    };
+    dirs(proc_asound, "card").iter()
+        .flat_map(|c| dirs(c, "pcm"))
+        .filter(|p| p.to_string_lossy().ends_with('p'))         // playback
+        .flat_map(|p| dirs(&p, "sub"))
+        .any(|s| read(&s.join("status")).is_some_and(|t| t.lines().any(|l| l.trim() == "state: RUNNING")))
+}
+
+pub fn proc_asound() -> PathBuf {
+    std::env::var_os("ENCORED_ASOUND").map(PathBuf::from).unwrap_or_else(|| "/proc/asound".into())
+}
+
+/// Turns a laptop's panel light off or on (FB_BLANK values), leaving the
+/// brightness alone. False on PCs without a backlight.
+pub fn panel_light(sysfs: &Path, on: bool) -> bool {
+    backlight(sysfs).is_some_and(|b| fs::write(b.join("bl_power"), if on { "0\n" } else { "4\n" }).is_ok())
+}
+
 /// Validates a power setting's value before it is stored.
 pub fn valid(key: &str, v: &str) -> bool {
     match key {
@@ -367,6 +393,29 @@ pub mod tests {
         let s = status(&t);
         assert_eq!(s, Status { ac: 0, batteries: 1, percent: 60, state: "discharging".into(), minutes: 180,
             health: 88, cycles: 212, limit: 80, can_limit: 1, profile: String::new() });
+    }
+
+    #[test]
+    fn idle_policy_pieces() {
+        let t = std::env::temp_dir().join(format!("encored-idle-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&t);
+        let sub = t.join("asound/card0/pcm0p/sub0");
+        let mic = t.join("asound/card0/pcm0c/sub0");
+        fs::create_dir_all(&sub).unwrap();
+        fs::create_dir_all(&mic).unwrap();
+        fs::write(sub.join("status"), "closed\n").unwrap();
+        fs::write(mic.join("status"), "state: RUNNING\n").unwrap();
+        assert!(!sound_playing(&t.join("asound")), "recording alone does not count");
+        fs::write(sub.join("status"), "state: RUNNING\nowner_pid   : 700\n").unwrap();
+        assert!(sound_playing(&t.join("asound")));
+        assert!(!sound_playing(&t.join("nothing")));
+
+        assert!(!panel_light(&t, false), "no backlight");
+        let b = t.join("class/backlight/intel_backlight");
+        fs::create_dir_all(&b).unwrap();
+        fs::write(b.join("max_brightness"), "100\n").unwrap();
+        assert!(panel_light(&t, false));
+        assert_eq!(read(&b.join("bl_power")).unwrap(), "4");
     }
 
     #[test]

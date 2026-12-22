@@ -1208,6 +1208,48 @@ int eb_power_set_brightness(eb_conn *c, uint32_t percent, uint32_t *now)
     return EB_OK;
 }
 
+int eb_power_idle_sleep(eb_conn *c, uint32_t *slept)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "power.idle_sleep", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "slept", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (slept) *slept = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
+struct eb_power_display_args {
+    uint32_t on;
+};
+static CborError eb_power_display_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_power_display_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "on");
+    e |= cbor_encode_uint(m, a->on);
+    return e;
+}
+int eb_power_display(eb_conn *c, uint32_t on, uint32_t *done)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_power_display_args a = { on };
+    int r = eb_call(c, "power.display", eb_power_display_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "done", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (done) *done = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
 int eb_power_sleep(eb_conn *c)
 {
     CborParser p;
