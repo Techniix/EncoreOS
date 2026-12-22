@@ -16,7 +16,7 @@ add_compile_options(-O2 -Wall -Wno-multichar -Wno-pointer-sign)
 
 set(B ${CMAKE_CURRENT_SOURCE_DIR}/../../../guest/bridge)
 set(TC ${B}/vendor/tinycbor)
-add_library(WifiStrip SHARED wifi-strip.c ../core/wificore.c ../core/wifimac.c ${B}/eb.c ${B}/eb_methods.c
+add_library(WifiStrip SHARED wifi-strip.c ../core/wificore.c ../core/wifimac.c ../core/wifiurl.c ${B}/eb.c ${B}/eb_methods.c
     ${TC}/cborencoder.c ${TC}/cborencoder_close_container_checked.c
     ${TC}/cborparser.c ${TC}/cborparser_dup_string.c ${TC}/cborerrorstrings.c)
 target_include_directories(WifiStrip PRIVATE ${B} ${TC})
@@ -24,7 +24,7 @@ if(TARGET retrocrt)
     add_dependencies(WifiStrip retrocrt)
 endif()
 set_target_properties(WifiStrip PROPERTIES LINK_FLAGS "-Wl,-bE:${CMAKE_CURRENT_SOURCE_DIR}/wifi-strip.exp")
-target_link_libraries(WifiStrip ControlStripLib AppearanceLib)
+target_link_libraries(WifiStrip ControlStripLib AppearanceLib InternetConfigLib)
 
 set(OUT "EncoreOS Wi-Fi Strip")
 add_custom_command(OUTPUT WifiStrip.pef

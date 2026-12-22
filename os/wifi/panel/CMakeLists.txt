@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.13)
 project(EncoreOSWifiPanel C)
 set(B ${CMAKE_CURRENT_SOURCE_DIR}/../../../guest/bridge)
 set(TC ${B}/vendor/tinycbor)
-add_application(WifiPanel wifi-panel.c ../core/wificore.c ../core/wifimac.c ${B}/eb.c ${B}/eb_methods.c
+add_application(WifiPanel wifi-panel.c ../core/wificore.c ../core/wifimac.c ../core/wifiurl.c ${B}/eb.c ${B}/eb_methods.c
     ${TC}/cborencoder.c ${TC}/cborencoder_close_container_checked.c
     ${TC}/cborparser.c ${TC}/cborparser_dup_string.c ${TC}/cborerrorstrings.c
     TYPE "APPC" CREATOR "EnWF")

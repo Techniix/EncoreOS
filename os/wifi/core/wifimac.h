@@ -74,6 +74,11 @@ void wm_add_item(Handle h, short t, short l, short b, short r, unsigned char typ
 typedef struct { char typed[96]; short len; short item; Boolean shown; } wm_typed;
 pascal Boolean wm_password_filter(DialogPtr d, EventRecord *e, short *item);
 
+/* Open a web address in the browser chosen in the Internet control
+ * panel (Internet Config). Returns noErr or Internet Config's error.
+ * In core/wifiurl.c: add it and link InternetConfigLib to use this. */
+OSStatus wm_open_url(const char *url);
+
 /* A C string as a Pascal string (cut at 255). */
 void wm_pstr(Str255 out, const char *s);
 

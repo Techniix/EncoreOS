@@ -66,6 +66,8 @@ typedef struct {
     char security[24];
     char band[16];
     char message[200];
+    uint32_t portal;                 /* the network wants a sign-in page */
+    char portalUrl[256];
     unsigned long lastPoll;
     Boolean bridgeDown;              /* no encored: the cell shows Off */
     /* drawing */
@@ -228,13 +230,17 @@ static void Click(State *st, const Rect *cell)
 {
     MenuHandle m;
     eb_conn *c;
-    short item, head, power = 0, first = 0, other = 0, chosen;
+    short item, head, power = 0, first = 0, other = 0, signIn = 0, chosen;
     char line[160];
     char name[64];
 
     Poll(st);
     st->netCount = 0;
     if (RadioOn(st) && (c = wm_conn(&st->bridge))) wm_done(&st->bridge, eb_wifi_scan(c, 0, AddNet, st));
+    st->portal = 0;
+    if (Joined(st) && (c = wm_conn(&st->bridge))
+        && wm_done(&st->bridge, eb_wifi_portal(c, &st->portal, st->portalUrl, sizeof st->portalUrl)) != EB_OK)
+        st->portal = 0;
 
     m = NewMenu(kMenuID, "\pWi-Fi");
     if (!m) return;
@@ -248,6 +254,14 @@ static void Click(State *st, const Rect *cell)
         AppendMenu(m, "\px");
         power = CountMItems(m);
         PSet(m, power, RadioOn(st) ? "Turn Wi-Fi Off" : "Turn Wi-Fi On");
+    }
+    if (st->portal && st->portalUrl[0]) {
+        /* a captive portal (NetworkManager's connectivity check) */
+        AppendMenu(m, "\px");
+        signIn = CountMItems(m);
+        wc_utf8_to_mac(st->ssid, name, sizeof name);
+        snprintf(line, sizeof line, "Sign In to \322%s\323\311", name);
+        PSet(m, signIn, line);
     }
     if (RadioOn(st)) {
         AppendMenu(m, "\p(-");
@@ -297,6 +311,14 @@ static void Click(State *st, const Rect *cell)
             if (wm_ask_join(InContext, wm_glyph(&st->glyphs, WM_GLYPH_BARS1 + 3, 1), name, NULL, 0, pw, sizeof pw))
                 Join(st, n->ssid, pw, false);
             memset(pw, 0, sizeof pw);
+        }
+    } else if (chosen == signIn) {
+        OSStatus err = wm_open_url(st->portalUrl);
+        if (err != noErr) {
+            char why[240];
+            snprintf(why, sizeof why, "Open %.100s in a web browser to sign in (Internet Config error %ld).",
+                     st->portalUrl, (long)err);
+            wm_alert(InContext, "The sign-in page could not be opened.", why, "OK", NULL);
         }
     } else if (chosen == other) {
         char ssid[96], pw[160];

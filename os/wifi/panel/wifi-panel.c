@@ -38,14 +38,6 @@
 #include "../../installer/appearance_compat.h"
 #include "../core/wifimac.h"
 
-/* Internet Config (InternetConfigLib; not in the multiversal headers):
- * opens an address in the browser chosen in the Internet control panel */
-typedef struct OpaqueICInstance *ICInstance;
-extern pascal OSStatus ICStart(ICInstance *inst, OSType signature);
-extern pascal OSStatus ICStop(ICInstance inst);
-extern pascal OSStatus ICFindConfigFile(ICInstance inst, short count, void *folders);
-extern pascal OSStatus ICLaunchURL(ICInstance inst, ConstStr255Param hint, const void *data, long len,
-                                   long *selStart, long *selEnd);
 
 enum { kProcPushButton = 368, kProcGroupBoxPrimary = 160, kProcScrollBar = 16 };
 
@@ -484,17 +476,9 @@ static void Preferred(void)
  * address to it, so the connectivity check's own address does. */
 static void SignIn(void)
 {
-    ICInstance ic;
     OSStatus err;
-    long a = 0, b = (long)strlen(gPortalUrl);
-    if (!gPortal || !b) return;
-    err = ICStart(&ic, 'EnWF');
-    if (err == noErr) {
-        /* the user's Internet Preferences (needed before other calls) */
-        err = ICFindConfigFile(ic, 0, NULL);
-        if (err == noErr) err = ICLaunchURL(ic, "\phttp", gPortalUrl, b, &a, &b);   /* hint: the scheme */
-        ICStop(ic);
-    }
+    if (!gPortal || !gPortalUrl[0]) return;
+    err = wm_open_url(gPortalUrl);
     if (err != noErr) {
         char why[400];
         Str255 t1, t2;
