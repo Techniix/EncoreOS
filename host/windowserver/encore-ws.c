@@ -2252,8 +2252,12 @@ int main(int argc, char **argv) {
 
 	wlr_keyboard_init(&s.kb, &kb_impl, "encore-keyboard");
 	struct xkb_context *xc = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-	struct xkb_keymap *km = xkb_keymap_new_from_names(xc, NULL,
-		XKB_KEYMAP_COMPILE_NO_FLAGS);
+	struct xkb_keymap *km = xc ? xkb_keymap_new_from_names(xc, NULL,
+		XKB_KEYMAP_COMPILE_NO_FLAGS) : NULL;
+	if (!km) {
+		fprintf(stderr, "encore-ws: no keyboard layouts (xkeyboard-config is not installed)\n");
+		return 1;
+	}
 	wlr_keyboard_set_keymap(&s.kb, km);
 	xkb_keymap_unref(km);
 	xkb_context_unref(xc);

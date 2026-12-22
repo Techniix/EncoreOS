@@ -40,6 +40,10 @@ CHECKS = [
                  "which $p >/dev/null || echo NO $p; done; echo done", "done\n"),
     ("Linux user's sandbox", "setpriv --reuid $(id -u linux) --regid $(id -g linux) --clear-groups "
                              "bwrap --ro-bind / / --tmpfs /run id -un", "linux\n"),
+    ("Linux apps' window server", "systemctl start encoreos-linux-apps; sleep 8; "
+                                  "systemctl is-active encoreos-linux-apps; "
+                                  "test -e /usr/share/X11/locale/en_US.UTF-8/Compose || echo NO dead keys",
+     "active\n"),
     ("sudo for Linux apps", "test -S /run/encoreos/linux-root/sock && echo done", "done\n"),
 ]
 

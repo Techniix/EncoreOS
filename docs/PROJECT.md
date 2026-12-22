@@ -71,6 +71,9 @@ part of the work.
   Get Linux Apps could not finish its first setup (Debian's /etc/resolv.conf
   is a link, which bubblewrap refuses to mount over); with the fix the whole
   setup (Debian, Flatpak, Flathub) ran in the image.
+  Linux apps' window server (encore-ws) crashed at start for want of the
+  keyboard layouts (xkeyboard-config), so no Linux window could open; with
+  them the Terminal opens. `sudo apt-get install` works there too.
   Works in the image: sleep and wake-up, an AirPrint printer found and
   set up by itself and printed to through encored, bubblewrap as the linux
   user, the session's alerts.
