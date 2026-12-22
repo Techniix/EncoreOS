@@ -870,7 +870,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Backstage (hardware inspector)
 - [ ] Prompter terminal: `encored` pty service, libvterm port, Scrap Manager copy/paste, AppleScript `do script`, Finder drop → path, admin via polkit, "Allow Prompter" switch
 - [x] Wireless panel + Control Strip module: Wi-Fi panel and EncoreOS Wi-Fi (2026-12-19; ticked 2026-12-21)
-- [ ] Bluetooth panel + Control Strip module
+- [x] Bluetooth panel (2026-12-21, `os/bluetooth/panel`; encored `bluetooth` service over bluetoothctl): devices with kind, state and battery; Pair (a code to type on a keyboard; a code to compare as an alert), Connect, Disconnect, Forget, on and off. Checked on 9.2.2 with a stand-in bluetoothctl. The image lacked bluetoothctl and BlueZ's keyboard, mouse, controller and audio plug-ins, so no Bluetooth device could have worked before; added, with the kernel's HIDP and UHID
+  - [ ] Bluetooth Control Strip module; a real adapter: keyboard, mouse, DualSense, headphones
+- [x] **Bug:** joined Wi-Fi networks were forgotten at every restart of the PC: the system runs from memory and nothing kept NetworkManager's folder. `encoreos-keep-state` binds it and BlueZ's from the data partition before they start; EncoreOS Setup carries them to the installed system (2026-12-21; script tested in a mount namespace, to be seen on the image)
 - [ ] Display Extras (HDR, VRR, refresh, scaling, colour temperature)
 - [ ] Power panel + battery Control Strip module
 - [x] Game Controllers (2026-12-20): Mac OS 9 control panel modelled on Renga's Gamepads: Controllers (live picture with the pad's own face buttons, use with Mac OS/Linux apps, dead zone, trigger point, A/B swap, rumble, battery), Keyboard Keys (per program, Mac and Linux apps), Mac OS & Linux (where each pad goes, front-window rule). Checked on 9.2.2 under macrt

@@ -1303,6 +1303,10 @@ def carry_into(src: str, dst: str, installed=mac_installed, grow=grow_mac_disk) 
     for f in ("gamepads.conf", "maclocale"):
         if os.path.isfile(os.path.join(src, f)) and not os.path.exists(os.path.join(dst, f)):
             shutil.copy2(os.path.join(src, f), os.path.join(dst, f))
+    # joined Wi-Fi networks and paired Bluetooth devices (keep-state)
+    if os.path.isdir(os.path.join(src, "system")):
+        shutil.copytree(os.path.join(src, "system"), os.path.join(dst, "system"), dirs_exist_ok=True)
+        os.chmod(os.path.join(dst, "system"), 0o700)
     img, rom = os.path.join(src, "macos.img"), os.path.join(src, "macos-rom.bin")
     if os.path.exists(os.path.join(dst, "macos.img")) or not (os.path.isfile(img) and os.path.isfile(rom)) \
             or not installed(img):

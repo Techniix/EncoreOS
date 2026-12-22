@@ -268,6 +268,22 @@ def sym_moon(d):
     d.rectangle([330, 215, 360, 330], fill=GREY)
 
 
+def bluetooth():
+    # a keyboard with radio waves (our own drawing, not the Bluetooth mark)
+    img, d = new()
+    d.rounded_rectangle([60, 270, 452, 420], radius=20, fill=GREY, outline=INK, width=W)
+    for row in range(2):
+        for k in range(7):
+            x, y = 92 + k * 48, 296 + row * 40
+            d.rectangle([x, y, x + 34, y + 26], fill=(250, 250, 250), outline=DARK, width=5)
+    d.rectangle([150, 378, 362, 398], fill=(250, 250, 250), outline=DARK, width=5)
+    for r in (150, 95):
+        d.arc([256 - r, 235 - r, 256 + r, 235 + r], 225, 315, fill=INK, width=36)
+        d.arc([256 - r + 8, 235 - r + 8, 256 + r - 8, 235 + r - 8], 228, 312, fill=BLUE, width=20)
+    d.ellipse([232, 196, 280, 244], fill=BLUE, outline=INK, width=8)
+    save(img, "bluetooth")
+
+
 def power_key():
     img, d = new()
     d.rounded_rectangle([96, 96, 416, 416], radius=60, fill=GREY, outline=INK, width=W)
@@ -299,3 +315,4 @@ if __name__ == "__main__":
     extension("strip-brightness", sym_brightness)
     power_key()
     extension("sleep", sym_moon)
+    bluetooth()

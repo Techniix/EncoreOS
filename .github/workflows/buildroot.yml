@@ -112,6 +112,10 @@ jobs:
             cp /tmp/sya/GameControllers.bin "out/guest/mac/System Folder/Control Panels/Game Controllers.bin" &&
             # opened by EncoreOS Disks when the power key is pressed
             cp /tmp/sya/PowerKey.bin "out/guest/mac/System Folder/Extensions/EncoreOS Power Key.bin" &&
+            cmake -S os/bluetooth/panel -B /tmp/btp \
+              -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
+            cmake --build /tmp/btp >/dev/null &&
+            cp /tmp/btp/BluetoothPanel.bin "out/guest/mac/System Folder/Control Panels/Bluetooth.bin" &&
             # EncoreOS Sleep: Special > Sleep puts the PC to sleep
             sh os/power/sleep/build.sh /tmp/slp &&
             cp /tmp/slp/EncoreOSSleep.bin "out/guest/mac/System Folder/Extensions/EncoreOS Sleep.bin" &&

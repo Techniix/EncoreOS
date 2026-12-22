@@ -662,6 +662,206 @@ int eb_wifi_power(eb_conn *c, uint32_t on)
     return EB_OK;
 }
 
+int eb_bluetooth_status(eb_conn *c, char *state, size_t state_size, uint32_t *scanning, char *job, size_t job_size, char *address, size_t address_size, char *code, size_t code_size, char *message, size_t message_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "bluetooth.status", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "state", &v) == CborNoError) {
+        size_t l = state_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (state && cbor_value_copy_text_string(&v, state, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "scanning", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (scanning) *scanning = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "job", &v) == CborNoError) {
+        size_t l = job_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (job && cbor_value_copy_text_string(&v, job, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "address", &v) == CborNoError) {
+        size_t l = address_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (address && cbor_value_copy_text_string(&v, address, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "code", &v) == CborNoError) {
+        size_t l = code_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (code && cbor_value_copy_text_string(&v, code, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "message", &v) == CborNoError) {
+        size_t l = message_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (message && cbor_value_copy_text_string(&v, message, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
+int eb_bluetooth_devices(eb_conn *c, void (*devices_each)(void *user, const char *item), void *devices_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "bluetooth.devices", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "devices", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (devices_each) devices_each(devices_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_bluetooth_scan_args {
+    uint32_t on;
+};
+static CborError eb_bluetooth_scan_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_bluetooth_scan_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "on");
+    e |= cbor_encode_uint(m, a->on);
+    return e;
+}
+int eb_bluetooth_scan(eb_conn *c, uint32_t on)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_bluetooth_scan_args a = { on };
+    int r = eb_call(c, "bluetooth.scan", eb_bluetooth_scan_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+struct eb_bluetooth_power_args {
+    uint32_t on;
+};
+static CborError eb_bluetooth_power_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_bluetooth_power_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "on");
+    e |= cbor_encode_uint(m, a->on);
+    return e;
+}
+int eb_bluetooth_power(eb_conn *c, uint32_t on)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_bluetooth_power_args a = { on };
+    int r = eb_call(c, "bluetooth.power", eb_bluetooth_power_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+struct eb_bluetooth_pair_args {
+    const char *address;
+};
+static CborError eb_bluetooth_pair_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_bluetooth_pair_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "address");
+    e |= cbor_encode_text_stringz(m, a->address);
+    return e;
+}
+int eb_bluetooth_pair(eb_conn *c, const char *address)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_bluetooth_pair_args a = { address };
+    int r = eb_call(c, "bluetooth.pair", eb_bluetooth_pair_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+struct eb_bluetooth_answer_args {
+    uint32_t yes;
+};
+static CborError eb_bluetooth_answer_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_bluetooth_answer_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "yes");
+    e |= cbor_encode_uint(m, a->yes);
+    return e;
+}
+int eb_bluetooth_answer(eb_conn *c, uint32_t yes)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_bluetooth_answer_args a = { yes };
+    int r = eb_call(c, "bluetooth.answer", eb_bluetooth_answer_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+struct eb_bluetooth_connect_args {
+    const char *address;
+    uint32_t on;
+};
+static CborError eb_bluetooth_connect_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_bluetooth_connect_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "address");
+    e |= cbor_encode_text_stringz(m, a->address);
+    e |= cbor_encode_text_stringz(m, "on");
+    e |= cbor_encode_uint(m, a->on);
+    return e;
+}
+int eb_bluetooth_connect(eb_conn *c, const char *address, uint32_t on)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_bluetooth_connect_args a = { address, on };
+    int r = eb_call(c, "bluetooth.connect", eb_bluetooth_connect_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+struct eb_bluetooth_forget_args {
+    const char *address;
+};
+static CborError eb_bluetooth_forget_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_bluetooth_forget_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "address");
+    e |= cbor_encode_text_stringz(m, a->address);
+    return e;
+}
+int eb_bluetooth_forget(eb_conn *c, const char *address)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_bluetooth_forget_args a = { address };
+    int r = eb_call(c, "bluetooth.forget", eb_bluetooth_forget_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 int eb_system_restart_pc(eb_conn *c)
 {
     CborParser p;

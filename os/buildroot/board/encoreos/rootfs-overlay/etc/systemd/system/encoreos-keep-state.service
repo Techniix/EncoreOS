@@ -1,0 +1,13 @@
+[Unit]
+Description=EncoreOS: keep Wi-Fi networks and Bluetooth devices
+WantsMountsFor=/var/lib/encoreos
+After=local-fs.target
+Before=NetworkManager.service bluetooth.service encored.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/encoreos/keep-state
+
+[Install]
+WantedBy=multi-user.target

@@ -29,6 +29,7 @@ mod pads;
 mod wsd;
 mod services;
 mod timezone;
+mod bluetooth;
 mod wifi;
 
 use std::io::{Read, Write};

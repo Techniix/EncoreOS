@@ -18,6 +18,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("icons", 1, &["for_app"]),
     ("disks", 1, &["eject", "list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power", "saved", "prefer", "portal"]),
+    ("bluetooth", 1, &["status", "devices", "scan", "power", "pair", "answer", "connect", "forget"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
@@ -58,6 +59,7 @@ pub struct State {
     pub dev: PathBuf,
     /// Wi-Fi through NetworkManager (a recorded nmcli in tests)
     pub wifi: crate::wifi::Wifi,
+    pub bluetooth: crate::bluetooth::Bluetooth,
     /// where the session looks for what to do after Mac OS stops
     pub run: PathBuf,
     /// logind drop-ins for the lid and power-button policy
@@ -90,6 +92,7 @@ impl State {
         // or other hardware on a machine without it
         let sysfs = std::env::var_os("ENCORED_SYSFS").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/sys"));
         State { dir, settings, sysfs, dev: PathBuf::from("/dev"),
+                bluetooth: crate::bluetooth::Bluetooth::new(),
                 wifi: crate::wifi::Wifi::new(std::sync::Arc::new(crate::wifi::Nmcli)),
                 run: std::env::var_os("ENCORED_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/encoreos")),
                 logind: std::env::var_os("ENCORED_LOGIND_DIR").map(PathBuf::from)
@@ -293,6 +296,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 ("state", text(&s.state)), ("percent", Value::Integer(s.percent.into())), ("message", text(&s.message)),
             ]))
         }
+        m if m.starts_with("bluetooth.") => bluetooth(st, &id, m, args),
         m if m.starts_with("wifi.") => wifi(st, &id, m, args),
         "system.save_report" => match crate::report::save(&st.sysfs, &st.dev, &st.dir, &st.run) {
             Ok((device, file)) => reply_ok(&id, map(vec![("device", text(&device)), ("file", text(&file))])),
@@ -588,6 +592,36 @@ fn uint_arg(args: &Value, key: &str) -> u64 {
     match get(args, key) {
         Some(Value::Integer(i)) => u64::try_from(*i).unwrap_or(0),
         _ => 0,
+    }
+}
+
+/// The bluetooth service (src/bluetooth.rs).
+fn bluetooth(st: &mut State, id: &Value, method: &str, args: &Value) -> Value {
+    let b = &st.bluetooth;
+    let on = uint_arg(args, "on") != 0;
+    let address = match get(args, "address") { Some(Value::Text(a)) => a.as_str(), _ => "" };
+    let done = match method {
+        "bluetooth.status" => {
+            let (state, scanning, j) = b.status();
+            return reply_ok(id, map(vec![
+                ("state", text(&state)), ("scanning", Value::Integer(u64::from(scanning).into())),
+                ("job", text(if j.state.is_empty() { "idle" } else { &j.state })), ("address", text(&j.address)),
+                ("code", text(&j.code)), ("message", text(&j.message)),
+            ]));
+        }
+        "bluetooth.devices" =>
+            return reply_ok(id, map(vec![("devices", Value::Array(b.devices().iter().map(|l| text(l)).collect()))])),
+        "bluetooth.scan" => b.scan(on),
+        "bluetooth.power" => b.power(on),
+        "bluetooth.pair" => b.pair(address),
+        "bluetooth.answer" => b.answer(uint_arg(args, "yes") != 0),
+        "bluetooth.connect" => b.connect(address, on),
+        "bluetooth.forget" => b.forget(address),
+        _ => return reply_err(id, "unknown", "no such method"),
+    };
+    match done {
+        Ok(()) => reply_ok(id, map(vec![])),
+        Err((code, message)) => reply_err(id, &code, &message),
     }
 }
 

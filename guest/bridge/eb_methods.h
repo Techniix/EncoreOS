@@ -78,6 +78,31 @@ int eb_wifi_portal(eb_conn *c, uint32_t *portal, char *url, size_t url_size);
 
 /* Turn the Wi-Fi radio on (on=1) or off (on=0) */
 int eb_wifi_power(eb_conn *c, uint32_t on);
+#define EB_BLUETOOTH_VERSION 1
+
+/* The adapter (no-device, off, on), whether it is searching, and the pairing or connection under way: job (idle, pairing, type-code, confirm-code, connecting, done, failed), its device, the code to type on the device or to compare, and why it failed */
+int eb_bluetooth_status(eb_conn *c, char *state, size_t state_size, uint32_t *scanning, char *job, size_t job_size, char *address, size_t address_size, char *code, size_t code_size, char *message, size_t message_size);
+
+/* Devices, connected first, then paired, then nearby ones by signal: address TAB name TAB kind (Keyboard, Mouse, Game Controller, Headphones, ... or empty) TAB paired(0/1) TAB connected(0/1) TAB battery percent (-1 unknown) */
+int eb_bluetooth_devices(eb_conn *c, void (*devices_each)(void *user, const char *item), void *devices_user);
+
+/* Search for devices for a minute (on=1) or stop (on=0) */
+int eb_bluetooth_scan(eb_conn *c, uint32_t on);
+
+/* Turn Bluetooth on (on=1) or off (on=0) */
+int eb_bluetooth_power(eb_conn *c, uint32_t on);
+
+/* Start pairing with a device; then trust and connect it. Progress is in bluetooth.status; error busy while another is under way */
+int eb_bluetooth_pair(eb_conn *c, const char *address);
+
+/* Answer confirm-code: whether the device shows the same code */
+int eb_bluetooth_answer(eb_conn *c, uint32_t yes);
+
+/* Connect a paired device (on=1) or disconnect it (on=0); progress is in bluetooth.status */
+int eb_bluetooth_connect(eb_conn *c, const char *address, uint32_t on);
+
+/* Forget a paired device */
+int eb_bluetooth_forget(eb_conn *c, const char *address);
 #define EB_SYSTEM_VERSION 1
 
 /* After Mac OS next stops, restart the whole PC instead of starting Mac OS again */

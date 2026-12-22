@@ -1,0 +1,26 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# EncoreOS: keep what the system's own services save (joined Wi-Fi networks
+# with their passwords, paired Bluetooth devices) on the EncoreOS data
+# partition. The system itself runs from a read-only image with its changes
+# in memory, so without this they were gone after every restart of the PC.
+#
+# Each folder lives in /var/lib/encoreos/system and is bind-mounted over the
+# place its service uses, before those services start. On live media
+# without a data partition /var/lib/encoreos is in memory too: nothing is
+# kept, as before. $1 is a root folder for tests.
+root=${1:-}
+keep="$root/var/lib/encoreos/system"
+umask 077
+mkdir -p "$keep"
+while read -r name place; do
+    mkdir -p "$keep/$name" "$root$place"
+    # what the image brings (and nothing newer in the kept folder is touched)
+    cp -an "$root$place/." "$keep/$name/" 2>/dev/null
+    chmod 700 "$keep/$name"
+    mount --bind "$keep/$name" "$root$place" || echo "keep-state: $place is not kept" >&2
+done <<LIST
+wifi /etc/NetworkManager/system-connections
+bluetooth /var/lib/bluetooth
+LIST
+exit 0
