@@ -67,8 +67,17 @@ part of the work.
   OS through CUPS (`host/encored/src/lpd.rs`). All checked on 9.2.2 under
   macrt, against stand-ins for hardware except printing (a real CUPS with
   a PDF queue); none seen on a PC yet. The guest-drivers release is
-  current. Next: File Sharing reachable from the network, the printer
-  made without typing an address, the Startup time.
+  current. Morning: File Sharing reachable from the network; a daily
+  startup time and the clock over the Internet in the EncoreOS control
+  panel; `sudo` (so apt) in the Linux system's Terminal, asked in Mac OS
+  (`linuxroot.rs`); Linux apps could not start at all as the `linux` user
+  (fixed; earlier checks ran as root); a Bluetooth Control Strip module;
+  Map Buttons for unknown controllers (macrt patch 0027); EncoreOS's Mac
+  programs on an installed disk now follow EncoreOS Update
+  (`os/pcdisks/programs.c`; they never did before). Next: check the first
+  image with all of this, the printer made without typing an address,
+  Date & Time's own network-time checkbox, the codemod type 2 crash, ISp
+  Check's -108.
 
 - **2026-12-21:** pre-release `preview-20261221-c1d1383` published.
   Mac OS side: EncoreOS's system programs are high-level-event aware
