@@ -286,7 +286,10 @@ static void JoinSelected(void)
     if (gSel < 0 || gSel >= gCount) return;
     n = &gNets[gSel];
     if (n->current) return;
-    if (!n->saved && wc_needs_password(n->security)) {
+    /* a saved network whose password was refused (it was changed) asks for
+       the new one, which replaces the saved */
+    if (wc_needs_password(n->security) &&
+        (!n->saved || (!strcmp(gState, "bad-password") && !strcmp(gSsid, n->ssid)))) {
         wc_utf8_to_mac(n->ssid, name, sizeof name);
         login = !strcmp(n->security, "Enterprise");
         if (login ? !wm_ask_enterprise(ModalApp, wm_glyph(&gGlyphs, WM_GLYPH_BARS1 + 3, 1), name,

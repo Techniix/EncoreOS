@@ -488,6 +488,8 @@ fn join_now(nm: &dyn Runner, nm_dir: &std::path::Path, dev: &str, ssid: &str, pa
                 "bad-password" if login.is_some_and(|l| l.verify) => "The user name or password is not correct, or the \
                     network could not prove that it is genuine.".into(),
                 "bad-password" if login.is_some() => "The user name or password is not correct.".into(),
+                "bad-password" if existing.is_some() && password.is_empty() => format!("The saved password for \
+                    \u{201c}{ssid}\u{201d} is not accepted any more. Join it again to type the new one."),
                 "bad-password" => format!("The password for \u{201c}{ssid}\u{201d} is not correct."),
                 "not-found" => format!("The network \u{201c}{ssid}\u{201d} is not in range."),
                 _ => e,
@@ -861,6 +863,24 @@ pub mod tests {
         assert!(nets.iter().find(|n| n.ssid == "Old Router").unwrap().known);
         assert_eq!(w.forget("Old Router").unwrap(), 1);
         assert!(fake.calls.lock().unwrap().iter().any(|c| *c == ["connection", "delete", "uuid", "cccc-3"]));
+    }
+
+    #[test]
+    fn a_saved_password_that_was_changed_is_asked_for_and_replaced() {
+        let fake = Fake::new(&[(DEV, Ok("wlp5s0:wifi:disconnected\n")), (LIST, Ok(SCAN)),
+            (&["-t", "-e", "yes", "-f", "UUID,TYPE", "connection", "show"], Ok("aaaa-1:802-11-wireless\n")),
+            (&["-g", "802-11-wireless.ssid", "connection", "show", "uuid", "aaaa-1"], Ok("Singleton Mesh\n")),
+            (&["--wait", "45", "connection", "up", "uuid", "aaaa-1"], Err("Error: Secrets were required, but not provided."))]);
+        let w = wifi(&fake, "changed");
+        w.join("Singleton Mesh", "", false).unwrap();
+        let s = w.status();
+        assert_eq!(s.state, "bad-password");
+        assert!(s.message.contains("Join it again"), "{}", s.message);
+        let deleted = || fake.calls.lock().unwrap().iter().any(|c| *c == ["connection", "delete", "uuid", "aaaa-1"]);
+        assert!(!deleted(), "the profile stays until there is a new password");
+        w.join("Singleton Mesh", "the new one", false).unwrap();
+        assert!(deleted());
+        assert_eq!(std::fs::read_dir(&w.nm_dir).unwrap().count(), 1);
     }
 
     #[test]

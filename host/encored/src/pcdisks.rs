@@ -254,6 +254,70 @@ fn mount(v: &mut Volume, uid: u32, gid: u32) -> bool {
     false
 }
 
+/// What Windows, macOS and Linux keep on a disk for themselves: never of use
+/// in Mac OS, and harmful to throw away (a paging or hibernation file, the
+/// Recycle Bin, restore points). Mac OS does not see them. Only names nobody
+/// gives a file of their own, because they are hidden in every folder.
+const SYSTEM_FILES: &[&str] = &[
+    "$RECYCLE.BIN", "$Recycle.Bin", "RECYCLER", "System Volume Information", "pagefile.sys", "hiberfil.sys",
+    "swapfile.sys", "DumpStack.log.tmp", "$WINDOWS.~BT", "$Windows.~WS", "$WinREAgent", "$SysReset", "bootmgr",
+    "BOOTNXT", "BOOTSECT.BAK", ".Trashes", ".Spotlight-V100", ".fseventsd", ".DS_Store", ".Trash-1000", "lost+found",
+];
+
+/// Folders Mac OS makes on every server volume, hidden from Windows.
+const MAC_FOLDERS: &[&str] = &["Network Trash Folder", "TheVolumeSettingsFolder", "Temporary Items", "Icon\r"];
+
+const HIDDEN: u32 = 2;
+
+/// Gives a file or folder Windows' "hidden" attribute: an ioctl on FAT and
+/// exFAT, an extended attribute on ntfs3. Nothing to do when it has it.
+fn hide_from_windows(path: &Path) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    const GET: libc::c_ulong = 0x8004_7210; // FAT_IOCTL_GET_ATTRIBUTES
+    const SET: libc::c_ulong = 0x4004_7211; // FAT_IOCTL_SET_ATTRIBUTES
+    let f = fs::File::open(path)?;
+    let mut attr: u32 = 0;
+    // SAFETY: both ioctls take a pointer to a u32, which outlives the call
+    if unsafe { libc::ioctl(f.as_raw_fd(), GET as _, &mut attr) } == 0 {
+        if attr & HIDDEN == 0 {
+            attr |= HIDDEN;
+            if unsafe { libc::ioctl(f.as_raw_fd(), SET as _, &attr) } != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        return Ok(());
+    }
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(std::io::Error::other)?;
+    let name = c"system.ntfs_attrib";
+    let mut b = [0u8; 4];
+    // SAFETY: the buffer is as long as said, the strings end in NUL
+    if unsafe { libc::getxattr(c.as_ptr(), name.as_ptr(), b.as_mut_ptr().cast(), 4) } != 4 {
+        return Err(std::io::Error::last_os_error());
+    }
+    attr = u32::from_le_bytes(b);
+    if attr & HIDDEN == 0 {
+        b = (attr | HIDDEN).to_le_bytes();
+        if unsafe { libc::setxattr(c.as_ptr(), name.as_ptr(), b.as_ptr().cast(), 4, 0) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+/// The Mac's helper folders at the top of a Windows file system.
+fn tidy(v: &Volume) {
+    if v.readonly || !matches!(v.fs.as_str(), "vfat" | "exfat" | "ntfs") {
+        return;
+    }
+    for n in MAC_FOLDERS {
+        let p = v.mountpoint.join(n);
+        if p.exists() {
+            let _ = hide_from_windows(&p);
+        }
+    }
+}
+
 /// netatalk's configuration for these volumes: guest access as the Linux
 /// user, loopback only. Metadata (Finder info, resource forks) goes in
 /// extended attributes where the file system has them and in AppleDouble
@@ -274,10 +338,11 @@ pub fn afp_conf(vols: &[Volume], guest: &str, cnid: &Path) -> String {
     for v in vols {
         let ea = if matches!(v.fs.as_str(), "vfat" | "exfat") { "ad" } else { "auto" };
         s.push_str(&format!(
-            "\n[{}]\npath = {}\nea = {ea}\nread only = {}\nconvert appledouble = no\n",
+            "\n[{}]\npath = {}\nea = {ea}\nread only = {}\nconvert appledouble = no\nveto files = /{}/\n",
             v.name.replace(['[', ']'], "-"),
             v.mountpoint.display(),
-            if v.readonly { "yes" } else { "no" }
+            if v.readonly { "yes" } else { "no" },
+            SYSTEM_FILES.join("/")
         ));
     }
     s
@@ -359,6 +424,7 @@ pub fn refresh(sysfs: &Path, enabled: bool, state_dir: &Path) -> Vec<Volume> {
                 let f: Vec<&str> = l.split_whitespace().collect();
                 f.len() > 3 && f[1] == at && f[3].split(',').any(|o| o == "ro")
             });
+            tidy(&v);
             served.push(v);
         } else if mount(&mut v, uid, gid) {
             served.push(v);

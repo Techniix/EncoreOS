@@ -304,7 +304,10 @@ static void Click(State *st, const Rect *cell)
         wc_net *n = &st->nets[chosen - first];
         char pw[160];
         if (n->current) return;
-        if (n->saved || !wc_needs_password(n->security)) {
+        /* a saved network whose password was refused (it was changed) asks
+           for the new one, which replaces the saved */
+        if (!wc_needs_password(n->security) ||
+            (n->saved && (strcmp(st->state, "bad-password") || strcmp(st->ssid, n->ssid)))) {
             Join(st, n->ssid, "", false);
         } else if (!strcmp(n->security, "Enterprise")) {
             char user[160];
