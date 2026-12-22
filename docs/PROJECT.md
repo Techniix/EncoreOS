@@ -74,12 +74,16 @@ part of the work.
   keyboard probe, all with 9.2.2 baselines that also match on paravirt;
   oracle Results volumes are written with machfs. The two-disk block
   driver soak is in the repo and passed every run that started (12 of
-  12 since patches 0007/0008). Open: the guest-drivers release still
-  carries the old Bridge driver (the owner uploads the new package; this
-  session cannot edit releases); ISp Check's ISpConfigure (InputSprocket's
-  setup dialog) returns -108 on paravirt, though pads bind and work in
-  play; captive portals and
-  the grown disk still need checking on real hardware.
+  12 since patches 0007/0008). Late evening:
+  the power key brings up the shut-down alert (EncoreOS Power Key) and
+  the volume and mute keys work; Linux windows are matched to their
+  app's desktop ID in encored; macrt patch 0026 (default host FP state,
+  no FMA fusion); all 13 probe suites, 655 cases, match on paravirt.
+  Open: the power, volume and mute keys need the second guest-drivers
+  package of the day (the owner uploads it); ISp Check's ISpConfigure
+  (InputSprocket's setup dialog) returns -108 on paravirt, though pads
+  bind and work in play; captive portals, the grown disk and the PC's
+  power button still need checking on real hardware.
 
 - **Live EncoreOS (evening):** the first start no longer just runs the installer from the disc. On a stick of 8 GB or more the live system is kept on the stick (the Media Creator leaves an empty ENCOREOS-DATA partition, the first start formats it; older sticks are asked), so Mac OS is installed once and later starts go straight to the desktop. Installing, from Setup at startup or from *Install EncoreOS* inside the live Mac OS, copies that Mac OS onto the PC (no second run of Apple's installer) and grows its disk to the size chosen (`mkhfs -G`/`-g`). Next: the whole flow on a real stick and PC; the menu-bar "Live" note; Advanced partitioning from Mac OS.
 
