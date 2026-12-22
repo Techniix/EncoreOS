@@ -84,6 +84,10 @@ int main(void)
     EventRecord ev;
     Rect r;
     MenuHandle file;
+    /* InputSprocket looks at the free memory of the zone as it is before it
+       builds its dialog: without this it saw 25 KB of our 4 MB and answered
+       memFullErr */
+    MaxApplZone();
     sa_start("\pAbout ISp Check\311");
     file = GetMenuHandle(kFileMenu);
     InsertMenuItem(file, "\pConfigure Controls\311", 0);

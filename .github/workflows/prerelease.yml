@@ -122,7 +122,7 @@ jobs:
         run: |
           tag="preview-$(date -u +%Y%m%d)-${GITHUB_SHA:0:7}"
           cat > notes.md <<EOF
-          A preview of EncoreOS to try on a PC. Not tested on real hardware yet: reports welcome.
+          A preview of EncoreOS to try on a PC. Hardly tested on real PCs yet: reports welcome.
 
           **What you need:** a PC (x86-64, BIOS or UEFI), a USB stick of 4 GB or more (its contents are replaced), and a **disc image** of your own Mac OS 9 install CD, 9.0.4 to 9.2.2 (an .iso/.img/.toast/.dmg made from the CD; the Media Creator reads images, not CD drives). Tested with an eMac 9.2.2 install CD.
 
@@ -132,8 +132,17 @@ jobs:
           3. Boot the PC from the stick (on most laptops F12 gives a boot menu).
           4. EncoreOS makes the Mac's hard disk, starts Apple's installer from your disc and runs it for you: click **Agree** on Apple's licence. When it finishes, Mac OS starts.
 
+          **New since preview-20261222-cf37d6d (please use this one instead)**
+          - An installed EncoreOS starts from any disk; the previous preview could be installed to eMMC disks and SSDs behind Intel VMD but not start from them.
+          - Installing on a UEFI PC adds EncoreOS to the firmware's startup list, and Startup System shows Windows.
+          - Linux apps and their files survive installing and updating.
+          - Date & Time's network time checkbox controls the PC's clock, and the city you choose is kept.
+          - New drivers for game controllers (rumble, player lights), not tried on real ones yet.
+
           **Good to know**
-          - This preview keeps everything in RAM when run from the stick: Mac OS is installed again at each start, and nothing is kept after you shut down. Keeping the Mac disk on the stick or the PC's disk comes next.
+          - On a stick of 8 GB or more, EncoreOS keeps Mac OS, your files and settings on the stick: Mac OS is installed once, and later starts go straight to the desktop. A smaller stick keeps nothing after you shut down.
+          - *Install EncoreOS* (in Mac OS, or at startup) puts it on the PC's disk and brings along the Mac OS and Linux apps you set up on the stick. Back up the PC first: installing has been tested in virtual PCs, not on real ones.
+          - Not tested on real hardware yet: sleep, Wi-Fi, touchpads, Bluetooth and graphics cards. *Save Report* in the EncoreOS control panel writes a report to a USB stick that helps find problems.
           - With under 3 GB of RAM, Mac OS gets 256 MB of memory so the installation fits.
           - The programs are not signed: Windows may show SmartScreen (More info, Run anyway); on macOS, Control-click the app and choose Open. On Linux, writing to a stick uses udisks2.
           - \`EncoreOS-Media-Creator-MacOS9.bin\` (when present) is the Mac OS 9 version (MacBinary); it writes an ISO image and needs \`encoreos-base.img\` from \`encoreos-base.img.xz\`.
