@@ -8,19 +8,16 @@ name: buildroot
 on:
   push:
     paths:
-      - "os/buildroot/**"
+      # everything the image is made of
+      - "os/**"
+      - "host/**"
+      - "guest/**"
+      - "bridge/**"
+      - "iso/**"
       - "macrt/**"
-      - "host/encored/**"
-      - "host/webgate/**"
-      - "host/native/**"
-      - "guest/firmware/**"
-      - "guest/display/**"
-      - "guest/webproxy/**"
-      - "os/controlpanel/**"
-      - "os/session-tools/**"
-      - "tools/encoreos/oracle/**"
-      - "tools/encoreos/disk/**"
+      - "tools/encoreos/**"
       - ".github/workflows/buildroot.yml"
+      - "!**/*.md"
   workflow_dispatch:
 
 # A full build takes hours: one at a time, and only the newest waiting

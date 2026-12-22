@@ -132,17 +132,18 @@ jobs:
           3. Boot the PC from the stick (on most laptops F12 gives a boot menu).
           4. EncoreOS makes the Mac's hard disk, starts Apple's installer from your disc and runs it for you: click **Agree** on Apple's licence. When it finishes, Mac OS starts.
 
-          **New since preview-20261222-cf37d6d (please use this one instead)**
-          - An installed EncoreOS starts from any disk; the previous preview could be installed to eMMC disks and SSDs behind Intel VMD but not start from them.
-          - Installing on a UEFI PC adds EncoreOS to the firmware's startup list, and Startup System shows Windows.
-          - Linux apps and their files survive installing and updating.
-          - Date & Time's network time checkbox controls the PC's clock, and the city you choose is kept.
-          - New drivers for game controllers (rumble, player lights), not tried on real ones yet.
+          **New since preview-20261222-2cedb94 (please use this one instead)**
+          - Linux apps have sound; they were silent before. The PC's sound starts at full volume instead of 40 %, and Mac OS's volume and mute keys work for Linux apps, too.
+          - *PC Network*, a new control panel: DHCP or fixed addresses and name servers for the PC's wired and Wi-Fi connections, and WireGuard VPNs from their configuration file.
+          - Wi-Fi: company and school networks that need a user name; a saved network whose password has changed asks for the new one.
+          - Pictures copied in Linux apps can be pasted in Mac programs, and the other way round.
+          - Disks of Windows PCs: Mac OS no longer shows Windows' own files (pagefile.sys and the like), Windows no longer the folders Mac OS makes.
+          - EncoreOS's native applications start without Linux apps being set up.
 
           **Good to know**
           - On a stick of 8 GB or more, EncoreOS keeps Mac OS, your files and settings on the stick: Mac OS is installed once, and later starts go straight to the desktop. A smaller stick keeps nothing after you shut down.
           - *Install EncoreOS* (in Mac OS, or at startup) puts it on the PC's disk and brings along the Mac OS and Linux apps you set up on the stick. Back up the PC first: installing has been tested in virtual PCs, not on real ones.
-          - Not tested on real hardware yet: sleep, Wi-Fi, touchpads, Bluetooth and graphics cards. *Save Report* in the EncoreOS control panel writes a report to a USB stick that helps find problems.
+          - Not tested on real hardware yet: sleep, Wi-Fi, touchpads, Bluetooth and graphics cards. *Save a Report to a USB Stick* (EncoreOS control panel, Startup) writes a report that helps find problems.
           - With under 3 GB of RAM, Mac OS gets 256 MB of memory so the installation fits.
           - The programs are not signed: Windows may show SmartScreen (More info, Run anyway); on macOS, Control-click the app and choose Open. On Linux, writing to a stick uses udisks2.
           - \`EncoreOS-Media-Creator-MacOS9.bin\` (when present) is the Mac OS 9 version (MacBinary); it writes an ISO image and needs \`encoreos-base.img\` from \`encoreos-base.img.xz\`.
