@@ -91,6 +91,9 @@ BR2_PACKAGE_WIREPLUMBER=y
 BR2_PACKAGE_NETWORK_MANAGER=y
 # nmcli: encored's wifi Bridge service drives NetworkManager through it
 BR2_PACKAGE_NETWORK_MANAGER_CLI=y
+# libcurl turns on NetworkManager's connectivity check (-Dconcheck),
+# which finds captive portals for the Wi-Fi panel's Sign In
+BR2_PACKAGE_LIBCURL=y
 BR2_PACKAGE_WPA_SUPPLICANT=y
 # NetworkManager reaches wpa_supplicant only over D-Bus; without this no
 # Wi-Fi card ever leaves "unavailable"

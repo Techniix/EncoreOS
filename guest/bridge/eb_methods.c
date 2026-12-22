@@ -619,6 +619,27 @@ int eb_wifi_prefer(eb_conn *c, const char *ssid, uint32_t place)
     return EB_OK;
 }
 
+int eb_wifi_portal(eb_conn *c, uint32_t *portal, char *url, size_t url_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "wifi.portal", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "portal", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (portal) *portal = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "url", &v) == CborNoError) {
+        size_t l = url_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (url && cbor_value_copy_text_string(&v, url, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
 struct eb_wifi_power_args {
     uint32_t on;
 };

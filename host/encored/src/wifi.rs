@@ -342,6 +342,19 @@ impl Wifi {
         Ok(())
     }
 
+    /// Whether the network wants a sign-in page first (a captive portal:
+    /// hotel, café, airport), as NetworkManager's connectivity check finds
+    /// it, and a plain-HTTP address to open so the portal's page appears.
+    /// The check is configured in the image (NetworkManager.conf.d,
+    /// 20-encoreos-connectivity.conf); the address is that check's own,
+    /// which a portal redirects and which otherwise answers with a line of
+    /// text. `ENCORED_PORTAL_URL` overrides it.
+    pub fn portal(&self) -> (bool, String) {
+        let c = self.nm(&["-t", "-f", "CONNECTIVITY", "general"]).unwrap_or_default();
+        let url = std::env::var("ENCORED_PORTAL_URL").unwrap_or_else(|_| PORTAL_URL.to_string());
+        (c.trim() == "portal", url)
+    }
+
     /// Turn the radio on or off (AirPort's "Turn AirPort Off").
     pub fn power(&self, on: bool) -> Result<(), (String, String)> {
         let r = self.nm(&["radio", "wifi", if on { "on" } else { "off" }]).map(|_| ()).map_err(|e| ("failed".into(), e));
@@ -349,6 +362,10 @@ impl Wifi {
         r
     }
 }
+
+/// NetworkManager's connectivity check address in the image (also what a
+/// browser opens to reach a captive portal's sign-in page).
+pub const PORTAL_URL: &str = "http://nmcheck.gnome.org/check_network_status.txt";
 
 /// Read the radio's status from NetworkManager.
 fn read_status(nm: &dyn Runner) -> Status {
@@ -802,6 +819,16 @@ pub mod tests {
         // Office 2, Phone 1; Home is already at 0 and is left alone
         assert_eq!((prio("u-b"), prio("u-c"), prio("u-a")), (Some("2".into()), Some("1".into()), None));
         assert_eq!(w.prefer("Nowhere", 0).unwrap_err().0, "not-saved");
+    }
+
+    #[test]
+    fn captive_portal_from_connectivity() {
+        let fake = Fake::new(&[(&["-t", "-f", "CONNECTIVITY", "general"], Ok("full\n"))]);
+        let w = wifi(&fake, "portal");
+        assert!(!w.portal().0);
+        fake.set(&["-t", "-f", "CONNECTIVITY", "general"], Ok("portal\n"));
+        let (p, url) = w.portal();
+        assert!(p && url.starts_with("http://"));
     }
 
     #[test]

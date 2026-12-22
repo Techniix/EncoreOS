@@ -23,6 +23,10 @@
  * The status follows by itself every two seconds; the list every ten, or
  * at once with Refresh (which waits for a new scan, a few seconds).
  *
+ * Behind a captive portal (NetworkManager's connectivity check says so)
+ * the status says the network needs a sign-in and Sign In... opens the
+ * portal's page in the browser chosen in the Internet control panel.
+ *
  * Preferred Networks... lists the saved networks, in range or not, in the
  * order they are joined when several are in range (Move Up, Move Down;
  * the order is kept as NetworkManager connection priorities).
@@ -34,6 +38,15 @@
 #include "../../installer/appearance_compat.h"
 #include "../core/wifimac.h"
 
+/* Internet Config (InternetConfigLib; not in the multiversal headers):
+ * opens an address in the browser chosen in the Internet control panel */
+typedef struct OpaqueICInstance *ICInstance;
+extern pascal OSStatus ICStart(ICInstance *inst, OSType signature);
+extern pascal OSStatus ICStop(ICInstance inst);
+extern pascal OSStatus ICFindConfigFile(ICInstance inst, short count, void *folders);
+extern pascal OSStatus ICLaunchURL(ICInstance inst, ConstStr255Param hint, const void *data, long len,
+                                   long *selStart, long *selEnd);
+
 enum { kProcPushButton = 368, kProcGroupBoxPrimary = 160, kProcScrollBar = 16 };
 
 #define kWinW     480
@@ -44,7 +57,7 @@ enum { kProcPushButton = 368, kProcGroupBoxPrimary = 160, kProcScrollBar = 16 };
 
 static WindowPtr gWin;
 static Boolean gQuit;
-static ControlHandle gGroup, gPower, gRefresh, gOther, gForget, gJoin, gScroll, gPreferred;
+static ControlHandle gGroup, gPower, gRefresh, gOther, gForget, gJoin, gScroll, gPreferred, gSignIn;
 static Rect gList;
 static wm_bridge gBridge;
 static uint8_t gBuf[16384];
@@ -55,6 +68,8 @@ static unsigned long gNextStatus, gNextScan;
 static char gState[24], gSsid[96], gSecurity[24], gBand[16], gAddress[48], gMessage[200], gShownMsg[24];
 static uint32_t gSignal;
 static Boolean gBridgeDown = true;
+static uint32_t gPortal;                 /* the network wants a sign-in page */
+static char gPortalUrl[256];
 
 /* Shut Down and Restart ask running programs to quit */
 static pascal OSErr QuitEvent(const AppleEvent *e, AppleEvent *reply, int32_t refcon)
@@ -106,6 +121,11 @@ static void ReadStatus(void)
         strcpy(gShownMsg, gState);
     }
     if (!strcmp(gState, "joining")) gShownMsg[0] = 0;
+    /* behind a captive portal? (NetworkManager's connectivity check) */
+    gPortal = 0;
+    if (!strcmp(gState, "connected")
+        && wm_done(&gBridge, eb_wifi_portal(c, &gPortal, gPortalUrl, sizeof gPortalUrl)) != EB_OK)
+        gPortal = 0;
 }
 
 static void AddNet(void *user, const char *line)
@@ -165,6 +185,7 @@ static void DrawStatus(void)
     if (gBridgeDown) snprintf(line, sizeof line, "Not available (EncoreOS is not answering)");
     else if (!strcmp(gState, "no-device")) snprintf(line, sizeof line, "No Wi-Fi card");
     else if (!strcmp(gState, "off")) snprintf(line, sizeof line, "Off");
+    else if (!strcmp(gState, "connected") && gPortal) snprintf(line, sizeof line, "\322%s\323 needs you to sign in", name);
     else if (!strcmp(gState, "connected")) snprintf(line, sizeof line, "Connected to \322%s\323", name);
     else if (!strcmp(gState, "joining")) snprintf(line, sizeof line, "Joining \322%s\323\311", name);
     else if (!strcmp(gState, "idle")) snprintf(line, sizeof line, "On, not connected");
@@ -235,6 +256,7 @@ static void Buttons(void)
     HiliteControl(gRefresh, on ? 0 : 255);
     HiliteControl(gOther, on ? 0 : 255);
     HiliteControl(gPreferred, gBridgeDown ? 255 : 0);
+    if (gPortal && !strcmp(gState, "connected")) ShowControl(gSignIn); else HideControl(gSignIn);
     HiliteControl(gForget, on && sel && gNets[gSel].saved ? 0 : 255);
     HiliteControl(gJoin, on && sel && !gNets[gSel].current ? 0 : 255);
     SetControlMaximum(gScroll, gCount > kRows ? gCount - kRows : 0);
@@ -458,6 +480,39 @@ static void Preferred(void)
     SetPort(gWin);
 }
 
+/* Open the portal's sign-in page: the network redirects any plain-HTTP
+ * address to it, so the connectivity check's own address does. */
+static void SignIn(void)
+{
+    ICInstance ic;
+    OSStatus err;
+    long a = 0, b = (long)strlen(gPortalUrl);
+    if (!gPortal || !b) return;
+    err = ICStart(&ic, 'EnWF');
+    if (err == noErr) {
+        /* the user's Internet Preferences (needed before other calls) */
+        err = ICFindConfigFile(ic, 0, NULL);
+        if (err == noErr) err = ICLaunchURL(ic, "\phttp", gPortalUrl, b, &a, &b);   /* hint: the scheme */
+        ICStop(ic);
+    }
+    if (err != noErr) {
+        char why[400];
+        Str255 t1, t2;
+        AlertStdAlertParamRec p;
+        short hit;
+        snprintf(why, sizeof why, "Open %s in a web browser to sign in. (Internet Config error %ld; "
+                 "the Internet control panel sets which browser opens web pages.)", gPortalUrl, (long)err);
+        wm_pstr(t1, "The sign-in page could not be opened.");
+        wm_pstr(t2, why);
+        memset(&p, 0, sizeof p);
+        p.movable = true;
+        p.defaultText = (ConstStringPtr)-1;      /* "OK" */
+        p.defaultButton = kAlertStdAlertOKButton;
+        p.position = kWindowDefaultPosition;
+        StandardAlert(kAlertCautionAlert, t1, t2, &p, &hit);
+    }
+}
+
 static void Power(void)
 {
     eb_conn *c = wm_conn(&gBridge);
@@ -523,6 +578,7 @@ static void Click(Point where, short modifiers, unsigned long when)
     else if (c == gOther) JoinOther();
     else if (c == gForget) Forget();
     else if (c == gPreferred) Preferred();
+    else if (c == gSignIn) SignIn();
     else if (c == gJoin) JoinSelected();
     Redraw();
 }
@@ -558,6 +614,8 @@ static void Setup(void)
     SetRect(&gList, 16, 142, kWinW - 16 - 16, 142 + kRows * kRowH);
     SetRect(&r, gList.right, gList.top - 1, gList.right + 16, gList.bottom + 1);
     gScroll = NewControl(gWin, &r, "\p", true, 0, 0, 0, kProcScrollBar, 0);
+    SetRect(&r, kWinW - 136, 60, kWinW - 24, 80);
+    gSignIn = NewControl(gWin, &r, "\pSign In\311", false, 0, 0, 1, kProcPushButton, 0);
     SetRect(&r, kWinW - 192, 115, kWinW - 16, 135);
     gPreferred = NewControl(gWin, &r, "\pPreferred Networks\311", true, 0, 0, 1, kProcPushButton, 0);
     SetRect(&r, 16, kWinH - 36, 104, kWinH - 16);

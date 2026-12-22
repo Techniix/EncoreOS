@@ -114,6 +114,10 @@ returns = { networks = "array<text>" }
 doc = "Move a saved network to place (0 = first) in the preferred order; error not-saved for a network with no saved profile"
 args = { ssid = "text", place = "uint" }
 returns = {}
+[services.wifi.methods.portal]
+doc = "Whether the network needs a sign-in page first (captive portal: portal=1, from NetworkManager's connectivity check) and a plain-HTTP address to open in the browser so the page appears"
+args = {}
+returns = { portal = "uint", url = "text" }
 [services.wifi.methods.power]
 doc = "Turn the Wi-Fi radio on (on=1) or off (on=0)"
 args = { on = "uint" }

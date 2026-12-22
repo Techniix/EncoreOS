@@ -12,4 +12,4 @@ add_application(WifiPanel wifi-panel.c ../core/wificore.c ../core/wifimac.c ${B}
 target_include_directories(WifiPanel PRIVATE ${B} ${TC})
 set_target_properties(WifiPanel PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
 target_compile_options(WifiPanel PRIVATE -Wall -Wno-multichar -Wno-pointer-sign)
-target_link_libraries(WifiPanel AppearanceLib ControlsLib)
+target_link_libraries(WifiPanel AppearanceLib ControlsLib InternetConfigLib)

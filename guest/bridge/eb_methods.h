@@ -73,6 +73,9 @@ int eb_wifi_saved(eb_conn *c, void (*networks_each)(void *user, const char *item
 /* Move a saved network to place (0 = first) in the preferred order; error not-saved for a network with no saved profile */
 int eb_wifi_prefer(eb_conn *c, const char *ssid, uint32_t place);
 
+/* Whether the network needs a sign-in page first (captive portal: portal=1, from NetworkManager's connectivity check) and a plain-HTTP address to open in the browser so the page appears */
+int eb_wifi_portal(eb_conn *c, uint32_t *portal, char *url, size_t url_size);
+
 /* Turn the Wi-Fi radio on (on=1) or off (on=0) */
 int eb_wifi_power(eb_conn *c, uint32_t on);
 #define EB_SYSTEM_VERSION 1
