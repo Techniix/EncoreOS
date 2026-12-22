@@ -71,6 +71,10 @@ part of the work.
   UEFI loader there too; the grey start picture comes back on the graphics
   card's own driver. **Not seen yet:** VMD, eMMC (next image in QEMU's
   sdhci), a Windows entry on real firmware.
+  Also seen in the real image: a USB stick offered to Mac OS and served by
+  netatalk (AFP status and the file there); webgate and WebOne answer
+  plain pages and refuse a certificate they do not trust. A secure page
+  through WebOne could not be tried here (the workspace re-signs HTTPS).
 - **2026-12-22, 11:05 UTC:** pre-release `preview-20261222-cf37d6d`
   published, the first whose image passed the smoke test (14 of 14). To
   do with the next one: its notes (`prerelease.yml`) still say that a
