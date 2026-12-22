@@ -777,25 +777,45 @@ static void InstallNotice(const char *utf8)
 
 /* --- the Applications menu: installed Linux apps -------------------------- */
 
+/* The new list, taken over only when it came whole: an answer that does not
+   come must not empty the menu (and the stubs' icons with it). */
+static char gNewIds[kMaxApps][96], gNewNames[kMaxApps][64];
+static int gNewCount;
+static unsigned long gLoadAt;       /* not before this tick */
+
 static void AddApp(void *user, const char *line)
 {
-    char id[96], name[160], mac[160];
-    Str255 s;
+    char name[160], mac[160];
     (void)user;
-    if (gAppCount >= kMaxApps || la_parse_app(line, id, sizeof id, name, sizeof name)) return;
+    if (gNewCount >= kMaxApps || la_parse_app(line, gNewIds[gNewCount], sizeof gNewIds[0], name, sizeof name)) return;
     wc_utf8_to_mac(name, mac, sizeof mac);
-    AppendMenu(gApps, "\px");               /* text set below: no metacharacters */
-    wm_pstr(s, mac);
-    SetMenuItemText(gApps, (short)(gAppCount + 1), s);
-    strcpy(gAppIds[gAppCount++], id);
+    snprintf(gNewNames[gNewCount++], sizeof gNewNames[0], "%.63s", mac);
 }
 
 static void LoadApps(void)
 {
     eb_conn *c;
+    int i;
+    Boolean ok;
+    gNewCount = 0;
+    ok = (c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_linux_apps(c, AddApp, NULL)) == EB_OK;
+    if (!ok) {
+        gLoadApps = true;               /* again in five seconds */
+        gLoadAt = TickCount() + 300;
+        if (CountMItems(gApps)) return;
+        gNewCount = 0;
+    } else {
+        gAppsKnown = true;
+    }
     while (CountMItems(gApps)) DeleteMenuItem(gApps, 1);
     gAppCount = 0;
-    gAppsKnown = (c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_linux_apps(c, AddApp, NULL)) == EB_OK;
+    for (i = 0; i < gNewCount; i++) {
+        Str255 s;
+        AppendMenu(gApps, "\px");           /* text set below: no metacharacters */
+        wm_pstr(s, gNewNames[i]);
+        SetMenuItemText(gApps, (short)(i + 1), s);
+        strcpy(gAppIds[gAppCount++], gNewIds[i]);
+    }
     if (!gAppCount) {
         AppendMenu(gApps, "\pNo Linux Applications");
         DisableItem(gApps, 1);
@@ -1509,7 +1529,7 @@ int main(void)
             PollEvents();
             nextPoll = TickCount() + (gUp ? 1 : 30);
         }
-        if (gLoadApps) { gLoadApps = false; LoadApps(); gStubNext = 0; }
+        if (gLoadApps && TickCount() >= gLoadAt) { gLoadApps = false; LoadApps(); gStubNext = 0; }
         MakeNextStub();
         FinishQuit();
         if (gCrash[0]) {
