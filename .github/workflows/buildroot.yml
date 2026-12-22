@@ -116,10 +116,10 @@ jobs:
               -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
             cmake --build /tmp/sds >/dev/null &&
             cp /tmp/sds/SoundStrip.bin "out/guest/mac/System Folder/Control Strip Modules/EncoreOS Sound Device.bin" &&
-            cmake -S os/bluetooth/strip -B /tmp/bts \
+            cmake -S os/bluetooth/strip -B /tmp/blt \
               -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
-            cmake --build /tmp/bts >/dev/null &&
-            cp /tmp/bts/BluetoothStrip.bin "out/guest/mac/System Folder/Control Strip Modules/EncoreOS Bluetooth.bin" &&
+            cmake --build /tmp/blt >/dev/null &&
+            cp /tmp/blt/BluetoothStrip.bin "out/guest/mac/System Folder/Control Strip Modules/EncoreOS Bluetooth.bin" &&
             cmake -S os/bluetooth/panel -B /tmp/btp \
               -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
             cmake --build /tmp/btp >/dev/null &&
