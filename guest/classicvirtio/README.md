@@ -160,3 +160,16 @@ driver's start, setting them again every 100 ms from an interrupt timer
 the first key or mouse button from the host or 15 seconds. Names: shift,
 command, option, control, space, c, d, n, p, r, t, v, x, z. Checked:
 "shift" boots with extensions off (no extension icons, no Control Strip).
+
+## Two-disk soak test
+
+`tests/soak-two-disks.sh` repeats the run that used to freeze the block
+driver with two virtio-blk disks (patches 0007 and 0008): Mac OS 9 on
+the first disk, EncoreOS Media Creator reading a disc image from the
+second disk and writing an install image to the same volume. Each run's
+output is compared with a reference image; a run that stops moving bytes
+on the second disk for 45 s is reported with the guest's NIP and a
+screenshot. All inputs are the user's own files, given through
+environment variables (see the script's header). `tests/vmctl.py` is the
+small QMP helper it uses (screenshots, clicks, keys, HMP commands) and
+works for manual testing too.
