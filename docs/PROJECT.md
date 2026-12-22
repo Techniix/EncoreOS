@@ -497,7 +497,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Pieces 4–7: client interface (/chosen, MMU state), driver install, ROM boot, console
 - [x] virtio-net Open Transport (DLPI) driver to replace sungem (2026-12-18: `guest/virtio-net`, SheepShaver's DLPI code + classicvirtio transport; AppleTalk out, TCP/IP DHCP/ARP/DNS/HTTP in IE 5 checked)
 - [x] `paravirt`: virtio-net as the default NIC, drop sungem; re-run the probes (2026-12-18: default NIC is virtio-net-pci, `-nic model=sungem` still works; all 479 probe cases match; IE loads an HTTP page with no NIC options)
-- [ ] virtio-net: device multicast filtering (control queue), link state, Apple System Profiler info
+- [x] virtio-net: device multicast filtering and link state moved to bridged networking (M5, L2 backend) 2026-12-21: the DLPI layer already filters multicast, and behind macrt's NAT the link is always up and no foreign multicast arrives, so neither changes anything today
+- [ ] virtio-net: Apple System Profiler info
 - [x] Boot Mac OS 9.2.2 from a virtio disk with no CD and no IDE: Mac OS ROM placed in memory by QEMU, chain-booted by the loader (patch 0003); reaches the Finder (2026-12-17)
 - [ ] Remove Apple devices one at a time from `mac99`, replace with virtio
 - [ ] Framebuffer dump to PNG; trace mode (CFM binds, A-traps, Mixed Mode)
@@ -519,7 +520,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Energy Saver → host idle/suspend; Shut Down/Restart power the PC
 - [x] ~~virtio-vsock guest driver~~ replaced by the virtio-console transport (decision 2026-12-18)
 - [ ] Display NDRV: N heads and host-supplied mode lists from the first version (platform-roadmap.md ⚑4)
-- [ ] Network: L2 virtio-net backend in encored (not slirp-only) so AppleTalk works; bridges to SheepShaver udptunnel and Infinite Mac zones later (⚑6)
+- [ ] Network: L2 virtio-net backend in encored (not slirp-only) so AppleTalk works; with it, virtio-net's multicast filter (control queue) and link state in the driver; bridges to SheepShaver udptunnel and Infinite Mac zones later (⚑6)
 - [ ] File-system bridge metadata in netatalk-compatible format (⚑7)
 - [ ] Bridge volumes as a File System Manager foreign file system (Finder, Get Info show real format); File Exchange mappings for bridged files
 - [ ] EncoreOS block driver that Drive Setup accepts for EncoreOS disks; real GPT disks never offered for initialisation; Drive Setup companion for PC disk formats
@@ -996,7 +997,7 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 
 ### Performance track (alongside M3–M11)
 - [x] Mac OS 9 idle detection (macrt patch 0010, from ClassicMac/Ptolemy, reuse audit A5): idle Finder 97% → 12% of a host core; guest state untouched (2026-12-18)
-- [ ] Build macrt with -ffp-contract=off (no FMA fusion can change FP results if a build targets x86-64-v3 or newer; today's builds use v1/v2, which have no FMA)
+- [x] (2026-12-21, macrt patch 0026) Build macrt with -ffp-contract=off (no FMA fusion can change FP results if a build targets x86-64-v3 or newer; today's builds use v1/v2, which have no FMA)
 - [ ] RetroBoot CPU patches one by one under rule 7: MMU contexts, branch cache/RAS, notdirty, hot data pages; compare FP fast paths with ours (reuse audit B1)
 - [x] PPC floating point: measure TCG FPU throughput on OS 9 workloads; add hardfloat fast paths (2026-12-17: `docs/design/ppc-fpu.md`; 2.5–5.3×, bit-identical)
 - [x] FP census tools: `encoreos fpcensus` (static), `fpcount` TCG plugin (executed) (2026-12-17)
@@ -1034,7 +1035,8 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] Tier-1/AOT (PEF fragments, hot regions) per `docs/design/translation-roadmap.md`, with a lockstep TCG comparison mode first
 - [ ] FPU: fix upstream fidelity bugs in the slow path: FX set without a 0→1 transition; compares clearing FI
 - [ ] FPU: `fpdiff` as a Retro68 probe; golden runs on real G3 (750), G4 (7400, 7450) for fres/frsqrte estimates, fctiw high word, fmuls frC precision. The project owner has no real Mac: collect runs from the community (68kMLA, MacRumors PowerPC forum) via the compatibility repo; until then keep QEMU's behaviour for these undefined-by-architecture cases
-- [ ] FPU: check vCPU-thread MXCSR at start-up; fall back to softfloat if not default
+- [x] FPU: check vCPU-thread MXCSR at start-up (2026-12-21, macrt patch 0026): put back to the default with a warning rather than falling back to softfloat; checked with a preloaded library that sets FTZ/DAZ. All 13 probe suites (655 cases) match on paravirt with it
+- [ ] 13 probe programs in Startup Items at once: one (codemod) quits with an error of type 2 before it starts, on macrt before and after patch 0026; alone it matches 12 of 12. Compare with the oracle, then find out whether it is Mac OS, the launcher order or macrt
 - [ ] FPU: fast paths for fsqrt (G5-only, low priority), fres/frsqrte once hardware tables exist
 - [ ] P1 benchmark harness, results per commit
 - [ ] P2 direct-mapped guest memory, block chaining

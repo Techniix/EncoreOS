@@ -23,3 +23,4 @@
 0023-ui-sdl2-EncoreOS-game-controllers-set-from-Mac-OS-9.patch
 0024-hw-display-ati-QuickDraw-s-accelerated-CopyBits-from.patch
 0025-hw-ppc-encore_paravirt-give-the-firmware-the-Mac-OS-.patch
+0026-accel-tcg-vCPU-threads-start-with-the-default-host-F.patch
