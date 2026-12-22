@@ -56,6 +56,10 @@ fn collect(dir: &Path, folder: &str, out: &mut Vec<Program>) {
             collect(&e.path(), &format!("{folder}{name}:"), out);
         } else if let Some(stem) = name.strip_suffix(".bin") {
             let Some((kind, flags, forks)) = std::fs::read(e.path()).ok().and_then(|b| macbinary(&b)) else { continue };
+            // a text file is a program's settings, the person's once it is there
+            if kind.starts_with(b"TEXT") || kind.starts_with(b"pref") {
+                continue;
+            }
             let crc = crc32(crc32(0, &forks[0]), &forks[1]);
             out.push(Program { path: format!("{folder}{stem}"), kind, flags, forks, crc });
         }
@@ -116,6 +120,9 @@ mod tests {
         b.resize(128 + 5120, 0);
         b.extend(b"abc");
         std::fs::write(t.join("System Folder/Extensions/Test.bin"), &b).unwrap();
+        let mut options = b.clone();
+        options[65..69].copy_from_slice(b"TEXT");
+        std::fs::write(t.join("Options.bin"), &options).unwrap();
         std::fs::write(t.join("ReadMe.txt"), "no program").unwrap();
         std::fs::write(t.join("Broken.bin"), &b[..200]).unwrap();
         let p = load(&t);

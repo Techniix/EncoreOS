@@ -98,6 +98,8 @@ BR2_PACKAGE_WPA_SUPPLICANT=y
 # NetworkManager reaches wpa_supplicant only over D-Bus; without this no
 # Wi-Fi card ever leaves "unavailable"
 BR2_PACKAGE_WPA_SUPPLICANT_DBUS=y
+# which channels each country allows: without it 5 GHz is limited and 6 GHz off
+BR2_PACKAGE_WIRELESS_REGDB=y
 BR2_PACKAGE_WPA_SUPPLICANT_NL80211=y
 BR2_PACKAGE_WPA_SUPPLICANT_WPA3=y
 BR2_PACKAGE_BLUEZ5_UTILS=y
@@ -266,3 +268,8 @@ BR2_PACKAGE_ENCOREOS_GTK_THEME=y
 BR2_TARGET_TZ_INFO=y
 BR2_TARGET_LOCALTIME="Etc/UTC"
 BR2_PACKAGE_SYSTEMD_TIMESYNCD=y
+# the lid and power-button settings are logind's (encored writes its drop-in)
+BR2_PACKAGE_SYSTEMD_LOGIND=y
+# NetworkManager runs the network; networkd's wait-online held
+# network-online.target back for two minutes
+# BR2_PACKAGE_SYSTEMD_NETWORKD is not set

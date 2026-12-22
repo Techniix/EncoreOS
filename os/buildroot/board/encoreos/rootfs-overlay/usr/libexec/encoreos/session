@@ -52,6 +52,29 @@ stop_splash() {
     rm -f /run/encoreos/splash.pid
 }
 
+# The graphics card's own driver is a module and takes the display over from
+# the firmware's picture (simpledrm) some seconds into the start. Anything
+# drawn before that is lost, and macrt would hold a display that goes away:
+# wait until every graphics card that has a driver shows its DRM device, at
+# most 20 s (a card whose driver fails is given up on then).
+wait_display() {
+    i=0
+    while [ $i -lt 80 ]; do
+        pending=""
+        for d in "${ENCOREOS_PCI:-/sys/bus/pci/devices}"/*; do
+            case "$(cat "$d/class" 2>/dev/null)" in 0x03*) ;; *) continue ;; esac
+            ls -d "$d"/drm/card* >/dev/null 2>&1 && continue
+            modprobe -R "$(cat "$d/modalias")" 2>/dev/null | grep -q . && pending="$pending ${d##*/}"
+        done
+        [ -n "$pending" ] || break
+        [ $i = 0 ] && log "waiting for the graphics driver ($pending )"
+        sleep 0.25
+        i=$((i + 1))
+    done
+    [ -z "$pending" ] || log "no display from$pending; going on without"
+}
+wait_display
+
 # a value saved by the EncoreOS control panel (rule 10)
 setting() { sed -n "s/^$1=//p" "$data/settings.conf" 2>/dev/null | tail -n 1; }
 

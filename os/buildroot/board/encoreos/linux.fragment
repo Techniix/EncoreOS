@@ -142,8 +142,10 @@ CONFIG_CIFS_DFS_UPCALL=y
 # hardware is there, so the image grows but a PC only runs what it has.
 # Families chosen from what PCs of the last ~15 years ship with.
 CONFIG_MODULES=y
-CONFIG_MODULE_COMPRESS=y
-CONFIG_MODULE_COMPRESS_ZSTD=y
+# Not compressed: the squashfs image compresses them already. With zstd
+# modules neither depmod nor modprobe (Buildroot's kmod, built without
+# zstd) could read one, so no driver loaded at all (found 2026-12-22).
+# CONFIG_MODULE_COMPRESS is not set
 
 # Storage: Intel VMD/RST (Windows laptops' NVMe often sits behind it), SD
 # card readers, eMMC, SAS/RAID HBAs common in desktops

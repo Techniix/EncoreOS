@@ -12,6 +12,10 @@ ln -sf /dev/null "$TARGET/etc/systemd/system/serial-getty@.service"
 ln -sf /dev/null "$TARGET/etc/systemd/system/getty@.service"
 # which EncoreOS this is (About EncoreOS, updates): "COMMIT DATE" from CI
 echo "${ENCOREOS_VERSION:-development}" > "$TARGET/etc/encoreos-release"
+# CUPS's own LPD server would take port 515 on every network interface;
+# encored serves Mac OS's LaserWriter there, on the loopback only
+ln -sf /dev/null "$TARGET/etc/systemd/system/cups-lpd.socket"
+rm -f "$TARGET/etc/systemd/system/sockets.target.wants/cups-lpd.socket"
 # Control-Alt-Delete restarts a frozen Mac OS (zapkey), never the whole PC
 ln -sf /dev/null "$TARGET/etc/systemd/system/ctrl-alt-del.target"
 # EncoreOS data (installed Mac OS disk, its ROM file, settings): the ext4

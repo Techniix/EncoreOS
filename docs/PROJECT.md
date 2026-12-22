@@ -58,6 +58,19 @@ part of the work.
 
 *Updated 2026-12-22 (night).*
 
+- **2026-12-22, the image started for the first time in the workspace:**
+  a CI image runs under QEMU here in a minute (`os/buildroot/smoke-image.py`,
+  now a CI step). Found and fixed: **no kernel module could be loaded in
+  any image since 2026-12-20** (zstd-compressed, kmod built without zstd:
+  no Wi-Fi, touchpad, GPU, wired or USB sound drivers; previews
+  20261220-cfbe89d to 20261221-c1d1383 are affected); no systemd-logind, so the
+  lid and power-button settings did nothing; CUPS held port 515, so
+  printing from Mac OS was off; systemd-networkd beside NetworkManager
+  held network-online back two minutes; strict DNSSEC; no wireless
+  regulatory database (5 GHz limited, 6 GHz off). The session waits for the graphics driver now.
+  Works in the image: sleep and wake-up, an AirPrint printer found and
+  set up by itself, bubblewrap as the linux user, the session's alerts.
+
 - **Night of 2026-12-21/22:** Energy Saver and Special > Sleep put the PC
   to sleep (`os/power/sleep`, EncoreOS Disks); Bluetooth control panel
   (`os/bluetooth/panel`) and the BlueZ parts the image lacked; EncoreOS
@@ -750,7 +763,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Not needed (2026-12-21): Apple's own 9.2.2 install puts StuffIt Expander 6.0 on the disk from the person's disc (Applications (Mac OS 9):Internet Utilities:Aladdin Folder), seen on the test install. Was: unpacking .sit/.hqx/.bin/.cpt in Mac OS without shipping StuffIt Expander (reuse check: unar/libxad on the Linux side, results written as Mac files with forks through the AFP/metadata layer)
   - [ ] Full web: follow the browser window's width (IE gives no width to a proxy; EncoreOS Web/Archaic does), and a better pointer than the whole page being one link in IE
   - [ ] Full web video (YouTube): through a Linux browser in a Mac window, or WRP-side transcoding to a QuickTime movie for Mac OS 9's QuickTime Player
-  - [ ] Touchpad still dead on the Nitro 5 (owner, 2026-12-19, second image): likely no I2C bus at all, since Intel laptops' I2C controllers are LPSS functions and the kernel had no LPSS driver; added MFD_INTEL_LPSS_PCI/ACPI, iDMA64 and more Intel pinctrl drivers; the problem report now lists input devices and the touchpad helper's status. Check on the next image
+  - [ ] After the driver takes the display over, the grey Happy Mac picture is gone until the next picture (the splash drew on the firmware's display): draw it again
+  - [ ] Everything that needed a driver module, on the owner's PCs with the first image after 2026-12-22: Wi-Fi, touchpad, GPU, wired network, Bluetooth (see Current state)
+  - [ ] Touchpad still dead on the Nitro 5 (2026-12-22: images since 2026-12-20 loaded no module at all, the I2C HID driver included; look again with a newer one) (owner, 2026-12-19, second image): likely no I2C bus at all, since Intel laptops' I2C controllers are LPSS functions and the kernel had no LPSS driver; added MFD_INTEL_LPSS_PCI/ACPI, iDMA64 and more Intel pinctrl drivers; the problem report now lists input devices and the touchpad helper's status. Check on the next image
   - [ ] Pointer stopped at an invisible border after a resolution change (owner, 2026-12-19): classicvirtio patch 0009 scales to CrsrPin; drivers rebuilt; the owner uploads the new guest-drivers package, then check on the PC
   - [ ] Persistent NVRAM (PRAM): EncoreOS's firmware gives the NVRAM node read/seek/size but no write, and macrt formats the NVRAM afresh at every start, so nothing Mac OS keeps in PRAM survives. Tried 2026-12-19: a macrt "nvram=FILE" machine option (backing file, formatted once); Mac OS 9.2.2 wrote nothing to it through a volume change and Shut Down, as the firmware has no write path, so the option was not kept. Needs: firmware NVRAM write, then the macrt option, then check whether the ATI driver keeps its mode across starts
   - [x] Window-drag outline trails on the emulated R100: ATI's driver sends a fourth brush dword in CNTL_PAINT packets, which the decoder took for the first corner; macrt patch 0018. Reproduced and fixed in Mac OS 9.2.2 here (2026-12-19)

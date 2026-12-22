@@ -323,11 +323,36 @@ jobs:
           # prefix is not x86_64-buildroot-linux-gnu)
           readelf -d "$t/usr/bin/qemu-system-ppc" | grep -q libSDL2
           strings "$t/usr/bin/qemu-system-ppc" | grep -q paravirt
+          # drivers: modprobe can find and read them (2026-12-22: they were
+          # compressed in a way kmod could not read, so none ever loaded)
+          v=$(basename "$t"/lib/modules/*)
+          for m in cfg80211 mt7921e iwlwifi i915 amdgpu nouveau r8169 btusb hid_multitouch i2c_hid_acpi; do
+            modprobe -d "$t" -S "$v" --show-depends "$m" | grep -q "$m\|$(echo $m | tr _ -)" || { echo "no module $m"; exit 1; }
+          done
+          test "$(wc -l < "$t/lib/modules/$v/modules.dep")" -gt 200
+          test -z "$(find "$t/lib/modules" -name '*.ko.*' | head -1)"
+          # the lid and the power button; one network manager; port 515 is encored's
+          test -x "$t/usr/lib/systemd/systemd-logind"
+          test ! -e "$t/usr/lib/systemd/systemd-networkd"
+          test "$(readlink "$t/etc/systemd/system/cups-lpd.socket")" = /dev/null
+          test -x "$t/usr/lib/encoreos/linux/sudo.py"
       - uses: actions/upload-artifact@v4
         if: hashFiles(format('{0}/encoreos-guest-drivers.tar.gz', runner.temp)) != ''
         with:
           name: encoreos-guest-drivers
           path: ${{ runner.temp }}/encoreos-guest-drivers.tar.gz
+      # after the check, but the image is uploaded either way: a service that
+      # fails here is best looked at in the image itself
+      - name: Start the image and ask it how it is
+        timeout-minutes: 20
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends grub-pc-bin grub-efi-amd64-bin grub-common \
+            xorriso mtools cpio busybox-static python3-pil qemu-system-x86 grub2-common libasound2-dev >/dev/null
+          [ -e /dev/kvm ] && sudo chmod 666 /dev/kvm
+          i="$RUNNER_TEMP/out/images"
+          ROOTFS="$i/rootfs.squashfs" iso/build-proto.sh "$RUNNER_TEMP/smoke.iso" "$i/bzImage"
+          iso/mkinitrd-proto.sh "$RUNNER_TEMP/smoke-initrd.gz"
+          os/buildroot/smoke-image.py "$RUNNER_TEMP/smoke.iso" "$i/bzImage" "$RUNNER_TEMP/smoke-initrd.gz"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

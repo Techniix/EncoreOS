@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Start a built EncoreOS image in QEMU and ask it how it is.
+
+    os/buildroot/smoke-image.py IMAGE.iso BZIMAGE INITRD [--keep]
+
+IMAGE.iso is the start medium (iso/build-proto.sh with ROOTFS), INITRD from
+iso/mkinitrd-proto.sh. The real kernel, initramfs and system start with a
+root shell on the serial port (systemd.debug_shell; a kernel argument only
+this test gives) and the Mac OS session masked. Then: no unit may have
+failed, the drivers must be loadable, the services EncoreOS needs must run,
+and the machine must sleep and wake up. Uses KVM when there is one.
+
+This found on its first run (2026-12-22) that no kernel module could be
+loaded at all, that logind was missing and that CUPS held port 515: none of
+it visible in the list of files.
+"""
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+CHECKS = [
+    # name, command, what its output must (or, with "!", must not) contain
+    ("failed units", "systemctl --failed --no-legend --plain --no-pager; echo done", "done\n"),
+    ("drivers", "for m in mt7921e iwlwifi r8169 btusb hid_multitouch i2c_hid_acpi snd_usb_audio cifs; do "
+                "modprobe $m || echo NO $m; done; for m in i915 amdgpu nouveau; do "
+                "modprobe -n $m || echo NO $m; done; echo done", "done\n"),
+    ("network card", "lsmod | grep -c ^e1000e", "1\n"),
+    ("services", "systemctl is-active encored cups NetworkManager systemd-logind pipewire wireplumber avahi-daemon "
+                 "systemd-resolved | sort -u", "active\n"),
+    ("network-online", "for i in $(seq 90); do systemctl -q is-active network-online.target && break; sleep 1; done; "
+                       "systemctl is-active network-online.target cups-browsed | sort -u", "active\n"),
+    ("printing for Mac OS", "netstat -ltn | awk '$4 ~ /:515$/ { print $4 }'", "127.0.0.1:515\n"),
+    ("one network manager", "test -e /usr/lib/systemd/systemd-networkd || echo done", "done\n"),
+    ("programs", "for p in cupsd gs bwrap bluetoothctl wpctl nmcli mkhfs qemu-system-ppc encore-ws; do "
+                 "which $p >/dev/null || echo NO $p; done; echo done", "done\n"),
+    ("Linux user's sandbox", "setpriv --reuid $(id -u linux) --regid $(id -g linux) --clear-groups "
+                             "bwrap --ro-bind / / --tmpfs /run id -un", "linux\n"),
+    ("sudo for Linux apps", "test -S /run/encoreos/linux-root/sock && echo done", "done\n"),
+]
+
+
+class Machine:
+    def __init__(self, iso, kernel, initrd, work):
+        self.qmp_path, self.ser_path = os.path.join(work, "qmp"), os.path.join(work, "ser")
+        kvm = os.access("/dev/kvm", os.W_OK)
+        self.slow = 1 if kvm else 6
+        args = ["qemu-system-x86_64", "-M", "q35", "-smp", "2", "-m", "3000", "-kernel", kernel, "-initrd", initrd,
+                *(["-enable-kvm", "-cpu", "host"] if kvm else ["-cpu", "max"]),
+                "-drive", f"file={iso},format=raw,if=virtio,readonly=on",
+                "-append", "console=ttyS0 systemd.debug_shell=ttyS0 systemd.show_status=0 "
+                           "systemd.mask=encoreos-session.service",
+                "-display", "none", "-vga", "none", "-device", "virtio-gpu-pci",
+                "-netdev", "user,id=n", "-device", "e1000e,netdev=n",
+                "-qmp", f"unix:{self.qmp_path},server,nowait",
+                "-chardev", f"socket,id=s,path={self.ser_path},server=on,wait=off,logfile={work}/console.log",
+                "-serial", "chardev:s"]
+        self.proc = subprocess.Popen(args)
+        self.serial = self.connect(self.ser_path)
+        self.qmp_file = self.connect(self.qmp_path).makefile("rw")
+        self.qmp_file.readline()
+        self.qmp("qmp_capabilities")
+        self.n = 0
+
+    @staticmethod
+    def connect(path):
+        for _ in range(100):
+            try:
+                s = socket.socket(socket.AF_UNIX)
+                s.connect(path)
+                return s
+            except OSError:
+                time.sleep(0.1)
+        raise SystemExit("QEMU did not start")
+
+    def qmp(self, command):
+        self.qmp_file.write(json.dumps({"execute": command}) + "\n")
+        self.qmp_file.flush()
+        while True:
+            r = json.loads(self.qmp_file.readline())
+            if "event" not in r:
+                return r.get("return")
+
+    def sh(self, command, seconds):
+        """A command's output, or None when no answer came in time. The
+        markers are typed in two halves, so the echo of what was typed
+        never looks like the answer."""
+        self.n += 1
+        a, b = f"BEG{self.n}IN", f"EN{self.n}D"
+        self.serial.sendall(f"\nstty -echo cols 10000; echo {a[:2]}''{a[2:]}; {command}; echo {b[:2]}''{b[2:]}\n".encode())
+        out, end = "", time.time() + seconds
+        self.serial.settimeout(1)
+        while time.time() < end:
+            try:
+                out += self.serial.recv(65536).decode("utf-8", "replace").replace("\r", "")
+            except TimeoutError:
+                continue
+            if f"\n{b}\n" in out and f"{a}\n" in out:
+                return out.split(f"{a}\n", 1)[1].split(f"\n{b}\n", 1)[0] + "\n"
+        return None
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if len(args) != 3:
+        sys.exit(__doc__)
+    work = tempfile.mkdtemp(prefix="smoke-")
+    m = Machine(*args, work)
+    bad = 0
+    try:
+        for _ in range(20 * m.slow):            # until the shell answers
+            if m.sh("echo up", 3):
+                break
+        else:
+            raise SystemExit("the image did not start")
+        m.sh("systemctl is-system-running --wait >/dev/null 2>&1 & "
+             "i=0; while [ $i -lt 120 ] && ! systemctl -q is-active multi-user.target; do sleep 1; i=$((i+1)); done",
+             150 * m.slow)
+        for name, command, want in CHECKS:
+            got = m.sh(command, 60 * m.slow)
+            ok = got is not None and got.lstrip("\n") == want
+            bad += not ok
+            print(f"{'ok  ' if ok else 'FAIL'}  {name}" + ("" if ok else f": {got!r}"), flush=True)
+        # sleep and wake up
+        m.serial.sendall(b"\nsystemctl suspend\n")
+        state = ""
+        for _ in range(30 * m.slow):
+            state = m.qmp("query-status")["status"]
+            if state == "suspended":
+                break
+            time.sleep(1)
+        time.sleep(2)
+        m.qmp("system_wakeup")
+        ok = state == "suspended" and m.sh("echo awake", 60 * m.slow) is not None
+        bad += not ok
+        print(f"{'ok  ' if ok else 'FAIL'}  sleep and wake up ({state})", flush=True)
+        if bad:
+            print(m.sh("journalctl -b -p warning --no-pager | tail -60", 60 * m.slow))
+    finally:
+        if "--keep" in sys.argv:
+            print("console:", os.path.join(work, "console.log"))
+        m.proc.kill()
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()
