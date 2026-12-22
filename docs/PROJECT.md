@@ -56,7 +56,19 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-21 (evening).*
+*Updated 2026-12-22 (night).*
+
+- **Night of 2026-12-21/22:** Energy Saver and Special > Sleep put the PC
+  to sleep (`os/power/sleep`, EncoreOS Disks); Bluetooth control panel
+  (`os/bluetooth/panel`) and the BlueZ parts the image lacked; EncoreOS
+  Sound Device in the Control Strip (`os/sound/strip`); joined Wi-Fi
+  networks, Bluetooth devices and the sound device survive a restart of
+  the PC (`encoreos-keep-state`; they did not before); printing from Mac
+  OS through CUPS (`host/encored/src/lpd.rs`). All checked on 9.2.2 under
+  macrt, against stand-ins for hardware except printing (a real CUPS with
+  a PDF queue); none seen on a PC yet. The guest-drivers release is
+  current. Next: File Sharing reachable from the network, the printer
+  made without typing an address, the Startup time, apt in the Terminal.
 
 - **2026-12-21:** pre-release `preview-20261221-c1d1383` published.
   Mac OS side: EncoreOS's system programs are high-level-event aware
@@ -79,8 +91,7 @@ part of the work.
   the volume and mute keys work; Linux windows are matched to their
   app's desktop ID in encored; macrt patch 0026 (default host FP state,
   no FMA fusion); all 13 probe suites, 655 cases, match on paravirt.
-  Open: the power, volume and mute keys need the second guest-drivers
-  package of the day (the owner uploads it); ISp Check's ISpConfigure
+  Open: ISp Check's ISpConfigure
   (InputSprocket's setup dialog) returns -108 on paravirt, though pads
   bind and work in play; captive portals, the grown disk and the PC's
   power button still need checking on real hardware.
