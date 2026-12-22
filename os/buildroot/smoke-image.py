@@ -70,7 +70,7 @@ CHECKS = [
 
 
 class Machine:
-    def __init__(self, iso, kernel, initrd, work):
+    def __init__(self, iso, kernel, initrd, work, uefi):
         self.qmp_path, self.ser_path = os.path.join(work, "qmp"), os.path.join(work, "ser")
         kvm = os.access("/dev/kvm", os.W_OK)
         self.slow = 1 if kvm else 6
@@ -78,7 +78,7 @@ class Machine:
         with open(disk, "wb") as f:
             f.truncate(40 << 30)
         firmware = []
-        if os.path.exists(OVMF + "CODE_4M.fd"):         # a UEFI PC, as they are today
+        if uefi and os.path.exists(OVMF + "CODE_4M.fd"):         # a UEFI PC, as they are today
             shutil.copy(OVMF + "VARS_4M.fd", os.path.join(work, "vars.fd"))
             firmware = ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF}CODE_4M.fd",
                         "-drive", f"if=pflash,format=raw,file={work}/vars.fd"]
@@ -139,28 +139,40 @@ class Machine:
         return None
 
 
+def start(args, work, uefi):
+    """A started image with everything up."""
+    m = Machine(*args, work, uefi)
+    for _ in range(20 * m.slow):                # until the shell answers
+        if m.sh("echo up", 3):
+            break
+    else:
+        m.proc.kill()
+        raise SystemExit("the image did not start")
+    m.sh("i=0; while [ $i -lt 120 ] && ! systemctl -q is-active multi-user.target; do sleep 1; i=$((i+1)); done",
+         150 * m.slow)
+    return m
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if len(args) != 3:
         sys.exit(__doc__)
     work = tempfile.mkdtemp(prefix="smoke-")
-    m = Machine(*args, work)
     bad = 0
+    m = start(args, work, uefi=True)
     try:
-        for _ in range(20 * m.slow):            # until the shell answers
-            if m.sh("echo up", 3):
-                break
-        else:
-            raise SystemExit("the image did not start")
-        m.sh("systemctl is-system-running --wait >/dev/null 2>&1 & "
-             "i=0; while [ $i -lt 120 ] && ! systemctl -q is-active multi-user.target; do sleep 1; i=$((i+1)); done",
-             150 * m.slow)
         for name, command, want in CHECKS:
             got = m.sh(command, 60 * m.slow)
             ok = got is not None and got.lstrip("\n") == want
             bad += not ok
             print(f"{'ok  ' if ok else 'FAIL'}  {name}" + ("" if ok else f": {got!r}"), flush=True)
-        # sleep and wake up
+        if bad:
+            print(m.sh("journalctl -b -p warning --no-pager | tail -60", 60 * m.slow))
+        m.proc.kill()
+        m.proc.wait()                           # its sockets are used again
+        # sleep and wake up, as a BIOS PC: QEMU's UEFI firmware (Ubuntu's
+        # ovmf 2024.02) crashes on the way back, before it reaches any system
+        m = start(args, work, uefi=False)
         m.serial.sendall(b"\nsystemctl suspend\n")
         state = ""
         for _ in range(30 * m.slow):
@@ -173,8 +185,6 @@ def main():
         ok = state == "suspended" and m.sh("echo awake", 60 * m.slow) is not None
         bad += not ok
         print(f"{'ok  ' if ok else 'FAIL'}  sleep and wake up ({state})", flush=True)
-        if bad:
-            print(m.sh("journalctl -b -p warning --no-pager | tail -60", 60 * m.slow))
     finally:
         if "--keep" in sys.argv:
             print("console:", os.path.join(work, "console.log"))
