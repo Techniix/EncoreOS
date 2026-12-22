@@ -58,6 +58,19 @@ part of the work.
 
 *Updated 2026-12-22 (night).*
 
+- **2026-12-22, noon: installing with the real image** (QEMU, whole-disk
+  install from the running system, Mac OS brought along, then a start from
+  the disk's own boot loader): works on BIOS and on UEFI with an NVMe
+  disk. Found and fixed after preview-20261222-cf37d6d: efivarfs was a
+  module, so Setup could not make a firmware startup entry (the disk still
+  starts through its fallback path), Startup System and the chooser could
+  not see Windows; drivers for Intel VMD, eMMC, SD readers, IDE, RAID and
+  VMware disks were modules, which the initramfs has none of, so such a PC
+  could be installed to but not started from; the initramfs missed eMMC
+  names and partitions from the tenth on. New: a BIOS install puts the
+  UEFI loader there too; the grey start picture comes back on the graphics
+  card's own driver. **Not seen yet:** VMD, eMMC (next image in QEMU's
+  sdhci), a Windows entry on real firmware.
 - **2026-12-22, 11:05 UTC:** pre-release `preview-20261222-cf37d6d`
   published, the first whose image passed the smoke test (14 of 14). To
   do with the next one: its notes (`prerelease.yml`) still say that a
@@ -789,7 +802,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Not needed (2026-12-21): Apple's own 9.2.2 install puts StuffIt Expander 6.0 on the disk from the person's disc (Applications (Mac OS 9):Internet Utilities:Aladdin Folder), seen on the test install. Was: unpacking .sit/.hqx/.bin/.cpt in Mac OS without shipping StuffIt Expander (reuse check: unar/libxad on the Linux side, results written as Mac files with forks through the AFP/metadata layer)
   - [ ] Full web: follow the browser window's width (IE gives no width to a proxy; EncoreOS Web/Archaic does), and a better pointer than the whole page being one link in IE
   - [ ] Full web video (YouTube): through a Linux browser in a Mac window, or WRP-side transcoding to a QuickTime movie for Mac OS 9's QuickTime Player
-  - [ ] After the driver takes the display over, the grey Happy Mac picture is gone until the next picture (the splash drew on the firmware's display): draw it again
+  - [x] After the driver takes the display over, the grey Happy Mac picture is drawn again on its device (2026-12-22, `encoreos-splash`, session `renew_splash`; seen under QEMU with bochs-drm)
+  - [ ] A Linux system set up in the live EncoreOS (Debian and its apps) comes along when installing; only the Linux home does today
   - [ ] Everything that needed a driver module, on the owner's PCs with the first image after 2026-12-22: Wi-Fi, touchpad, GPU, wired network, Bluetooth (see Current state)
   - [ ] Touchpad still dead on the Nitro 5 (2026-12-22: images since 2026-12-20 loaded no module at all, the I2C HID driver included; look again with a newer one) (owner, 2026-12-19, second image): likely no I2C bus at all, since Intel laptops' I2C controllers are LPSS functions and the kernel had no LPSS driver; added MFD_INTEL_LPSS_PCI/ACPI, iDMA64 and more Intel pinctrl drivers; the problem report now lists input devices and the touchpad helper's status. Check on the next image
   - [ ] Pointer stopped at an invisible border after a resolution change (owner, 2026-12-19): classicvirtio patch 0009 scales to CrsrPin; drivers rebuilt; the owner uploads the new guest-drivers package, then check on the PC

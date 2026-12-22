@@ -1154,6 +1154,11 @@ def install_boot(boot: str, dev: str, p: dict, source: str, work: str, data: str
                                     and p.get("bios_own")):
             # BIOS boot code only on a disk that is EncoreOS's alone
             run(["grub-install", "--target=i386-pc", f"--boot-directory={mnt}/boot", dev])
+            if p["mode"] == "erase" and not p["uefi"]:
+                # and the UEFI way in, for a PC switched from BIOS (CSM) to
+                # UEFI later; not worth failing an installation for
+                run(["grub-install", "--target=x86_64-efi", f"--efi-directory={mnt}",
+                     f"--boot-directory={mnt}/boot", "--removable", "--no-nvram"], check=False)
     finally:
         run(["umount", mnt], check=False)
         os.rmdir(mnt)

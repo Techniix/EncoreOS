@@ -73,7 +73,6 @@ wait_display() {
     done
     [ -z "$pending" ] || log "no display from$pending; going on without"
 }
-wait_display
 
 # a value saved by the EncoreOS control panel (rule 10)
 setting() { sed -n "s/^$1=//p" "$data/settings.conf" 2>/dev/null | tail -n 1; }
@@ -105,6 +104,21 @@ display_connector() {
     done
     [ -n "$first" ] && echo "$first"
 }
+
+# The grey start picture again, on the display the card's own driver has
+# just taken over (the first one went with the firmware's display), so the
+# screen is not black until Mac OS draws.
+renew_splash() {
+    [ -f /run/encoreos/splash.pid ] && command -v encoreos-splash >/dev/null || return 0
+    c=$(display_connector)
+    c=${c##*/}
+    [ -n "$c" ] && ls -d /sys/bus/pci/devices/*/drm/"${c%%-*}" >/dev/null 2>&1 || return 0
+    stop_splash
+    # not a child of this shell, which would keep it as a zombie
+    (encoreos-splash -1 "/dev/dri/${c%%-*}" >/dev/null 2>&1 & echo $! > /run/encoreos/splash.pid)
+}
+wait_display
+renew_splash
 
 # "Size of items" (display-scale) in percent: 100, 125, 150, 175 or 200.
 # Automatic sizes Mac OS so its text and menus look about as big as on

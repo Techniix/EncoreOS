@@ -330,6 +330,10 @@ jobs:
             modprobe -d "$t" -S "$v" --show-depends "$m" | grep -q "$m\|$(echo $m | tr _ -)" || { echo "no module $m"; exit 1; }
           done
           test "$(wc -l < "$t/lib/modules/$v/modules.dep")" -gt 200
+          # what a PC may start from is built in: the initramfs has no modules
+          for m in vmd mmc_block sdhci-pci sdhci-acpi ata_piix nvme ahci usb-storage uas megaraid_sas vmw_pvscsi efivarfs vfat isofs ext4 squashfs overlay; do
+            grep -q "/$m\.ko" "$t/lib/modules/$v/modules.builtin" || { echo "$m is not built in"; exit 1; }
+          done
           test -z "$(find "$t/lib/modules" -name '*.ko.*' | head -1)"
           # the lid and the power button; one network manager; port 515 is encored's
           test -x "$t/usr/lib/systemd/systemd-logind"

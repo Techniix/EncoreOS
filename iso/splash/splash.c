@@ -14,8 +14,12 @@
  * proportion of the screen on high-resolution displays. A later stage
  * hands the same framebuffer to `macrt` without a blank frame.
  *
- *   splash [SECONDS]     paint, keep the screen for SECONDS (default:
- *                        until killed), then exit
+ *   splash [SECONDS [CARD]]   paint, keep the screen for SECONDS (default,
+ *                        and with -1: until killed), then exit
+ *
+ * In the system it runs once more, as encoreos-splash with the graphics
+ * card's own device (/dev/dri/cardN), when the card's driver has taken
+ * the display over from the firmware's and this picture with it.
  */
 #include <errno.h>
 #include <drm/drm.h>
@@ -36,6 +40,7 @@
 static void draw_happy_mac(uint8_t *px, uint32_t pitch, uint32_t sw, uint32_t sh)
 {
     FILE *f = fopen(HAPPY_MAC, "rb");
+    if (!f) f = fopen("/run/encoreos/happymac.raw", "rb");   /* kept by iso/init */
     if (!f) return;
     uint8_t hdr[4];
     if (fread(hdr, 1, 4, f) != 4) { fclose(f); return; }
@@ -68,8 +73,9 @@ static int xioctl(int fd, unsigned long req, void *arg)
 int main(int argc, char **argv)
 {
     int hold = argc > 1 ? atoi(argv[1]) : -1;
-    int fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
-    if (fd < 0) { perror("splash: /dev/dri/card0"); return 1; }
+    const char *card = argc > 2 ? argv[2] : "/dev/dri/card0";
+    int fd = open(card, O_RDWR | O_CLOEXEC);
+    if (fd < 0) { fprintf(stderr, "splash: %s: %s\n", card, strerror(errno)); return 1; }
     ioctl(fd, DRM_IOCTL_SET_MASTER, 0);
 
     struct drm_mode_card_res res = {0};
