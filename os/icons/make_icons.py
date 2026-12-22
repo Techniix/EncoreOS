@@ -274,6 +274,14 @@ def sym_headphones(d):
         d.rounded_rectangle([x, 290, x + 40, 365], radius=12, fill=BLUE, outline=INK, width=8)
 
 
+def sym_radio_key(d):
+    # a key cap with radio waves (as the control panel's icon, not the mark)
+    d.rounded_rectangle([190, 320, 322, 378], radius=14, fill=(250, 250, 250), outline=INK, width=10)
+    for r in (100, 58):
+        d.arc([256 - r, 312 - r, 256 + r, 312 + r], 225, 315, fill=INK, width=26)
+        d.arc([256 - r + 6, 312 - r + 6, 256 + r - 6, 312 + r - 6], 228, 312, fill=BLUE, width=13)
+
+
 def bluetooth():
     # a keyboard with radio waves (our own drawing, not the Bluetooth mark)
     img, d = new()
@@ -323,3 +331,4 @@ if __name__ == "__main__":
     extension("sleep", sym_moon)
     bluetooth()
     extension("strip-sound", sym_headphones)
+    extension("strip-bluetooth", sym_radio_key)

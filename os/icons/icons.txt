@@ -23,3 +23,4 @@ EncoreOS/EncoreOS Web/EncoreOS Web.bin	web-browser.png
 System Folder/Extensions/EncoreOS Sleep.bin	sleep.png
 System Folder/Control Panels/Bluetooth.bin	bluetooth.png
 System Folder/Control Strip Modules/EncoreOS Sound Device.bin	strip-sound.png
+System Folder/Control Strip Modules/EncoreOS Bluetooth.bin	strip-bluetooth.png

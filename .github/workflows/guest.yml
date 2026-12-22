@@ -88,6 +88,12 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           cmake --build build/soundstrip
           test -s build/soundstrip/SoundStrip.bin
+      - name: Build the Bluetooth Control Strip module
+        run: |
+          cmake -S os/bluetooth/strip -B build/btstrip \
+            -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
+          cmake --build build/btstrip
+          test -s build/btstrip/BluetoothStrip.bin
       - name: Build the Bluetooth control panel
         run: |
           cmake -S os/bluetooth/panel -B build/btpanel \
