@@ -84,6 +84,30 @@ def test_bundle_contents_are_checked(boot, tmp_path):
         U.stage(str(b), "t")
 
 
+def test_the_newest_release_by_date_and_its_image(boot, tmp_path, monkeypatch):
+    def rel(tag, when, image=None, **more):
+        assets = [{"name": n, "browser_download_url": f"https://x/{tag}/{n}", "size": 1} for n in (U.BUNDLE, "SHA256SUMS")]
+        body = "**New since last week**\n" + (f"Built from: system image {image} (run 1), Media Creator 5df55a3 (run 2)." if image else "")
+        return {"tag_name": tag, "published_at": when, "body": body, "assets": assets, **more}
+
+    # the order GitHub gave on 2026-12-22: by name within the day
+    rels = [rel("preview-20261222-cf37d6d", "2026-12-22T10:57:00Z", "cf37d6d"),
+            rel("preview-20261222-234a9dd", "2026-12-22T22:12:00Z", "fc048cc"),
+            rel("preview-20261222-2cedb94", "2026-12-22T17:13:00Z", "40c3519"),
+            rel("preview-20261223-aaaaaaa", None, "bbbbbbb", draft=True)]
+    monkeypatch.setattr(U, "get", lambda url, timeout=60: json.dumps(rels).encode())
+    release = tmp_path / "release"
+    monkeypatch.setattr(U, "RELEASE_FILE", str(release))
+    release.write_text("40c3519 2026-12-22\n")
+    assert U.check()[:3] == ["available", "40c3519 2026-12-22", "preview-20261222-234a9dd"]
+    # the image is the one of the newest release, though its tag names another commit
+    release.write_text("fc048cc 2026-12-22\n")
+    assert U.check()[0] == "up-to-date"
+    # releases without the line: the tag's commit
+    assert U.image_of(rel("preview-20261220-abc1234", "2026-12-20T00:00:00Z")) == "abc1234"
+    assert U.commit_of("preview-20261223-0105-fc048cc") == "fc048cc"
+
+
 def test_commit_of():
     assert U.commit_of("preview-20261220-abc1234") == "abc1234"
     assert U.commit_of("abc1234 2026-12-20") == "abc1234"

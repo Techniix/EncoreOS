@@ -41,6 +41,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -136,16 +137,27 @@ def get(url: str, timeout: int = 60) -> bytes:
 
 def newest_release() -> dict | None:
     """The newest release (pre-releases included: EncoreOS ships previews)
-    that carries an update bundle."""
-    rels = json.loads(get(f"{API}/repos/{REPO}/releases?per_page=10"))
-    for rel in rels:
+    that carries an update bundle. GitHub does not list them by date
+    (several of one day come in the order of their names), so the dates
+    decide."""
+    rels = json.loads(get(f"{API}/repos/{REPO}/releases?per_page=30"))
+    rels = [r for r in rels if not r.get("draft")]
+    for rel in sorted(rels, key=lambda r: r.get("published_at") or r.get("created_at") or "", reverse=True):
         assets = {a["name"]: a for a in rel.get("assets", [])}
         if BUNDLE in assets and "SHA256SUMS" in assets:
-            return {"tag": rel["tag_name"], "name": rel.get("name") or rel["tag_name"],
+            return {"tag": rel["tag_name"], "image": image_of(rel), "name": rel.get("name") or rel["tag_name"],
                     "notes": (rel.get("body") or "").strip().splitlines()[0:1],
                     "bundle": assets[BUNDLE]["browser_download_url"], "size": assets[BUNDLE]["size"],
                     "sums": assets["SHA256SUMS"]["browser_download_url"]}
     return None
+
+
+def image_of(rel: dict) -> str:
+    """The commit the release's system image was built from. A release may be
+    published by a later commit, which is the one in older tags; the notes
+    name the image's ("Built from: system image abc1234 (run ...)")."""
+    m = re.search(r"system image ([0-9a-f]{7})", rel.get("body") or "")
+    return m.group(1) if m else commit_of(rel["tag_name"])
 
 
 def commit_of(text: str) -> str:
@@ -174,7 +186,7 @@ def check() -> list[str]:
     rel = newest_release()
     if not rel:
         return ["up-to-date", cur, "", ""]
-    if commit_of(rel["tag"]) and commit_of(rel["tag"]) == commit_of(cur):
+    if rel["image"] and rel["image"] == commit_of(cur):
         return ["up-to-date", cur, rel["tag"], ""]
     return ["available", cur, rel["tag"], (rel["notes"] or [""])[0][:300]]
 
