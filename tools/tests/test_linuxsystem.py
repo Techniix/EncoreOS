@@ -85,3 +85,14 @@ def test_notification_packages_added_once(tmp_path, monkeypatch):
     ran.clear()
     ls.add_notifications()
     assert ran == []
+
+
+def test_resolv_conf_can_be_mounted_over(tmp_path):
+    (tmp_path / "etc").mkdir()
+    f = tmp_path / "etc/resolv.conf"
+    f.symlink_to("../run/systemd/resolve/stub-resolv.conf")
+    ls.own_resolv_conf(str(tmp_path))
+    assert f.is_file() and not f.is_symlink() and f.read_text() == ""
+    f.write_text("nameserver 1.1.1.1\n")
+    ls.own_resolv_conf(str(tmp_path))
+    assert f.read_text() == "nameserver 1.1.1.1\n"

@@ -92,6 +92,17 @@ def latest_image(index: str, distro: str = RELEASE[0], release: str = RELEASE[1]
     return best[5]
 
 
+def own_resolv_conf(root: str) -> None:
+    """Debian's /etc/resolv.conf is a link to systemd-resolved's file, which
+    nobody makes in here; the PC's is mounted over it, and bubblewrap
+    mounts over a file but refuses a link."""
+    path = os.path.join(root, "etc/resolv.conf")
+    if os.path.islink(path) or not os.path.exists(path):
+        if os.path.lexists(path):
+            os.remove(path)
+        open(path, "w").close()
+
+
 def bwrap(args: list[str], as_root: bool, env: dict | None = None) -> list[str]:
     """A command line running args inside the Linux system. As root it can
     install; as the linux user it runs apps (bubblewrap makes a user
@@ -169,6 +180,7 @@ def setup() -> None:
     os.makedirs(tmp)
     subprocess.run(["tar", "-xJf", tarball, "-C", tmp, "--numeric-owner"], check=True)
     os.remove(tarball)
+    own_resolv_conf(tmp)
     subprocess.run(["rm", "-rf", ROOT], check=True)
     os.rename(tmp, ROOT)
     # what Debian's tools expect and the container image leaves out

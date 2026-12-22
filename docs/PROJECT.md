@@ -68,8 +68,12 @@ part of the work.
   printing from Mac OS was off; systemd-networkd beside NetworkManager
   held network-online back two minutes; strict DNSSEC; no wireless
   regulatory database (5 GHz limited, 6 GHz off). The session waits for the graphics driver now.
+  Get Linux Apps could not finish its first setup (Debian's /etc/resolv.conf
+  is a link, which bubblewrap refuses to mount over); with the fix the whole
+  setup (Debian, Flatpak, Flathub) ran in the image.
   Works in the image: sleep and wake-up, an AirPrint printer found and
-  set up by itself, bubblewrap as the linux user, the session's alerts.
+  set up by itself and printed to through encored, bubblewrap as the linux
+  user, the session's alerts.
 
 - **Night of 2026-12-21/22:** Energy Saver and Special > Sleep put the PC
   to sleep (`os/power/sleep`, EncoreOS Disks); Bluetooth control panel
