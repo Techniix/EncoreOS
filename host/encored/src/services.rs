@@ -389,7 +389,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             };
             st.settings.insert("time-zone".into(), zone.clone());
             st.settings.insert("time-place".into(), crate::timezone::place_text(&zone,
-                uint_arg(&args, "latitude"), uint_arg(&args, "longitude")));
+                uint_arg(&args, "latitude") as u32, uint_arg(&args, "longitude") as u32));
             if let Err(e) = st.save() {
                 return reply_err(&id, "io", &e.to_string());
             }
