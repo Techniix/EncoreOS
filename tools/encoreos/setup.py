@@ -54,7 +54,9 @@ import time
 GIB = 1024 ** 3
 MIB = 1024 ** 2
 MIN_FREE = 16 * GIB          # boot partition + EncoreOS data + a Mac OS disk
-ESP_SIZE = 1 * GIB           # kernel, initramfs, two system images
+# kernel, initramfs and two system images: an update is stored beside the
+# running system (update.py). One is 640 MB (2026-12) and will grow.
+ESP_SIZE = 4 * GIB
 BIOS_BOOT = 1 * MIB
 ALIGN = 1 * MIB
 

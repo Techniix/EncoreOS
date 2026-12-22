@@ -211,13 +211,28 @@ def safe_members(tar: tarfile.TarFile):
         yield m
 
 
+def check_room(size: int, work: str) -> None:
+    """An update is unpacked beside the system that is running, on the boot
+    partition, and downloaded to the data partition first: said before
+    anything is fetched."""
+    os.makedirs(work, exist_ok=True)
+    nxt = os.path.join(BOOT, "encoreos", "next")        # an earlier one makes way
+    old = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(nxt) for f in fs)
+    for path, have, what in ((BOOT, old, "EncoreOS's startup partition"), (work, 0, "this computer's disk")):
+        st = os.statvfs(path)
+        free = st.f_bavail * st.f_frsize + have
+        if free < size + (16 << 20):
+            raise UpdateError(f"there is not enough room on {what} for the update "
+                              f"({size >> 20} MB are needed, {free >> 20} MB are free)")
+
+
 def install(work: str = "/var/lib/encoreos/update") -> None:
     if not installed():
         raise UpdateError("updates are for EncoreOS installed on this computer")
     rel = newest_release()
     if not rel:
         raise UpdateError("there is no update")
-    os.makedirs(work, exist_ok=True)
+    check_room(int(rel["size"] or 0), work)
     bundle = os.path.join(work, BUNDLE)
     say("downloading", 0, f"Downloading EncoreOS {rel['tag']}")
     req = urllib.request.Request(rel["bundle"], headers={"User-Agent": AGENT})

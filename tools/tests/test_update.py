@@ -108,6 +108,23 @@ def test_the_newest_release_by_date_and_its_image(boot, tmp_path, monkeypatch):
     assert U.commit_of("preview-20261223-0105-fc048cc") == "fc048cc"
 
 
+def test_room_is_checked_before_the_download(boot, tmp_path, monkeypatch):
+    class St:
+        f_frsize = 1 << 20
+        f_bavail = 380
+    monkeypatch.setattr(U.os, "statvfs", lambda p: St)
+    U.check_room(300 << 20, str(tmp_path / "work"))
+    with pytest.raises(U.UpdateError, match="startup partition.*640 MB are needed, 380 MB are free"):
+        U.check_room(640 << 20, str(tmp_path / "work"))
+    # what an earlier update left there makes way: then only the download lacks room
+    nxt = boot / "encoreos" / "next" / "encoreos"
+    nxt.mkdir(parents=True)
+    with open(nxt / "rootfs.squashfs", "wb") as f:
+        f.truncate(300 << 20)
+    with pytest.raises(U.UpdateError, match="this computer's disk"):
+        U.check_room(640 << 20, str(tmp_path / "work"))
+
+
 def test_commit_of():
     assert U.commit_of("preview-20261220-abc1234") == "abc1234"
     assert U.commit_of("abc1234 2026-12-20") == "abc1234"

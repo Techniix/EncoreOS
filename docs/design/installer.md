@@ -75,7 +75,7 @@ installers: the same panes and buttons, Return/Esc, mouse or keyboard.
    system from starting. On BIOS PCs, and on MBR disks, EncoreOS goes on
    a disk of its own.
 4. **Nothing of another system's boot is replaced.** EncoreOS brings its
-   own EFI system partition (1 GiB, FAT32, "EncoreOS boot") and its own
+   own EFI system partition (4 GiB, FAT32, "EncoreOS boot") and its own
    firmware boot entry; Windows' EFI partition and boot manager are not
    written to. The other systems stay startable from the firmware's boot
    menu and from EncoreOS's Startup Disk chooser.
@@ -90,7 +90,7 @@ installers: the same panes and buttons, Return/Esc, mouse or keyboard.
 6. **Not the media we run from, not mounted disks.** The boot stick, and
    disks with mounted partitions other than those Setup made (PC Disks
    are unmounted first by asking `encored`), are refused.
-7. **Big enough.** At least 16 GB of free space (1 GiB boot, the rest for
+7. **Big enough.** At least 16 GB of free space (4 GiB boot, the rest for
    EncoreOS's data and the Mac OS disk).
 8. **Power.** On battery below 30 %, Setup asks for the charger before it
    writes.
@@ -99,7 +99,7 @@ installers: the same panes and buttons, Return/Esc, mouse or keyboard.
 
 | Partition | Size | Type | Contents |
 |---|---|---|---|
-| EncoreOS boot | 1 GiB | EFI system (FAT32, label `ENCOREOS`) | GRUB (UEFI; BIOS core on erased disks), kernel, initramfs, Startup Disk theme, `/encoreos/rootfs.squashfs` (room for a second system image for updates) |
+| EncoreOS boot | 4 GiB | EFI system (FAT32, label `ENCOREOS`) | GRUB (UEFI; BIOS core on erased disks), kernel, initramfs, Startup Disk theme, `/encoreos/rootfs.squashfs` (room for a second system image for updates) |
 | BIOS boot | 1 MiB | EF02 | Only on erased disks (BIOS PCs) |
 | EncoreOS | rest of the space | Linux data (ext4, label `ENCOREOS-DATA`) | Macintosh HD image, ROM file, settings, Linux system |
 

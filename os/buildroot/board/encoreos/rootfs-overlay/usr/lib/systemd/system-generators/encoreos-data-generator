@@ -49,11 +49,14 @@ Where=/var/lib/encoreos
 Type=ext4
 Options=noatime,nofail
 UNIT
-# give up on the partition after 10 s (x-systemd.device-timeout only works
-# in fstab): a drop-in for its device unit
+# how long to wait for the partition (x-systemd.device-timeout only works in
+# fstab, so a drop-in for its device unit). It is on the disk EncoreOS just
+# started from, so it is there: a slow PC only needs longer to announce it
+# (20 s measured on a busy 2-core machine, 2026-12-22, when this was 10 s and
+# Mac OS seemed not to be installed). Costs nothing when all is well.
 dev_unit=$(systemd-escape --path "$what" 2>/dev/null).device
 if [ "$dev_unit" != .device ]; then
     mkdir -p "$out/$dev_unit.d"
-    printf '[Unit]\nJobRunningTimeoutSec=10s\n' > "$out/$dev_unit.d/encoreos.conf"
+    printf '[Unit]\nJobRunningTimeoutSec=90s\n' > "$out/$dev_unit.d/encoreos.conf"
 fi
 ln -sf ../var-lib-encoreos.mount "$out/local-fs.target.wants/var-lib-encoreos.mount"

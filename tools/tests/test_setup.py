@@ -216,6 +216,7 @@ def test_free_space_install_keeps_every_existing_entry(tmp_path, monkeypatch):
     assert types == sorted([S.T_ESP, S.T_LINUX])
     esp = next(e for e in new.values() if e["type"].lower() == S.T_ESP)
     assert esp["size"] * 512 == S.ESP_SIZE
+    assert S.ESP_SIZE > 2 * 1400 * S.MIB        # two systems, twice as large as today's
     assert boot.endswith("5") and data.endswith("6")
     # the backup of the original table was taken first
     assert os.path.exists(tmp_path / "partition-table.gpt")
@@ -493,6 +494,12 @@ def test_carry_copies_the_mac_os_tried_and_grows_it(tmp_path, monkeypatch, capsy
     (dst / "settings.conf").write_text("mac-disk-size=20480\ncomputer-name=Den\n")
     (src / "linux-home").mkdir()
     (src / "linux-home" / "note").write_text("x")
+    # 8 GB free whatever this computer has: with under 2 GB nothing of the
+    # Linux home is carried, and this test failed
+
+    class Room:
+        f_bavail, f_frsize = 8 << 10, 1 << 20
+    monkeypatch.setattr(S.os, "statvfs", lambda p: Room)
     grown = []
     assert S.carry_into(str(src), str(dst), installed=lambda p: True,
                         grow=lambda p, mb: grown.append(mb) or True)
@@ -504,8 +511,7 @@ def test_carry_copies_the_mac_os_tried_and_grows_it(tmp_path, monkeypatch, capsy
     # Setup's choices win over the live system's; the rest comes along
     conf = (dst / "settings.conf").read_text().splitlines()
     assert "net-mode=wifi" in conf and "mac-disk-size=20480" in conf and "mac-disk-size=2048" not in conf
-    free_mb = os.statvfs(dst).f_bavail * os.statvfs(dst).f_frsize // S.MIB
-    assert grown == [max(64, min(20480, 64 + free_mb - 1024))]
+    assert grown == [64 + 8192 - 1024]
     assert "progress 100" in capsys.readouterr().out
 
 

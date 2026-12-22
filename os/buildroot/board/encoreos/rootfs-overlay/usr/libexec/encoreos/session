@@ -524,6 +524,19 @@ run_macrt() {
 
 # first start: the user's Mac OS disc on the install media
 install_from_disc() {
+    # an installed EncoreOS whose own disk did not turn up: Mac OS is not
+    # gone, so this must not say that it is not installed
+    if [ -s /run/encoreos/data-partuuid ] && ! grep -q ' /var/lib/encoreos ' /proc/mounts; then
+        log "the EncoreOS data partition could not be opened"
+        stop_splash
+        if alert -b "Restart" -c "Shut Down" "EncoreOS could not open its disk." \
+            "Mac OS and your files are on a part of this computer's disk that did not respond. Nothing was changed. Restart to try again. If this keeps happening, check the disk."; then
+            echo guest-reset-pc
+        else
+            echo guest-shutdown
+        fi
+        return
+    fi
     if [ ! -f /run/encoreos/macdisc ]; then
         log "Mac OS is not installed and no Mac OS disc was found on the boot media"
         stop_splash
