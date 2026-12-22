@@ -7,7 +7,8 @@
 # The program runs in the Linux system (Debian, the one Linux apps use)
 # when it is set up, so it finds the usual libraries (Mesa, SDL, ...);
 # otherwise on EncoreOS's own root, which is enough for programs that need
-# only the C library. Either way: the root read-only, its own data folder
+# only the C library. Its sound goes to the Linux applications' channel,
+# which follows Mac OS's volume. Either way: the root read-only, its own data folder
 # as $HOME (kept between runs, per application), the GPU and sound
 # devices, no other process's files.
 #
@@ -28,7 +29,7 @@ mkdir -p "$data"
 APPUSER=${ENCOREOS_APP_USER:-encore-app}
 if [ "$(id -u)" = 0 ] && [ -z "${ENCOREOS_NATIVE_DROPPED:-}" ]; then
     if id "$APPUSER" >/dev/null 2>&1 && command -v setpriv >/dev/null; then
-        [ "$(stat -c %U "$data")" = "$APPUSER" ] || chown -R "$APPUSER:" "$data"
+        [ -n "$(find "$data" -maxdepth 0 -user "$APPUSER")" ] || chown -R "$APPUSER:" "$data"
         # the program file is read-only to it; macrt's cache is root's
         ENCOREOS_NATIVE_DROPPED=1 exec setpriv --reuid="$APPUSER" --regid="$APPUSER" --init-groups \
             --inh-caps=-all --bounding-set=-all --no-new-privs -- "$0" "$@"
@@ -39,6 +40,10 @@ fi
 ROOT=${ENCOREOS_LINUX_SYSTEM:-/var/lib/encoreos/linux-system}
 root=/
 [ -f "$ROOT/etc/encoreos-linux-system" ] && root=$ROOT
+# EncoreOS's own /etc/resolv.conf is a link into /run, which is made afresh
+# below: the file goes where the link points (bwrap mounts on no link)
+dns=/etc/resolv.conf
+[ "$root" = / ] && [ -L "$dns" ] && dns=$(readlink -f "$dns")
 # Native surfaces (GPU drawing in a Mac window): encore-ws's Wayland socket
 # and its native socket, at fixed places inside the sandbox
 ws=""
@@ -53,8 +58,10 @@ exec bwrap --ro-bind "$root" / --dev /dev \
     $( [ -d /dev/dri ] && echo "--dev-bind /dev/dri /dev/dri" ) \
     $( [ -d /dev/snd ] && echo "--dev-bind /dev/snd /dev/snd" ) \
     --proc /proc --ro-bind /sys /sys --tmpfs /tmp --tmpfs /run \
-    --ro-bind /etc/resolv.conf /etc/resolv.conf \
+    --ro-bind /etc/resolv.conf $dns \
     $( [ -S /run/pipewire/pipewire-0 ] && echo "--ro-bind /run/pipewire/pipewire-0 /run/pipewire-0" ) \
+    $( [ -S /run/pulse/native ] && echo "--ro-bind /run/pulse/native /run/pulse-native --setenv PULSE_SERVER unix:/run/pulse-native" ) \
+    --unsetenv PIPEWIRE_RUNTIME_DIR --setenv PULSE_SINK encoreos_linux --setenv PIPEWIRE_NODE encoreos_linux \
     --tmpfs /home --bind "$data" /home/app --ro-bind "$prog" /run/encoreos-app \
     --setenv HOME /home/app --setenv TMPDIR /tmp --setenv ENCORE_APP_FD 3 \
     --setenv PIPEWIRE_REMOTE /run/pipewire-0 $ws \

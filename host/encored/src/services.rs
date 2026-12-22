@@ -22,7 +22,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("network", 1, &["list", "set", "change", "vpns", "vpn_add", "vpn_switch", "vpn_remove"]),
     ("wifi", 1, &["status", "scan", "join", "join_enterprise", "forget", "power", "saved", "prefer", "portal"]),
     ("bluetooth", 1, &["status", "devices", "scan", "power", "pair", "answer", "connect", "forget"]),
-    ("sound", 1, &["devices", "choose"]),
+    ("sound", 1, &["devices", "choose", "volume"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
@@ -324,6 +324,12 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         "sound.devices" => reply_ok(&id, map(vec![
             ("devices", Value::Array(crate::sound::devices().iter().map(|l| text(l)).collect())),
         ])),
+        "sound.volume" => {
+            let v = uint_arg(args, "volume") as u32;
+            // three programs are asked, one after the other: not while Mac OS waits
+            if cfg!(test) { crate::sound::follow(v) } else { std::thread::spawn(move || crate::sound::follow(v)); }
+            reply_ok(&id, map(vec![]))
+        }
         "sound.choose" => match crate::sound::choose(uint_arg(args, "id") as u32) {
             Ok(()) => reply_ok(&id, map(vec![])),
             Err((code, message)) => reply_err(&id, &code, &message),

@@ -187,6 +187,11 @@ doc = "Use this device (an id from sound.devices) from now on, for Mac OS and Li
 args = { id = "uint" }
 returns = {}
 
+[services.sound.methods.volume]
+doc = "Mac OS's main volume (0 to 256; 0 when muted) for Linux and native applications as well"
+args = { volume = "uint" }
+returns = {}
+
 # Bluetooth (os/bluetooth, the Bluetooth control panel) through BlueZ.
 [services.bluetooth]
 version = 1

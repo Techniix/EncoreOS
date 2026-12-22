@@ -118,6 +118,9 @@ int eb_sound_devices(eb_conn *c, void (*devices_each)(void *user, const char *it
 
 /* Use this device (an id from sound.devices) from now on, for Mac OS and Linux programs */
 int eb_sound_choose(eb_conn *c, uint32_t id);
+
+/* Mac OS's main volume (0 to 256; 0 when muted) for Linux and native applications as well */
+int eb_sound_volume(eb_conn *c, uint32_t volume);
 #define EB_BLUETOOTH_VERSION 1
 
 /* The adapter (no-device, off, on), whether it is searching, and the pairing or connection under way: job (idle, pairing, type-code, confirm-code, connecting, done, failed), its device, the code to type on the device or to compare, and why it failed */

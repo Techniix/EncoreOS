@@ -1,11 +1,12 @@
 #!/bin/sh
 # Runs a command inside the Linux system (Debian with Flatpak; set up by
 # tools/encoreos/linuxsystem.py) as the linux user, the way encore-ws starts
-# Linux apps and the Terminal starts its shell. Wayland and PipeWire are
-# shared under the names apps expect; each app gets its own D-Bus session,
-# with EncoreOS's notification server in it (notifyd.py: an app's
-# notifications are spooled to /run/encoreos-linux/notify, and Mac OS
-# shows them).
+# Linux apps and the Terminal starts its shell. Wayland, PipeWire and its
+# PulseAudio side are shared under the names apps expect, and sound goes to
+# the Linux applications' own channel (pipewire.conf.d/50-encoreos-linux.conf).
+# Each app gets its own D-Bus session, with EncoreOS's notification server
+# in it (notifyd.py: an app's notifications are spooled to
+# /run/encoreos-linux/notify, and Mac OS shows them).
 ROOT=${ENCOREOS_LINUX_SYSTEM:-/var/lib/encoreos/linux-system}
 HOMEDIR=${ENCOREOS_LINUX_HOME:-/var/lib/encoreos/linux-home}
 if [ ! -f "$ROOT/etc/encoreos-linux-system" ]; then
@@ -47,12 +48,14 @@ set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bin
     --tmpfs /run --dir /run/lock --dir "/run/user/$uid" $root \
     $( [ -S /run/encoreos-linux/wayland-0 ] && echo "--bind /run/encoreos-linux/wayland-0 /run/user/$uid/wayland-0" ) \
     $( [ -S /run/pipewire/pipewire-0 ] && echo "--bind /run/pipewire/pipewire-0 /run/user/$uid/pipewire-0" ) \
+    $( [ -S /run/pulse/native ] && echo "--dir /run/user/$uid/pulse --bind /run/pulse/native /run/user/$uid/pulse/native" ) \
     $( [ -d /tmp/.X11-unix ] && echo "--bind /tmp/.X11-unix /tmp/.X11-unix" ) \
     $( [ -d "$NOTIFY" ] && echo "--bind $NOTIFY /run/encoreos/notify" ) \
     --ro-bind /usr/lib/encoreos/linux/dbus-quiet /run/encoreos/dbus-quiet \
     --ro-bind /usr/lib/encoreos/linux/notifyd.py /run/encoreos/notifyd.py $mappings \
     --setenv HOME /home/linux --setenv USER linux --setenv XDG_RUNTIME_DIR "/run/user/$uid" \
     --setenv WAYLAND_DISPLAY wayland-0 --setenv LANG "$lang" \
+    --unsetenv PIPEWIRE_RUNTIME_DIR --setenv PULSE_SINK encoreos_linux --setenv PIPEWIRE_NODE encoreos_linux \
     $( [ -n "${GTK_THEME:-}" ] && echo "--setenv GTK_THEME $GTK_THEME" ) \
     --setenv XDG_DATA_DIRS /var/lib/flatpak/exports/share:/usr/local/share:/usr/share \
     --setenv PATH /usr/local/bin:/usr/bin:/bin \

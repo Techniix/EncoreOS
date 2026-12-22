@@ -44,6 +44,18 @@ CHECKS = [
                  "which $p >/dev/null || echo NO $p; done; echo done", "done\n"),
     ("Linux user's sandbox", "setpriv --reuid $(id -u linux) --regid $(id -g linux) --clear-groups "
                              "bwrap --ro-bind / / --tmpfs /run id -un", "linux\n"),
+    # the sockets, and the channel that follows Mac OS's volume; the card at
+    # full, as nothing else turns it up
+    ("sound for Linux apps", "export PIPEWIRE_RUNTIME_DIR=/run/pipewire; setpriv --reuid $(id -u linux) --regid $(id -g linux) "
+                             "--init-groups python3 -c 'import socket; [socket.socket(socket.AF_UNIX).connect(p) for p in "
+                             "(\"/run/pipewire/pipewire-0\", \"/run/pulse/native\")]' && echo open; "
+                             "wpctl status | grep -c 'encoreos_linux  '; wpctl get-volume @DEFAULT_AUDIO_SINK@",
+     "open\n1\nVolume: 1.00\n"),
+    # a native application's program (here: a shell script) in its sandbox,
+    # on EncoreOS's own system, with sound and name lookup
+    ("native apps' sandbox", "printf '#!/bin/sh\\nid -u; test -S /run/pulse-native && test -S /run/pipewire-0 && "
+                             "test -s /etc/resolv.conf && echo done\\n' > /run/napp; chmod 755 /run/napp; "
+                             "/usr/libexec/encoreos/native-run /run/napp smoke", "970\ndone\n"),
     ("Linux apps' window server", "systemctl start encoreos-linux-apps; sleep 8; "
                                   "systemctl is-active encoreos-linux-apps; "
                                   "test -e /usr/share/X11/locale/en_US.UTF-8/Compose || echo NO dead keys",
@@ -91,6 +103,7 @@ class Machine:
                 "-append", "console=ttyS0 systemd.debug_shell=ttyS0 systemd.show_status=0 "
                            "systemd.mask=encoreos-session.service",
                 "-display", "none", "-vga", "none", "-device", "virtio-gpu-pci",
+                "-audiodev", "none,id=a", "-device", "intel-hda", "-device", "hda-output,audiodev=a",
                 "-netdev", "user,id=n", "-device", "e1000e,netdev=n",
                 "-qmp", f"unix:{self.qmp_path},server,nowait",
                 "-chardev", f"socket,id=s,path={self.ser_path},server=on,wait=off,logfile={work}/console.log",

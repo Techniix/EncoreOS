@@ -985,6 +985,28 @@ int eb_sound_choose(eb_conn *c, uint32_t id)
     return EB_OK;
 }
 
+struct eb_sound_volume_args {
+    uint32_t volume;
+};
+static CborError eb_sound_volume_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_sound_volume_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "volume");
+    e |= cbor_encode_uint(m, a->volume);
+    return e;
+}
+int eb_sound_volume(eb_conn *c, uint32_t volume)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_sound_volume_args a = { volume };
+    int r = eb_call(c, "sound.volume", eb_sound_volume_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 int eb_bluetooth_status(eb_conn *c, char *state, size_t state_size, uint32_t *scanning, char *job, size_t job_size, char *address, size_t address_size, char *code, size_t code_size, char *message, size_t message_size)
 {
     CborParser p;

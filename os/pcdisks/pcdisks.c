@@ -419,6 +419,35 @@ static void FollowPCClock(void)
  * 'STR ' 128; Linux Windows itself is "linux:windows". Reported when it
  * changes, looked at twice a second.
  */
+/* The Sound control panel's main volume and mute count for Linux and
+ * native applications, too: encored gives them the same volume. Looked at
+ * twice a second and sent when it has settled (an alert plays at its own
+ * volume for a moment), and again every 20 seconds, for a sound device that
+ * was plugged in meanwhile. */
+extern pascal OSErr GetSoundOutputInfo(Component outputDevice, OSType selector, void *infoPtr);
+
+static void FollowVolume(void)
+{
+    static long last = -1, sent = -1;
+    static unsigned long again;
+    LONGINT both = 0;
+    long vol, left, right;
+    short mute = 0;
+    eb_conn *c;
+    if (GetDefaultOutputVolume(&both) != noErr) return;
+    left = (both >> 16) & 0xFFFF;
+    right = both & 0xFFFF;
+    vol = left > right ? left : right;
+    if (vol > 256) vol = 256;
+    if (GetSoundOutputInfo(NULL, 'hmut', &mute) == noErr && mute) vol = 0;
+    if (vol != last) { last = vol; return; }
+    if (vol == sent && TickCount() < again) return;
+    if ((c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_sound_volume(c, (uint32_t)vol)) == EB_OK) {
+        sent = vol;
+        again = TickCount() + 20 * 60;
+    }
+}
+
 static void FollowFront(void)
 {
     static char last[80];
@@ -761,6 +790,7 @@ int main(void)
         }
         if (TickCount() >= nextFront) {
             FollowFront();
+            FollowVolume();
             nextFront = TickCount() + 30;
         }
         SpecialKeys();

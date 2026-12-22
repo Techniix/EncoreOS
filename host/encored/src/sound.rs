@@ -84,6 +84,54 @@ pub fn choose(id: u32) -> Result<(), (String, String)> {
         .ok_or(("failed".into(), "That sound device is no longer there.".into()))
 }
 
+/// The Linux applications' channel (pipewire.conf.d/50-encoreos-linux.conf)
+const CHANNEL: &str = "encoreos_linux";
+
+/// From `wpctl status`: the channel's id, and the device in use with its
+/// volume in hundredths.
+fn volumes(text: &str) -> (Option<u32>, Option<(u32, u32)>) {
+    let (mut audio, mut sinks, mut channel, mut device) = (false, false, None, None);
+    for l in text.lines() {
+        if !l.starts_with([' ', '\t', '│', '├', '└']) {
+            audio = l.trim() == "Audio";
+        }
+        if !audio {
+            continue;
+        }
+        let t = l.trim_start_matches([' ', '│', '├', '└', '─', '-']).trim_end();
+        if t.ends_with(':') && !t.contains('.') {
+            sinks = t == "Sinks:";
+            continue;
+        }
+        let (star, t) = match t.strip_prefix('*') { Some(r) => (true, r.trim_start()), None => (false, t) };
+        let Some((id, name)) = t.split_once(". ") else { continue };
+        let Ok(id) = id.trim().parse() else { continue };
+        if name.split_whitespace().next() == Some(CHANNEL) {
+            channel = Some(id);
+        } else if sinks && star {
+            let vol = name.rsplit_once("[vol: ").and_then(|(_, v)| v.split([' ', ']']).next()?.parse::<f64>().ok());
+            device = vol.map(|v| (id, (v * 100.0).round() as u32));
+        }
+    }
+    (channel, device)
+}
+
+/// Mac OS's main volume (0 to 256, as the Sound Manager counts) also for
+/// Linux applications. Mac OS's own sound is made quieter by its driver, in
+/// proportion to the volume; PipeWire's scale is the cube root of that, so
+/// both are as loud as each other. The device itself stays at full, where
+/// it is the same for both.
+pub fn follow(volume: u32) {
+    let (channel, device) = volumes(&wpctl(&["status"]).unwrap_or_default());
+    if let Some((id, vol)) = device && vol != 100 {
+        let _ = wpctl(&["set-volume", &id.to_string(), "1.0"]);
+    }
+    if let Some(id) = channel {
+        let v = (f64::from(volume.min(256)) / 256.0).cbrt();
+        let _ = wpctl(&["set-volume", &id.to_string(), &format!("{v:.3}")]);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,5 +144,14 @@ mod tests {
         assert_eq!(g, [(true, 50, "Built-in Audio", true), (true, 61, "HDA NVidia Digital Stereo (HDMI)", false),
                        (false, 51, "Built-in Audio", false), (false, 70, "USB Microphone", true)]);
         assert!(parse("").is_empty());
+    }
+
+    #[test]
+    fn finds_the_channel_and_the_device_in_use() {
+        // as the image's WirePlumber prints it
+        let s = "Audio\n ├─ Devices:\n │      49. Built-in Audio                      [alsa]\n │  \n ├─ Sinks:\n │      55. HDMI   [vol: 0.10]\n │  *   56. Built-in Audio Analog Stereo        [vol: 0.40 MUTED]\n │  \n ├─ Sources:\n │  *   57. Mic  [vol: 0.70]\n │  \n ├─ Filters:\n │    - loopback-467-28                                             \n │      33. encoreos_linux_out                                           [Stream/Output/Audio]\n │      34. encoreos_linux                                               [Audio/Sink]\n │  \n └─ Streams:\n\nVideo\n";
+        assert_eq!(volumes(s), (Some(34), Some((56, 40))));
+        assert_eq!(volumes(""), (None, None));
+        assert!(parse(s).iter().all(|e| !e.name.contains("encoreos")), "the channel is not a device to choose");
     }
 }
