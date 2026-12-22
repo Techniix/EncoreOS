@@ -4,6 +4,7 @@
 
     vmctl.py shot FILE.png | key K [K...] | type TEXT | click X Y | dclick X Y
              drag X1 Y1 X2 Y2 | move X Y | hold KEY SECONDS | hmp CMD | quit
+             pad INDEX "connect 1" | "button N 0|1" | "axis N VALUE" [...]
 
 The QMP socket is $VMCTL_QMP (default /tmp/inst.sock). Pointer positions
 are screen pixels of a 1024x768 guest (virtio-tablet absolute axes).
@@ -48,4 +49,22 @@ elif cmd=="hold":   # hold KEY SECONDS
     ev([{"type":"key","data":{"down":False,"key":{"type":"qcode","data":k}}}])
 elif cmd=="hmp":    # human monitor command, e.g. "info blockstats"
     print(m.command("human-monitor-command", **{"command-line": " ".join(sys.argv[2:])}).get("return", ""))
+elif cmd=="pad":    # drive macrt's virtual USB game pad INDEX (usb-encore-pad "inject")
+    want = int(sys.argv[2])
+    def walk(path, depth=0):
+        if depth > 6: return
+        for p in m.command("qom-list", path=path).get("return", []):
+            if not p["type"].startswith("child<"): continue
+            child = path.rstrip("/") + "/" + p["name"]
+            if p["type"] == "child<usb-encore-pad>":
+                if m.command("qom-get", path=child, property="index").get("return") == want:
+                    return child
+            else:
+                found = walk(child, depth + 1)
+                if found: return found
+    pad = walk("/machine")
+    if not pad: sys.exit(f"no usb-encore-pad with index {want}")
+    for v in sys.argv[3:]:
+        r = m.command("qom-set", path=pad, property="inject", value=v)
+        if "error" in r: sys.exit(r["error"].get("desc", str(r)))
 elif cmd=="quit": m.command("quit")
