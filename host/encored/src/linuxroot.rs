@@ -53,6 +53,8 @@ struct Inner {
     waiting: Vec<Waiting>,
     /// terminals a yes was given for, and until when
     allowed: Vec<(u64, Instant)>,
+    /// a command has ended: apps may have come or gone
+    ended: bool,
 }
 
 /// The questions waiting for Mac OS.
@@ -64,12 +66,14 @@ pub struct Asks {
 impl Asks {
     /// Questions Mac OS has not been shown yet, as events for linux.poll:
     /// "ask ID COMMAND" (percent-encoded like the window server's text).
+    /// And "apps" once a command has ended, for Mac OS to list them again.
     pub fn events(&self) -> Vec<String> {
         let mut g = self.inner.lock().unwrap();
+        let apps = std::mem::take(&mut g.ended).then(|| "apps".to_string());
         g.waiting.iter_mut().filter(|w| !w.shown).map(|w| {
             w.shown = true;
             format!("ask {} {}", w.id, crate::linuxwin::encode(&w.text))
-        }).collect()
+        }).chain(apps).collect()
     }
 
     /// The person's answer. False when the question is no longer open.
@@ -338,6 +342,7 @@ fn serve(mut s: UnixStream, asks: &Asks, place: &Place) -> std::io::Result<()> {
         }
         std::thread::sleep(Duration::from_millis(50));
     };
+    asks.inner.lock().unwrap().ended = true;
     let code = status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(0));
     s.write_all(format!("exit {code}\n").as_bytes())
 }

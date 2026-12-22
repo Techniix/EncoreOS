@@ -83,16 +83,18 @@ _BAYER4 = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
 
 def load_source(path: Path) -> "Image.Image":
     """RGBA source image. PNG/ICO/XPM via Pillow; SVG via cairosvg if
-    installed (rendered at 256 pixels)."""
+    installed, otherwise librsvg (rendered at 256 pixels)."""
     _need_pil()
     path = Path(path)
     if path.suffix.lower() in (".svg", ".svgz"):
+        import io
         try:
             import cairosvg
-        except ImportError as e:
-            raise RuntimeError("SVG icons need cairosvg (pip install cairosvg)") from e
-        import io
-        png = cairosvg.svg2png(url=str(path), output_width=256, output_height=256)
+        except ImportError:
+            from .svg import svg_to_png
+            png = svg_to_png(path)
+        else:
+            png = cairosvg.svg2png(url=str(path), output_width=256, output_height=256)
         return Image.open(io.BytesIO(png)).convert("RGBA")
     im = Image.open(path)
     if getattr(im, "n_frames", 1) > 1:      # .ico: take the largest frame

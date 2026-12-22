@@ -11,6 +11,7 @@
 //! states the panel shows ("type 123456 on the keyboard", "does the phone
 //! show 123456?").
 
+use crate::within::Within;
 use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -74,7 +75,7 @@ pub struct Bluetooth {
 type Error = (String, String);
 
 fn run(args: &[&str]) -> Result<String, String> {
-    let out = Command::new(program()).args(args).env("LC_ALL", "C").stdin(Stdio::null()).output()
+    let out = Command::new(program()).args(args).env("LC_ALL", "C").stdin(Stdio::null()).output_within(30)
         .map_err(|e| format!("bluetoothctl: {e}"))?;
     let text = plain(&String::from_utf8_lossy(&out.stdout));
     if out.status.success() { Ok(text) } else { Err(text.trim().to_string()) }
@@ -144,7 +145,17 @@ fn parse_info(address: &str, text: &str) -> Device {
 
 /// Reads the adapter and every device BlueZ knows. Devices that have not
 /// told their name (it is their address then) are left out unless paired.
+/// Whether the PC has an adapter: without one bluetoothd does not run, and
+/// bluetoothctl would wait for it for ever.
+fn adapter() -> bool {
+    std::env::var_os("ENCORED_BLUETOOTHCTL").is_some() ||
+        std::fs::read_dir("/sys/class/bluetooth").is_ok_and(|mut d| d.next().is_some())
+}
+
 fn read_all() -> (String, Vec<Device>) {
+    if !adapter() {
+        return ("no-device".into(), vec![]);
+    }
     let state = match run(&["show"]) {
         Ok(t) if t.lines().any(|l| l.trim() == "Powered: yes") => "on",
         Ok(t) if t.contains("Powered:") => "off",

@@ -15,6 +15,7 @@
 //!   start.
 //! - served(): the volumes to add to netatalk's configuration.
 
+use crate::within::Within;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
@@ -157,7 +158,7 @@ fn mount(sh: &Share, cred: Option<&Path>) -> Result<(), String> {
         .arg(format!("//{}/{}", sh.server, sh.share))
         .arg(&at)
         .args(["-o", &opts])
-        .output()
+        .output_within(45)
         .map_err(|e| e.to_string())?;
     if out.status.success() {
         Ok(())
@@ -179,7 +180,7 @@ fn mount(sh: &Share, cred: Option<&Path>) -> Result<(), String> {
 /// SMB servers on the network: "name TAB host" lines, announced ones first
 pub fn servers(state_dir: &Path) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    if let Ok(o) = Command::new("avahi-browse").args(["-p", "-t", "-r", "-k", "_smb._tcp"]).output() {
+    if let Ok(o) = Command::new("avahi-browse").args(["-p", "-t", "-r", "-k", "_smb._tcp"]).output_within(45) {
         for l in String::from_utf8_lossy(&o.stdout).lines() {
             let f: Vec<&str> = l.split(';').collect();
             // =;eth0;IPv4;NAME;_smb._tcp;local;host.local;192.168.1.5;445;...
@@ -211,7 +212,7 @@ pub fn shares(server: &str, user: &str, password: &str) -> Result<Vec<String>, (
         .arg(server)
         .env("SMB_USER", user)
         .env("SMB_PASSWORD", password)
-        .output()
+        .output_within(45)
         .map_err(|e| ("failed".to_string(), e.to_string()))?;
     match out.status.code() {
         Some(0) => Ok(String::from_utf8_lossy(&out.stdout).lines().filter(|l| !l.is_empty()).map(String::from).collect()),

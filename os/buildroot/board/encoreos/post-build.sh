@@ -51,3 +51,5 @@ fi
 # The Linux apps menu offers "Terminal" (encoreos-terminal.desktop); foot's
 # own entries (the terminal itself, its server and client) are not shown
 rm -f "$TARGET"/usr/share/applications/*foot*.desktop
+# nor CUPS's web page (Mac OS shows the printers)
+rm -f "$TARGET/usr/share/applications/cups.desktop"

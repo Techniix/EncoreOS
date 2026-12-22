@@ -16,6 +16,7 @@ typedef enum {
     LA_NOTIFY,           /* a Linux app's notification: text = "APP TAB SUMMARY TAB BODY" (UTF-8) */
     LA_CRASHED,          /* a launched app crashed: text = desktop ID, x = its fatal signal */
     LA_ASK,              /* a Linux command wants root: id = the question (linux.allow), text = the command */
+    LA_APPS,             /* apps may have been installed or removed: list them again */
     LA_DIALOG            /* toplevel id is a dialog of window parent */
 } la_kind;
 

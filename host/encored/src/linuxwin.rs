@@ -11,6 +11,7 @@
 //! server means a fresh start (a new or restarted window server): the
 //! Mac side forgets every window and rebuilds from what follows.
 
+use crate::within::Within;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -318,6 +319,7 @@ pub fn app_dirs() -> Vec<PathBuf> {
     let sys = system_root();
     v.push(sys.join("var/lib/flatpak/exports/share"));
     v.push(sys.join("usr/local/share"));
+    v.push(sys.join("usr/share"));          // sudo apt install
     v
 }
 
@@ -437,7 +439,7 @@ impl Jobs {
 
 /// Whether the Linux system is set up, and the bytes it takes on disk.
 pub fn storage() -> Result<(bool, u64), (String, String)> {
-    let out = tool(&["size"]).output().map_err(|e| ("failed".to_string(), e.to_string()))?;
+    let out = tool(&["size"]).output_within(60).map_err(|e| ("failed".to_string(), e.to_string()))?;
     let text = String::from_utf8_lossy(&out.stdout);
     let mut it = text.split_whitespace();
     match (it.next(), it.next().and_then(|b| b.parse::<u64>().ok())) {
@@ -452,7 +454,7 @@ pub fn search(words: &str) -> Result<Vec<String>, (String, String)> {
         return Err(("bad-args".into(), "Type a few words to search for.".into()));
     }
     let out = tool(&["search", words])
-        .output()
+        .output_within(60)
         .map_err(|e| ("failed".to_string(), e.to_string()))?;
     if !out.status.success() {
         return Err(("offline".into(),

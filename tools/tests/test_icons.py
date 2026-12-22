@@ -70,3 +70,32 @@ def test_generic_icons():
     for kind in GENERIC:
         el = ic.parse_icns(generic(kind).encode())
         assert len(el["icl8"]) == 1024 and max(el["l8mk"]) == 255
+
+
+def test_svg_without_cairosvg(tmp_path):
+    """What the image does: librsvg through ctypes."""
+    import io
+
+    import pytest
+    from PIL import Image
+
+    from encoreos.icons import svg
+    f = tmp_path / "a.svg"
+    f.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
+                 '<rect width="5" height="10" fill="#f00"/></svg>')
+    try:
+        im = Image.open(io.BytesIO(svg.svg_to_png(f, 64)))
+    except RuntimeError as e:
+        pytest.skip(str(e))
+    assert im.size == (64, 64)
+    assert im.getpixel((10, 30)) == (255, 0, 0, 255) and im.getpixel((50, 30))[3] == 0
+    (tmp_path / "b.svg").write_text("not a drawing")
+    with pytest.raises(RuntimeError):
+        svg.svg_to_png(tmp_path / "b.svg")
+
+
+def test_the_images_own_command(tmp_path):
+    from encoreos.icons.__main__ import main
+    out = tmp_path / "x.icns"
+    assert main(["app", "no.such.App", str(out), "--cache", str(tmp_path / "c")]) == 0
+    assert out.read_bytes()[:4] == b"icns"

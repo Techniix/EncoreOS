@@ -1478,7 +1478,8 @@ static bool desktop_exec(const char *id, char *out, size_t cap, bool *in_sysroot
 		sys ? sys : "");
 	if (sys) {
 		size_t n = strlen(dirs);
-		snprintf(dirs + n, sizeof dirs - n, "/usr/local/share");
+		/* what `sudo apt install` puts there, too */
+		snprintf(dirs + n, sizeof dirs - n, "/usr/local/share:%s/usr/share", sys);
 	}
 	for (char *save = NULL, *d = strtok_r(dirs, ":", &save); d;
 			d = strtok_r(NULL, ":", &save)) {

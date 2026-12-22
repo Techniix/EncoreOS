@@ -49,6 +49,7 @@ set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bin
     $( [ -S /run/pipewire/pipewire-0 ] && echo "--bind /run/pipewire/pipewire-0 /run/user/$uid/pipewire-0" ) \
     $( [ -d /tmp/.X11-unix ] && echo "--bind /tmp/.X11-unix /tmp/.X11-unix" ) \
     $( [ -d "$NOTIFY" ] && echo "--bind $NOTIFY /run/encoreos/notify" ) \
+    --ro-bind /usr/lib/encoreos/linux/dbus-quiet /run/encoreos/dbus-quiet \
     --ro-bind /usr/lib/encoreos/linux/notifyd.py /run/encoreos/notifyd.py $mappings \
     --setenv HOME /home/linux --setenv USER linux --setenv XDG_RUNTIME_DIR "/run/user/$uid" \
     --setenv WAYLAND_DISPLAY wayland-0 --setenv LANG "$lang" \
@@ -56,7 +57,7 @@ set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bin
     --setenv XDG_DATA_DIRS /var/lib/flatpak/exports/share:/usr/local/share:/usr/share \
     --setenv PATH /usr/local/bin:/usr/bin:/bin \
     --chdir /home/linux -- \
-    /usr/bin/dbus-run-session -- /bin/sh -c '
+    /usr/bin/dbus-run-session --dbus-daemon=/run/encoreos/dbus-quiet -- /bin/sh -c '
         [ -x /usr/bin/python3 ] && /usr/bin/python3 /run/encoreos/notifyd.py 2>/dev/null &
         exec "$@"' linux-run "$@"
 exec "$@"

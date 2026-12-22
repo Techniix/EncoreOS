@@ -956,6 +956,9 @@ static void Event(void *user, const char *line)
         /* fetched after the poll: no Bridge call inside its callback */
         gClipWanted = e.id;
         break;
+    case LA_APPS:
+        gLoadApps = true;       /* after the poll, as for LA_HELLO */
+        break;
     case LA_ASK:
         if (gAsked < kAsks) {
             gAsk[gAsked].id = e.id;

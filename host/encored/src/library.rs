@@ -5,6 +5,7 @@
 //! /var/lib/encoreos/Downloads, which pcdisks serves to Mac OS as the
 //! "Downloads" disk.
 
+use crate::within::Within;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::sync::Mutex;
@@ -65,7 +66,7 @@ impl Library {
         }
         let mut c = pytool("encoreos.library", &["search", words]);
         env(state_dir, &mut c);
-        let out = c.output().map_err(|e| ("failed".to_string(), e.to_string()))?;
+        let out = c.output_within(90).map_err(|e| ("failed".to_string(), e.to_string()))?;
         if !out.status.success() {
             return Err(("failed".into(), "The library could not be searched.".into()));
         }
@@ -82,7 +83,7 @@ impl Library {
         }
         let mut c = pytool("encoreos.library", &["details", item]);
         env(state_dir, &mut c);
-        let out = c.output().map_err(|e| ("failed".to_string(), e.to_string()))?;
+        let out = c.output_within(90).map_err(|e| ("failed".to_string(), e.to_string()))?;
         if !out.status.success() {
             return Err(("failed".into(), "The item's details could not be read.".into()));
         }
@@ -164,7 +165,7 @@ impl Updates {
     }
 
     pub fn check(&self) -> Result<Vec<String>, (String, String)> {
-        let out = pytool("encoreos.update", &["check"]).output().map_err(|e| ("failed".to_string(), e.to_string()))?;
+        let out = pytool("encoreos.update", &["check"]).output_within(60).map_err(|e| ("failed".to_string(), e.to_string()))?;
         if !out.status.success() {
             return Err(("offline".into(), "EncoreOS could not check for updates. Check that the computer is connected to the Internet.".into()));
         }

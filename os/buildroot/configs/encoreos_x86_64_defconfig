@@ -155,6 +155,8 @@ BR2_PACKAGE_ENCOREOS_NATIVE=y
 BR2_PACKAGE_PYTHON3=y
 BR2_PACKAGE_ENCOREOS_PYTOOLS=y
 BR2_PACKAGE_PYTHON_PILLOW=y
+# most Flathub apps' icons are SVG (tools/encoreos/icons/svg.py)
+BR2_PACKAGE_LIBRSVG=y
 BR2_PACKAGE_TESSERACT_OCR=y
 BR2_PACKAGE_TESSERACT_OCR_LANG_ENG=y
 # Leptonica reads the screenshots Tesseract gets as PNG

@@ -65,11 +65,12 @@ fn pci_name(sys: &Path, dev: &Path) -> String {
         let Ok(text) = fs::read_to_string(ids) else { continue };
         let mut vname = String::new();
         for line in text.lines() {
-            if !line.starts_with('\t') && line.len() > 6 && line[..4].eq_ignore_ascii_case(&v) {
-                vname = line[6..].trim().to_string();
+            // get, not an index: names in the file are not all ASCII
+            if !line.starts_with('\t') && line.get(..4).is_some_and(|x| x.eq_ignore_ascii_case(&v)) {
+                vname = line.get(6..).unwrap_or("").trim().to_string();
             } else if !vname.is_empty() && line.starts_with('\t') && !line.starts_with("\t\t") {
-                if line.len() > 7 && line[1..5].eq_ignore_ascii_case(&d) {
-                    return format!("{} {}", short_vendor(&vname), line[7..].trim());
+                if line.get(1..5).is_some_and(|x| x.eq_ignore_ascii_case(&d)) {
+                    return format!("{} {}", short_vendor(&vname), line.get(7..).unwrap_or("").trim());
                 }
             } else if !vname.is_empty() && !line.starts_with('\t') {
                 break;

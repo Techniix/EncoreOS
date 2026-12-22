@@ -12,6 +12,7 @@
 //! system logs and EncoreOS's settings: no files of the person's, no
 //! network names or passwords (Wi-Fi profiles are never read).
 
+use crate::within::Within;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -87,7 +88,7 @@ pub fn targets(sysfs: &Path, dev: &Path, mounts: &str, avoid: &[String]) -> Vec<
 
 fn run(out: &mut String, title: &str, prog: &str, args: &[&str], max: usize) {
     let _ = writeln!(out, "\n===== {title} ({prog} {}) =====", args.join(" "));
-    match Command::new(prog).args(args).env("LC_ALL", "C").output() {
+    match Command::new(prog).args(args).env("LC_ALL", "C").output_within(20) {
         Ok(o) => {
             let mut t = String::from_utf8_lossy(&o.stdout).into_owned();
             t.push_str(&String::from_utf8_lossy(&o.stderr));
@@ -194,13 +195,13 @@ pub fn save(sysfs: &Path, dev: &Path, settings_dir: &Path, run_dir: &Path) -> Re
     };
     let mnt = run_dir.join("report-stick");
     let _ = std::fs::create_dir_all(&mnt);
-    let m = Command::new("mount").args(["-t", t.fstype, "-o", "rw,noatime"]).arg(&t.dev).arg(&mnt).output();
+    let m = Command::new("mount").args(["-t", t.fstype, "-o", "rw,noatime"]).arg(&t.dev).arg(&mnt).output_within(20);
     match m {
         Ok(o) if o.status.success() => {}
         Ok(o) => return Err(("mount".into(), String::from_utf8_lossy(&o.stderr).trim().to_string())),
         Err(e) => return Err(("mount".into(), e.to_string())),
     }
-    let stamp = Command::new("date").arg("+%Y-%m-%d %H%M").output().ok()
+    let stamp = Command::new("date").arg("+%Y-%m-%d %H%M").output_within(20).ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_else(|| "now".into());
     let name = format!("EncoreOS Report {stamp}.txt");

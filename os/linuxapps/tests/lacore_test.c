@@ -77,6 +77,7 @@ int main(void)
         CHECK(la_parse("notify", &ev) == LA_NONE);
         CHECK(la_parse("ask 12 apt%20install%20nano", &ev) == LA_ASK && ev.id == 12 && !strcmp(ev.text, "apt install nano"));
         CHECK(la_parse("ask x", &ev) == LA_NONE);
+        CHECK(la_parse("apps", &ev) == LA_APPS);
     }
 
     /* dialogs */

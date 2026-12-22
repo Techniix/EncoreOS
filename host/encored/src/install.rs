@@ -7,6 +7,7 @@
 //! progress, because the Mac OS disk being copied must not be in use and
 //! the PC's partitions that PC Disks shares must be let go first.
 
+use crate::within::Within;
 use std::path::Path;
 
 use crate::linuxwin::pytool;
@@ -36,7 +37,7 @@ pub fn disks(run: &Path) -> Result<Vec<String>, (String, String)> {
     if !is_live(run) {
         return Ok(Vec::new());
     }
-    let out = pytool("encoreos.setup", &["probe", "--lines"]).output()
+    let out = pytool("encoreos.setup", &["probe", "--lines"]).output_within(120)
         .map_err(|e| ("failed".to_string(), e.to_string()))?;
     if !out.status.success() {
         return Err(failure(&out, "The disks could not be looked at."));
@@ -71,7 +72,7 @@ pub fn plan(run: &Path, disk: &str, mode: &str, serial: &str, size: &str, mac_gb
     if !name.trim().is_empty() {
         args.extend(["--name", &name]);
     }
-    let out = pytool("encoreos.setup", &args).output().map_err(|e| ("failed".to_string(), e.to_string()))?;
+    let out = pytool("encoreos.setup", &args).output_within(120).map_err(|e| ("failed".to_string(), e.to_string()))?;
     if !out.status.success() || !file.exists() {
         let _ = std::fs::remove_file(&file);
         // Setup's reason goes to the person as a line (the Bridge keeps

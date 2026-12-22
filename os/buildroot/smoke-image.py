@@ -44,6 +44,11 @@ CHECKS = [
                                   "systemctl is-active encoreos-linux-apps; "
                                   "test -e /usr/share/X11/locale/en_US.UTF-8/Compose || echo NO dead keys",
      "active\n"),
+    ("icons for Linux apps", "cd /usr/lib/encoreos/python && python3 -m encoreos.icons app encoreos-terminal /tmp/i.icns "
+                             ">/dev/null && head -c 4 /tmp/i.icns; echo; python3 -c 'from encoreos.icons import svg; "
+                             "from pathlib import Path; p = Path(\"/tmp/a.svg\"); p.write_text(\"<svg xmlns=\\\"http://www.w3.org/2000/svg\\\" "
+                             "width=\\\"9\\\" height=\\\"9\\\"/>\"); print(svg.svg_to_png(p)[1:4].decode())'",
+     "icns\nPNG\n"),
     ("sudo for Linux apps", "test -S /run/encoreos/linux-root/sock && echo done", "done\n"),
 ]
 

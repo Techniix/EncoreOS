@@ -36,6 +36,7 @@ mod lpd;
 mod macshare;
 mod sound;
 mod wifi;
+mod within;
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -53,7 +54,7 @@ fn serve<S: Read + Write>(mut stream: S, state: Arc<Mutex<services::State>>) {
         };
         let reply = {
             let mut st = state.lock().unwrap();
-            services::dispatch(&mut st, &msg)
+            services::dispatch_safely(&mut st, &msg)
         };
         if let Err(e) = bridge::write_message(&mut stream, &reply) {
             eprintln!("encored: write failed: {e}");

@@ -3,6 +3,7 @@
 //! `METHODS` is answered with error "unknown"; there is no generic escape
 //! hatch to the host.
 
+use crate::within::Within;
 use crate::bridge::{get, map, text, PROTOCOL_VERSION};
 #[cfg(test)]
 use crate::bridge;
@@ -158,6 +159,15 @@ fn reply_err(id: &Value, code: &str, message: &str) -> Value {
         ("id", id.clone()),
         ("error", map(vec![("code", text(code)), ("message", text(message))])),
     ])
+}
+
+/// `dispatch`, with a panic in one service answered as an error: it would
+/// otherwise poison the state and end every other service with it (found
+/// 2026-12-22 on the image: a non-ASCII name in pci.ids).
+pub fn dispatch_safely(st: &mut State, msg: &Value) -> Value {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dispatch(st, msg))).unwrap_or_else(|_| {
+        reply_err(&get(msg, "id").cloned().unwrap_or(Value::Null), "internal", "encored could not answer this")
+    })
 }
 
 pub fn dispatch(st: &mut State, msg: &Value) -> Value {
@@ -528,7 +538,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             } else {
                 // BIOS PCs: GRUB's environment block on an installed
                 // EncoreOS's boot partition (tools/encoreos/update.py)
-                crate::linuxwin::pytool("encoreos.update", &["bios-systems"]).output().ok()
+                crate::linuxwin::pytool("encoreos.update", &["bios-systems"]).output_within(60).ok()
                     .filter(|o| o.status.success())
                     .map(|o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| l.split('\t').count() == 5)
                         .map(text).collect())
@@ -546,7 +556,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 if !matches!(sys.as_str(), "encoreos" | "windows") {
                     return Err("no such system".into());
                 }
-                let o = crate::linuxwin::pytool("encoreos.update", &[what, sys]).output().map_err(|e| e.to_string())?;
+                let o = crate::linuxwin::pytool("encoreos.update", &[what, sys]).output_within(60).map_err(|e| e.to_string())?;
                 if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
             };
             let r = if method == "boot.set_default" {
@@ -756,7 +766,7 @@ fn prefs_set(st: &mut State, id: &Value, args: &Value) -> Value {
 }
 
 /// A classic icon family for a Linux program. Converting is EncoreOS's
-/// Python converter for now (`encoreos icon app`, tools/encoreos/icons),
+/// Python converter (tools/encoreos/icons),
 /// run without a shell, with the app name passed as one argument.
 fn icons_for_app(st: &mut State, id: &Value, args: &Value) -> Value {
     let Some(Value::Text(app)) = get(args, "app") else {
@@ -770,13 +780,22 @@ fn icons_for_app(st: &mut State, id: &Value, args: &Value) -> Value {
     }
     let cache = st.dir.join("icons");
     let out = st.dir.join("icon-out.icns");
-    let mut cmd = Command::new(std::env::var("ENCOREOS_TOOL").unwrap_or_else(|_| "encoreos".into()));
-    cmd.args(["icon", "app", app.as_str()]).arg(&out).arg("--cache").arg(&cache);
+    let mut cmd = match std::env::var("ENCOREOS_TOOL") {
+        Ok(tool) => {
+            let mut c = Command::new(tool);
+            c.args(["icon", "app"]);
+            c
+        }
+        Err(_) => crate::linuxwin::pytool("encoreos.icons", &["app"]),
+    };
+    // where linux.apps finds the apps: the Linux system's as well
+    let dirs = std::env::join_paths(crate::linuxwin::app_dirs()).unwrap_or_default();
+    cmd.arg(app).arg(&out).arg("--cache").arg(&cache).env("XDG_DATA_DIRS", dirs);
     if st.settings.get("linux-badge").map(String::as_str) == Some("0") {
         cmd.arg("--no-badge");
     }
     let _ = std::fs::create_dir_all(&st.dir);
-    match cmd.output() {
+    match cmd.output_within(60) {
         Ok(o) if o.status.success() => {
             let source = String::from_utf8_lossy(&o.stdout).trim().rsplit("from ").next().unwrap_or("").to_string();
             match std::fs::read(&out) {

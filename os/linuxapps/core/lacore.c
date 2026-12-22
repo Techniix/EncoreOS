@@ -48,6 +48,7 @@ la_kind la_parse(const char *line, la_event *ev)
     if (sscanf(line, "%15s", word) != 1) return LA_NONE;
     if (!strcmp(word, "hello")) ev->kind = LA_HELLO;
     else if (!strcmp(word, "down")) ev->kind = LA_DOWN;
+    else if (!strcmp(word, "apps")) ev->kind = LA_APPS;
     else if (!strcmp(word, "new") && sscanf(line, "new %u %15s", &ev->id, kind) == 2) {
         if (!strcmp(kind, "toplevel")) ev->kind = LA_NEW;
         else if (!strcmp(kind, "popup") &&

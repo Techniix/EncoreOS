@@ -25,6 +25,7 @@
 //! re-links it when it changes. Linux reads /etc/localtime again on its
 //! own, so every program (encored's mac_now included) follows at once.
 
+use crate::within::Within;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -99,7 +100,7 @@ fn offset_at(zoneinfo: &Path, zone: &str, at: Option<i64>) -> Option<i64> {
     let out = cmd
         .arg("+%z")
         .env("TZ", format!(":{}", zoneinfo.join(zone).display()))
-        .output()
+        .output_within(10)
         .ok()?;
     let s = String::from_utf8_lossy(&out.stdout);
     let s = s.trim();

@@ -21,6 +21,7 @@
 //! The queue names a CUPS printer; empty, or a name CUPS does not have
 //! ("Printer"), means the default printer, else the first one found.
 
+use crate::within::Within;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::process::{Command, Stdio};
@@ -41,7 +42,7 @@ fn tool(var: &str, default: &str) -> Command {
 }
 
 fn output(var: &str, default: &str, args: &[&str]) -> String {
-    tool(var, default).args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+    tool(var, default).args(args).output_within(10).map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
 }
 
 /// Which CUPS printer a queue name means: `known` is `lpstat -e` (set-up

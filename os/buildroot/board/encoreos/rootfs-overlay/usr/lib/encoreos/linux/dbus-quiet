@@ -1,0 +1,3 @@
+#!/bin/sh
+# the session bus of a program started by linux-run, without its log lines in the Terminal
+exec /usr/bin/dbus-daemon "$@" 2>/dev/null

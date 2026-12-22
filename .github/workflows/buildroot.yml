@@ -336,6 +336,8 @@ jobs:
           test ! -e "$t/usr/lib/systemd/systemd-networkd"
           test "$(readlink "$t/etc/systemd/system/cups-lpd.socket")" = /dev/null
           test -x "$t/usr/lib/encoreos/linux/sudo.py"
+          test -f "$t/usr/lib/encoreos/python/encoreos/icons/__main__.py"
+          ls "$t"/usr/lib/librsvg-2.so.2 >/dev/null
       - uses: actions/upload-artifact@v4
         if: hashFiles(format('{0}/encoreos-guest-drivers.tar.gz', runner.temp)) != ''
         with:

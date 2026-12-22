@@ -74,6 +74,14 @@ part of the work.
   Linux apps' window server (encore-ws) crashed at start for want of the
   keyboard layouts (xkeyboard-config), so no Linux window could open; with
   them the Terminal opens. `sudo apt-get install` works there too.
+  Calling every read-only Bridge service there found more: a panic in one
+  service (About EncoreOS, a non-ASCII line in pci.ids) stopped all of
+  them; bluetoothctl never ends on a PC without Bluetooth, which would
+  have stopped them too; Linux apps' icons were never converted (the
+  converter was not in the image) and SVG icons need librsvg. Panics are
+  answered as errors now and every outside program has a time limit
+  (`within.rs`). Programs installed with `sudo apt` are listed and get
+  icons as well (checked with Mousepad).
   Works in the image: sleep and wake-up, an AirPrint printer found and
   set up by itself and printed to through encored, bubblewrap as the linux
   user, the session's alerts.
@@ -440,6 +448,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-21 | Wi-Fi preferred order kept as NetworkManager connection priorities, the whole order rewritten as N-1 .. 0 on each move | NetworkManager already picks the highest-priority saved network in range, so no daemon of ours has to; writing the full order keeps it exact whatever order NetworkManager lists profiles in |
 | 2026-12-21 | No `.tome` / System Morsels reader: Mac OS is always installed by Apple's own installer from the person's disc | Only Apple's Installer knows how those archives become a working System Folder for a given machine; driving it gives exactly Apple's result for any disc it accepts and keeps Apple format knowledge out of the repository (clean room). The scripted install already exists and is what first start uses |
 | 2026-12-22 | `sudo` for Linux programs is a request to encored, answered by the person in Mac OS, not rights inside the sandbox | bubblewrap forbids gaining rights, and a setuid program that worked there would be root of the whole PC. encored runs the command with its own /dev and process list, /proc/sys and /sys read-only and only the capabilities dpkg uses, so root of the Linux system cannot reach the PC's disks. Return in the question means no, because it may be the Return that ended the command |
+| 2026-12-22 | Every image is started under QEMU in CI and asked how it is (`os/buildroot/smoke-image.py`); a check that a file is there is not enough | The first such start found a dozen faults that lists of files, unit tests and stand-ins had passed for days, among them no loadable driver at all |
 | 2026-12-19 | Linux apps are installed into a Debian 13 system (linuxcontainers.org image, set up on first use) with Flatpak and Flathub, run with bubblewrap, not into the base image | Buildroot has no Flatpak and the base image stays read-only and small; Debian gives the Terminal a real distribution (bash, apt) and Flatpak gives Flathub's catalogue with its sandbox; bubblewrap is already in the image and needs no daemon; nothing is downloaded until the person installs a first app |
 | 2026-12-19 | Mac disks over 2 GB are HFS Plus in an HFS wrapper whose startup code is copied from the user's own disc at first start | Mac OS 9 starts up from HFS Plus only through the wrapper's System file (TN1150; tested). That code is Apple's: like the Mac OS ROM file it comes from the user's disc (the System file's own wrapper code), never from the repository. Everything else in the wrapper is EncoreOS's own |
 | 2026-12-19 | Full web's renderer is Chromium's headless shell from Chrome for Testing, started on demand through a systemd socket | Buildroot has no Chromium and building it takes hours per image; the headless shell is the Chromium project's own build (BSD-licensed, hash-pinned) and drives WRP unchanged (tested); on-demand start keeps its memory for Mac OS until a browser needs it |

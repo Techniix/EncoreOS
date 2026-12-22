@@ -26,6 +26,7 @@
 //! ("connected", "bad-password", "not-found", "failed"). The Mac never
 //! waits on the radio with the Toolbox blocked.
 
+use crate::within::Within;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
@@ -50,7 +51,7 @@ impl Runner for Nmcli {
             .args(args)
             .env("LC_ALL", "C") // nmcli's error texts are matched below
             .stdin(Stdio::null())
-            .output()
+            .output_within(95)
             .map_err(|e| format!("nmcli: {e}"))?;
         if out.status.success() {
             Ok(String::from_utf8_lossy(&out.stdout).into_owned())

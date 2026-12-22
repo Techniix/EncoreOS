@@ -5,6 +5,7 @@
 //! device behind it, for Mac and Linux programs alike, through
 //! WirePlumber's `wpctl` (or `$ENCORED_WPCTL`), which remembers it.
 
+use crate::within::Within;
 use std::process::{Command, Stdio};
 
 #[derive(Debug, PartialEq)]
@@ -63,7 +64,7 @@ fn wpctl(args: &[&str]) -> Option<String> {
     if std::env::var_os("PIPEWIRE_RUNTIME_DIR").is_none() {
         c.env("PIPEWIRE_RUNTIME_DIR", "/run/pipewire");
     }
-    let o = c.args(args).env("LC_ALL", "C.UTF-8").stdin(Stdio::null()).output().ok()?;
+    let o = c.args(args).env("LC_ALL", "C.UTF-8").stdin(Stdio::null()).output_within(5).ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
