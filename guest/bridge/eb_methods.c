@@ -1983,6 +1983,80 @@ int eb_linux_clip_get(eb_conn *c, char *text, size_t text_size, uint32_t *serial
     return EB_OK;
 }
 
+struct eb_linux_picture_get_args {
+    uint32_t scale;
+    uint32_t offset;
+};
+static CborError eb_linux_picture_get_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_picture_get_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "scale");
+    e |= cbor_encode_uint(m, a->scale);
+    e |= cbor_encode_text_stringz(m, "offset");
+    e |= cbor_encode_uint(m, a->offset);
+    return e;
+}
+int eb_linux_picture_get(eb_conn *c, uint32_t scale, uint32_t offset, void *data, size_t data_cap, size_t *data_len, uint32_t *size)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_picture_get_args a = { scale, offset };
+    int r = eb_call(c, "linux.picture_get", eb_linux_picture_get_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "data", &v) == CborNoError) {
+        size_t l = data_cap;
+        if (!cbor_value_is_byte_string(&v) ||
+            (data && cbor_value_copy_byte_string(&v, data, &l, NULL)))
+            return EB_ERR_REPLY;
+        if (data_len) *data_len = l;
+    }
+    if (eb_map_find(&ok, "size", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (size) *size = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
+struct eb_linux_picture_put_args {
+    uint32_t width;
+    uint32_t height;
+    uint32_t offset;
+    const void *data;
+    size_t data_len;
+};
+static CborError eb_linux_picture_put_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_picture_put_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "width");
+    e |= cbor_encode_uint(m, a->width);
+    e |= cbor_encode_text_stringz(m, "height");
+    e |= cbor_encode_uint(m, a->height);
+    e |= cbor_encode_text_stringz(m, "offset");
+    e |= cbor_encode_uint(m, a->offset);
+    e |= cbor_encode_text_stringz(m, "data");
+    e |= cbor_encode_byte_string(m, a->data, a->data_len);
+    return e;
+}
+int eb_linux_picture_put(eb_conn *c, uint32_t width, uint32_t height, uint32_t offset, const void *data, size_t data_len, uint32_t *done)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_picture_put_args a = { width, height, offset, data, data_len };
+    int r = eb_call(c, "linux.picture_put", eb_linux_picture_put_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "done", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (done) *done = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
 struct eb_linux_clip_set_args {
     const char *text;
 };

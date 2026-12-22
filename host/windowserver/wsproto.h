@@ -13,7 +13,7 @@
 
 enum ws_op {
 	WS_SCREEN, WS_SCALE, WS_PLACE, WS_CONFIGURE, WS_FOCUS, WS_CLOSE,
-	WS_MOTION, WS_BUTTON, WS_AXIS, WS_KEY, WS_LEAVE, WS_LAUNCH, WS_CLIP, WS_HELLO, WS_KEYMAP, WS_REPEAT,
+	WS_MOTION, WS_BUTTON, WS_AXIS, WS_KEY, WS_LEAVE, WS_LAUNCH, WS_CLIP, WS_PICTURE, WS_HELLO, WS_KEYMAP, WS_REPEAT,
 };
 
 struct ws_cmd {
@@ -33,6 +33,9 @@ struct ws_cmd {
  * bytes of UTF-8. Mac OS 9's TextEdit holds 32 KB; this leaves room for
  * the same text in multi-byte UTF-8. */
 #define WS_CLIP_MAX 65536
+
+/* The largest picture that crosses, as a PNG file in bytes. */
+#define WS_PICTURE_MAX (64 << 20)
 
 /* Parses one command line (no newline). False for anything malformed,
  * out of range or unknown; the caller ignores such lines. */

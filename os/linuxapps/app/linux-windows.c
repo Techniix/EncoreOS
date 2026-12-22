@@ -104,6 +104,7 @@ static char gAppIds[kMaxApps][96];
 static int gAppCount;
 /* the clipboard (see Clipboard below) */
 static unsigned long gClipWanted, gClipHave;
+static Boolean gClipPicture;             /* what is wanted is a picture */
 static short gScrapSeen = -1;
 static Boolean gGiveClip;
 static Boolean gLoadApps;
@@ -975,6 +976,11 @@ static void Event(void *user, const char *line)
     case LA_CLIP:
         /* fetched after the poll: no Bridge call inside its callback */
         gClipWanted = e.id;
+        gClipPicture = false;
+        break;
+    case LA_PICTURE:
+        gClipWanted = e.id;
+        gClipPicture = true;
         break;
     case LA_APPS:
         gLoadApps = true;       /* after the poll, as for LA_HELLO */
@@ -1171,21 +1177,82 @@ static Boolean IsFront(void)
 
 /* --- the clipboard -----------------------------------------------------------
  *
- * One clipboard for Mac OS and the Linux apps (text for now). Text a
+ * One clipboard for Mac OS and the Linux apps: text and pictures. Text a
  * Linux app copies is put on the Mac clipboard straight away (encore-ws
  * reads it the moment it is copied and says "clip N"), so it is there to
  * paste in any Mac program, even after the Linux app quits. Text copied
  * in Mac OS goes to the Linux apps when this program comes to the front,
  * the moment Mac programs hand over their clipboards too (Inside
  * Macintosh: Macintosh Toolbox Essentials, Scrap Manager). The scrap
- * count tells whether the Mac clipboard changed since we last synced. */
+ * count tells whether the Mac clipboard changed since we last synced.
+ * Pictures go the same ways: from Linux as a finished PICT, to Linux as the
+ * pixels of whatever the Mac's PICT draws (encored turns them into PNG). A
+ * clipboard with both is taken at its text. */
+
+/* The watch, whatever cursor is up; ApplyCursor() ends it */
+static void Watch(void)
+{
+    if (gShown == -1) ShowCursor();
+    SetCursor(*GetCursor(watchCursor));
+    gShown = -2;
+}
+
+/* The PICT at this scale in temporary memory, or NULL */
+static Handle FetchPicture(uint32_t scale)
+{
+    eb_conn *c;
+    Handle h = NULL;
+    uint32_t size = 0, at = 0;
+    OSErr err;
+    do {
+        size_t n = 0;
+        uint32_t whole = 0;
+        if (!(c = wm_conn(&gBridge)) ||
+            wm_done(&gBridge, eb_linux_picture_get(c, scale, at, gClipU, sizeof gClipU, &n, &whole)) != EB_OK || !n ||
+            (h && whole != size)) {         /* another was copied meanwhile */
+            if (h) DisposeHandle(h);
+            return NULL;
+        }
+        if (!h) {
+            size = whole;
+            if (!(h = TempNewHandle((long)size, &err)) || err != noErr) return NULL;
+        }
+        if (n > size - at) n = size - at;
+        BlockMoveData(gClipU, *h + at, (long)n);
+        at += (uint32_t)n;
+    } while (at < size);
+    return h;
+}
+
+static void TakeLinuxPicture(void)
+{
+    uint32_t scale;
+    gClipHave = gClipWanted;
+    Watch();
+    /* the clipboard is kept in this program's own memory: when a picture is
+       too much for it, one of half the size is better than none */
+    for (scale = 1; scale <= 8; scale *= 2) {
+        Handle h = FetchPicture(scale);
+        long err;
+        if (!h) break;
+        ZeroScrap();
+        HLock(h);
+        err = PutScrap(GetHandleSize(h), 'PICT', *h);
+        DisposeHandle(h);
+        if (err == noErr) break;
+    }
+    gScrapSeen = InfoScrap()->scrapCount;
+    ApplyCursor();
+}
 
 static void TakeLinuxClip(void)
 {
     eb_conn *c;
     uint32_t serial = 0;
     size_t n;
-    if (gClipWanted == gClipHave || !(c = wm_conn(&gBridge))) return;
+    if (gClipWanted == gClipHave) return;
+    if (gClipPicture) { TakeLinuxPicture(); return; }
+    if (!(c = wm_conn(&gBridge))) return;
     if (wm_done(&gBridge, eb_linux_clip_get(c, gClipU, sizeof gClipU, &serial)) != EB_OK) return;
     gClipHave = gClipWanted;
     n = la_clip_to_mac(gClipU, gClipM, sizeof gClipM);
@@ -1195,6 +1262,50 @@ static void TakeLinuxClip(void)
 }
 
 static Boolean IsFront(void);
+
+/* Draws the Mac's picture and sends its pixels. */
+static void GivePicture(PicHandle pic)
+{
+    Rect r = (*pic)->picFrame;
+    long w = r.right - r.left, h = r.bottom - r.top, x, y = 0, at = 0;
+    GWorldPtr gw, port;
+    GDHandle dev;
+    PixMapHandle pm;
+    if (w <= 0 || h <= 0) return;
+    while (w > 4096 || h > 4096 || w * h > 4L << 20) { w = (w + 1) / 2; h = (h + 1) / 2; }
+    SetRect(&r, 0, 0, (short)w, (short)h);
+    if (NewGWorld(&gw, 32, &r, NULL, NULL, useTempMem) != noErr) return;
+    Watch();
+    GetGWorld(&port, &dev);
+    SetGWorld(gw, NULL);
+    pm = GetGWorldPixMap(gw);
+    if (LockPixels(pm)) {
+        long rowBytes = (*pm)->rowBytes & 0x3FFF;
+        RGBColor black = { 0, 0, 0 }, white = { 0xFFFF, 0xFFFF, 0xFFFF };
+        RGBForeColor(&black);
+        RGBBackColor(&white);
+        EraseRect(&r);
+        DrawPicture(pic, &r);
+        while (y < h) {
+            unsigned char *out = (unsigned char *)gClipU;
+            uint32_t done = 0;
+            eb_conn *c;
+            while (y < h && (char *)out - gClipU + 3 * w <= 54000) {
+                const unsigned char *p = (const unsigned char *)GetPixBaseAddr(pm) + y * rowBytes;
+                for (x = 0; x < w; x++, p += 4) { *out++ = p[1]; *out++ = p[2]; *out++ = p[3]; }
+                y++;
+            }
+            if (!(c = wm_conn(&gBridge)) ||
+                wm_done(&gBridge, eb_linux_picture_put(c, (uint32_t)w, (uint32_t)h, (uint32_t)at, gClipU,
+                                                       (size_t)((char *)out - gClipU), &done)) != EB_OK) break;
+            at += (char *)out - gClipU;
+        }
+        UnlockPixels(pm);
+    }
+    SetGWorld(port, dev);
+    DisposeGWorld(gw);
+    ApplyCursor();
+}
 
 static void GiveMacClip(void)
 {
@@ -1220,7 +1331,8 @@ static void GiveMacClip(void)
         if ((c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_linux_clip_set(c, gClipU)) == EB_OK)
             gScrapSeen = count;
     } else {
-        gScrapSeen = count; /* nothing that is text: leave Linux's alone */
+        gScrapSeen = count; /* neither text nor a picture: leave Linux's alone */
+        if (GetScrap(h, 'PICT', &off) > (long)sizeof(Picture) && MemError() == noErr) GivePicture((PicHandle)h);
     }
     DisposeHandle(h);
 }

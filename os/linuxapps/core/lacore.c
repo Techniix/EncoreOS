@@ -72,6 +72,8 @@ la_kind la_parse(const char *line, la_event *ev)
         ev->kind = LA_GONE;
     } else if (!strcmp(word, "clip") && sscanf(line, "clip %u", &ev->id) == 1) {
         ev->kind = LA_CLIP;
+    } else if (!strcmp(word, "picture") && sscanf(line, "picture %u", &ev->id) == 1) {
+        ev->kind = LA_PICTURE;
     } else if (!strcmp(word, "dialog") && sscanf(line, "dialog %u %u", &ev->id, &ev->parent) == 2) {
         ev->kind = LA_DIALOG;
     } else if (!strcmp(word, "crashed") &&

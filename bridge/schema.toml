@@ -371,6 +371,14 @@ returns = {}
 doc = "The text last copied in a Linux application (UTF-8, at most 64 KB) and its serial number; the event \"clip N\" says a newer one is waiting"
 args = {}
 returns = { text = "text", serial = "uint" }
+[services.linux.methods.picture_get]
+doc = "The picture last copied in a Linux application, as a PICT: the piece from offset on, and the whole size; scale 2 and more for a smaller one. The event \"picture N\" says a new one is waiting"
+args = { scale = "uint", offset = "uint" }
+returns = { data = "bytes", size = "uint" }
+[services.linux.methods.picture_put]
+doc = "A picture copied in Mac OS, as rows of red, green and blue bytes, in pieces one after the other; the last one makes it the clipboard of Linux applications (done = 1)"
+args = { width = "uint", height = "uint", offset = "uint", data = "bytes" }
+returns = { done = "uint" }
 [services.linux.methods.clip_set]
 doc = "Makes text copied in Mac OS (UTF-8, at most 64 KB) the clipboard of Linux applications"
 args = { text = "text" }

@@ -12,6 +12,7 @@
 typedef enum {
     LA_NONE, LA_HELLO, LA_DOWN, LA_NEW, LA_TITLE, LA_APP, LA_SIZE, LA_CURSOR, LA_WANTS, LA_GONE,
     LA_FAILED,           /* a launch did not start: text = desktop ID, reason in text after a NUL */
+    LA_PICTURE,          /* a Linux app copied a picture: id = its serial (linux.picture_get) */
     LA_CLIP,             /* a Linux app copied text: id = its serial (fetch with linux.clip_get) */
     LA_NOTIFY,           /* a Linux app's notification: text = "APP TAB SUMMARY TAB BODY" (UTF-8) */
     LA_CRASHED,          /* a launched app crashed: text = desktop ID, x = its fatal signal */

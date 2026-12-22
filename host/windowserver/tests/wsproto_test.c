@@ -47,6 +47,8 @@ int main(void) {
 		!strcmp(c.text, "Hello%20world%0A"));
 	CHECK(ws_parse("clip", &c) && c.op == WS_CLIP && !strcmp(c.text, ""));
 	CHECK(!ws_parse("clip two words", &c));
+	CHECK(ws_parse("picture", &c) && c.op == WS_PICTURE);
+	CHECK(!ws_parse("picture x", &c));
 	CHECK(!ws_parse("clip cut%2", &c));
 	CHECK(ws_parse("hello", &c) && c.op == WS_HELLO);
 	CHECK(!ws_parse("hello again", &c));

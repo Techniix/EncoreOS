@@ -70,6 +70,11 @@ struct Inner {
     /// uses to tell a new copy from one it already took.
     clip: String,
     clip_serial: u64,
+    /// The latest picture a Linux app copied, and as last made for Mac OS
+    /// (its scale and PICT); one being received from Mac OS.
+    picture: Option<crate::picture::Picture>,
+    pict: Option<(u64, usize, Arc<Vec<u8>>)>,
+    incoming: Option<crate::picture::Picture>,
     writer: Option<UnixStream>,
     last_try: Option<Instant>,
 }
@@ -86,7 +91,7 @@ impl LinuxWin {
         let path = std::env::var_os("ENCORED_WS")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/run/encoreos/encore-ws.sock"));
-        LinuxWin { path, asks: Default::default(), inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), clip: String::new(), clip_serial: 0, writer: None, last_try: None })) }
+        LinuxWin { path, asks: Default::default(), inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), clip: String::new(), clip_serial: 0, picture: None, pict: None, incoming: None, writer: None, last_try: None })) }
     }
 
     /// Connects when not connected (at most every 2 s); a reader thread
@@ -104,9 +109,20 @@ impl LinuxWin {
         let Ok(reader) = stream.try_clone() else { return false };
         g.writer = Some(stream);
         let inner = Arc::clone(&self.inner);
+        let dir = self.picture_dir();
         std::thread::spawn(move || {
             for line in BufReader::new(reader).lines() {
                 let Ok(line) = line else { break };
+                // A picture is read before the lock is taken: a large one
+                // takes a while. Mac OS hears "picture N".
+                let picture = if line == "picture" {
+                    match crate::picture::read_file(&dir.join("picture-linux.png")) {
+                        Ok(p) => Some(p),
+                        Err(e) => { eprintln!("encored: a copied picture was not understood: {e}"); continue }
+                    }
+                } else {
+                    None
+                };
                 let mut g = inner.lock().unwrap();
                 // The clipboard is kept here rather than queued: it can be
                 // 190 KB encoded, and only the newest copy matters. Mac OS
@@ -118,6 +134,15 @@ impl LinuxWin {
                         format!("clip {}", g.clip_serial)
                     }
                     _ => line,
+                };
+                let line = match picture {
+                    Some(p) => {
+                        g.picture = Some(p);
+                        g.pict = None;
+                        g.clip_serial += 1;
+                        format!("picture {}", g.clip_serial)
+                    }
+                    None => line,
                 };
                 if g.events.len() >= QUEUE_MAX {
                     g.events.pop_front();
@@ -154,6 +179,58 @@ impl LinuxWin {
     pub fn clip(&self) -> (String, u64) {
         let g = self.inner.lock().unwrap();
         (g.clip.clone(), g.clip_serial)
+    }
+
+    /// Where the window server and encored leave pictures for each other:
+    /// the server's runtime directory.
+    fn picture_dir(&self) -> PathBuf {
+        std::env::var_os("ENCORED_WS_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/encoreos-linux"))
+    }
+
+    /// The picture last copied in a Linux app as a PICT: a piece of it from
+    /// `offset`, and its whole size. `scale` 2 and more: smaller, for a Mac
+    /// that has no memory for it.
+    pub fn picture(&self, scale: usize, offset: usize, piece: usize) -> Option<(Vec<u8>, usize)> {
+        let mut g = self.inner.lock().unwrap();
+        let serial = g.clip_serial;
+        let pict = match &g.pict {
+            Some((s, n, p)) if *s == serial && *n == scale => p.clone(),
+            _ => {
+                let p = Arc::new(g.picture.as_ref()?.for_mac(scale).pict());
+                g.pict = Some((serial, scale, p.clone()));
+                p
+            }
+        };
+        let from = offset.min(pict.len());
+        Some((pict[from..(from + piece).min(pict.len())].to_vec(), pict.len()))
+    }
+
+    /// A piece of a picture copied in Mac OS (rows of red, green, blue).
+    /// The last one makes it the Linux apps' clipboard; returns whether it
+    /// was the last.
+    pub fn set_picture(&self, w: usize, h: usize, offset: usize, data: &[u8]) -> Result<bool, (String, String)> {
+        let bad = |m: &str| Err(("bad-args".to_string(), m.to_string()));
+        if w == 0 || h == 0 || w > 8192 || h > 8192 || w * h > 16 << 20 {
+            return bad("that picture is too large");
+        }
+        let mut g = self.inner.lock().unwrap();
+        if offset == 0 {
+            g.incoming = Some(crate::picture::Picture { w, h, rgb: Vec::new() });
+        }
+        let Some(p) = g.incoming.as_mut().filter(|p| p.w == w && p.h == h && p.rgb.len() == offset) else {
+            return bad("the pieces of a picture come one after the other");
+        };
+        if offset + data.len() > w * h * 3 {
+            return bad("more than the picture holds");
+        }
+        p.rgb.extend(data);
+        if p.rgb.len() < w * h * 3 {
+            return Ok(false);
+        }
+        let p = g.incoming.take().unwrap();
+        drop(g);
+        crate::picture::write_file(&p, &self.picture_dir().join("picture-mac.png")).map_err(|e| ("io".to_string(), e))?;
+        self.send(&["picture".to_string()]).map(|_| true)
     }
 
     /// Makes text copied in Mac OS the Linux apps' clipboard.
@@ -538,7 +615,7 @@ mod tests {
             String::from_utf8_lossy(&got).to_string()
         });
         let lw = LinuxWin { path: sock.clone(), asks: Default::default(), inner: Arc::new(Mutex::new(Inner {
-            events: VecDeque::new(), clip: String::new(), clip_serial: 0, writer: None, last_try: None })) };
+            events: VecDeque::new(), clip: String::new(), clip_serial: 0, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
         let mut events = Vec::new();
         for _ in 0..50 {
             events.extend(lw.poll());
@@ -607,7 +684,7 @@ mod tests {
     #[test]
     fn no_server_is_down() {
         let lw = LinuxWin { path: PathBuf::from("/nonexistent/ws.sock"), asks: Default::default(), inner: Arc::new(Mutex::new(Inner {
-            events: VecDeque::new(), clip: String::new(), clip_serial: 0, writer: None, last_try: None })) };
+            events: VecDeque::new(), clip: String::new(), clip_serial: 0, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
         assert_eq!(lw.poll(), ["down"]);
         assert_eq!(lw.send(&["focus 0".into()]).unwrap_err().0, "down");
     }

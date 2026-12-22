@@ -26,7 +26,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
-    ("linux", 1, &["poll", "send", "allow", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "storage", "remove_system"]),
+    ("linux", 1, &["poll", "send", "allow", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "picture_get", "picture_put", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
     ("install", 1, &["disks", "plan", "schedule", "cancel"]),
@@ -533,6 +533,21 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         "linux.clip_get" => {
             let (t, serial) = st.linux.clip();
             reply_ok(&id, map(vec![("text", text(&t)), ("serial", Value::Integer(serial.into()))]))
+        }
+        "linux.picture_get" => {
+            // a piece fits the Mac side's 72 KB buffer with room to spare
+            match st.linux.picture(uint_arg(args, "scale").clamp(1, 16) as usize, uint_arg(args, "offset") as usize, 60_000) {
+                Some((piece, size)) => reply_ok(&id, map(vec![("data", Value::Bytes(piece)), ("size", Value::Integer((size as u64).into()))])),
+                None => reply_err(&id, "none", "no picture was copied"),
+            }
+        }
+        "linux.picture_put" => {
+            let Some(Value::Bytes(data)) = get(args, "data") else { return reply_err(&id, "bad-args", "data must be bytes") };
+            match st.linux.set_picture(uint_arg(args, "width") as usize, uint_arg(args, "height") as usize,
+                                       uint_arg(args, "offset") as usize, data) {
+                Ok(done) => reply_ok(&id, map(vec![("done", Value::Integer(u64::from(done).into()))])),
+                Err((code, message)) => reply_err(&id, &code, &message),
+            }
         }
         "linux.clip_set" => match get(args, "text") {
             Some(Value::Text(t)) => match st.linux.set_clip(t) {

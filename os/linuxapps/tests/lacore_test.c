@@ -52,6 +52,7 @@ int main(void)
         la_event e;
         char mac[64], lin[64], tiny[4];
         CHECK(la_parse("clip 7", &e) == LA_CLIP && e.id == 7);
+        CHECK(la_parse("picture 8", &e) == LA_PICTURE && e.id == 8);
         CHECK(la_parse("clip", &e) == LA_NONE);
         /* LF and CR LF become CR, tabs stay, é is 0x8E in Mac OS Roman,
            the bell and the emoji go */

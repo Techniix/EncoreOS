@@ -885,7 +885,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Linux apps' Finder icons that were moved are found by their ID
 - [ ] Clipboard bridge (text, styled text, pictures, file references, both ways); file-chooser portal → Navigation Services
   - [x] Plain text both ways (2026-12-20, see Linux apps above)
-  - [ ] Styled text (styl ↔ text/html or RTF), pictures (PICT ↔ PNG), file references
+  - [x] Pictures both ways (2026-12-22): a picture copied in a Linux app (image/png, when it offers no text) becomes a PICT on the Mac clipboard, a Mac picture becomes image/png for Linux apps. encore-ws passes PNG files, encored (picture.rs) converts: PNG to a packed 24-bit PICT; Mac to Linux, Linux Windows draws whatever PICT it is and sends the pixels. Above 2 million pixels made smaller, and halved again when the Mac has no memory for it. Checked on 9.2.2 through the Finder's Show Clipboard and a screen copy (Command-Control-Shift-3), with a stand-in window server: no pixel differs either way; 3000 x 2000 of noise arrives at half size; `tests/clip-smoke.sh` moves 3 MB both ways through the real encore-ws with wl-clipboard. Not yet together in the image, nor with Firefox or GIMP
+  - [ ] Styled text (styl ↔ text/html or RTF), file references
 - [ ] Seamless Linux apps (rule 9, `docs/design/seamless-linux-apps.md`, owner requirement 2026-12-18):
   - [ ] One set of files: the user's Mac volume is the Linux apps' home; live Finder updates; lossless name translation; no `._`/escaped names shown
   - [ ] Kinds and opening: MIME ↔ type/creator, one shared "open with" binding for Mac and Linux documents
@@ -1171,6 +1172,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | Xwayland (X.Org, MIT) through wlroots' xwayland module | X11-only Linux apps in Mac windows (encore-ws, lazy start; Buildroot BR2_PACKAGE_WLROOTS_XWAYLAND) | Added 2026-12-20; normal and override-redirect windows mapped, root sized to the Mac screen | X11 dialogs as movable modals; HiDPI for X11 clients (they render at 1x) |
 | tzdata (public domain) with zone1970.tab | The PC's time zone, matched to the city chosen in Mac OS's Date & Time (encored timezone.rs) | Added 2026-12-20; Buildroot BR2_TARGET_TZ_INFO | Ask for the zone in EncoreOS Setup |
 | systemd-timesyncd (LGPL-2.1+) | Network time on the PC; turned off when the person sets the clock by hand in Date & Time | Added 2026-12-20 (already part of systemd) | Map Date & Time's network-time checkbox |
+| png crate 0.18 (MIT / Apache-2.0) with its inflate (zlib-rs, fdeflate) | encored: pictures on the shared clipboard | Added 2026-12-22; the decoder has limits for hostile files; writing PICT is ours, as no maintained library does | Interlaced and 16-bit files come through it; no other formats needed, since Linux apps offer PNG |
 | dbus-python and PyGObject (MIT / LGPL-2.1+), Desktop Notifications Specification 1.2 | notifyd.py, the notification server in each Linux app's D-Bus session (Debian packages in the Linux system) | Added 2026-12-20; chosen over writing a D-Bus client in Rust or C against Debian's glibc | Actions (buttons) and the Mac alert sound |
 | XKB (xkeyboard-config, MIT) through libxkbcommon | Linux apps type with the Mac's keyboard layout ("keymap" in encore-ws from the 'KCHR' ID) | Added 2026-12-20 | Non-Roman layouts; input methods |
 | Dolphin (GPL-2.0+) | Reference for the PowerPC 750 JIT: FPR allocation, bit-exact lfs/stfs, single/double pitfalls | Read, not linked | Use its conversion algorithms for the inline lfs/stfs work |

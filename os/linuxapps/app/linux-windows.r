@@ -32,6 +32,6 @@ resource 'SIZE' (-1) {
     reserved,
     reserved,
     reserved,
-    2048 * 1024,
+    8192 * 1024,        /* a picture on the clipboard is in here twice */
     1024 * 1024
 };

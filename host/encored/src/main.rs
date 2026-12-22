@@ -22,6 +22,7 @@ mod install;
 mod library;
 mod pcdisks;
 mod report;
+mod picture;
 mod power;
 mod programs;
 mod linuxroot;

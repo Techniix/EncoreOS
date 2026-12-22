@@ -241,6 +241,12 @@ int eb_linux_remove_system(eb_conn *c);
 /* The text last copied in a Linux application (UTF-8, at most 64 KB) and its serial number; the event "clip N" says a newer one is waiting */
 int eb_linux_clip_get(eb_conn *c, char *text, size_t text_size, uint32_t *serial);
 
+/* The picture last copied in a Linux application, as a PICT: the piece from offset on, and the whole size; scale 2 and more for a smaller one. The event "picture N" says a new one is waiting */
+int eb_linux_picture_get(eb_conn *c, uint32_t scale, uint32_t offset, void *data, size_t data_cap, size_t *data_len, uint32_t *size);
+
+/* A picture copied in Mac OS, as rows of red, green and blue bytes, in pieces one after the other; the last one makes it the clipboard of Linux applications (done = 1) */
+int eb_linux_picture_put(eb_conn *c, uint32_t width, uint32_t height, uint32_t offset, const void *data, size_t data_len, uint32_t *done);
+
 /* Makes text copied in Mac OS (UTF-8, at most 64 KB) the clipboard of Linux applications */
 int eb_linux_clip_set(eb_conn *c, const char *text);
 
