@@ -76,6 +76,9 @@ la_kind la_parse(const char *line, la_event *ev)
     } else if (!strcmp(word, "crashed") &&
                sscanf(line, "crashed %200s %d", ev->text, &ev->x) == 2 && ev->x > 0) {
         ev->kind = LA_CRASHED;
+    } else if (!strcmp(word, "ask") && sscanf(line, "ask %u", &ev->id) == 1) {
+        ev->kind = LA_ASK;
+        la_decode(Rest(line, 2), ev->text, sizeof ev->text);
     } else if (!strcmp(word, "notify") && strlen(line) > 7) {
         ev->kind = LA_NOTIFY;
         strncpy(ev->text, line + 7, sizeof ev->text - 1);

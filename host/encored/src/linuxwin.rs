@@ -76,6 +76,8 @@ struct Inner {
 pub struct LinuxWin {
     path: PathBuf,
     inner: Arc<Mutex<Inner>>,
+    /// Linux commands that want to run as root and wait for the person
+    pub asks: crate::linuxroot::Asks,
 }
 
 impl LinuxWin {
@@ -83,7 +85,7 @@ impl LinuxWin {
         let path = std::env::var_os("ENCORED_WS")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/run/encoreos/encore-ws.sock"));
-        LinuxWin { path, inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), clip: String::new(), clip_serial: 0, writer: None, last_try: None })) }
+        LinuxWin { path, asks: Default::default(), inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), clip: String::new(), clip_serial: 0, writer: None, last_try: None })) }
     }
 
     /// Connects when not connected (at most every 2 s); a reader thread
@@ -140,6 +142,7 @@ impl LinuxWin {
             *l = with_desktop_id(std::mem::take(l), &app_dirs());
         }
         out.extend(notifications(&notify_spool()));
+        out.extend(self.asks.events());
         if out.is_empty() && !up {
             out.push("down".into());
         }
@@ -532,7 +535,7 @@ mod tests {
             }
             String::from_utf8_lossy(&got).to_string()
         });
-        let lw = LinuxWin { path: sock.clone(), inner: Arc::new(Mutex::new(Inner {
+        let lw = LinuxWin { path: sock.clone(), asks: Default::default(), inner: Arc::new(Mutex::new(Inner {
             events: VecDeque::new(), clip: String::new(), clip_serial: 0, writer: None, last_try: None })) };
         let mut events = Vec::new();
         for _ in 0..50 {
@@ -601,7 +604,7 @@ mod tests {
 
     #[test]
     fn no_server_is_down() {
-        let lw = LinuxWin { path: PathBuf::from("/nonexistent/ws.sock"), inner: Arc::new(Mutex::new(Inner {
+        let lw = LinuxWin { path: PathBuf::from("/nonexistent/ws.sock"), asks: Default::default(), inner: Arc::new(Mutex::new(Inner {
             events: VecDeque::new(), clip: String::new(), clip_serial: 0, writer: None, last_try: None })) };
         assert_eq!(lw.poll(), ["down"]);
         assert_eq!(lw.send(&["focus 0".into()]).unwrap_err().0, "down");

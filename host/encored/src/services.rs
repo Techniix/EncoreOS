@@ -23,7 +23,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
-    ("linux", 1, &["poll", "send", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "storage", "remove_system"]),
+    ("linux", 1, &["poll", "send", "allow", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "add_mapping"]),
     ("install", 1, &["disks", "plan", "schedule", "cancel"]),
@@ -457,6 +457,13 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         "linux.remove_system" => match st.jobs.remove_system() {
             Ok(()) => reply_ok(&id, map(vec![])),
             Err((code, message)) => reply_err(&id, &code, &message),
+        },
+        "linux.allow" => match (get(args, "id"), get(args, "yes")) {
+            (Some(Value::Integer(n)), Some(Value::Integer(y))) => {
+                let open = u64::try_from(*n).is_ok_and(|n| st.linux.asks.answer(n, i128::from(*y) == 1));
+                reply_ok(&id, map(vec![("open", Value::Integer(u64::from(open).into()))]))
+            }
+            _ => reply_err(&id, "bad-args", "id and yes must be numbers"),
         },
         "linux.clip_get" => {
             let (t, serial) = st.linux.clip();

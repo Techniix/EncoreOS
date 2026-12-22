@@ -109,6 +109,10 @@ static Boolean gGiveClip;
 static Boolean gLoadApps;
 static char gAlert[320];   /* a launch failure to report after the poll */
 static char gCrash[320];   /* a crash, likewise */
+/* sudo in the Terminal: questions to ask after the poll (AskRoot) */
+enum { kAsks = 4 };
+static struct { unsigned long id, when; char command[256]; Boolean told; } gAsk[kAsks];
+static short gAsked;
 static unsigned long gGiveAt; /* not before this tick */
 static short gGiveTries;
 static char gClipU[kClipMax + 1], gClipM[kClipMax + 1];
@@ -814,6 +818,58 @@ static void LaunchAlert(const char *title, const char *text)
     StandardAlert(kAlertStopAlert, a, b, &p, &hit);
 }
 
+/* A Linux command wants to run as root of the Linux system (sudo in the
+   Terminal; host/encored/src/linuxroot.rs): the person decides, as for
+   anything that changes what is installed. Return means no: it may be the
+   Return that ended the command. */
+static void AskRoot(void)
+{
+    Str255 a, b;
+    char msg[256], mac[200];
+    AlertStdAlertParamRec p;
+    short hit = 0;
+    unsigned long id;
+    uint32_t open;
+    eb_conn *c;
+    if (!gAsked) return;
+    if (TickCount() - gAsk[0].when > 7200) {   /* two minutes: encored has given up */
+        gAsked--;
+        memmove(gAsk, gAsk + 1, (size_t)gAsked * sizeof gAsk[0]);
+        return;
+    }
+    if (!gInFront) {
+        /* the Terminal was left meanwhile: say so, ask when the person comes */
+        if (!gAsk[0].told) {
+            gAsk[0].told = true;
+            Notify("Linux Windows\tA Linux command asks for your permission."
+                   "\tChoose Linux Windows from the Application menu to answer.");
+        }
+        return;
+    }
+    if (gAsk[0].told) {                        /* the note has done its work */
+        NMRec *n = &gNote[(gNoteNext + kNotes - 1) % kNotes];
+        if (n->qType == 8) NMRemove(n);
+        n->qType = 0;
+    }
+    id = gAsk[0].id;
+    wc_utf8_to_mac(gAsk[0].command, mac, sizeof mac);
+    gAsked--;
+    memmove(gAsk, gAsk + 1, (size_t)gAsked * sizeof gAsk[0]);
+    snprintf(msg, sizeof msg, "Allow the Linux command \322%.180s\323 to run as administrator?", mac);
+    wm_pstr(a, msg);
+    wm_pstr(b, "It can then install and remove Linux software and change any Linux file. "
+               "Mac OS and your disks are out of its reach.");
+    memset(&p, 0, sizeof p);
+    p.movable = true;
+    p.defaultText = "\pDon\325t Allow";
+    p.cancelText = "\pAllow";
+    p.defaultButton = kAlertStdAlertOKButton;
+    p.cancelButton = 0;
+    StandardAlert(kAlertCautionAlert, a, b, &p, &hit);
+    if (!(c = wm_conn(&gBridge))) return;      /* no answer is a no */
+    wm_done(&gBridge, eb_linux_allow(c, id, hit == kAlertStdAlertCancelButton, &open));
+}
+
 /* One event from the window server. */
 static int ShapeFor(const char *n);
 static void ApplyCursor(void);
@@ -899,6 +955,15 @@ static void Event(void *user, const char *line)
     case LA_CLIP:
         /* fetched after the poll: no Bridge call inside its callback */
         gClipWanted = e.id;
+        break;
+    case LA_ASK:
+        if (gAsked < kAsks) {
+            gAsk[gAsked].id = e.id;
+            gAsk[gAsked].when = TickCount();
+            gAsk[gAsked].told = false;
+            snprintf(gAsk[gAsked].command, sizeof gAsk[0].command, "%s", e.text);
+            gAsked++;
+        }
         break;
     case LA_NOTIFY:
         Notify(e.text);
@@ -1456,6 +1521,7 @@ int main(void)
             gAlert[0] = 0;
             LaunchAlert(msg, "It may have been removed. Choose it again from the Applications menu after reinstalling it.");
         }
+        AskRoot();
         TakeLinuxClip();
         FollowKeyboard();
         if (gGiveClip && gInFront && TickCount() >= gGiveAt) GiveMacClip();

@@ -98,13 +98,15 @@ def bwrap(args: list[str], as_root: bool, env: dict | None = None) -> list[str]:
     namespace for it, and Flatpak nests its own sandbox inside)."""
     cmd = ["bwrap", "--bind", ROOT, "/", "--dev-bind", "/dev", "/dev", "--proc", "/proc",
            "--ro-bind", "/sys", "/sys", "--tmpfs", "/tmp",
+           # afresh: the linux user cannot create mount points in the system's
+           "--tmpfs", "/run", "--dir", "/run/lock",
            "--ro-bind", "/etc/resolv.conf", "/etc/resolv.conf",
            "--bind", HOME, "/home/linux"]
     for shared in ("/run/encoreos-linux", "/run/pipewire", "/run/dbus"):
         if os.path.exists(shared):
             cmd += ["--bind", shared, shared]
     if not as_root:
-        cmd += ["--tmpfs", "/run/user", "--dir", "/run/user/%d" % linux_ids()[0]]
+        cmd += ["--dir", "/run/user/%d" % linux_ids()[0]]
     for k, v in (env or {}).items():
         cmd += ["--setenv", k, v]
     return cmd + ["--"] + args

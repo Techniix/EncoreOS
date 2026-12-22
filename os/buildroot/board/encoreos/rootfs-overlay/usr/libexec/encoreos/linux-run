@@ -15,6 +15,8 @@ fi
 uid=$(id -u)
 NOTIFY=${ENCOREOS_NOTIFY_SPOOL:-/run/encoreos-linux/notify}
 mkdir -p "$NOTIFY" 2>/dev/null
+# /run is made afresh: the linux user cannot create anything in the
+# system's own.
 # the Mac's language when the Linux system has it (set up by
 # encoreos.linuxsystem.set_language), otherwise C.UTF-8 rather than a
 # locale glibc would warn about
@@ -30,11 +32,19 @@ for n in $(cat "$PADS/linux-hidden" 2>/dev/null); do
 done
 mappings=
 [ -s "$PADS/mappings" ] && mappings="--ro-bind $PADS/mappings /run/encoreos/gamecontrollerdb.txt --setenv SDL_GAMECONTROLLERCONFIG_FILE /run/encoreos/gamecontrollerdb.txt"
+# sudo (host/encored/src/linuxroot.rs): Debian's own cannot work in here, as
+# nothing gains rights inside the sandbox; EncoreOS's asks encored, which
+# asks the person in Mac OS and runs the command as the system's root.
+ROOTDIR=${ENCOREOS_LINUX_ROOT:-/run/encoreos/linux-root}
+SUDO=/usr/lib/encoreos/linux/sudo.py
+root=
+[ -S "$ROOTDIR/sock" ] && [ -f "$SUDO" ] && [ -e "$ROOT/usr/bin/sudo" ] && \
+    root="--bind $ROOTDIR /run/encoreos/root --ro-bind $SUDO /usr/bin/sudo"
 lang=C.UTF-8
 [ -n "${LANG:-}" ] && [ "$(cat "$ROOT/etc/encoreos-language" 2>/dev/null)" = "$LANG" ] && lang=$LANG
 set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bind /sys /sys \
     --tmpfs /tmp --ro-bind /etc/resolv.conf /etc/resolv.conf --bind "$HOMEDIR" /home/linux \
-    --tmpfs /run/user --dir "/run/user/$uid" \
+    --tmpfs /run --dir /run/lock --dir "/run/user/$uid" $root \
     $( [ -S /run/encoreos-linux/wayland-0 ] && echo "--bind /run/encoreos-linux/wayland-0 /run/user/$uid/wayland-0" ) \
     $( [ -S /run/pipewire/pipewire-0 ] && echo "--bind /run/pipewire/pipewire-0 /run/user/$uid/pipewire-0" ) \
     $( [ -d /tmp/.X11-unix ] && echo "--bind /tmp/.X11-unix /tmp/.X11-unix" ) \

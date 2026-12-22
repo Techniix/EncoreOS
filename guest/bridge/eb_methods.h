@@ -212,6 +212,9 @@ int eb_linux_clip_get(eb_conn *c, char *text, size_t text_size, uint32_t *serial
 /* Makes text copied in Mac OS (UTF-8, at most 64 KB) the clipboard of Linux applications */
 int eb_linux_clip_set(eb_conn *c, const char *text);
 
+/* The person's answer to an "ask ID COMMAND" event (a Linux command that wants to run as the Linux system's root): yes 1 or 0. open 0: nobody waits for it any more */
+int eb_linux_allow(eb_conn *c, uint32_t id, uint32_t yes, uint32_t *open);
+
 /* Commands for the window server, one per line (hello, screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch) */
 int eb_linux_send(eb_conn *c, const char *const *lines, int lines_count, uint32_t *sent);
 #define EB_BOOT_VERSION 1

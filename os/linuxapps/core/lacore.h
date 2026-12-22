@@ -15,6 +15,7 @@ typedef enum {
     LA_CLIP,             /* a Linux app copied text: id = its serial (fetch with linux.clip_get) */
     LA_NOTIFY,           /* a Linux app's notification: text = "APP TAB SUMMARY TAB BODY" (UTF-8) */
     LA_CRASHED,          /* a launched app crashed: text = desktop ID, x = its fatal signal */
+    LA_ASK,              /* a Linux command wants root: id = the question (linux.allow), text = the command */
     LA_DIALOG            /* toplevel id is a dialog of window parent */
 } la_kind;
 

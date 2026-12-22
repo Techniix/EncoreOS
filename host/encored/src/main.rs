@@ -23,6 +23,7 @@ mod library;
 mod pcdisks;
 mod report;
 mod power;
+mod linuxroot;
 mod linuxwin;
 mod netshares;
 mod pads;
@@ -86,6 +87,7 @@ fn main() {
             power::arm_start(&settings, &sysfs);
         });
     }
+    linuxroot::start(state.lock().unwrap().linux.asks.clone());
     lpd::start(&state.lock().unwrap().run);
     macshare::start();
     // a laptop's brightness keys move the backlight

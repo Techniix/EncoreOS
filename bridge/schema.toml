@@ -324,6 +324,10 @@ returns = { text = "text", serial = "uint" }
 doc = "Makes text copied in Mac OS (UTF-8, at most 64 KB) the clipboard of Linux applications"
 args = { text = "text" }
 returns = {}
+[services.linux.methods.allow]
+doc = "The person's answer to an \"ask ID COMMAND\" event (a Linux command that wants to run as the Linux system's root): yes 1 or 0. open 0: nobody waits for it any more"
+args = { id = "uint", yes = "uint" }
+returns = { open = "uint" }
 [services.linux.methods.send]
 doc = "Commands for the window server, one per line (hello, screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch)"
 args = { lines = "array<text>" }

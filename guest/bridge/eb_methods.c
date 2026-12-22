@@ -1724,6 +1724,36 @@ int eb_linux_clip_set(eb_conn *c, const char *text)
     return EB_OK;
 }
 
+struct eb_linux_allow_args {
+    uint32_t id;
+    uint32_t yes;
+};
+static CborError eb_linux_allow_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_allow_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "id");
+    e |= cbor_encode_uint(m, a->id);
+    e |= cbor_encode_text_stringz(m, "yes");
+    e |= cbor_encode_uint(m, a->yes);
+    return e;
+}
+int eb_linux_allow(eb_conn *c, uint32_t id, uint32_t yes, uint32_t *open)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_allow_args a = { id, yes };
+    int r = eb_call(c, "linux.allow", eb_linux_allow_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "open", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (open) *open = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
 struct eb_linux_send_args {
     const char *const *lines;
     int lines_count;
