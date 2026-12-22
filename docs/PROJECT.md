@@ -58,6 +58,11 @@ part of the work.
 
 *Updated 2026-12-22 (night).*
 
+- **2026-12-22, 11:05 UTC:** pre-release `preview-20261222-cf37d6d`
+  published, the first whose image passed the smoke test (14 of 14). To
+  do with the next one: its notes (`prerelease.yml`) still say that a
+  start from the stick keeps nothing, which is only true of small sticks;
+  changing that file publishes a release by itself.
 - **2026-12-22, the image started for the first time in the workspace:**
   a CI image runs under QEMU here in a minute (`os/buildroot/smoke-image.py`,
   now a CI step). Found and fixed: **no kernel module could be loaded in
