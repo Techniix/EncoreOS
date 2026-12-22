@@ -85,7 +85,8 @@ part of the work.
   macrt starts there with everything the session passes to it, but its
   picture did not reach a virtio-gpu screen: SDL scans out ARGB8888,
   which that and older Intel display engines refuse (patched,
-  `os/buildroot/patches/sdl2`).
+  `os/buildroot/patches/sdl2`; with the next build Mac OS's start was
+  seen drawing there).
   Works in the image: sleep and wake-up, an AirPrint printer found and
   set up by itself and printed to through encored, bubblewrap as the linux
   user, the session's alerts.

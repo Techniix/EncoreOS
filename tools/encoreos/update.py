@@ -345,7 +345,9 @@ def main(argv=None) -> int:
                 say("failed", 0, f"The update could not be installed: {e}")
                 raise
         elif argv == ["confirm"]:
-            print(confirm())
+            # a start from the stick or a disc has no update to confirm, and
+            # its boot medium cannot be written
+            print(confirm() if installed() else "not-installed")
         elif argv == ["bios-systems"]:
             for sid, name, kind, cur, dflt in bios_systems():
                 print(f"{sid}\t{name}\t{kind}\t{int(cur)}\t{int(dflt)}")
