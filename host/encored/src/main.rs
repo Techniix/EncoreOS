@@ -30,6 +30,7 @@ mod wsd;
 mod services;
 mod timezone;
 mod bluetooth;
+mod sound;
 mod wifi;
 
 use std::io::{Read, Write};

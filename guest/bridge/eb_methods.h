@@ -78,6 +78,13 @@ int eb_wifi_portal(eb_conn *c, uint32_t *portal, char *url, size_t url_size);
 
 /* Turn the Wi-Fi radio on (on=1) or off (on=0) */
 int eb_wifi_power(eb_conn *c, uint32_t on);
+#define EB_SOUND_VERSION 1
+
+/* The PC's sound devices, one line each: output (1) or input (0) TAB id TAB name TAB in use(0/1) */
+int eb_sound_devices(eb_conn *c, void (*devices_each)(void *user, const char *item), void *devices_user);
+
+/* Use this device (an id from sound.devices) from now on, for Mac OS and Linux programs */
+int eb_sound_choose(eb_conn *c, uint32_t id);
 #define EB_BLUETOOTH_VERSION 1
 
 /* The adapter (no-device, off, on), whether it is searching, and the pairing or connection under way: job (idle, pairing, type-code, confirm-code, connecting, done, failed), its device, the code to type on the device or to compare, and why it failed */

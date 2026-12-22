@@ -268,6 +268,12 @@ def sym_moon(d):
     d.rectangle([330, 215, 360, 330], fill=GREY)
 
 
+def sym_headphones(d):
+    d.arc([175, 215, 335, 375], 180, 360, fill=INK, width=24)
+    for x in (165, 305):
+        d.rounded_rectangle([x, 290, x + 40, 365], radius=12, fill=BLUE, outline=INK, width=8)
+
+
 def bluetooth():
     # a keyboard with radio waves (our own drawing, not the Bluetooth mark)
     img, d = new()
@@ -316,3 +322,4 @@ if __name__ == "__main__":
     power_key()
     extension("sleep", sym_moon)
     bluetooth()
+    extension("strip-sound", sym_headphones)

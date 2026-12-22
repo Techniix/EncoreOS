@@ -112,6 +112,10 @@ jobs:
             cp /tmp/sya/GameControllers.bin "out/guest/mac/System Folder/Control Panels/Game Controllers.bin" &&
             # opened by EncoreOS Disks when the power key is pressed
             cp /tmp/sya/PowerKey.bin "out/guest/mac/System Folder/Extensions/EncoreOS Power Key.bin" &&
+            cmake -S os/sound/strip -B /tmp/sds \
+              -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
+            cmake --build /tmp/sds >/dev/null &&
+            cp /tmp/sds/SoundStrip.bin "out/guest/mac/System Folder/Control Strip Modules/EncoreOS Sound Device.bin" &&
             cmake -S os/bluetooth/panel -B /tmp/btp \
               -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake >/dev/null &&
             cmake --build /tmp/btp >/dev/null &&

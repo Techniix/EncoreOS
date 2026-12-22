@@ -19,6 +19,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("disks", 1, &["eject", "list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
     ("wifi", 1, &["status", "scan", "join", "forget", "power", "saved", "prefer", "portal"]),
     ("bluetooth", 1, &["status", "devices", "scan", "power", "pair", "answer", "connect", "forget"]),
+    ("sound", 1, &["devices", "choose"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
@@ -296,6 +297,13 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 ("state", text(&s.state)), ("percent", Value::Integer(s.percent.into())), ("message", text(&s.message)),
             ]))
         }
+        "sound.devices" => reply_ok(&id, map(vec![
+            ("devices", Value::Array(crate::sound::devices().iter().map(|l| text(l)).collect())),
+        ])),
+        "sound.choose" => match crate::sound::choose(uint_arg(args, "id") as u32) {
+            Ok(()) => reply_ok(&id, map(vec![])),
+            Err((code, message)) => reply_err(&id, &code, &message),
+        },
         m if m.starts_with("bluetooth.") => bluetooth(st, &id, m, args),
         m if m.starts_with("wifi.") => wifi(st, &id, m, args),
         "system.save_report" => match crate::report::save(&st.sysfs, &st.dev, &st.dir, &st.run) {

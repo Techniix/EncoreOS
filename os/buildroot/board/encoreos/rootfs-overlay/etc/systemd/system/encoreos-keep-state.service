@@ -2,7 +2,7 @@
 Description=EncoreOS: keep Wi-Fi networks and Bluetooth devices
 WantsMountsFor=/var/lib/encoreos
 After=local-fs.target
-Before=NetworkManager.service bluetooth.service encored.service
+Before=wireplumber.service NetworkManager.service bluetooth.service encored.service
 
 [Service]
 Type=oneshot

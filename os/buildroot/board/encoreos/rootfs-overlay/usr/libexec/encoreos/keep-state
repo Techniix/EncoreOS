@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 # EncoreOS: keep what the system's own services save (joined Wi-Fi networks
-# with their passwords, paired Bluetooth devices) on the EncoreOS data
+# with their passwords, paired Bluetooth devices, the chosen sound device) on the EncoreOS data
 # partition. The system itself runs from a read-only image with its changes
 # in memory, so without this they were gone after every restart of the PC.
 #
@@ -13,14 +13,16 @@ root=${1:-}
 keep="$root/var/lib/encoreos/system"
 umask 077
 mkdir -p "$keep"
-while read -r name place; do
+while read -r name place owner; do
     mkdir -p "$keep/$name" "$root$place"
     # what the image brings (and nothing newer in the kept folder is touched)
     cp -an "$root$place/." "$keep/$name/" 2>/dev/null
     chmod 700 "$keep/$name"
+    chown "$owner" "$keep/$name" 2>/dev/null
     mount --bind "$keep/$name" "$root$place" || echo "keep-state: $place is not kept" >&2
 done <<LIST
-wifi /etc/NetworkManager/system-connections
-bluetooth /var/lib/bluetooth
+wifi /etc/NetworkManager/system-connections root
+bluetooth /var/lib/bluetooth root
+sound /var/lib/wireplumber pipewire
 LIST
 exit 0

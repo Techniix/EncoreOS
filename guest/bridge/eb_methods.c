@@ -662,6 +662,48 @@ int eb_wifi_power(eb_conn *c, uint32_t on)
     return EB_OK;
 }
 
+int eb_sound_devices(eb_conn *c, void (*devices_each)(void *user, const char *item), void *devices_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "sound.devices", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "devices", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (devices_each) devices_each(devices_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_sound_choose_args {
+    uint32_t id;
+};
+static CborError eb_sound_choose_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_sound_choose_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "id");
+    e |= cbor_encode_uint(m, a->id);
+    return e;
+}
+int eb_sound_choose(eb_conn *c, uint32_t id)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_sound_choose_args a = { id };
+    int r = eb_call(c, "sound.choose", eb_sound_choose_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 int eb_bluetooth_status(eb_conn *c, char *state, size_t state_size, uint32_t *scanning, char *job, size_t job_size, char *address, size_t address_size, char *code, size_t code_size, char *message, size_t message_size)
 {
     CborParser p;

@@ -123,6 +123,19 @@ doc = "Turn the Wi-Fi radio on (on=1) or off (on=0)"
 args = { on = "uint" }
 returns = {}
 
+# Where the PC's sound goes and comes from (os/sound/strip); the volume is
+# Mac OS's own.
+[services.sound]
+version = 1
+[services.sound.methods.devices]
+doc = "The PC's sound devices, one line each: output (1) or input (0) TAB id TAB name TAB in use(0/1)"
+args = {}
+returns = { devices = "array<text>" }
+[services.sound.methods.choose]
+doc = "Use this device (an id from sound.devices) from now on, for Mac OS and Linux programs"
+args = { id = "uint" }
+returns = {}
+
 # Bluetooth (os/bluetooth, the Bluetooth control panel) through BlueZ.
 [services.bluetooth]
 version = 1
