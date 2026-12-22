@@ -732,9 +732,12 @@ finish_install() {
         return 0
     fi
     # what the live start already set (Wi-Fi, settings) comes along
-    for f in settings.conf gamepads.conf; do
+    for f in settings.conf gamepads.conf gamepad-mappings; do
         [ -f "$keep/$f" ] && [ ! -f "$data/$f" ] && cp "$keep/$f" "$data/$f"
     done
+    # joined Wi-Fi networks, paired Bluetooth devices, the sound device
+    # (encoreos-keep-state uses them from the next start on)
+    [ -d "$keep/system" ] && [ ! -e "$data/system" ] && cp -a "$keep/system" "$data/system"
     # (Setup normally carried it already, with its progress shown: then the
     # PC's partition has its own macos.img and this is skipped)
     if [ ! -f "$data/macos.img" ] && [ -f "$keep/macos.img" ] && [ -f "$keep/$(basename "$rom")" ] &&

@@ -1,0 +1,28 @@
+From: Techniix <Techniix@users.noreply.github.com>
+Subject: [PATCH] kmsdrm: scan out XRGB8888
+
+The window's GBM surface is ARGB8888 and its framebuffer was made with
+that format, which the primary planes of many display engines refuse
+("Invalid pixel format AR24"): macrt's picture never appeared on
+virtio-gpu, and would not on Intel graphics before Skylake.
+
+Upstream: not submitted yet
+Signed-off-by: Techniix <Techniix@users.noreply.github.com>
+---
+--- a/src/video/kmsdrm/SDL_kmsdrmvideo.c	2026-12-22 03:18:13.600245020 -0500
++++ b/src/video/kmsdrm/SDL_kmsdrmvideo.c	2026-12-22 03:18:13.641086938 -0500
+@@ -365,6 +365,14 @@
+     h = KMSDRM_gbm_bo_get_height(bo);
+     format = KMSDRM_gbm_bo_get_format(bo);
+ 
++    /* The screen has no use for the alpha channel, and many display engines
++     * (Intel's before Skylake, virtio-gpu, vmwgfx) do not scan out ARGB8888
++     * at all: SetCrtc then fails with EINVAL and the screen stays black.
++     * XRGB8888 is the same memory without it, supported everywhere. */
++    if (format == GBM_FORMAT_ARGB8888) {
++        format = GBM_FORMAT_XRGB8888;
++    }
++
+     if (KMSDRM_drmModeAddFB2WithModifiers &&
+         KMSDRM_gbm_bo_get_modifier &&
+         KMSDRM_gbm_bo_get_plane_count &&

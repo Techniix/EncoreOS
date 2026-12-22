@@ -82,6 +82,10 @@ part of the work.
   answered as errors now and every outside program has a time limit
   (`within.rs`). Programs installed with `sudo apt` are listed and get
   icons as well (checked with Mousepad).
+  macrt starts there with everything the session passes to it, but its
+  picture did not reach a virtio-gpu screen: SDL scans out ARGB8888,
+  which that and older Intel display engines refuse (patched,
+  `os/buildroot/patches/sdl2`).
   Works in the image: sleep and wake-up, an AirPrint printer found and
   set up by itself and printed to through encored, bubblewrap as the linux
   user, the session's alerts.

@@ -49,6 +49,9 @@ CHECKS = [
                              "from pathlib import Path; p = Path(\"/tmp/a.svg\"); p.write_text(\"<svg xmlns=\\\"http://www.w3.org/2000/svg\\\" "
                              "width=\\\"9\\\" height=\\\"9\\\"/>\"); print(svg.svg_to_png(p)[1:4].decode())'",
      "icns\nPNG\n"),
+    # macrt's own way to the screen (SDL on KMS), with OpenBIOS to show
+    ("picture", "qemu-system-ppc -M mac99 -display sdl -full-screen -monitor none -serial none -audio none "
+                ">/tmp/pic 2>&1 & p=$!; sleep 25; kill $p && echo ran; grep -c 'ERROR\\|Could not' /tmp/pic", "ran\n0\n"),
     ("sudo for Linux apps", "test -S /run/encoreos/linux-root/sock && echo done", "done\n"),
 ]
 
