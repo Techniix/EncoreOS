@@ -1,0 +1,363 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/*
+ * PC Network: the PC's own connections from Mac OS 9 (roadmap "Everything
+ * reachable from Mac OS 9", Network), laid out after Apple's TCP/IP
+ * control panel: choose a connection, "Using DHCP" or "Manually", and the
+ * addresses. encored (network.rs) gives them to NetworkManager and takes
+ * back settings the PC cannot connect with. Mac OS's own TCP/IP settings
+ * are behind the PC's connection and need no change.
+ */
+#include "sysapp.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { kBtn = 4, kRadio = 6, kStat = 8 | 128, kEdit = 16, kUser = 0 | 128 };
+enum { iApply = 1, iDone, iListLabel, iList, iConfigure, iDHCP, iManual, iL1, iAddr, iL2, iMask, iL3, iRouter, iL4, iDNS,
+       iNote, iIdle = 99 };
+
+typedef struct {
+    char device[24], kind[12], state[16], name[96], method[8], address[20], mask[20], router[20], dns[128], own[4], speed[16];
+} Link;
+
+static Link gLink[8], gNew[8];
+static short gCount, gNewCount, gSel;
+static Boolean gManual, gBusy;
+static Str255 gLoaded[4];              /* the fields as they were filled in */
+static ListHandle gList;
+static unsigned long gNext;
+
+static void ModalApp(ModalFilterUPP f, short *item) { ModalDialog(f, item); }
+
+static Handle Item(DialogPtr d, short item, Rect *r)
+{
+    short kind; Handle h;
+    GetDialogItem(d, item, &kind, &h, r);
+    return h;
+}
+
+static void SetText(DialogPtr d, short item, const char *mac)
+{
+    Rect r; Str255 s, old;
+    Handle h = Item(d, item, &r);
+    wm_pstr(s, mac);
+    GetDialogItemText(h, old);
+    if (memcmp(s, old, (size_t)s[0] + 1)) SetDialogItemText(h, s);
+}
+
+static void GetText(DialogPtr d, short item, Str255 s)
+{
+    Rect r;
+    GetDialogItemText(Item(d, item, &r), s);
+}
+
+static const short kField[4] = { iAddr, iMask, iRouter, iDNS };
+
+static Boolean Changed(DialogPtr d, short i)
+{
+    Str255 s;
+    GetText(d, kField[i], s);
+    return memcmp(s, gLoaded[i], (size_t)s[0] + 1) != 0;
+}
+
+static Link *Sel(void) { return gSel < gCount ? &gLink[gSel] : NULL; }
+
+static Boolean Dirty(DialogPtr d)
+{
+    Link *l = Sel();
+    return l && !strcmp(l->state, "connected") &&
+           (gManual != !strcmp(l->method, "manual") || Changed(d, 0) || Changed(d, 1) || Changed(d, 2) || Changed(d, 3));
+}
+
+static void Buttons(DialogPtr d)
+{
+    Rect r;
+    Link *l = Sel();
+    Boolean on = l && !strcmp(l->state, "connected") && !gBusy;
+    SetControlValue((ControlHandle)Item(d, iDHCP, &r), !gManual);
+    SetControlValue((ControlHandle)Item(d, iManual, &r), gManual);
+    HiliteControl((ControlHandle)Item(d, iDHCP, &r), on ? 0 : 255);
+    HiliteControl((ControlHandle)Item(d, iManual, &r), on ? 0 : 255);
+    HiliteControl((ControlHandle)Item(d, iApply, &r), on && Dirty(d) ? 0 : 255);
+}
+
+static void Fill(DialogPtr d, const char *a, const char *m, const char *r, const char *n)
+{
+    short i;
+    SetText(d, iAddr, a);
+    SetText(d, iMask, m);
+    SetText(d, iRouter, r);
+    SetText(d, iDNS, n);
+    for (i = 0; i < 4; i++) GetText(d, kField[i], gLoaded[i]);
+}
+
+static void Note(DialogPtr d)
+{
+    Link *l = Sel();
+    if (gBusy) SetText(d, iNote, "Connecting with the new settings\311");
+    else if (!l) SetText(d, iNote, "This PC has no network connection that EncoreOS can use.");
+    else if (!strcmp(l->state, "unplugged"))
+        SetText(d, iNote, strcmp(l->kind, "Ethernet") ? "Wi-Fi is off. Turn it on in the Wi-Fi control panel."
+                                                      : "No cable is plugged in.");
+    else if (!strcmp(l->state, "disconnected"))
+        SetText(d, iNote, strcmp(l->kind, "Ethernet") ? "Not connected. Join a network in the Wi-Fi control panel."
+                                                      : "Not connected.");
+    else SetText(d, iNote, "These are the PC\325s own settings. Mac OS uses them by itself; TCP/IP needs no change.");
+}
+
+static void ShowSel(DialogPtr d)
+{
+    Link *l = Sel();
+    gManual = l && !strcmp(l->method, "manual");
+    if (l) Fill(d, l->address, l->mask, l->router, l->dns);
+    else Fill(d, "", "", "", "");
+    Note(d);
+    Buttons(d);
+}
+
+/* one tab-separated line of network.list */
+static void Each(void *u, const char *line)
+{
+    static const struct { size_t at, cap; } f[] = {
+#define F(m) { offsetof(Link, m), sizeof ((Link *)0)->m }
+        F(device), F(kind), F(state), F(name), F(method), F(address), F(mask), F(router), F(dns), F(own), F(speed)
+#undef F
+    };
+    Link *l = &gNew[gNewCount];
+    size_t i;
+    (void)u;
+    if (gNewCount >= 8) return;
+    memset(l, 0, sizeof *l);
+    for (i = 0; i < sizeof f / sizeof f[0]; i++) {
+        const char *tab = strchr(line, '\t');
+        size_t n = tab ? (size_t)(tab - line) : strlen(line);
+        if (n >= f[i].cap) n = f[i].cap - 1;
+        memcpy((char *)l + f[i].at, line, n);
+        if (!tab) break;
+        line = tab + 1;
+    }
+    gNewCount++;
+}
+
+static void Row(const Link *l, char *mac, size_t cap)
+{
+    char name[96];
+    wc_utf8_to_mac(l->name, name, sizeof name);
+    if (!strcmp(l->state, "connected"))
+        snprintf(mac, cap, "%s \320 %s%s%s%s", l->kind, strcmp(l->kind, "Ethernet") ? name : "Connected",
+                 l->speed[0] ? " (" : "", l->speed, l->speed[0] ? ")" : "");
+    else
+        snprintf(mac, cap, "%s \320 %s", l->kind, !strcmp(l->state, "connecting") ? "Connecting\311" :
+                 !strcmp(l->state, "unplugged") ? (strcmp(l->kind, "Ethernet") ? "Off" : "No cable") : "Not connected");
+}
+
+/* Ask the PC again; keep the choice and whatever is being typed. */
+static void Refresh(DialogPtr d, Boolean force)
+{
+    eb_conn *c;
+    char device[24] = "", row[160];
+    short i;
+    Cell cell = { 0, 0 };
+    Boolean typing;
+    gNext = TickCount() + 3 * 60;
+    gNewCount = 0;
+    if (!(c = wm_conn(&gBridge)) || wm_done(&gBridge, eb_network_list(c, Each, NULL)) != EB_OK) {
+        if (force) SetText(d, iNote, "EncoreOS\325s services are not answering.");
+        return;
+    }
+    if (!force && gNewCount == gCount && !memcmp(gNew, gLink, sizeof gLink[0] * (size_t)gCount)) return;
+    typing = !force && Dirty(d);
+    if (Sel()) strcpy(device, Sel()->device);
+    memset(gLink, 0, sizeof gLink);
+    memcpy(gLink, gNew, sizeof gLink[0] * (size_t)gNewCount);
+    gCount = gNewCount;
+    gSel = 0;
+    for (i = 0; i < gCount; i++) if (!strcmp(gLink[i].device, device)) gSel = i;
+    SetPort(d);
+    LSetDrawingMode(false, gList);
+    LDelRow(0, 0, gList);
+    if (gCount) LAddRow(gCount, 0, gList);
+    for (i = 0; i < gCount; i++) {
+        cell.v = i;
+        Row(&gLink[i], row, sizeof row);
+        LSetCell(row, (short)strlen(row), cell, gList);
+    }
+    cell.v = gSel;
+    if (gCount) LSetSelect(true, cell, gList);
+    LSetDrawingMode(true, gList);
+    {
+        Rect r;
+        Item(d, iList, &r);
+        InvalRect(&r);
+    }
+    if (typing) Buttons(d);
+    else ShowSel(d);
+}
+
+static void Apply(DialogPtr d)
+{
+    Link *l = Sel();
+    eb_conn *c;
+    char f[4][160], why[256];
+    short i;
+    int res;
+    if (!l) return;
+    for (i = 0; i < 4; i++) {
+        Str255 s;
+        GetText(d, kField[i], s);
+        wc_mac_to_utf8((const char *)s + 1, s[0], f[i], sizeof f[i]);
+    }
+    /* the network's own name servers stay the network's */
+    if (!gManual && l->own[0] != '1' && !Changed(d, 3)) f[3][0] = 0;
+    res = (c = wm_conn(&gBridge)) ? wm_done(&gBridge, eb_network_set(c, l->device, gManual, f[0], f[1], f[2], f[3])) : EB_ERR_HOST;
+    if (res != EB_OK) {
+        wc_utf8_to_mac(c && c->message[0] ? c->message : "EncoreOS\342\200\231s services are not answering.", why, sizeof why);
+        wm_alert(ModalApp, "The settings were not changed.", why, "OK", NULL);
+        return;
+    }
+    gBusy = true;
+    gNext = TickCount() + 60;
+    Note(d);
+    Buttons(d);
+}
+
+/* While the PC changes over: ask how it went */
+static void Follow(DialogPtr d)
+{
+    eb_conn *c;
+    char state[16] = "", msg[300] = "", why[256];
+    gNext = TickCount() + 60;
+    if (!(c = wm_conn(&gBridge)) ||
+        wm_done(&gBridge, eb_network_change(c, state, sizeof state, msg, sizeof msg)) != EB_OK) return;
+    if (!strcmp(state, "running")) return;
+    gBusy = false;
+    Refresh(d, true);
+    if (!strcmp(state, "failed")) {
+        wc_utf8_to_mac(msg, why, sizeof why);
+        wm_alert(ModalApp, "The PC could not use the new settings.", why, "OK", NULL);
+    }
+}
+
+static pascal void DrawList(DialogPtr d, short item)
+{
+    Rect r;
+    Item(d, item, &r);
+    InsetRect(&r, -1, -1);
+    FrameRect(&r);
+    LUpdate(d->visRgn, gList);
+}
+
+static pascal Boolean Filter(DialogPtr d, EventRecord *e, short *item)
+{
+    Rect r;
+    if (sa_dialog_event(e, item, iDone)) return true;
+    if (e->what == keyDown) {
+        char ch = (char)(e->message & charCodeMask);
+        if (ch == 0x0D || ch == 0x03) {
+            *item = (*(ControlHandle)Item(d, iApply, &r))->contrlHilite ? iIdle : iApply;
+            return true;
+        }
+        if (ch == 0x1B || ((ch == 'w' || ch == 'q' || ch == '.') && (e->modifiers & cmdKey))) { *item = iDone; return true; }
+    } else if (e->what == mouseDown) {
+        Point p = e->where;
+        SetPort(d);
+        GlobalToLocal(&p);
+        Item(d, iList, &r);
+        if (PtInRect(p, &r)) { if (!gBusy) LClick(p, e->modifiers, gList); *item = iList; return true; }
+    } else if (e->what == nullEvent && TickCount() >= gNext) {
+        *item = iIdle;
+        return true;
+    }
+    return false;
+}
+
+int main(void)
+{
+    Handle items = NewHandle(2);
+    DialogPtr d;
+    short hit, i;
+    Rect r, view, bounds;
+    Point cs;
+    ModalFilterUPP filter;
+    UserItemUPP draw;
+    static const char *const label[4] = { "IP Address:", "Subnet mask:", "Router address:", "Name servers:" };
+
+    sa_start("\pAbout PC Network\311");
+    *(short *)*items = -1;
+    wm_add_item(items, 294, 330, 314, 400, kBtn, "Apply");
+    wm_add_item(items, 294, 244, 314, 314, kBtn, "Done");
+    wm_add_item(items, 12, 16, 28, 400, kStat, "Connections of this PC:");
+    wm_add_item(items, 32, 17, 80, 399, kUser, "");
+    wm_add_item(items, 95, 16, 111, 110, kStat, "Configure:");
+    wm_add_item(items, 94, 126, 112, 240, kRadio, "Using DHCP");
+    wm_add_item(items, 94, 250, 112, 360, kRadio, "Manually");
+    for (i = 0; i < 4; i++) {
+        short t = (short)(125 + i * 26);
+        wm_add_item(items, t, 16, (short)(t + 16), 122, kStat, label[i]);
+        wm_add_item(items, (short)(t - 1), 130, (short)(t + 15), i == 3 ? 398 : 270, kEdit, "");
+    }
+    wm_add_item(items, 238, 16, 286, 400, kStat, "");
+    SetRect(&r, 0, 0, 416, 326);
+    {
+        Rect sc = (*GetMainDevice())->gdRect;
+        OffsetRect(&r, (short)((sc.right - sc.left - 416) / 2), (short)(40 + (sc.bottom - sc.top - 40 - 326) / 3));
+    }
+    d = NewDialog(NULL, &r, "\pPC Network", false, 5, (WindowPtr)-1, false, 0, items);
+    if (!d) return 1;
+    SetPort(d);
+    Item(d, iList, &view);
+    view.right -= 15;
+    SetRect(&bounds, 0, 0, 1, 0);
+    cs.h = (short)(view.right - view.left);
+    cs.v = 16;
+    gList = LNew(&view, &bounds, cs, 0, d, true, false, false, true);
+    (*gList)->selFlags = 0x80 | 0x02;       /* one at a time, and always one */
+    draw = NewUserItemUPP(DrawList);
+    {
+        short kind; Handle h;
+        GetDialogItem(d, iList, &kind, &h, &r);
+        SetDialogItem(d, iList, kind, (Handle)draw, &r);
+    }
+    SetDialogDefaultItem(d, iApply);
+    Refresh(d, true);
+    ShowWindow(d);
+    filter = NewModalFilterUPP(Filter);
+    while (!gQuit) {
+        ModalDialog(filter, &hit);
+        if (hit == iDone) {
+            if (!gQuit && Dirty(d) && !gBusy &&
+                wm_alert(ModalApp, "Use the new network settings?", "They were not applied yet.", "Apply", "Discard")) {
+                Apply(d);
+                continue;
+            }
+            break;
+        }
+        if (hit == iIdle) {
+            if (gBusy) Follow(d); else Refresh(d, false);
+        } else if (hit == iList) {
+            Cell c = { 0, 0 };
+            if (!LGetSelect(true, &c, gList) || c.v >= gCount) { c.v = gSel; if (gCount) LSetSelect(true, c, gList); }
+            else if (c.v != gSel) { gSel = c.v; ShowSel(d); }
+        } else if (hit == iApply) {
+            Apply(d);
+        } else if (hit == iDHCP && gManual) {
+            Link *l = Sel();
+            gManual = false;
+            /* the addresses come from the network: shown again when they were
+               its, else empty until it has given them */
+            if (l && !strcmp(l->method, "dhcp")) Fill(d, l->address, l->mask, l->router, l->dns);
+            else { SetText(d, iAddr, ""); SetText(d, iMask, ""); SetText(d, iRouter, ""); SetText(d, iDNS, ""); }
+            Buttons(d);
+        } else if (hit == iManual && !gManual) {
+            gManual = true;
+            SelectDialogItemText(d, iAddr, 0, 32767);
+            Buttons(d);
+        } else if (hit >= iAddr && hit <= iDNS) {
+            /* typing an address means setting it by hand */
+            if (hit != iDNS && !gManual && (Changed(d, 0) || Changed(d, 1) || Changed(d, 2))) gManual = true;
+            Buttons(d);
+        }
+    }
+    return 0;
+}

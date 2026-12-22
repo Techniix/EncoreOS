@@ -81,7 +81,7 @@ jobs:
           cmake -S os/sysapps -B build/sysapps \
             -DCMAKE_TOOLCHAIN_FILE=/Retro68-build/toolchain/powerpc-apple-macos/cmake/retroppc.toolchain.cmake
           cmake --build build/sysapps
-          test -s build/sysapps/AboutEncoreOS.bin && test -s build/sysapps/PCMonitor.bin && test -s build/sysapps/NetworkShares.bin && test -s build/sysapps/SoftwareLibrary.bin && test -s build/sysapps/EncoreOSUpdate.bin && test -s build/sysapps/WebBrowser.bin && test -s build/sysapps/StartupSystem.bin && test -s build/sysapps/GameControllers.bin && test -s build/sysapps/PowerKey.bin && test -s build/sysapps/ISpCheck.bin
+          test -s build/sysapps/AboutEncoreOS.bin && test -s build/sysapps/PCMonitor.bin && test -s build/sysapps/NetworkShares.bin && test -s build/sysapps/SoftwareLibrary.bin && test -s build/sysapps/EncoreOSUpdate.bin && test -s build/sysapps/WebBrowser.bin && test -s build/sysapps/StartupSystem.bin && test -s build/sysapps/GameControllers.bin && test -s build/sysapps/PowerKey.bin && test -s build/sysapps/PCNetwork.bin && test -s build/sysapps/ISpCheck.bin
       - name: Build the Sound Device Control Strip module
         run: |
           cmake -S os/sound/strip -B build/soundstrip \

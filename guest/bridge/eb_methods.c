@@ -497,6 +497,85 @@ int eb_disks_infinite_hd(eb_conn *c, char *state, size_t state_size, uint32_t *p
     return EB_OK;
 }
 
+int eb_network_list(eb_conn *c, void (*connections_each)(void *user, const char *item), void *connections_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "network.list", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "connections", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (connections_each) connections_each(connections_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_network_set_args {
+    const char *device;
+    uint32_t manual;
+    const char *address;
+    const char *mask;
+    const char *router;
+    const char *dns;
+};
+static CborError eb_network_set_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_network_set_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "device");
+    e |= cbor_encode_text_stringz(m, a->device);
+    e |= cbor_encode_text_stringz(m, "manual");
+    e |= cbor_encode_uint(m, a->manual);
+    e |= cbor_encode_text_stringz(m, "address");
+    e |= cbor_encode_text_stringz(m, a->address);
+    e |= cbor_encode_text_stringz(m, "mask");
+    e |= cbor_encode_text_stringz(m, a->mask);
+    e |= cbor_encode_text_stringz(m, "router");
+    e |= cbor_encode_text_stringz(m, a->router);
+    e |= cbor_encode_text_stringz(m, "dns");
+    e |= cbor_encode_text_stringz(m, a->dns);
+    return e;
+}
+int eb_network_set(eb_conn *c, const char *device, uint32_t manual, const char *address, const char *mask, const char *router, const char *dns)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_network_set_args a = { device, manual, address, mask, router, dns };
+    int r = eb_call(c, "network.set", eb_network_set_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+int eb_network_change(eb_conn *c, char *state, size_t state_size, char *message, size_t message_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "network.change", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "state", &v) == CborNoError) {
+        size_t l = state_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (state && cbor_value_copy_text_string(&v, state, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "message", &v) == CborNoError) {
+        size_t l = message_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (message && cbor_value_copy_text_string(&v, message, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
 int eb_wifi_status(eb_conn *c, char *state, size_t state_size, char *ssid, size_t ssid_size, uint32_t *signal, char *security, size_t security_size, char *band, size_t band_size, char *address, size_t address_size, char *message, size_t message_size)
 {
     CborParser p;

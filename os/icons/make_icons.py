@@ -90,6 +90,21 @@ def network_shares():
     save(img, "network-shares")
 
 
+def pc_network():
+    """A PC's screen over an Ethernet plug."""
+    img, d = new()
+    screen(d, (110, 30, 402, 200), fill=(150, 170, 245))
+    d.line([(256, 285), (256, 330)], fill=INK, width=22)
+    # the plug, contacts at the top, its clip below
+    d.polygon([(166, 320), (346, 320), (346, 440), (306, 440), (306, 475), (206, 475), (206, 440), (166, 440)],
+              fill=(240, 190, 60))
+    d.line([(166, 320), (346, 320), (346, 440), (306, 440), (306, 475), (206, 475), (206, 440), (166, 440), (166, 320)],
+           fill=INK, width=W)
+    for x in range(196, 330, 30):
+        d.line([(x, 340), (x, 385)], fill=INK, width=12)
+    save(img, "pc-network")
+
+
 def software_library():
     img, d = new()
     colours = [(200, 70, 70), (70, 130, 200), (230, 180, 60), (90, 170, 100), (140, 90, 190)]
@@ -312,6 +327,7 @@ if __name__ == "__main__":
     about()
     pc_monitor()
     network_shares()
+    pc_network()
     software_library()
     update()
     web_browser()

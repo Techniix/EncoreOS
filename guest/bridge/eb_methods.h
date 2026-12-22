@@ -6,7 +6,7 @@
 #include "eb.h"
 
 #define EB_PROTOCOL_VERSION 1
-#define EB_SERVICE_COUNT 15
+#define EB_SERVICE_COUNT 16
 
 #define EB_BRIDGE_VERSION 1
 
@@ -61,6 +61,16 @@ int eb_disks_connected(eb_conn *c, void (*shares_each)(void *user, const char *i
 
 /* Infinite HD (Infinite Mac's classic software collection, fetched from infinitemac.org on request, setting disks-infinite-hd): state (none, starting, downloading, ready, failed, needs-install, no-space), percent, and a message to show (the credit once ready) */
 int eb_disks_infinite_hd(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size);
+#define EB_NETWORK_VERSION 1
+
+/* The PC's wired and Wi-Fi connections, one line each: device TAB Ethernet/Wi-Fi TAB state (connected, connecting, disconnected, unplugged) TAB connection TAB dhcp/manual TAB address TAB subnet mask TAB router TAB name servers (spaces between) TAB own name servers with DHCP (0/1) TAB speed; connected ones first */
+int eb_network_list(eb_conn *c, void (*connections_each)(void *user, const char *item), void *connections_user);
+
+/* Change a connection's addresses: by DHCP (manual=0; dns optional, replaces the network's name servers) or typed in; wrong input is refused with the reason, the change itself runs on (network.change), and settings that do not connect are taken back */
+int eb_network_set(eb_conn *c, const char *device, uint32_t manual, const char *address, const char *mask, const char *router, const char *dns);
+
+/* How far the last network.set has come: none, running, done or failed, with the reason */
+int eb_network_change(eb_conn *c, char *state, size_t state_size, char *message, size_t message_size);
 #define EB_WIFI_VERSION 1
 
 /* The radio and the current network: state (no-device, off, idle, joining, connected, bad-password, not-found, unsupported, failed), network name, signal 0-100, security, band, IPv4 address, and the reason when a join failed */

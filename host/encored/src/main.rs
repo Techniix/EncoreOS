@@ -27,6 +27,7 @@ mod programs;
 mod linuxroot;
 mod linuxwin;
 mod netshares;
+mod network;
 mod pads;
 mod wsd;
 mod services;

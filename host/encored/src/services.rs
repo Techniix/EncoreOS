@@ -19,6 +19,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("icons", 1, &["for_app"]),
     ("programs", 1, &["list", "read"]),
     ("disks", 1, &["eject", "list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
+    ("network", 1, &["list", "set", "change"]),
     ("wifi", 1, &["status", "scan", "join", "join_enterprise", "forget", "power", "saved", "prefer", "portal"]),
     ("bluetooth", 1, &["status", "devices", "scan", "power", "pair", "answer", "connect", "forget"]),
     ("sound", 1, &["devices", "choose"]),
@@ -62,6 +63,8 @@ pub struct State {
     pub dev: PathBuf,
     /// Wi-Fi through NetworkManager (a recorded nmcli in tests)
     pub wifi: crate::wifi::Wifi,
+    /// the PC's own connections
+    pub network: crate::network::Network,
     pub bluetooth: crate::bluetooth::Bluetooth,
     /// where the session looks for what to do after Mac OS stops
     pub run: PathBuf,
@@ -94,7 +97,7 @@ impl State {
         // ENCORED_SYSFS: a stand-in /sys for trying a laptop's battery
         // or other hardware on a machine without it
         let sysfs = std::env::var_os("ENCORED_SYSFS").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/sys"));
-        State { dir, settings, sysfs, dev: PathBuf::from("/dev"),
+        State { network: crate::network::Network::new(&sysfs), dir, settings, sysfs, dev: PathBuf::from("/dev"),
                 bluetooth: crate::bluetooth::Bluetooth::new(),
                 wifi: crate::wifi::Wifi::new(std::sync::Arc::new(crate::wifi::Nmcli)),
                 run: std::env::var_os("ENCORED_RUN").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/run/encoreos")),
@@ -326,6 +329,29 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             Err((code, message)) => reply_err(&id, &code, &message),
         },
         m if m.starts_with("bluetooth.") => bluetooth(st, &id, m, args),
+        "network.list" => match st.network.list() {
+            Ok(v) => reply_ok(&id, map(vec![("connections", Value::Array(v.iter().map(|l| text(&l.line())).collect()))])),
+            Err(e) => reply_err(&id, "failed", &e),
+        },
+        "network.set" => {
+            let t = |k: &str| match get(&args, k) { Some(Value::Text(s)) => s.clone(), _ => String::new() };
+            let want = crate::network::Settings { manual: uint_arg(&args, "manual") != 0, address: t("address"),
+                                                  mask: t("mask"), router: t("router"), dns: t("dns") };
+            match st.network.set(&t("device"), &want) {
+                Ok(()) => reply_ok(&id, map(vec![])),
+                Err((code, message)) => reply_err(&id, &code, &message),
+            }
+        }
+        "network.change" => {
+            use crate::network::Change;
+            let (state, message) = match st.network.change() {
+                Change::None => ("none", String::new()),
+                Change::Running => ("running", String::new()),
+                Change::Done => ("done", String::new()),
+                Change::Failed(m) => ("failed", m),
+            };
+            reply_ok(&id, map(vec![("state", text(state)), ("message", text(&message))]))
+        }
         m if m.starts_with("wifi.") => wifi(st, &id, m, args),
         "system.save_report" => match crate::report::save(&st.sysfs, &st.dev, &st.dir, &st.run) {
             Ok((device, file)) => reply_ok(&id, map(vec![("device", text(&device)), ("file", text(&file))])),
