@@ -332,6 +332,35 @@ pub fn proc_asound() -> PathBuf {
     std::env::var_os("ENCORED_ASOUND").map(PathBuf::from).unwrap_or_else(|| "/proc/asound".into())
 }
 
+/// Arms (or clears) the hardware clock's alarm for `power-start-at`
+/// ("HH:MM", or 0 for never), so that the PC starts by itself every day at
+/// that time when it is off or asleep. Everything is in the clock's own
+/// time, which EncoreOS keeps as local time (/etc/adjtime). Called now and
+/// then, as an alarm is good for once.
+pub fn arm_start(settings: &BTreeMap<String, String>, sysfs: &Path) {
+    let rtc = sysfs.join("class/rtc/rtc0");
+    let Some(now) = num(&rtc, "since_epoch") else { return };
+    let armed = num(&rtc, "wakealarm");
+    let want = settings.get("power-start-at").and_then(|v| start_minutes(v)).map(|m| {
+        let at = now / 86400 * 86400 + m * 60;
+        // not one that would go off while this is being written
+        if at > now + 60 { at } else { at + 86400 }
+    });
+    if armed == want { return; }
+    // an alarm set by someone else is left alone unless ours is wanted
+    if want.is_none() && settings.get("power-start-at").is_none() { return; }
+    let _ = fs::write(rtc.join("wakealarm"), "0\n");     // a clock with an alarm refuses another
+    if let Some(at) = want { let _ = fs::write(rtc.join("wakealarm"), format!("{at}\n")); }
+}
+
+/// Minutes after midnight for "HH:MM".
+fn start_minutes(v: &str) -> Option<u64> {
+    let (h, m) = v.split_once(':')?;
+    if h.len() != 2 || m.len() != 2 { return None; }
+    let (h, m): (u64, u64) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then_some(h * 60 + m)
+}
+
 /// Turns a laptop's panel light off or on (FB_BLANK values), leaving the
 /// brightness alone. False on PCs without a backlight.
 pub fn panel_light(sysfs: &Path, on: bool) -> bool {
@@ -342,6 +371,7 @@ pub fn panel_light(sysfs: &Path, on: bool) -> bool {
 pub fn valid(key: &str, v: &str) -> bool {
     match key {
         "power-lid" => matches!(v, "sleep" | "nothing" | "shut-down"),
+        "power-start-at" => v == "0" || start_minutes(v).is_some(),
         "power-button" => matches!(v, "sleep" | "nothing" | "shut-down"),
         "power-profile" => matches!(v, "quiet" | "balanced" | "performance"),
         // what the battery Control Strip module shows beside the battery
@@ -393,6 +423,31 @@ pub mod tests {
         let s = status(&t);
         assert_eq!(s, Status { ac: 0, batteries: 1, percent: 60, state: "discharging".into(), minutes: 180,
             health: 88, cycles: 212, limit: 80, can_limit: 1, profile: String::new() });
+    }
+
+    #[test]
+    fn starts_by_itself() {
+        let t = std::env::temp_dir().join(format!("encored-rtc-{}", std::process::id()));
+        let r = t.join("class/rtc/rtc0");
+        fs::create_dir_all(&r).unwrap();
+        let day = 20_800 * 86400u64;
+        fs::write(r.join("since_epoch"), format!("{}\n", day + 9 * 3600)).unwrap();
+        fs::write(r.join("wakealarm"), "\n").unwrap();
+        let alarm = || read(&r.join("wakealarm")).unwrap();
+        let mut s = BTreeMap::new();
+        arm_start(&s, &t);
+        assert_eq!(alarm(), "", "no setting: nothing is touched");
+        s.insert("power-start-at".to_string(), "17:30".to_string());
+        arm_start(&s, &t);
+        assert_eq!(alarm(), (day + 17 * 3600 + 1800).to_string());
+        s.insert("power-start-at".into(), "07:00".into());
+        arm_start(&s, &t);
+        assert_eq!(alarm(), (day + 86400 + 7 * 3600).to_string(), "tomorrow");
+        s.insert("power-start-at".into(), "0".into());
+        arm_start(&s, &t);
+        assert_eq!(alarm(), "0");
+        assert!(valid("power-start-at", "23:59") && valid("power-start-at", "0"));
+        for bad in ["24:00", "7:00", "07:60", "x", ""] { assert!(!valid("power-start-at", bad), "{bad}"); }
     }
 
     #[test]

@@ -33,7 +33,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
 /// next Mac OS start (docs/design/encoreos-settings.md).
 const APPLY_NOW: &[&str] = &["classic-linux-icons", "linux-badge", "disks-pc", "disks-home", "display-double",
     "net-protoweb", "net-protoweb-server",
-    "power-lid", "power-button", "power-profile", "power-charge-limit", "disks-infinite-hd",
+    "power-start-at", "power-lid", "power-button", "power-profile", "power-charge-limit", "disks-infinite-hd",
     "trackpad-tap", "trackpad-natural", "trackpad-speed", "time-zone", "time-network"];
 
 /// Keys the guest may set: the EncoreOS control panel's settings. A key
@@ -45,7 +45,7 @@ const KNOWN_KEYS: &[&str] = &[
     "net-protoweb", "net-protoweb-server", "net-gateway", "net-web",
     "display-vram-mb", "display-size", "display-refresh", "display-hw-cursor", "display-advanced",
     "display-filter", "display-integer-scale", "display-tex-filter", "display-anisotropy",
-    "power-lid", "power-button", "power-profile", "power-charge-limit", "power-strip-show",
+    "power-start-at", "power-lid", "power-button", "power-profile", "power-charge-limit", "power-strip-show",
     "disks-infinite-hd",
     "trackpad-tap", "trackpad-natural", "trackpad-speed",
     "time-zone", "time-network",
@@ -132,6 +132,7 @@ impl State {
 
     pub fn apply_power(&self, reload: bool) {
         crate::power::apply(&self.settings, &self.sysfs, &self.logind, reload);
+        crate::power::arm_start(&self.settings, &self.sysfs);
     }
 
     fn save(&self) -> std::io::Result<()> {

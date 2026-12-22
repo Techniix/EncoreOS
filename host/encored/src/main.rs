@@ -76,9 +76,19 @@ fn main() {
     // Lid, power button, profile and charge limit as last saved.
     state.lock().unwrap().apply_power(true);
     state.lock().unwrap().apply_time();
-    // a laptop's brightness keys move the backlight
+    // the daily start time: its alarm is good for once, so it is looked at
+    // again every quarter of an hour
+    {
+        let st = state.clone();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_secs(900));
+            let (settings, sysfs) = { let s = st.lock().unwrap(); (s.settings.clone(), s.sysfs.clone()) };
+            power::arm_start(&settings, &sysfs);
+        });
+    }
     lpd::start(&state.lock().unwrap().run);
     macshare::start();
+    // a laptop's brightness keys move the backlight
     brightkeys::spawn(state.lock().unwrap().sysfs.clone());
     // Infinite HD: carry on with a download that a restart interrupted
     {

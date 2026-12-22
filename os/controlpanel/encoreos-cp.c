@@ -66,7 +66,7 @@ static const char *const kNotes[kSectionCount] = {
     "Changes here take effect when Mac OS restarts.",
     "Mac OS starts at this size; Monitors can change it until it restarts.",
     "The Radeon needs 32 MB or more for 3D, and shows at most 2048 wide.",
-    "Changes here take effect when Mac OS restarts.",
+    "The clock follows at once; the rest when Mac OS restarts.",
     "Infinite HD comes from infinitemac.org by Mihai Parparita (1.3 GB).",
     "When classic icons are off, Linux applications show their own icons.",
     "For laptop touchpads; changes take effect at once.",
@@ -126,6 +126,9 @@ static struct Setting gSettings[] = {
       NULL, NULL, 1, true, NULL },
     { kSecNetwork, kKindPopup, "net-web", "Web pages:",
       "Automatic;Simple (fastest);Full (modern sites)", "auto;simple;full", 1, true, NULL },
+    /* a time set by hand in Date & Time turns this off (EncoreOS Disks) */
+    { kSecNetwork, kKindCheck, "time-network", "Set the clock over the Internet",
+      NULL, NULL, 1, false, NULL },
     { kSecDisks, kKindCheck, "disks-pc", "Show the PC's disks in the Finder",
       NULL, NULL, 1, false, NULL },
     { kSecDisks, kKindCheck, "disks-home", "Show my Linux home folder as a disk",
@@ -159,6 +162,13 @@ static struct Setting gSettings[] = {
       "Quiet;Balanced;Highest", "quiet;balanced;performance", 2, false, NULL },
     { kSecPower, kKindPopup, "power-charge-limit", "Charge battery to:",
       "100%;90%;80%;60%", "0;90;80;60", 1, false, NULL },
+    /* the hardware clock's alarm, set again every day (Energy Saver's own
+       Schedule cannot be read on this machine) */
+    { kSecPower, kKindPopup, "power-start-at", "Start up daily at:",
+      "Never;5:00 AM;6:00 AM;6:30 AM;7:00 AM;7:30 AM;8:00 AM;8:30 AM;9:00 AM;10:00 AM;11:00 AM;12:00 PM;"
+      "1:00 PM;2:00 PM;3:00 PM;4:00 PM;5:00 PM;6:00 PM;7:00 PM;8:00 PM;9:00 PM;10:00 PM",
+      "0;05:00;06:00;06:30;07:00;07:30;08:00;08:30;09:00;10:00;11:00;12:00;"
+      "13:00;14:00;15:00;16:00;17:00;18:00;19:00;20:00;21:00;22:00", 1, false, NULL },
     { kSecStartup, kKindCheck, "always-show-chooser", "Show the Startup Disk chooser at every start",
       NULL, NULL, 0, false, NULL },
     { kSecStartup, kKindCheck, "startup-sound", "Play the startup sound",
