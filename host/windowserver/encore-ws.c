@@ -52,6 +52,8 @@
  *   cursor ID image HX HY PIXELS     the app's own picture (wscursor.h)
  *   wants ID minimise|maximise|fullscreen|move|resize
  *   gone ID
+ *   focused ID                       after "hello": the window in front, for
+ *                                    a Mac side that starts anew
  *   dragging files PATH ...          an app's drag has begun, with these files
  *   dragging text TEXT               or this text, for when it leaves the
  *                                    Linux windows
@@ -70,6 +72,8 @@
  *   configure ID W H                 Mac resized the window
  *   focus ID                         window became frontmost (0 = none)
  *   close ID                         close box clicked
+ *   kill ID                          end the app that has this window, now
+ *                                    (Force Quit)
  *   motion ID X Y                    pointer in points, content-relative
  *   button CODE 0|1                  Linux button code (BTN_LEFT = 272)
  *   axis DX DY                       scroll, in lines
@@ -2475,6 +2479,29 @@ static int on_drag_timer(void *data) {
 	return 0;
 }
 
+/* Force Quit: the app's whole process group when it was launched from here
+ * (each has its own), else the process that has the window. */
+static void kill_app(struct win *w) {
+	pid_t pid = 0;
+#ifdef ENCORE_WS_XWAYLAND
+	if (IS_X(w))
+		pid = w->xw->pid;
+	else
+#endif
+	if (w->xs)
+		wl_client_get_credentials(wl_resource_get_client(
+			w->xs->surface->resource), &pid, NULL, NULL);
+	if (pid <= 1 || pid == getpid())
+		return;
+	pid_t group = getpgid(pid);
+	for (int i = 0; i < MAX_LAUNCHED; i++)
+		if (group > 1 && launched[i].pid == group) {
+			kill(-group, SIGKILL);
+			break;
+		}
+	kill(pid, SIGKILL);
+}
+
 static struct wlr_surface *surface_of(struct win *w) {
 #ifdef ENCORE_WS_XWAYLAND
 	if (IS_X(w))
@@ -2610,6 +2637,10 @@ static void command(struct server *s, char *line) {
 			wlr_xdg_toplevel_send_close(w->xs->toplevel);
 		else if (w && w->popup)
 			wlr_xdg_popup_destroy(w->xs->popup);
+		break;
+	case WS_KILL:
+		if (w)
+			kill_app(w);
 		break;
 	case WS_DROP:
 		if (w && w->mapped)
@@ -2750,6 +2781,8 @@ static void greet(struct server *s) {
 			emit(s, "size %u %d %d %d %d %s", w->id, w->geo.width,
 				w->geo.height, w->pw, w->ph, w->path);
 	}
+	if (s->focus_win && !s->focus_win->popup)
+		emit(s, "focused %u", s->focus_win->id);
 	on_set_sel(&s->set_sel, NULL);
 }
 

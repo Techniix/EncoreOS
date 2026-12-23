@@ -83,7 +83,7 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		{ "motion", WS_MOTION }, { "button", WS_BUTTON },
 		{ "axis", WS_AXIS }, { "key", WS_KEY }, { "leave", WS_LEAVE },
 		{ "launch", WS_LAUNCH }, { "clip", WS_CLIP }, { "styled", WS_STYLED }, { "picture", WS_PICTURE }, { "char", WS_CHAR }, { "hello", WS_HELLO },
-		{ "drop", WS_DROP }, { "keymap", WS_KEYMAP }, { "repeat", WS_REPEAT },
+		{ "drop", WS_DROP }, { "kill", WS_KILL }, { "keymap", WS_KEYMAP }, { "repeat", WS_REPEAT },
 	};
 	memset(c, 0, sizeof *c);
 	size_t wl = strcspn(line, " ");
@@ -123,6 +123,7 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		c->id = id;
 		break;
 	case WS_CLOSE:
+	case WS_KILL:
 		if (!rd_int(&p, &id, 1, BIG))
 			return false;
 		c->id = id;

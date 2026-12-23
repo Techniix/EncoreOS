@@ -967,6 +967,131 @@ static Boolean StubID(const AppleEvent *e, char *id, size_t cap)
     return true;
 }
 
+/* --- Force Quit ------------------------------------------------------------ */
+
+/* The apps' own processes (stubs), by the 'runs' they ask every second. One
+   that is gone without 'quit' while its app has windows was forced to quit,
+   and so is the app. */
+#define kMaxStubs 32
+static struct { ProcessSerialNumber psn; char id[128]; Boolean told; } gStubs[kMaxStubs];
+
+static int StubEntry(const char *id)
+{
+    int i, free = -1;
+    for (i = 0; i < kMaxStubs; i++) {
+        if (gStubs[i].id[0] && !strcmp(gStubs[i].id, id)) return i;
+        if (!gStubs[i].id[0] && free < 0) free = i;
+    }
+    return free;
+}
+
+static void NoteStub(const AppleEvent *e, const char *id, Boolean quitting)
+{
+    ProcessSerialNumber psn;
+    DescType t;
+    Size got;
+    int i = StubEntry(id);
+    if (i < 0 || AEGetAttributePtr((AppleEvent *)e, keyAddressAttr, typeProcessSerialNumber, &t, &psn, sizeof psn,
+                                   &got) != noErr)
+        return;
+    gStubs[i].psn = psn;
+    gStubs[i].told = quitting;
+    snprintf(gStubs[i].id, sizeof gStubs[i].id, "%s", id);
+}
+
+static Win *Find(unsigned id);
+
+static void KillApp(const char *id)
+{
+    int i;
+    for (i = 0; i < kMaxWins; i++)
+        if (!gWins[i].popup && OfApp(&gWins[i], id)) Out("kill %u", gWins[i].id);
+}
+
+static void WatchStubs(void)
+{
+    static unsigned long next;
+    int i;
+    if (TickCount() < next) return;
+    next = TickCount() + 60;
+    for (i = 0; i < kMaxStubs; i++) {
+        ProcessInfoRec info;
+        if (!gStubs[i].id[0]) continue;
+        memset(&info, 0, sizeof info);
+        info.processInfoLength = sizeof info;
+        if (GetProcessInformation(&gStubs[i].psn, &info) == noErr) continue;
+        if (!gStubs[i].told) KillApp(gStubs[i].id);
+        gStubs[i].id[0] = 0;
+    }
+}
+
+/* Linux Windows itself forced to quit (it is the program in front while a
+   Linux window is): EncoreOS Disks starts it again, and it asks whether the
+   app that was in front is to go, too. "Linux Windows Running"
+   (Preferences) is there while it runs, with the time Mac OS started, so
+   that a power failure is not taken for it. */
+static Boolean gForced;
+static unsigned gFocused;       /* the window that was in front then */
+
+static OSErr RunningMark(FSSpec *f)
+{
+    short vRef;
+    long dir;
+    OSErr e = FindFolder(kOnSystemDisk, kPreferencesFolderType, kCreateFolder, &vRef, &dir);
+    return e ? e : FSMakeFSSpec(vRef, dir, "\pLinux Windows Running", f);
+}
+
+static void MarkRunning(void)
+{
+    FSSpec f;
+    short ref;
+    long n = 4;
+    unsigned long now, started, before = 0;
+    OSErr e = RunningMark(&f);
+    GetDateTime(&now);
+    started = now - TickCount() / 60;
+    if (e == fnfErr) e = FSpCreate(&f, 'EnLW', 'pref', smSystemScript);
+    if (e != noErr || FSpOpenDF(&f, fsRdWrPerm, &ref) != noErr) return;
+    if (FSRead(ref, &n, &before) == noErr && n == 4)
+        gForced = before > started - 20 && before < started + 20;
+    n = 4;
+    SetFPos(ref, fsFromStart, 0);
+    FSWrite(ref, &n, &started);
+    FSClose(ref);
+}
+
+static void UnmarkRunning(void)
+{
+    FSSpec f;
+    if (RunningMark(&f) == noErr) FSpDelete(&f);
+}
+
+static void AskForced(void)
+{
+    Win *x = gFocused ? Find(gFocused) : NULL;
+    Str255 a, b, t;
+    char msg[256];
+    AlertStdAlertParamRec p;
+    short hit;
+    gForced = false;
+    gFocused = 0;
+    if (!x || !x->used) return;
+    GetWTitle(x->w, t);
+    snprintf(msg, sizeof msg, "Linux Windows was forced to quit. Force the Linux application with the window "
+             "\322%.*s\323 to quit, too?", t[0] > 80 ? 80 : t[0], (char *)t + 1);
+    wm_pstr(a, msg);
+    wm_pstr(b, "Its unsaved work is lost then. The other Linux applications go on.");
+    memset(&p, 0, sizeof p);
+    p.movable = true;
+    p.defaultText = "\pLeave It Open";
+    p.cancelText = "\pForce Quit";
+    p.defaultButton = kAlertStdAlertOKButton;
+    p.cancelButton = 0;
+    SelfToFront();
+    StandardAlert(kAlertCautionAlert, a, b, &p, &hit);
+    if (hit == kAlertStdAlertCancelButton) Out("kill %u", x->id);
+}
+
 /* 'runs': does the app have windows? (the stub stays while it does) */
 static pascal OSErr RunsEvent(const AppleEvent *e, AppleEvent *r, long refcon)
 {
@@ -977,6 +1102,7 @@ static pascal OSErr RunsEvent(const AppleEvent *e, AppleEvent *r, long refcon)
     if (!StubID(e, id, sizeof id)) return errAEDescNotFound;
     for (i = 0; i < kMaxWins; i++)
         if (!gWins[i].popup && OfApp(&gWins[i], id)) yes = true;
+    NoteStub(e, id, false);
     return AEPutParamPtr(r, keyDirectObject, typeBoolean, &yes, sizeof yes);
 }
 
@@ -1003,6 +1129,7 @@ static pascal OSErr AppQuitEvent(const AppleEvent *e, AppleEvent *r, long refcon
     if (!StubID(e, id, sizeof id)) return errAEDescNotFound;
     for (i = 0; i < kMaxWins; i++)
         if (!gWins[i].popup && OfApp(&gWins[i], id)) Out("close %u", gWins[i].id);
+    NoteStub(e, id, true);
     return noErr;
 }
 
@@ -1486,6 +1613,9 @@ static void Event(void *user, const char *line)
         break;
     case LA_DRAGGING:
         gDragging = e.id;
+        break;
+    case LA_FOCUSED:
+        gFocused = e.id;
         break;
     case LA_REFUSED:
         SysBeep(10);
@@ -2592,6 +2722,7 @@ int main(void)
     AEInstallEventHandler('EnLW', 'frnt', NewAEEventHandlerUPP(FrontEvent), 0, false);
     AEInstallEventHandler('EnLW', 'quit', NewAEEventHandlerUPP(AppQuitEvent), 0, false);
     gOwnRes = CurResFile();
+    MarkRunning();
     SetEventMask(everyEvent);   /* key-ups too: Linux apps want releases */
     wm_bridge_init(&gBridge, gBuf, sizeof gBuf);
     /* Mac OS may have restarted while encored and the window server ran
@@ -2626,6 +2757,8 @@ int main(void)
         if (gDocCount) OpenDocs();
         if (gDropText) DropText();
         PutBackSeen();
+        WatchStubs();
+        if (gForced && gFocused) AskForced();
         AskRoot();
         TakeLinuxClip();
         FollowKeyboard();
@@ -2720,5 +2853,6 @@ int main(void)
             if (gWins[i].used && !gWins[i].popup) Out("close %u", gWins[i].id);
         Send();
     }
+    UnmarkRunning();
     return 0;
 }

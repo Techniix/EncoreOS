@@ -643,6 +643,43 @@ enum { kVKVolumeUp = 0x48, kVKVolumeDown = 0x49, kVKMute = 0x4A, kVKPower = 0x7F
 #define kFullVolume  256         /* one channel at full, Sound Manager */
 #define kVolumeStep  16
 
+/* Linux Windows is the program in front while a Linux window is, so it is
+ * what Command-Option-Escape forces to quit; without it every Linux window
+ * is out of reach. It is started again from where it was. When it quits as
+ * it should, it takes "Linux Windows Running" (Preferences) away. */
+static void KeepLinuxWindows(void)
+{
+    static FSSpec app;
+    static Boolean ran;
+    static short tries;
+    ProcessSerialNumber psn = { 0, kNoProcess };
+    ProcessInfoRec info;
+    LaunchParamBlockRec lp;
+    FSSpec spec;
+    short vref;
+    long dir;
+    while (GetNextProcess(&psn) == noErr) {
+        memset(&info, 0, sizeof info);
+        info.processInfoLength = sizeof info;
+        info.processAppSpec = &spec;
+        if (GetProcessInformation(&psn, &info) == noErr && info.processSignature == 'EnLW') {
+            app = spec;
+            ran = true;
+            return;
+        }
+    }
+    if (!ran) return;
+    ran = false;
+    if (tries++ >= 5 || FindFolder(kOnSystemDisk, kPreferencesFolderType, false, &vref, &dir) != noErr ||
+        FSMakeFSSpec(vref, dir, "\pLinux Windows Running", &spec) != noErr) return;
+    memset(&lp, 0, sizeof lp);
+    lp.launchBlockID = extendedBlock;
+    lp.launchEPBLength = extendedBlockLen;
+    lp.launchControlFlags = launchContinue | 0x0800;     /* launchNoFileFlags */
+    lp.launchAppSpec = &app;
+    LaunchApplication(&lp);
+}
+
 static void OpenPowerAlert(void)
 {
     ProcessSerialNumber psn;
@@ -955,6 +992,7 @@ int main(void)
         if (TickCount() >= next) {
             Check();
             CheckInfiniteHD();
+            KeepLinuxWindows();
             next = TickCount() + kEvery;
         }
         if (TickCount() >= nextClock) {

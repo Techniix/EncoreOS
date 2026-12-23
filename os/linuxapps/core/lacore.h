@@ -20,6 +20,7 @@ typedef enum {
     LA_APPS,             /* apps may have been installed or removed: list them again */
     LA_DIALOG,           /* toplevel id is a dialog of window parent */
     LA_DRAGGING,         /* an app drags something: id = its serial (linux.drag_get) */
+    LA_FOCUSED,          /* after LA_HELLO: window id was in front */
     LA_REFUSED           /* nothing in window id took what was dropped */
 } la_kind;
 

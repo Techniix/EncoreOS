@@ -19,6 +19,8 @@ int main(void) {
 	CHECK(ws_parse("configure 7 640 480", &c) && c.op == WS_CONFIGURE &&
 		c.id == 7 && c.a == 640 && c.b == 480);
 	CHECK(ws_parse("focus 0", &c) && c.op == WS_FOCUS && c.id == 0);
+	CHECK(ws_parse("kill 2", &c) && c.op == WS_KILL && c.id == 2);
+	CHECK(!ws_parse("kill 0", &c));
 	CHECK(ws_parse("close 2", &c) && c.op == WS_CLOSE && c.id == 2);
 	CHECK(ws_parse("motion 2 10.5 -3", &c) && c.x == 10.5 && c.y == -3);
 	CHECK(ws_parse("button 272 1", &c) && c.a == 272 && c.b == 1);

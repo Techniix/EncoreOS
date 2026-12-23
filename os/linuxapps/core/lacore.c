@@ -77,6 +77,8 @@ la_kind la_parse(const char *line, la_event *ev)
         ev->kind = LA_GONE;
     } else if (!strcmp(word, "dragging") && sscanf(line, "dragging %u", &ev->id) == 1) {
         ev->kind = LA_DRAGGING;
+    } else if (!strcmp(word, "focused") && sscanf(line, "focused %u", &ev->id) == 1) {
+        ev->kind = LA_FOCUSED;
     } else if (!strcmp(word, "refused") && sscanf(line, "refused %u", &ev->id) == 1) {
         ev->kind = LA_REFUSED;
     } else if (!strcmp(word, "clip") && sscanf(line, "clip %u", &ev->id) == 1) {
