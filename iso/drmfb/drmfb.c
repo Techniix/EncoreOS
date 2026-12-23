@@ -24,16 +24,9 @@ static int drm_fd = -1;
    picture on flush instead of using a display; keys return at once */
 static const char *shot;
 
-int open_display(void)
+/* The display on one card; -1 when it has none that can be used. */
+static int open_card(int fd)
 {
-    shot = getenv("DRMFB_SHOT");
-    if (shot) {
-        W = 1024; H = 768; pitch_px = W;
-        fb = calloc((size_t)W * H, 4);
-        return fb ? 0 : -1;
-    }
-    int fd = open("/dev/dri/card0", O_RDWR | O_CLOEXEC);
-    if (fd < 0) return -1;
     ioctl(fd, DRM_IOCTL_SET_MASTER, 0);
     struct drm_mode_card_res res = {0};
     uint32_t conns[16], crtcs[16], encs[16], fbs[16];
@@ -76,6 +69,28 @@ int open_display(void)
         fb_id = f.fb_id;
         drm_fd = fd;
         return fd;
+    }
+    return -1;
+}
+
+int open_display(void)
+{
+    shot = getenv("DRMFB_SHOT");
+    if (shot) {
+        W = 1024; H = 768; pitch_px = W;
+        fb = calloc((size_t)W * H, 4);
+        return fb ? 0 : -1;
+    }
+    /* Not always card0: where the kernel starts with the firmware's own
+     * picture (simpledrm), that is card0 until the graphics chip's driver
+     * takes over as card1. With two chips, the one with a monitor. */
+    for (int n = 0; n < 8; n++) {
+        char path[24];
+        snprintf(path, sizeof path, "/dev/dri/card%d", n);
+        int fd = open(path, O_RDWR | O_CLOEXEC);
+        if (fd < 0) continue;
+        if (open_card(fd) >= 0) return fd;
+        close(fd);
     }
     return -1;
 }

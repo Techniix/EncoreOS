@@ -58,14 +58,11 @@ part of the work.
 
 *Updated 2026-12-23.*
 
-- **2026-12-23, evening: next preview needed.** preview-20261223-1648 says
-  that it has restore points, but on an installed PC they do nothing (see
-  M10, "took itself for a live system"). Publish the first image with the
-  fix once it has been tried: an installed disk, a restore point, going
-  back. New since 1648 as well: backups to a USB disk, disks found through
-  udev, several printers, Force Quit for Linux apps, dragging out of their
-  windows, copies brought back to the original.
-
+- **2026-12-23, evening:** the image of a35ab25, installed by its own Setup,
+  saved its first restore point by itself with a real 9.2.2 disk, backed it
+  up to a FAT32 stick (1.5 GB in 173 MB) and went back from there with the
+  same checksum. Published as the next preview. Not in it: messages on PCs
+  whose graphics driver is not the first one (below), Prompter.
 - **2026-12-23, afternoon: next to check on the image** (none of it has run
   there yet): restore points (progress box, first start after an update,
   "Earlier Macintosh HD..." in both choosers), Linux apps' pointers and the
@@ -1028,7 +1025,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Restore points (2026-12-23): saved before the first start with a new version of EncoreOS or on request, by copying the used parts of the disk between two starts; "Restore Points" in the EncoreOS folder lists them, goes back, deletes. Going back keeps the current disk as a point. Checked on 9.2.2: a file added after a point was gone after going back and there again after undoing it. The session's part was run with stand-ins, not yet on the image
   - [x] Restore points on the image (2026-12-23, session's functions run by hand on the real display): progress box, first point, list, going back, too little room (nothing shown, nothing saved). Found on the way: the module was missing from the image, and every start would have shown an alert; a test now compares what the image runs with what it installs
   - [x] The image's own session with a Mac OS disk on ext4 (2026-12-23): first point saved with its box, then Mac OS starts
-  - [ ] Restore points on an installed PC: first start after an update, the offer after repeated crashes
+  - [x] Restore points on an installed system (2026-12-23, image of a35ab25 in a virtual PC): the first one saved by itself, backup and going back with a real Mac OS disk
+  - [ ] Restore points: the first start after an update, the offer after repeated crashes, on an installed system
+  - [x] **Bug:** EncoreOS's own messages were invisible on PCs where the graphics chip is not `card0` (2026-12-23; since the first image): with the firmware's picture as the kernel's first display (simpledrm), the chip's driver comes second and `card0` goes away. The alerts ("could not start Mac OS", the restore points' box), the chooser and Setup's first screens then showed nothing but black or grey. `iso/drmfb` takes the card with the monitor now; checked in a virtual PC where it happened
   - [x] Going back from the startup chooser (2026-12-23): "Earlier Macintosh HD..." (Option at start) lists the restore points before Mac OS starts, for when it does not start at all; the offer after repeated crashes shows the same list. The list, the session's part and both chooser scripts checked on their own
   - [x] "Earlier Macintosh HD..." on the image (2026-12-23): the image of 45aa005 installed by its own Setup, started from that disk with Option held, chosen in EncoreOS's own chooser: list, Go Back, the older disk in place, the newer one kept as a point
   - [ ] "Earlier Macintosh HD..." chosen in GRUB's chooser (only its entry was read; in QEMU GRUB does not see the held key)

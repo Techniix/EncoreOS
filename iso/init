@@ -8,7 +8,7 @@ mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null
 echo 0 > /proc/sys/kernel/printk 2>/dev/null
 [ -f /modules/order ] && while read -r m; do insmod "/modules/$m" 2>/dev/ttyS0; done < /modules/order
-for i in 1 2 3 4 5 6 7 8 9 10; do [ -e /dev/dri/card0 ] && break; sleep 0.2; done
+for i in 1 2 3 4 5 6 7 8 9 10; do ls /dev/dri/card* >/dev/null 2>&1 && break; sleep 0.2; done
 # the splash takes the display as DRM master in the mode already set
 # (splash/splash.c); the text console stays bound underneath it (unbinding
 # it on a BIOS PC handed the screen to vgacon and left it black)
