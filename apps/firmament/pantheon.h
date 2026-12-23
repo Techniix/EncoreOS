@@ -158,6 +158,7 @@ typedef struct {
 
 struct FwWorld;
 
+int fw_pact(const struct FwWorld *w, int a, int b);        /* both agreed (or on one side by the mode) */
 /* night: 700 to 1100 of the 1200 ticks of a day (render.c's sky) */
 int fw_is_night(const struct FwWorld *w);
 int fw_last_act(const struct FwWorld *w);                 /* the match's last tenth: glory counts double */
@@ -175,6 +176,14 @@ int fw_standings(const struct FwWorld *w, int order[8]);
 
 typedef struct { const char *title, *text; int god; uint32_t value; } FwAward;
 int fw_awards(const struct FwWorld *w, FwAward out[10]);
+
+/* deeds: what this world shows a god has done, as bits; the program keeps
+   them from world to world */
+enum { DE_KIND, DE_SEAL, DE_COMBO, DE_PROPHET, DE_RELICS4, DE_RELICS8, DE_PRAYERS, DE_SOULS, DE_DAWN, DE_ALONE, DE_CROWN,
+       DE_HARD, DE_OATH, DE_LIAR, DE_WHALE, DE_TRIALS, DE_GODS, DE_WARDS, FW_DEEDS };
+extern const char *const fw_deed_names[FW_DEEDS];
+extern const char *const fw_deed_help[FW_DEEDS];
+uint32_t fw_deeds(const struct FwWorld *w, int god);      /* DE_TRIALS and DE_GODS are the program's to count */
 
 /* set challenges for one player */
 #define FW_TRIALS 12

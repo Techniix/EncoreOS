@@ -72,14 +72,14 @@ const FwDeity fw_deities[D_COUNT] = {
 const FwWardKind fw_wards[WD_COUNT] = {
     /*                 name             what it does                               tag      range period power hp cost */
     [WD_TIDE_POOL] = { "Tide Pool", "Drags at whatever crosses it and puts out fires.", TG_WATER, 5, 10, 7, 260, 35 },
-    [WD_MAELSTROM] = { "Maelstrom", "Pulls enemies into its middle and grinds them.", TG_WATER, 6, 15, 12, 260, 60 },
+    [WD_MAELSTROM] = { "Maelstrom", "Pulls enemies into its middle and grinds them.", TG_WATER | TG_STORM, 6, 15, 12, 260, 60 },
     [WD_CORAL] = { "Coral Wall", "Takes a great deal of beating, and cuts those who beat it.", TG_WATER | TG_EARTH, 1, 8, 12, 900, 30 },
     [WD_SPIRE] = { "Storm Spire", "Lightning at the nearest enemy.", TG_STORM, 8, 12, 45, 220, 50 },
     [WD_WIND_GATE] = { "Wind Gate", "Blows enemies back the way they came.", TG_STORM, 6, 14, 5, 260, 40 },
-    [WD_CONDUIT] = { "Conduit", "Does nothing itself: the wards beside it strike harder and further.", TG_STORM, 4, 50, 0, 200, 40 },
+    [WD_CONDUIT] = { "Conduit", "Does nothing itself: the wards beside it strike harder and further.", TG_STORM | TG_WATER, 4, 50, 0, 200, 40 },
     [WD_STONES] = { "Standing Stones", "Hurls rock, slowly and hard.", TG_EARTH, 7, 20, 65, 420, 45 },
     [WD_BULWARK] = { "Bulwark", "Draws enemies to itself and stands there.", TG_EARTH, 8, 10, 0, 1600, 40 },
-    [WD_DRUM] = { "Earth Drum", "Shakes everything hostile around it at once.", TG_EARTH, 4, 20, 18, 320, 55 },
+    [WD_DRUM] = { "Earth Drum", "Shakes everything hostile around it at once.", TG_EARTH | TG_LIFE, 4, 20, 18, 320, 55 },
     [WD_THORNS] = { "Forest Thorns", "Tears at everything hostile that comes close.", TG_LIFE, 3, 8, 11, 340, 35 },
     [WD_ELDER] = { "Elder Tree", "Heals people and mends wards in its shade.", TG_LIFE, 7, 20, 6, 400, 50 },
     [WD_SPORES] = { "Spore Ring", "Poisons, and sometimes confuses.", TG_LIFE | TG_SHADE, 5, 12, 7, 240, 45 },
@@ -87,11 +87,11 @@ const FwWardKind fw_wards[WD_COUNT] = {
     [WD_SENTINEL] = { "Iron Sentinel", "Strikes what reaches it, very hard.", TG_FIRE | TG_EARTH, 2, 14, 95, 700, 60 },
     [WD_BELLOWS] = { "Great Bellows", "Makes the wards beside it strike harder and further.", TG_FIRE, 4, 50, 0, 240, 40 },
     [WD_LANTERN] = { "Soul Lantern", "Burns quietly. What dies in its light becomes Dread.", TG_SHADE, 6, 10, 14, 220, 45 },
-    [WD_VEIL] = { "Veil", "Enemies who walk into it forget which side they are on.", TG_SHADE, 5, 24, 0, 240, 50 },
+    [WD_VEIL] = { "Veil", "Enemies who walk into it forget which side they are on.", TG_SHADE | TG_LIFE, 5, 24, 0, 240, 50 },
     [WD_WELL] = { "Shadow Well", "Swallows the weak whole.", TG_SHADE, 4, 50, 100, 280, 55 },
     [WD_MIRROR] = { "Sun Mirror", "A beam of light, a long way.", TG_LIGHT, 10, 14, 34, 200, 50 },
     [WD_FLAME] = { "Dawn Flame", "Burns the undead twice as hard and warms everyone else.", TG_LIGHT | TG_FIRE, 5, 14, 20, 260, 45 },
-    [WD_HALO] = { "Halo", "Heals people and wards together.", TG_LIGHT, 6, 18, 8, 280, 50 },
+    [WD_HALO] = { "Halo", "Heals people and wards together.", TG_LIGHT | TG_WATER, 6, 18, 8, 280, 50 },
     [WD_DICE] = { "Loaded Dice", "Hits for almost nothing or for almost everything.", TG_CHANCE, 7, 18, 1, 240, 40 },
     [WD_POOL] = { "Wishing Pool", "A trickle of Grace. Now and then a monster is turned into a chicken.", TG_CHANCE | TG_WATER, 6, 60, 0, 240, 55 },
     [WD_PIPER] = { "Piper", "Enemies follow the tune to it and away from town.", TG_CHANCE, 14, 20, 0, 600, 40 },
@@ -716,9 +716,10 @@ static int rift_strength(const FwWorld *w)
     return clampi(s, 1, 9);
 }
 
-static int rift_open(FwWorld *w, uint32_t salt, int strength)
+/* at a place, or (x -1) at one some way from a town */
+static int rift_open(FwWorld *w, uint32_t salt, int strength, int x0, int y0)
 {
-    int slot = -1, bx = 0, by = 0, found = 0, bv = -1;
+    int slot = -1, bx = x0, by = y0, found = x0 >= 0, bv = -1;
     for (int i = 0; i < FW_MAX_RIFTS && slot < 0; i++)
         if (!w->pan.rift[i].alive) slot = i;
     if (slot < 0)
@@ -913,7 +914,7 @@ static void nightfall(FwWorld *w)
         }
     }
     for (int k = 0; k < n; k++)
-        rift_open(w, day * 16 + (uint32_t)k, s);
+        rift_open(w, day * 16 + (uint32_t)k, s, -1, -1);
 }
 
 /* --------------------------------------------------- the signature powers */
@@ -1491,8 +1492,8 @@ static void event_begin(FwWorld *w)
     }
     case WE_ECLIPSE:
         E->ends = w->tick + 600;
-        rift_open(w, w->tick, clampi(rift_strength(w), 1, 6));
-        rift_open(w, w->tick + 1, clampi(rift_strength(w) - 1, 1, 6));
+        rift_open(w, w->tick, clampi(rift_strength(w), 1, 6), -1, -1);
+        rift_open(w, w->tick + 1, clampi(rift_strength(w) - 1, 1, 6), -1, -1);
         break;
     }
     chronicle(w, EV_WORLD, E->kind, v + 1, 0, E->x, E->y, 0);
@@ -1683,6 +1684,10 @@ int pan_command(FwWorld *w, const FwCommand *c, int god)
     }
     case C_RIFTS:
         if (!LIMITED(w) && c->x >= 0 && c->x < RS_COUNT) w->pan.rifts = (uint8_t)c->x;
+        return 1;
+    case C_CRACK:
+        if (!LIMITED(w) && (c->x < 0 || (fw_in(w, c->x, c->y) && fw_walkable(w, c->x, c->y, K_FOLK))))
+            rift_open(w, w->tick, c->power ? clampi(c->power, 1, 9) : rift_strength(w), c->x < 0 ? -1 : c->x, c->y);
         return 1;
     case C_PACT:
         if (w->mode == FW_ASCENSION && o >= 0 && o < FW_MAX_GODS && o != god && w->pan.god[o].joined && !fw_pact(w, god, o)) {
@@ -2126,6 +2131,61 @@ int fw_awards(const FwWorld *w, FwAward out[10])
         if (best >= 0) out[n++] = (FwAward){ k[i].title, k[i].text, best, w->pan.god[best].count[k[i].what] };
     }
     return n;
+}
+
+const char *const fw_deed_names[FW_DEEDS] = {
+    "First Kindness", "Gatekeeper", "Good Neighbours", "A Voice on Earth", "Collector", "Full Shelf", "A Hundred Prayers",
+    "A Thousand Souls", "Until Dawn", "Alone in the Dark", "First Among Gods", "Against the Odds", "Oathkeeper",
+    "Oathbreaker", "Bigger Boat", "Examined", "Every Face", "Fortress",
+};
+const char *const fw_deed_help[FW_DEEDS] = {
+    "Answer a prayer.", "Seal a rift.", "Set two wards that combine.", "Anoint a prophet.", "Hold four relics at once.",
+    "Hold all eight relics at once.", "Answer a hundred prayers in one world.", "Be worshipped by a thousand people.",
+    "Bring a town through the Long Night.", "Do it with no other god beside you.", "Win a match of the Pantheon.",
+    "Win one against three able rivals.", "Win one with a pact still standing.", "Win one after breaking a pact.",
+    "Have the greatest part in bringing down the Leviathan.", "Pass all twelve trials.", "Play as each of the eight gods.",
+    "Have twenty wards standing at once.",
+};
+
+uint32_t fw_deeds(const FwWorld *w, int g)
+{
+    const FwPanGod *P = &w->pan.god[g];
+    uint32_t d = 0;
+    int souls = 0, wards = 0, others = 0, able = 0, pact = 0, relics = popcount(P->relics);
+    for (int v = 0; v < FW_MAX_VILLAGES; v++) souls += w->vil[v].alive && w->vil[v].patron == g + 1 ? w->vil[v].pop : 0;
+    for (int i = 0; i < FW_MAX_WARDS; i++) wards += w->pan.ward[i].alive && w->pan.ward[i].god == g;
+    for (int o = 0; o < FW_MAX_GODS; o++)
+        if (o != g && w->pan.god[o].joined) {
+            others++;
+            able += w->pan.god[o].ai >= 3 || !w->pan.god[o].ai;
+            pact |= fw_pact(w, g, o);
+        }
+#define DEED(k, yes) d |= (uint32_t)((yes) != 0) << (k)
+    DEED(DE_KIND, P->count[CN_ANSWERS]);
+    DEED(DE_SEAL, P->count[CN_SEALS]);
+    DEED(DE_COMBO, P->count[CN_COMBOS]);
+    DEED(DE_PROPHET, w->god[g].prophet);
+    DEED(DE_RELICS4, relics >= 4);
+    DEED(DE_RELICS8, relics == 8);
+    DEED(DE_PRAYERS, P->count[CN_ANSWERS] >= 100);
+    DEED(DE_SOULS, souls >= 1000);
+    DEED(DE_WARDS, wards >= 20);
+    if (w->mode == FW_NIGHT && w->pan.over == 1) {
+        DEED(DE_DAWN, 1);
+        DEED(DE_ALONE, !others);
+    }
+    if (w->mode == FW_ASCENSION && w->winner == g + 1) {
+        DEED(DE_CROWN, others);
+        DEED(DE_HARD, able >= 3);
+        DEED(DE_OATH, others && pact);
+        DEED(DE_LIAR, P->count[CN_LIES]);
+    }
+    for (uint32_t i = w->nchron > FW_CHRONICLE ? w->nchron - FW_CHRONICLE : 0; i < w->nchron; i++) {
+        const FwEvent *e = &w->chron[i % FW_CHRONICLE];
+        DEED(DE_WHALE, e->type == EV_WORLD_WON && e->a8 == g && e->a == WE_LEVIATHAN);
+    }
+#undef DEED
+    return d;
 }
 
 /* ------------------------------------------------------------------ tick */

@@ -1,7 +1,7 @@
 # Firmament: a god game for EncoreOS (docs/design/firmament.md)
 cmake_minimum_required(VERSION 3.13)
 project(Firmament C)
-add_application(Firmament main.c sim.c society.c politics.c pantheon.c names.c world.c render.c art.c sheets.c assets.c net.c present.c CREATOR "EnFm" ICON icon.png OPENS FwLd SURFACE)
+add_application(Firmament main.c sim.c society.c politics.c pantheon.c names.c world.c render.c panview.c pages.c art.c sheets.c assets.c net.c present.c CREATOR "EnFm" ICON icon.png OPENS FwLd SURFACE)
 target_compile_options(Firmament.program PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter)
 target_link_libraries(Firmament.program PRIVATE m)
 
@@ -9,7 +9,8 @@ target_link_libraries(Firmament.program PRIVATE m)
 # program by assets.c; it is rebuilt when the art changes
 set(FW_ART_FILES ${CMAKE_CURRENT_SOURCE_DIR}/art/sheets.txt ${CMAKE_CURRENT_SOURCE_DIR}/art/buildings.png
     ${CMAKE_CURRENT_SOURCE_DIR}/art/nature.png ${CMAKE_CURRENT_SOURCE_DIR}/art/people.png
-    ${CMAKE_CURRENT_SOURCE_DIR}/art/creatures.png)
+    ${CMAKE_CURRENT_SOURCE_DIR}/art/creatures.png
+    ${CMAKE_CURRENT_SOURCE_DIR}/art/pantheon.png ${CMAKE_CURRENT_SOURCE_DIR}/art/font.png)
 set_source_files_properties(assets.c PROPERTIES OBJECT_DEPENDS "${FW_ART_FILES}"
     COMPILE_DEFINITIONS "FW_ART_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/art\"")
 
@@ -22,7 +23,7 @@ target_link_libraries(firmament-simtest PRIVATE Threads::Threads)
 add_executable(firmament-nettest tests/nettest.c net.c sim.c society.c politics.c pantheon.c names.c world.c)
 target_link_libraries(firmament-nettest PRIVATE Threads::Threads)
 # the art, drawn to image files to look at without EncoreOS
-add_executable(firmament-rendertest tests/rendertest.c render.c art.c sheets.c assets.c sim.c society.c politics.c pantheon.c names.c world.c)
+add_executable(firmament-rendertest tests/rendertest.c render.c panview.c pages.c art.c sheets.c assets.c sim.c society.c politics.c pantheon.c names.c world.c)
 target_link_libraries(firmament-rendertest PRIVATE Threads::Threads m)
 # whole matches between gods the computer plays: that they end, stay in
 # step, and give every god a chance

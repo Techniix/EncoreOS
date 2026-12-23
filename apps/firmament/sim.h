@@ -168,6 +168,7 @@ enum { C_POWER, C_TITAN_MOVE, C_TITAN_STOMP, C_MAGNET_DROP, C_WAR, C_PEACE,
        C_WARD,       /* power = WD_*, at x, y */
        C_WARD_UP, C_WARD_SELL,      /* the ward at x, y */
        C_RIFTS,      /* x = RS_* (Free Play) */
+       C_CRACK,      /* a rift, now: at x, y or (x -1) near a town; power = its strength, 0 as it would be (Free Play) */
        C_PACT,       /* x = the god: offers a pact, or accepts the one offered */
        C_BREAK,      /* x = the god: ends the pact, or refuses the offer */
        C_GIFT,       /* x = the god, y = how much Grace */

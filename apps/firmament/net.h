@@ -10,7 +10,17 @@
  * tick always arrives before that tick may run anywhere. A joining
  * machine gets the world as it stands and the commands still waiting.
  * Every 64 ticks the others send a hash of their world; the host
- * compares it with its own and says so if they differ.
+ * compares it with its own and sends the world anew to one that differs.
+ *
+ * A game begins at a table (pages.h, FwTable): seats for eight gods, who
+ * sits there, which god each is, whether they are ready, and the terms.
+ * The host's table is sent to all whenever it changes; the others ask for
+ * a god and say when they are ready. When the host begins, everyone gets
+ * the world. A seat whose player goes away is kept: the computer plays it
+ * until they come back, known by a token their machine made up.
+ *
+ * Open tables make themselves known on the local network with a small UDP
+ * broadcast each second (port 47251).
  *
  * Messages: type (1 byte), length (4, little-endian), payload. The world
  * itself is sent as it is in memory: every player is an x86-64 EncoreOS
@@ -22,23 +32,45 @@
 #ifndef FW_NET_H
 #define FW_NET_H
 
+#include "pages.h"
 #include "sim.h"
 
 #define FW_PORT 47250
-#define FW_NET_VERSION 2      /* 2: worlds travel as fw_save snapshots; faith and plagues */
+#define FW_LOOK_PORT 47251
+#define FW_NET_VERSION 3      /* 3: the table, talk, coming back; the pantheon */
 #define FW_MAX_PEERS (FW_MAX_GODS - 1)   /* the host and seven others: a god each */
 
 typedef struct FwNet FwNet;
 
-/* host a game of w on port; NULL and a reason in err on failure */
-FwNet *fwn_host(int port, char *err, int errcap);
-/* join the game at host:port; on success w holds the host's world */
-FwNet *fwn_join(const char *host, int port, FwWorld *w, char *err, int errcap);
+/* open a table on port, with t as it stands (seat 0 is the host's); NULL
+   and a reason in err on failure */
+FwNet *fwn_host(int port, const FwTable *t, char *err, int errcap);
+/* sit down at the table at host:port. token: this machine's own number, by
+   which it is known when it comes back */
+FwNet *fwn_join(const char *host, int port, const char *name, uint64_t token, char *err, int errcap);
 void fwn_close(FwNet *n);
 
 int fwn_is_host(const FwNet *n);
-/* this machine's player number, which is its god (fw_god_of_player); the host is 0 */
+/* this machine's player number, its seat and its god (fw_god_of_player); the host is 0 */
 int fwn_player(const FwNet *n);
+
+/* the table: the host may change it, and then calls fwn_table_changed */
+FwTable *fwn_table(FwNet *n);
+void fwn_table_changed(FwNet *n);
+/* the others: which god, ready or not */
+void fwn_want(FwNet *n, int deity, int ready);
+/* the host: begin with this world */
+void fwn_start(FwNet *n, FwWorld *w);
+/* 1, once, when a world has come from the host (at the start, or anew) */
+int fwn_world_came(FwNet *n);
+
+/* talk, with a place on the map (x -1: none) */
+void fwn_say(FwNet *n, const char *text, int x, int y);
+const FwChatLine *fwn_chat(const FwNet *n, int *count);   /* ring of FW_CHAT_LINES; count ever */
+/* the host's pause, as the others see it */
+void fwn_pause(FwNet *n, int paused);
+int fwn_paused(const FwNet *n);
+
 /* read and write what is waiting; on the host also take new players */
 void fwn_poll(FwNet *n, FwWorld *w);
 /* a command of this player: the host gives it its tick and sends it to all */
@@ -51,5 +83,9 @@ void fwn_ticked(FwNet *n, FwWorld *w);
 const char *fwn_status(const FwNet *n);
 /* 0 while the game goes on; else why it ended (the host left) */
 const char *fwn_ended(const FwNet *n);
+
+/* tables open on the local network: call often; how many are in out */
+int fwn_look(FwFound *out, int max);
+void fwn_look_end(void);
 
 #endif

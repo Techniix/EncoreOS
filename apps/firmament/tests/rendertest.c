@@ -7,7 +7,7 @@
  *
  * SPDX-License-Identifier: MIT
  */
-#include "../render.h"
+#include "../pages.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -59,7 +59,7 @@ int main(int argc, char **argv)
     static const int peoples[] = { P_FOLK, P_SYLVAN, P_STOUT, P_GRIM };
     uint32_t *px = calloc((size_t)W * H, 4);
     FwView v;
-    FwPalette pal = { TAB_LAND, P_RAISE, 1, -1 };
+    FwPalette pal = { TAB_LAND, P_RAISE, 1, -1, 0 };
     fw_generate(&w, 777, SZ_SMALL);
     w.almighty = 1;
     for (int i = 0; i < 12; i++)
@@ -153,6 +153,41 @@ int main(int argc, char **argv)
         snprintf(name, sizeof name, "overlay-%d", o);
         save(dir, name, px + FW_TOOLBAR_W, W - FW_TOOLBAR_W, H, W);
     }
+    /* the pantheon: gods, wards of every kind, a rift, tasks, the palette's tab */
+    {
+        FwCommand k = { w.tick, 0, D_ALL, 0, C_GOD, 0, 0, 0, 0 };
+        int n = 1;
+        fw_command(&w, &k);
+        for (int ry = 0; ry < 5; ry++)
+            for (int rx = 0; rx < 5 && n < WD_COUNT; rx++) cmd((int)w.tick, 0, C_WARD, n++, fx - 9 + rx * 4, fy - 8 + ry * 4, 0);
+        cmd((int)w.tick, 0, C_RIFTS, 0, RS_NIGHTLY, 0, 0);
+        cmd((int)w.tick + 5, 0, C_SIGN, D_VORR, fx + 14, fy, 0);
+        while (w.tick % FW_DAY != 810) {
+            fw_tick(&w, 4);
+            fw_render_take_fx(&w);
+            w.nfx = 0;
+        }
+        v.overlay = 0;
+        for (int z = 0; z < 3; z++) {
+            static const int zs[3] = { 8, 16, 32 };
+            char name[32];
+            int cx = fx, cy = fy;
+            v.zoom = zs[z];
+            if (z == 0 && w.pan.rift[0].alive) cx = (fx + w.pan.rift[0].x) / 2, cy = (fy + w.pan.rift[0].y) / 2;
+            v.cam_x = cx - v.w / v.zoom / 2;
+            v.cam_y = cy - v.h / v.zoom / 2;
+            v.no_night = z == 2;
+            v.ghost = z == 1 ? WD_SPIRE : 0;
+            v.gx = fx + 1, v.gy = fy + 9;
+            v.coach = z == 1 ? 4 : 0;
+            fw_render_map(&w, &v, px, W, 12);
+            pal.tab = TAB_PANTHEON, pal.power = PP_WARD + WD_SPIRE, pal.deity = D_VORR;
+            fw_render_toolbar(&w, &v, &pal, px, W, H, 12);
+            snprintf(name, sizeof name, "pantheon-%d", v.zoom);
+            save(dir, name, px, W, H, W);
+        }
+        v.ghost = v.coach = 0;
+    }
     /* the Inspector: a person of note, a town, a kingdom */
     {
         FwSelection s;
@@ -187,6 +222,27 @@ int main(int argc, char **argv)
         save(dir, "history", px, FW_HIST_W, FW_HIST_H, W);
         fw_render_laws(&w, 3, px, W, 12);
         save(dir, "laws", px, FW_LAWS_W, FW_LAWS_H, W);
+    }
+    /* the pages */
+    {
+        static FwPages p;
+        static FwChatLine chat[FW_CHAT_LINES] = { { 0, -1, -1, "Everyone here?", 0 }, { 1, -1, -1, "Two minutes, making tea", 0 } };
+        static const char *const nm[] = { "title", "table", "join", "trials", "closing", "deeds", "help" };
+        snprintf(p.name, sizeof p.name, "Techniix");
+        p.table.seed = 4711;
+        for (int g = 0; g < 8; g++) p.table.seat[g].kind = g < 2 ? SEAT_PERSON : g < 5 ? SEAT_COMPUTER : SEAT_OPEN, p.table.seat[g].deity = (uint8_t)(g + 1), p.table.seat[g].level = (uint8_t)(1 + g % 3);
+        snprintf(p.table.seat[0].name, 24, "Techniix");
+        snprintf(p.table.seat[1].name, 24, "Player Two");
+        p.table.mode = FW_ASCENSION, p.table.minutes = 60, p.table.rifts = RS_NIGHTLY, p.host = 1, p.online = 1, p.chat = chat, p.nchat = 2;
+        snprintf(p.net, sizeof p.net, "Others can join at 192.168.1.5");
+        p.trials = 0x2b, p.deeds = 0x1b5, p.can_continue = 1, p.hover = PB_MATCH, p.help = 1;
+        for (int k = 0; k <= PG_HELP; k++) {
+            char name[32];
+            p.page = k;
+            fw_render_page(&w, &p, px, W, 40);
+            snprintf(name, sizeof name, "page-%s", nm[k]);
+            save(dir, name, px, FW_PAGE_W, FW_PAGE_H, W);
+        }
     }
     fw_render_evolution(&w, 0, FAM_STORM, 2, 1, px, W, 12);
     save(dir, "evolution", px, FW_EVO_W, FW_EVO_H, W);

@@ -13,9 +13,7 @@
  * Copyright (c) 2026 Techniix
  * SPDX-License-Identifier: MIT
  */
-#include "render.h"
-#include "art.h"
-#include "sheets.h"
+#include "renderint.h"
 #include <stdint.h>
 
 #include <math.h>
@@ -25,82 +23,31 @@
 #include <string.h>
 #include <time.h>
 
-const uint32_t fw_god_colour[FW_MAX_GODS] = {
+uint32_t fw_god_colour[FW_MAX_GODS] = {
     0xf0c030, 0x3c8cf0, 0xe0303c, 0x40c050, 0xa050e0, 0xf0f0f0, 0xf08c28, 0x708090,
 };
 
-static inline int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
-
-static inline uint32_t rgb(int r, int g, int b)
+/* a god with a name of its own shows in that god's colour */
+void fwr_colours(const FwWorld *w)
 {
-    return (uint32_t)(clampi(r, 0, 255) << 16 | clampi(g, 0, 255) << 8 | clampi(b, 0, 255));
-}
-
-static inline uint32_t mix(uint32_t a, uint32_t b, int t)          /* t/256 of b */
-{
-    int r = (int)((a >> 16) & 255) * (256 - t) + (int)((b >> 16) & 255) * t;
-    int g = (int)((a >> 8) & 255) * (256 - t) + (int)((b >> 8) & 255) * t;
-    int bl = (int)(a & 255) * (256 - t) + (int)(b & 255) * t;
-    return (uint32_t)((r >> 8) << 16 | (g >> 8) << 8 | (bl >> 8));
-}
-
-static inline uint32_t add(uint32_t a, uint32_t b, int t)          /* light: a + b * t/256 */
-{
-    return rgb((int)((a >> 16) & 255) + (int)((b >> 16) & 255) * t / 256,
-               (int)((a >> 8) & 255) + (int)((b >> 8) & 255) * t / 256,
-               (int)(a & 255) + (int)(b & 255) * t / 256);
-}
-
-static inline uint32_t shade(uint32_t c, int d)
-{
-    return rgb((int)((c >> 16) & 255) + d, (int)((c >> 8) & 255) + d, (int)(c & 255) + d);
-}
-
-static inline uint32_t hash2(int x, int y, uint32_t s)
-{
-    return (uint32_t)fw_mix(((uint64_t)(uint32_t)x << 32) ^ (uint64_t)(uint32_t)y ^ ((uint64_t)s << 17));
-}
-
-/* a triangle wave 0..255 */
-static inline int tri(int v) { v &= 511; return v < 256 ? v : 511 - v; }
-
-/* -------------------------------------------------------------- clipping */
-
-typedef struct {
-    uint32_t *px;
-    int stride, x0, y0, x1, y1;   /* the clip rectangle, in pixels */
-} Canvas;
-
-static inline void put(const Canvas *c, int x, int y, uint32_t col)
-{
-    if (x >= c->x0 && y >= c->y0 && x < c->x1 && y < c->y1)
-        c->px[(size_t)y * (size_t)c->stride + x] = col;
-}
-
-static inline void blend(const Canvas *c, int x, int y, uint32_t col, int t)
-{
-    if (t > 0 && x >= c->x0 && y >= c->y0 && x < c->x1 && y < c->y1) {
-        uint32_t *p = &c->px[(size_t)y * (size_t)c->stride + x];
-        *p = mix(*p, col, t > 256 ? 256 : t);
+    static const uint32_t plain[FW_MAX_GODS] = {
+        0xf0c030, 0x3c8cf0, 0xe0303c, 0x40c050, 0xa050e0, 0xf0f0f0, 0xf08c28, 0x708090,
+    };
+    static const uint32_t own[D_COUNT] = { 0, 0x3ca0f0, 0xa08cff, 0xc89058, 0x60c848, 0xff7428, 0xa850d8, 0xffd040, 0xf05ca8, 0xf0f0f0 };
+    for (int g = 0; g < FW_MAX_GODS; g++) {
+        int d = w->pan.god[g].deity;
+        fw_god_colour[g] = d && d < D_COUNT ? own[d] : plain[g];
     }
 }
 
-static inline void glow(const Canvas *c, int x, int y, uint32_t col, int t)
-{
-    if (t > 0 && x >= c->x0 && y >= c->y0 && x < c->x1 && y < c->y1) {
-        uint32_t *p = &c->px[(size_t)y * (size_t)c->stride + x];
-        *p = add(*p, col, t);
-    }
-}
-
-static void fill(const Canvas *c, int x, int y, int w, int h, uint32_t col)
+void fill(const Canvas *c, int x, int y, int w, int h, uint32_t col)
 {
     for (int yy = y; yy < y + h; yy++)
         for (int xx = x; xx < x + w; xx++)
             put(c, xx, yy, col);
 }
 
-static void line(const Canvas *c, int x0, int y0, int x1, int y1, uint32_t col, int t, int lit)
+void line(const Canvas *c, int x0, int y0, int x1, int y1, uint32_t col, int t, int lit)
 {
     int dx = abs(x1 - x0), dy = -abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
     for (int n = 0; n < 4000; n++) {
@@ -114,7 +61,7 @@ static void line(const Canvas *c, int x0, int y0, int x1, int y1, uint32_t col, 
     }
 }
 
-static void disc(const Canvas *c, int cx, int cy, int r, uint32_t col, int t, int lit)
+void disc(const Canvas *c, int cx, int cy, int r, uint32_t col, int t, int lit)
 {
     if (r > 200) r = 200;
     for (int dy = -r; dy <= r; dy++)
@@ -127,7 +74,7 @@ static void disc(const Canvas *c, int cx, int cy, int r, uint32_t col, int t, in
         }
 }
 
-static void ring(const Canvas *c, int cx, int cy, int r, int width, uint32_t col, int t)
+void ring(const Canvas *c, int cx, int cy, int r, int width, uint32_t col, int t)
 {
     if (r > 600) r = 600;
     for (int dy = -r - width; dy <= r + width; dy++) {
@@ -177,7 +124,7 @@ int fw_text_width(const char *s)
     return (int)strlen(s) * 6;
 }
 
-static void text_c(const Canvas *c, int x, int y, const char *s, uint32_t col)
+void text_c(const Canvas *c, int x, int y, const char *s, uint32_t col)
 {
     for (; *s; s++, x += 6) {
         int ch = (unsigned char)*s;
@@ -197,7 +144,7 @@ void fw_text(uint32_t *px, int stride, int x, int y, const char *s, uint32_t col
 }
 
 /* text in a box, broken at spaces; returns the lines used */
-static int text_wrap(const Canvas *c, int x, int y, int w, const char *s, uint32_t col)
+int text_wrap(const Canvas *c, int x, int y, int w, const char *s, uint32_t col)
 {
     char ln[128];
     int lines = 0, per = w / 6;
@@ -222,12 +169,6 @@ static int text_wrap(const Canvas *c, int x, int y, int w, const char *s, uint32
 
 /* ---------------------------------------------------------------- stamps */
 
-/* light, per channel: 256 is as drawn */
-static inline uint32_t litc(uint32_t c, const int *L)
-{
-    int r = (int)(c >> 16 & 255) * L[0] >> 8, g = (int)(c >> 8 & 255) * L[1] >> 8, b = (int)(c & 255) * L[2] >> 8;
-    return (uint32_t)((r > 255 ? 255 : r) << 16 | (g > 255 ? 255 : g) << 8 | (b > 255 ? 255 : b));
-}
 
 /* a stamp onto the canvas, its foot at (fx, fy), u pixels a stamp pixel;
    flip faces it left; alpha 255 is solid */
@@ -324,6 +265,7 @@ static void falling(int type, float x, float y, int n, float spread, uint32_t co
 
 void fw_render_take_fx(const FwWorld *w)
 {
+    fwr_colours(w);
     fw_render_events(w);
     for (int i = 0; i < w->nfx; i++) {
         const FwFx *f = &w->fx[i];
@@ -487,8 +429,6 @@ static int decor_at(const FwWorld *w, int tx, int ty);
 enum { DE_NONE, DE_CAMPFIRE, DE_WELL, DE_HAY, DE_BUSH, DE_ROCK, DE_TENT, DE_BARREL };
 
 /* drawn over the map (the interface section, at the end) */
-static void text_bold(const Canvas *c, int x, int y, const char *s, uint32_t col);
-static void well(const Canvas *c, int x, int y, int w, int h, uint32_t face);
 static void draw_names(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy, uint32_t frame);
 static void draw_toasts(const FwView *v, const Canvas *c);
 static void draw_era(const FwWorld *w, const FwView *v, const Canvas *c);
@@ -714,7 +654,7 @@ static void compute_light(const FwWorld *w, const FwView *v)
 }
 
 /* the light at a point, X and Y in 1/256 tiles */
-static inline void light_at(int X, int Y, int *out)
+void light_at(int X, int Y, int *out)
 {
     int gx = X - 128 - gGX * 256, gy = Y - 128 - gGY * 256;
     int i = gx >> 8, j = gy >> 8, fx = gx & 255, fy = gy & 255;
@@ -1400,7 +1340,7 @@ static void *band_main(void *arg)
 }
 
 /* where a point (in tiles) falls on the screen */
-static void to_screen(const FwView *v, float tx, float ty, int ox, int oy, int *sx, int *sy)
+void to_screen(const FwView *v, float tx, float ty, int ox, int oy, int *sx, int *sy)
 {
     *sx = v->x + (int)((tx - (float)v->cam_x) * (float)v->zoom) - ox;
     *sy = v->y + (int)((ty - (float)v->cam_y) * (float)v->zoom) - oy;
@@ -1414,7 +1354,7 @@ static uint32_t strain_colour(int s)
 
 /* ---------------------------------------------------- things on the land */
 
-enum { OB_CREATURE, OB_BUILDING, OB_TREE, OB_PEAK, OB_SPRITE };
+enum { OB_CREATURE, OB_BUILDING, OB_TREE, OB_PEAK, OB_SPRITE, OB_WARD, OB_RIFT };
 typedef struct {
     int y, x;            /* the foot, on the screen */
     int idx;             /* creature index, or tile x | y << 16 */
@@ -1535,7 +1475,7 @@ typedef struct {
 
 static void sprite_stamp_ctx(Stamp *s, const FwSprite *sp, const SpriteCtx *k);
 
-static void sprite_stamp(Stamp *s, const FwSprite *sp, uint32_t team, uint32_t god, int night, uint32_t frame)
+void sprite_stamp(Stamp *s, const FwSprite *sp, uint32_t team, uint32_t god, int night, uint32_t frame)
 {
     SpriteCtx k = { team, god, 0xe0b090, 0x5a3a20, 0xa8acb4, night, frame };
     sprite_stamp_ctx(s, sp, &k);
@@ -1665,7 +1605,10 @@ static const char *building_sprite(int b, int race)
     static const char *const names[BL_COUNT] = { NULL, "hut", "house", "hall", "tower", "ruin", "tumor", "shrine", "temple",
                                                  "cathedral", "granary", "mine", "lumber", "smithy", "barracks", "market",
                                                  "dock", "library", "wall" };
-    if (b == BL_HOUSE && (race == K_STOUT || race == K_GRIM)) return "house_tiled";
+    /* the other peoples' own homes */
+    static const char *const homes[3][3] = { { "hut_sylvan", "house_sylvan", "hall_sylvan" }, { "hut_stout", "house_stout", "hall_stout" },
+                                             { "hut_grim", "house_grim", "hall_grim" } };
+    if (b >= BL_HUT && b <= BL_HALL && race >= K_SYLVAN && race <= K_GRIM) return homes[race - K_SYLVAN][b - BL_HUT];
     return b > 0 && b < BL_COUNT ? names[b] : NULL;
 }
 
@@ -1754,6 +1697,22 @@ static void collect(const FwWorld *w, const FwView *v, const Canvas *c, int ox, 
         }
         add_obj(OB_CREATURE, sx, sy + z / 2, i, 0);
     }
+    for (int i = 0; i < FW_MAX_WARDS; i++) {
+        const FwWard *W = &w->pan.ward[i];
+        int sx, sy;
+        if (!W->alive)
+            continue;
+        to_screen(v, W->x + 0.5f, W->y + 1.0f, ox, oy, &sx, &sy);
+        if (sx > c->x0 - 60 && sy > c->y0 - 20 && sx < c->x1 + 60 && sy < c->y1 + 100) add_obj(OB_WARD, sx, sy - 1, i, 0);
+    }
+    for (int i = 0; i < FW_MAX_RIFTS; i++) {
+        const FwRift *R = &w->pan.rift[i];
+        int sx, sy;
+        if (!R->alive)
+            continue;
+        to_screen(v, R->x + 0.5f, R->y + 1.0f, ox, oy, &sx, &sy);
+        if (sx > c->x0 - 200 && sy > c->y0 - 60 && sx < c->x1 + 200 && sy < c->y1 + 300) add_obj(OB_RIFT, sx, sy, i, 0);
+    }
     if (z < 6)
         return;
     if (z >= 16 && fw_sheets_init()) {
@@ -1823,6 +1782,15 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
         } else {
             tx = o->idx & 0xffff;
             ty = o->idx >> 16 & 0x7fff;
+        }
+        if (o->type == OB_WARD || o->type == OB_RIFT) {
+            if (o->type == OB_RIFT) {
+                pv_rift(w, v, c, o->idx, o->x, o->y, frame);
+                continue;
+            }
+            light_at(w->pan.ward[o->idx].x * 256 + 128, w->pan.ward[o->idx].y * 256 + 128, L);
+            pv_ward(w, v, c, o->idx, o->x, o->y, L, frame);
+            continue;
         }
         light_at(tx * 256 + 128, ty * 256 + 128, L);
         switch (o->type) {
@@ -2167,6 +2135,7 @@ static void draw_minimap(const FwWorld *w, const FwView *v, const Canvas *c, uin
             if (t->fire) col = 0xff6020;
             put(c, x + xx, y + yy, col);
         }
+    pv_minimap(w, c, x, y, mw, mh, frame);
     {
         int vx = x + v->cam_x * mw / w->w, vy = y + v->cam_y * mh / w->h;
         int vw = v->w / v->zoom * mw / w->w, vh = v->h / v->zoom * mh / w->h;
@@ -2192,6 +2161,7 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
     }
     if (!gLatOk)
         lattice_init();
+    fwr_colours(w);
     compute_sky(w, v);
     compute_light(w, v);
     /* the land, in bands on every core */
@@ -2243,6 +2213,7 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
 
     draw_objects(w, v, &c, ox, oy, frame);
     draw_villages(w, v, &c, ox, oy, frame);
+    pv_over_map(w, v, &c, ox, oy, frame);
     draw_names(w, v, &c, ox, oy, frame);
     draw_particles(v, &c, ox, oy);
     step_particles();
@@ -2255,10 +2226,7 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
         draw_minimap(w, v, &c, frame);
     draw_era(w, v, &c);
     draw_toasts(v, &c);
-    if (w->winner) {
-        const char *s = "A GOD HAS ASCENDED";
-        text_c(&c, v->x + v->w / 2 - fw_text_width(s) / 2, v->y + 12, s, fw_god_colour[(w->winner - 1) % FW_MAX_GODS]);
-    }
+    pv_hud(w, v, &c, frame);
 }
 
 /* ------------------------------------------------------------------ icons */
@@ -2447,10 +2415,11 @@ void fw_draw_icon(uint32_t *px, int stride, int x, int y, int power)
 
 /* ---------------------------------------------------------------- toolbar */
 
-const char *const fw_tab_names[TAB_COUNT] = { "Land", "Sky", "Fate", "Peoples", "Wilds", "Monsters", "Hands" };
+const char *const fw_tab_names[TAB_COUNT] = { "Land", "Sky", "Fate", "Peoples", "Wilds", "Monsters", "Hands", "Pantheon" };
 
 int fw_tab_of(int p)
 {
+    if (p >= PP_FIRST) return TAB_PANTHEON;
     if (p == P_INSPECT || p >= P_MAGNET) return TAB_DIVINE;
     if (p <= P_SEED_CORRUPT) return TAB_LAND;
     if (p == P_PLAGUE || (p >= P_BLESS && p <= P_DISCORD)) return TAB_LIFE;
@@ -2507,7 +2476,7 @@ static int faith_y(void)
 }
 
 /* Platinum: a 1 px black outline, a white and grey bevel */
-static void button(const Canvas *c, int x, int y, int w, int h, int down)
+void button(const Canvas *c, int x, int y, int w, int h, int down)
 {
     for (int yy = 0; yy < h; yy++)
         for (int xx = 0; xx < w; xx++) {
@@ -2522,7 +2491,7 @@ static void button(const Canvas *c, int x, int y, int w, int h, int down)
         }
 }
 
-static void bar(const Canvas *c, int x, int y, int w, int h, int val, int max, uint32_t col)
+void bar(const Canvas *c, int x, int y, int w, int h, int val, int max, uint32_t col)
 {
     int f = max > 0 ? clampi(val * (w - 2) / max, 0, w - 2) : 0;
     fill(c, x, y, w, h, 0x000000);
@@ -2538,7 +2507,9 @@ void fw_render_toolbar(const FwWorld *w, const FwView *v, const FwPalette *pal, 
     Canvas c = { px, stride, 0, 0, FW_TOOLBAR_W, height };
     int list[P_COUNT], n, god = v->god % FW_MAX_GODS;
     const FwGod *g = &w->god[god];
-    uint32_t gc = fw_god_colour[god];
+    uint32_t gc;
+    fwr_colours(w);
+    gc = fw_god_colour[god];
     /* the Platinum window background, with its faint stripes */
     for (int y = 0; y < height; y++)
         for (int x = 0; x < FW_TOOLBAR_W; x++)
@@ -2549,16 +2520,18 @@ void fw_render_toolbar(const FwWorld *w, const FwView *v, const FwPalette *pal, 
         button(&c, x, y, tw, th, dn);
         text_c(&c, x + (tw - fw_text_width(fw_tab_names[t])) / 2 + dn, y + 4 + dn, fw_tab_names[t], 0x000000);
     }
-    n = tab_powers(pal->tab, list);
+    n = pal->tab == TAB_PANTHEON ? pv_tab(w, god, pal->deity, list) : tab_powers(pal->tab, list);
     for (int i = 0; i < n; i++) {
-        int bx, by, p = list[i], down = p == pal->power, rest;
+        int bx, by, p = list[i], down = p == pal->power || (p >= PP_DEITY && p - PP_DEITY == pal->deity), rest, total = 1;
         button_rect(i, &bx, &by);
         button(&c, bx, by, FW_BUTTON, FW_BUTTON, down);
-        fw_draw_icon(px, stride, bx + 4 + down, by + 4 + down, p);
+        if (p >= PP_FIRST) pv_icon(w, v, px, stride, bx + 4 + down, by + 4 + down, p, frame);
+        else fw_draw_icon(px, stride, bx + 4 + down, by + 4 + down, p);
         /* Ascension: a resting power is greyed, with a clock sweeping round */
-        if ((rest = fw_power_ready(w, god, p)) > 0) {
-            int total = fw_cooldown[p] + FW_BRUSH_WINDOW;
-            float done = 1.0f - (float)rest / (float)total;
+        if (p >= PP_FIRST) rest = pv_rest(w, god, p, &total);
+        else rest = fw_power_ready(w, god, p), total = fw_cooldown[p < P_COUNT ? p : 0] + FW_BRUSH_WINDOW;
+        if (rest > 0) {
+            float done = 1.0f - (float)rest / (float)(total > 0 ? total : 1);
             for (int yy = 2; yy < FW_BUTTON - 2; yy++)
                 for (int xx = 2; xx < FW_BUTTON - 2; xx++) {
                     float a = atan2f((float)(xx - FW_BUTTON / 2), (float)(FW_BUTTON / 2 - yy));
@@ -2584,7 +2557,12 @@ void fw_render_toolbar(const FwWorld *w, const FwView *v, const FwPalette *pal, 
         fill(&c, 4, y + 1, wdt, 1, 0xffffff);
         y += 5;
         disc(&c, 8, y + 3, 3, gc, 255, 0);
-        text_c(&c, 15, y, w->mode == FW_COOP ? "The Pantheon" : "Your faith", 0x000000);
+        if (w->pan.god[god].deity)
+            snprintf(s, sizeof s, "%s, %s", fw_deities[w->pan.god[god].deity].name, fw_deities[w->pan.god[god].deity].title);
+        else
+            snprintf(s, sizeof s, "%s", w->mode == FW_COOP ? "The Pantheon" : "Your faith");
+        if (fw_text_width(s) > wdt - 12 && w->pan.god[god].deity) snprintf(s, sizeof s, "%s", fw_deities[w->pan.god[god].deity].name);
+        text_c(&c, 15, y, s, 0x000000);
         y += 11;
         snprintf(s, sizeof s, "Grace %d", g->grace);
         text_c(&c, 4, y, s, 0x806000);
@@ -2622,12 +2600,14 @@ void fw_render_toolbar(const FwWorld *w, const FwView *v, const FwPalette *pal, 
             int p = pal->hover >= 0 ? pal->hover : pal->power;
             fill(&c, 4, y - 4, wdt, 1, 0x888888);
             fill(&c, 4, y - 3, wdt, 1, 0xffffff);
-            text_bold(&c, 4, y, fw_power_names[p], 0x000000);
+            text_bold(&c, 4, y, fw_pal_name(w, god, p), 0x000000);
             y += 12;
             well(&c, 3, y, wdt + 2, height - y - 4, 0xf4f0e4);
             for (int ln = 0, yy = y + 4; yy + 9 < height - 4 && ln == 0; ln++) {
                 char buf[400];
-                if (fw_power_help[p])
+                if (p >= PP_FIRST)
+                    fw_pal_help(w, god, p, buf, sizeof buf);
+                else if (fw_power_help[p])
                     snprintf(buf, sizeof buf, "%s", fw_power_help[p]);
                 else
                     snprintf(buf, sizeof buf, "Place %s. Click where they should live.", fw_power_names[p]);
@@ -2637,9 +2617,9 @@ void fw_render_toolbar(const FwWorld *w, const FwView *v, const FwPalette *pal, 
     }
 }
 
-int fw_toolbar_hit(const FwPalette *pal, int height, int x, int y, int *power, int *brush, int *tab)
+int fw_toolbar_hit(const FwWorld *w, int god, const FwPalette *pal, int height, int x, int y, int *power, int *brush, int *tab)
 {
-    int list[P_COUNT], n = tab_powers(pal->tab, list);
+    int list[P_COUNT], n = pal->tab == TAB_PANTHEON ? pv_tab(w, god, pal->deity, list) : tab_powers(pal->tab, list);
     (void)height;
     for (int t = 0; t < TAB_COUNT; t++) {
         int tx, ty, tw, th;
@@ -2793,20 +2773,20 @@ static void caps(char *out, int cap, const char *s)
 }
 
 /* text that stands out: a 1 px dark shadow */
-static void text_sh(const Canvas *c, int x, int y, const char *s, uint32_t col)
+void text_sh(const Canvas *c, int x, int y, const char *s, uint32_t col)
 {
     text_c(c, x + 1, y + 1, s, 0x000000);
     text_c(c, x, y, s, col);
 }
 
-static void text_bold(const Canvas *c, int x, int y, const char *s, uint32_t col)
+void text_bold(const Canvas *c, int x, int y, const char *s, uint32_t col)
 {
     text_c(c, x, y, s, col);
     text_c(c, x + 1, y, s, col);
 }
 
 /* a sunken well, for pictures and lists */
-static void well(const Canvas *c, int x, int y, int w, int h, uint32_t face)
+void well(const Canvas *c, int x, int y, int w, int h, uint32_t face)
 {
     fill(c, x, y, w, 1, 0x888888);
     fill(c, x, y, 1, h, 0x888888);
@@ -3215,6 +3195,9 @@ static int worth_telling(const FwEvent *e)
     case EV_DYNASTY: case EV_PROPHET: case EV_PROPHET_DIED: case EV_PACT: case EV_PLOT: case EV_SIEGE:
     case EV_FORSAKEN: case EV_FORSAKEN_END: case EV_ERA: case EV_ITEM: case EV_HOLY_WAR: case EV_CREED:
     case EV_PLAGUE: case EV_TEMPLE:
+    case EV_GOD: case EV_RIFT: case EV_RIFT_SEALED: case EV_RIFT_SHUT: case EV_WARD_LOST: case EV_TASK: case EV_WORLD:
+    case EV_WORLD_WON: case EV_GODS_PACT: case EV_GODS_BREAK: case EV_GODS_GIFT: case EV_LAST_ACT: case EV_MATCH_END:
+    case EV_NIGHTFALL: case EV_NIGHT_END: case EV_TRIAL:
         return 1;
     }
     return 0;
@@ -3226,7 +3209,9 @@ static uint32_t tell_colour(int type)
     case EV_WAR: case EV_REBEL: case EV_CONQUER: case EV_FALL: case EV_SIEGE: case EV_HOLY_WAR: case EV_PLOT: return 0xd03030;
     case EV_PACT: case EV_PEACE: return 0x30a040;
     case EV_PLAGUE: return 0x70b030;
-    case EV_FORSAKEN: case EV_FORSAKEN_END: return 0xa040e0;
+    case EV_FORSAKEN: case EV_FORSAKEN_END: case EV_RIFT: case EV_NIGHTFALL: return 0xa040e0;
+    case EV_WARD_LOST: case EV_GODS_BREAK: return 0xd03030;
+    case EV_GODS_PACT: case EV_GODS_GIFT: case EV_RIFT_SEALED: return 0x30a040;
     case EV_ERA: return 0x60a0e0;
     }
     return 0xe0b030;
@@ -3277,6 +3262,28 @@ void fw_render_events(const FwWorld *w)
             h->dread[g] = w->god[g].dread;
         }
         gNHist++;
+    }
+}
+
+void fw_render_say(const char *who, const char *text, uint32_t colour, int x, int y)
+{
+    Toast *t;
+    if (gNToast == MAX_TOASTS) {
+        memmove(gToast, gToast + 1, sizeof gToast[0] * (MAX_TOASTS - 1));
+        gNToast--;
+    }
+    t = &gToast[gNToast++];
+    snprintf(t->text, sizeof t->text, "%s%s%s", who, who[0] ? ": " : "", text);
+    t->col = colour;
+    t->x = (int16_t)(x < 0 ? 0 : x);
+    t->y = (int16_t)(x < 0 ? 0 : y);
+    t->until = wall() + 10.0;
+    if (x >= 0) {
+        /* the mark: rings of their colour, for a while */
+        for (int k = 0; k < 6; k++) {
+            Particle *p = spawn(PT_RING, (float)x + 0.5f, (float)y + 0.5f, 40.0f + (float)k * 40.0f, colour);
+            if (p) p->size = 3;
+        }
     }
 }
 
@@ -3492,7 +3499,7 @@ void fw_render_history(const FwWorld *w, int god, uint32_t *px, int stride)
 int fw_laws_hit(int x, int y)
 {
     (void)x;
-    if (y < LAW_TOP || y >= LAW_TOP + LAW_COUNT * LAW_ROW)
+    if (y < LAW_TOP || y >= LAW_TOP + (LAW_COUNT + 1) * LAW_ROW)
         return 0;
     return (y - LAW_TOP) / LAW_ROW + 1;
 }
@@ -3500,13 +3507,13 @@ int fw_laws_hit(int x, int y)
 void fw_render_laws(const FwWorld *w, int hover, uint32_t *px, int stride, uint32_t frame)
 {
     Canvas c = { px, stride, 0, 0, FW_LAWS_W, FW_LAWS_H };
-    int fixed = w->mode == FW_ASCENSION, y;
+    int fixed = w->mode >= FW_ASCENSION, y;
     char s[120];
     (void)frame;
     for (int yy = 0; yy < FW_LAWS_H; yy++)
         for (int xx = 0; xx < FW_LAWS_W; xx++)
             put(&c, xx, yy, (yy & 1) ? 0xe2e2e2 : 0xdcdcdc);
-    text_wrap(&c, 12, 8, FW_LAWS_W - 24, fixed ? "In Ascension the laws are fixed, so no god can change the contest." :
+    text_wrap(&c, 12, 8, FW_LAWS_W - 24, fixed ? "In a match the laws are fixed, so no god can change the contest." :
               "What the world may do on its own. Your powers are never limited by these.", 0x303030);
     for (int l = 0; l < LAW_COUNT; l++) {
         int ry = LAW_TOP + l * LAW_ROW, on = fw_law(w, l);
@@ -3519,7 +3526,15 @@ void fw_render_laws(const FwWorld *w, int hover, uint32_t *px, int stride, uint3
         text_bold(&c, 32, ry + 3, fw_law_names[l], fixed ? 0x707070 : 0x000000);
         text_c(&c, 32, ry + 13, fw_law_help[l], 0x505050);
     }
-    y = LAW_TOP + LAW_COUNT * LAW_ROW + 8;
+    {
+        int ry = LAW_TOP + LAW_COUNT * LAW_ROW;
+        if (hover == LAW_COUNT + 1 && !fixed) fill(&c, 4, ry, FW_LAWS_W - 8, LAW_ROW - 2, 0xc8d4ec);
+        disc(&c, 18, ry + 10, 6, w->pan.rifts || w->mode == FW_NIGHT ? 0x9040d0 : 0xa0a0a0, 255, 0);
+        snprintf(s, sizeof s, "Rifts: %s", w->mode == FW_NIGHT ? "every night, and worse" : fw_rift_settings[w->pan.rifts % RS_COUNT]);
+        text_bold(&c, 32, ry + 3, s, fixed ? 0x707070 : 0x000000);
+        text_c(&c, 32, ry + 13, "Cracks in the firmament, after dark. Click for more or fewer.", 0x505050);
+    }
+    y = LAW_TOP + (LAW_COUNT + 1) * LAW_ROW + 8;
     fill(&c, 8, y, FW_LAWS_W - 16, 1, 0x888888);
     fill(&c, 8, y + 1, FW_LAWS_W - 16, 1, 0xffffff);
     y += 8;

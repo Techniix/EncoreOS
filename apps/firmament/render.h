@@ -25,13 +25,19 @@ typedef struct {
     int no_night;            /* always day */
     int no_names;            /* hide town and people's names */
     uint32_t selected;       /* a creature to ring and name, 0 none */
+    int ghost, gx, gy;       /* a ward about to be placed (WD_*), and where; PP_UP or PP_SELL over a ward */
+    int no_hud;              /* hide the tasks and the standings */
+    int hud_god;             /* the god whose card is open under the standings, + 1 */
+    int host;                /* this player decides about the computer's gods */
+    const char *typing;      /* what is being typed to the other gods, NULL not typing */
+    int coach;               /* the guided first world: which step it is at, + 1; 0 none */
 } FwView;
 
 /* a day and a night, in ticks */
 #define FW_DAY 1200
 
 /* the colour each god shows as (banners of faith, its name in texts) */
-extern const uint32_t fw_god_colour[FW_MAX_GODS];
+extern uint32_t fw_god_colour[FW_MAX_GODS];
 
 /* the map: land, buildings, creatures, particles, overlay, minimap */
 void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, uint32_t frame);
@@ -47,19 +53,27 @@ int fw_minimap_hit(const FwWorld *w, const FwView *v, int px, int py, int *tx, i
 #define FW_TOOLBAR_W 140
 #define FW_BUTTON 32
 #define FW_BRUSH 22
-enum { TAB_LAND, TAB_WEATHER, TAB_LIFE, TAB_CREATURES, TAB_WILDS, TAB_MONSTERS, TAB_DIVINE, TAB_COUNT };
+enum { TAB_LAND, TAB_WEATHER, TAB_LIFE, TAB_CREATURES, TAB_WILDS, TAB_MONSTERS, TAB_DIVINE, TAB_PANTHEON,
+       TAB_COUNT };
+/* what the Pantheon tab holds, beside the powers: the signature, wards, their tools, and (for all gods at once) whose */
+enum { PP_FIRST = 200, PP_SIGN = PP_FIRST, PP_WARD = 220, PP_UP = 250, PP_SELL, PP_CRACK, PP_DEITY = 260 };
+const char *fw_pal_name(const FwWorld *w, int god, int power);
+void fw_pal_help(const FwWorld *w, int god, int power, char *out, int cap);
 extern const char *const fw_tab_names[TAB_COUNT];
 int fw_tab_of(int power);
+/* ticks (for a ward: Grace) until a button of the Pantheon tab can be used, and out of how much */
+int pv_rest(const FwWorld *w, int god, int power, int *total);
 
 typedef struct {
     int tab, power, brush;
     int hover;               /* the power under the mouse, -1 none */
+    int deity;               /* playing all the gods: whose powers the Pantheon tab shows */
 } FwPalette;
 
 void fw_render_toolbar(const FwWorld *w, const FwView *v, const FwPalette *p, uint32_t *px, int stride,
                        int height, uint32_t frame);
 /* 1 a power, 2 a brush, 3 a tab, 4 the faith panel (opens Evolution); 0 nothing */
-int fw_toolbar_hit(const FwPalette *p, int height, int x, int y, int *power, int *brush, int *tab);
+int fw_toolbar_hit(const FwWorld *w, int god, const FwPalette *p, int height, int x, int y, int *power, int *brush, int *tab);
 
 /* a power's icon, 24x24, at (x, y) */
 void fw_draw_icon(uint32_t *px, int stride, int x, int y, int power);
@@ -93,6 +107,8 @@ int fw_inspect_hit(const FwWorld *w, const FwSelection *s, int x, int y);
 /* news: the chronicle's great events, as alerts over the map (fed by
    fw_render_take_fx); a click on one gives the place it happened */
 void fw_render_events(const FwWorld *w);
+/* words from another god (or the game), and a mark on the map */
+void fw_render_say(const char *who, const char *text, uint32_t colour, int x, int y);
 int fw_toast_hit(const FwView *v, int px, int py, int *tx, int *ty);
 
 /* --- History: the world in graphs --- */
@@ -102,9 +118,19 @@ void fw_render_history(const FwWorld *w, int god, uint32_t *px, int stride);
 
 /* --- World Laws, and the age the world is in --- */
 #define FW_LAWS_W 360
-#define FW_LAWS_H (30 + LAW_COUNT * 24 + 80)
+#define FW_LAWS_H (30 + (LAW_COUNT + 1) * 24 + 80)
 void fw_render_laws(const FwWorld *w, int hover, uint32_t *px, int stride, uint32_t frame);
-int fw_laws_hit(int x, int y);   /* a law + 1, 0 none */
+int fw_laws_hit(int x, int y);   /* a law + 1, LAW_COUNT + 1 the rifts, 0 none */
+
+/* over the map (panview.c): tasks, standings, time, and marks at the edge
+   for rifts and events out of sight. 1 and a tile: go there; 2 the panel
+   (open or shut it); 3 the guide's button; 4 and a god (in *tx): its line in
+   the standings; HB_* + the card's button about the god chosen; 0 nothing */
+enum { HB_PACT = 10, HB_BREAK, HB_GIFT, HB_HOME, HB_LEVEL };
+int fw_hud_hit(const FwWorld *w, const FwView *v, int px, int py, int *tx, int *ty);
+/* the guided first world: 1 when the step the view is at has been done */
+int fw_coach_done(const FwWorld *w, int god, int step);
+#define FW_COACH_STEPS 8
 
 /* a small text renderer (a 5x7 pixel font) for drawing into pixels */
 void fw_text(uint32_t *px, int stride, int x, int y, const char *s, uint32_t colour);

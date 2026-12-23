@@ -8,7 +8,8 @@
  * (fw_command), never a direct edit, so the same path carries the other
  * players' commands in a network game.
  *
- * Windows: the world (palette, map, status line); Evolution (the god's
+ * Windows: the world (palette, map, status line); the pages (title, the
+ * table a game is made at, trials, the closing page: pages.c); Evolution (the god's
  * powers and their branches); the Chronicle; Kingdoms (where war and
  * peace can be decided); the Inspector (a person, creature, town or
  * kingdom, with a portrait; the camera can follow); History (graphs);
@@ -20,6 +21,7 @@
 #include <Encore/Encore.h>
 
 #include "net.h"
+#include "pages.h"
 #include "present.h"
 #include "render.h"
 #include "sim.h"
@@ -32,10 +34,11 @@
 
 enum { mApple = 128, mFile, mWorld, mGods, mBrush };
 enum { iAbout = 1 };
-enum { iNew = 1, iOpen, iSep1, iSave, iSaveAs, iSep2, iHost, iJoin, iLeave, iSep6, iQuit };
+enum { iNew = 1, iOpen, iSep1, iSave, iSaveAs, iSep2, iOthers, iJoin, iLeave, iSep6, iQuit };
 enum { iPause = 1, iSep3, iSlow, iNormal, iFast, iFastest, iSep4, iZoomIn, iZoomOut, iSep5,
        iOvNone, iOvKingdoms, iOvFaith, iOvPlague, iSep7, iMinimap, iNight, iNames };
-enum { iEvolution = 1, iChronicle, iKingdoms, iInspector, iHistory, iLaws, iSep8, iWar, iPeace };
+enum { iEvolution = 1, iChronicle, iKingdoms, iInspector, iHistory, iLaws, iSep8, iWar, iPeace, iSep9,
+       iTasks, iTalk, iStandings, iSep10, iAddGod, iGodsGo };
 
 #define STATUS_H 20
 #define FILE_TYPE 0x46774c64u     /* 'FwLd' */
@@ -55,7 +58,7 @@ static int gLawHover;
 static uint32_t *gPx, *gEvoPx;
 static int gCW, gCH;              /* the world window's content size */
 static FwView gView;
-static FwPalette gPal = { TAB_CREATURES, P_FOLK, 1, -1 };
+static FwPalette gPal = { TAB_CREATURES, P_FOLK, 1, -1, D_MAREN };
 static int gSpeed = 1, gPaused, gThreads;
 static MenuHandle gMenus[5];
 static FSSpec gFile;
@@ -63,7 +66,6 @@ static int gHaveFile, gDirty;
 static char gInfo[240];
 static double gTickMs;
 static FwNet *gNet;               /* a network game, hosted or joined */
-static char gLastHost[64] = "";
 static int gEvoHover[3] = { -1, 0, 0 };
 static int gKingSel[2] = { 0, 0 };          /* kingdoms chosen in the Kingdoms window (+ 1) */
 static uint32_t gChronSeen;                 /* events shown so far */
@@ -73,8 +75,27 @@ static Present *gPres;            /* the map through a native surface, if Encore
 static int gMacMapW, gMacMapH;    /* the map's size in the Mac window */
 static int gToolbarDirty = 1;
 
-/* new worlds: the choices last made */
-static int gNewSize = SZ_MEDIUM, gNewMode = FW_SANDBOX, gNewAlmighty;
+/* the pages: the title, the table, trials, the closing page */
+static WindowPtr gPageWin;
+static uint32_t *gPagePx;
+static FwPages gPg;
+static int gPageShown, gPlaying;            /* playing: the world is a game, not the title's backdrop */
+static double gCloseAt;                     /* when the closing page opens by itself */
+static int gChatSeen;
+
+/* what is being typed, and what for */
+enum { TY_NONE, TY_SAY, TY_NAME, TY_ADDRESS, TY_SEED };
+static int gTyping, gTypeLen;
+static char gType[120];
+
+/* kept from day to day (the Preferences folder) */
+static struct {
+    char name[24], address[64];
+    uint64_t token;
+    uint32_t deeds;
+    uint16_t trials, gods;
+    uint8_t guided;
+} gKept;
 
 static const int kTicksPerSecond[4] = { 5, 10, 20, 40 };
 
@@ -110,12 +131,12 @@ static void set_title(void)
 {
     unsigned char t[96];
     char name[64];
-    static const char *const modes[3] = { "", " (Co-op)", " (Ascension)" };
+    static const char *const modes[FW_MODES] = { "", " (Co-op)", " (Pantheon)", " (The Long Night)", " (Trial)" };
     if (gHaveFile)
         EncorePToCStr(name, sizeof name, gFile.name);
     else
         snprintf(name, sizeof name, "Untitled World");
-    EncorePStrPrintf(t, "Firmament - %s%s", name, modes[gW->mode < 3 ? gW->mode : 0]);
+    EncorePStrPrintf(t, "Firmament - %s%s", name, modes[gW->mode < FW_MODES ? gW->mode : 0]);
     SetWTitle(gWin, t);
 }
 
@@ -193,9 +214,29 @@ static void draw_status(void)
     TextSize(0);
 }
 
+/* the ward that would be placed (or is under the mouse), while its tab is open */
+static int map_point(Point p, int *tx, int *ty);
+static void aim(void)
+{
+    Point p;
+    int tx, ty;
+    gView.ghost = 0;
+    if (gPal.power < PP_WARD || gPal.power > PP_SELL || FrontWindow() != gWin)
+        return;
+    EncoreGetMouseInWindow(gWin, &p);
+    if (map_point(p, &tx, &ty)) {
+        gView.ghost = gPal.power >= PP_UP ? gPal.power : gPal.power - PP_WARD;
+        gView.gx = tx;
+        gView.gy = ty;
+    }
+}
+
 static void draw_world(uint32_t frame)
 {
     gView.god = my_god();
+    gView.host = !gNet || fwn_is_host(gNet);
+    gView.typing = gTyping == TY_SAY && !gPageShown ? gType : NULL;
+    aim();
     if (gPres) {
         /* the map straight to the screen; the palette through Mac OS, when it changed */
         uint32_t *buf = present_begin(gPres);
@@ -232,7 +273,9 @@ static uint32_t event_colour(int type)
     case EV_PEACE: case EV_ALLIANCE: return 0x106010;
     case EV_PRAYER: case EV_ANSWER: case EV_SHRINE: case EV_CONVERT: case EV_EVOLVE: case EV_ASCEND: return 0x806000;
     case EV_PLAGUE: case EV_STRAIN: case EV_MUTATE: case EV_ENDEMIC: case EV_GONE: return 0x407010;
-    case EV_DISASTER: case EV_MONSTER: return 0x802040;
+    case EV_DISASTER: case EV_MONSTER: case EV_WARD_LOST: case EV_GODS_BREAK: return 0x802040;
+    case EV_RIFT: case EV_RIFT_SEALED: case EV_RIFT_SHUT: case EV_NIGHTFALL: return 0x602080;
+    case EV_TASK: case EV_WORLD: case EV_WORLD_WON: case EV_GOD: case EV_SIGN: case EV_LAST_ACT: case EV_MATCH_END: return 0x806000;
     }
     return 0x000000;
 }
@@ -425,25 +468,34 @@ static void update_menus(void)
     if (gNet) {
         DisableItem(gMenus[1], iNew);
         DisableItem(gMenus[1], iOpen);
-        DisableItem(gMenus[1], iHost);
+        DisableItem(gMenus[1], iOthers);
         DisableItem(gMenus[1], iJoin);
         EnableItem(gMenus[1], iLeave);
     } else {
         EnableItem(gMenus[1], iNew);
         EnableItem(gMenus[1], iOpen);
-        EnableItem(gMenus[1], iHost);
+        if (gPlaying && gW->mode != FW_TRIAL) EnableItem(gMenus[1], iOthers); else DisableItem(gMenus[1], iOthers);
         EnableItem(gMenus[1], iJoin);
         DisableItem(gMenus[1], iLeave);
     }
     for (int i = iPause; i <= iFastest; i++)
         if (guest) DisableItem(gMenus[2], (short)i); else EnableItem(gMenus[2], (short)i);
     /* only a sandbox god meddles in kings' wars; rival gods win hearts instead */
-    if (gKingSel[0] && gKingSel[1] && gW->mode != FW_ASCENSION) {
+    if (gKingSel[0] && gKingSel[1] && gW->mode < FW_ASCENSION) {
         EnableItem(gMenus[3], iWar);
         EnableItem(gMenus[3], iPeace);
     } else {
         DisableItem(gMenus[3], iWar);
         DisableItem(gMenus[3], iPeace);
+    }
+    CheckItem(gMenus[3], iTasks, !gView.no_hud);
+    if (gNet) EnableItem(gMenus[3], iTalk); else DisableItem(gMenus[3], iTalk);
+    if (guest || gW->mode >= FW_ASCENSION) {
+        DisableItem(gMenus[3], iAddGod);
+        DisableItem(gMenus[3], iGodsGo);
+    } else {
+        EnableItem(gMenus[3], iAddGod);
+        EnableItem(gMenus[3], iGodsGo);
     }
     for (int b = 0; b < 4; b++)
         CheckItem(gMenus[4], (short)(b + 1), b == gPal.brush);
@@ -455,14 +507,15 @@ static void make_menus(void)
     AppendMenu(gMenus[0], "\pAbout Firmament...;(-");
     AppendResMenu(gMenus[0], 0x44525652u);      /* 'DRVR': desk accessories */
     gMenus[1] = NewMenu(mFile, "\pFile");
-    AppendMenu(gMenus[1], "\pNew World.../N;Open World.../O;(-;Save/S;Save As...;(-;"
-               "Host Network Game;Join Network Game...;Leave Network Game;(-;Quit/Q");
+    AppendMenu(gMenus[1], "\pNew Game.../N;Open World.../O;(-;Save/S;Save As...;(-;"
+               "Open to Others;Join a Game...;Leave the Network Game;(-;Quit/Q");
     gMenus[2] = NewMenu(mWorld, "\pWorld");
     AppendMenu(gMenus[2], "\pPause/P;(-;Slow;Normal;Fast;Very Fast;(-;Zoom In/=;Zoom Out/-;(-;"
                "Plain Map;Kingdoms/K;Faith/F;Plagues/L;(-;Minimap/M;Day and Night;Names");
     gMenus[3] = NewMenu(mGods, "\pGods");
     AppendMenu(gMenus[3], "\pEvolution.../E;Chronicle/R;Kingdoms/J;Inspector/I;History/Y;World Laws...;(-;"
-               "Declare War;Make Peace");
+               "Declare War;Make Peace;(-;Tasks and Standings/H;Talk to the Gods/T;The Standings.../G;(-;"
+               "Add a Computer God;Send the Computer Gods Away");
     gMenus[4] = NewMenu(mBrush, "\pBrush");
     AppendMenu(gMenus[4], "\pSmall/1;Medium/2;Large/3;Huge/4");
     for (int i = 0; i < 5; i++)
@@ -524,7 +577,8 @@ static void reset_view(void)
     gView.zoom = gPres ? 6 * gView.w / gMacMapW : 6;
     if (gView.zoom < 1) gView.zoom = 1;
     centre_on(gW->w / 2, gW->h / 2);
-    gWinnerShown = gW->winner != 0;
+    gWinnerShown = gW->winner != 0 || gW->pan.over;
+    gView.hud_god = 0;
     gKingSel[0] = gKingSel[1] = 0;
     memset(&gSel, 0, sizeof gSel);
     gFollow = 0;
@@ -532,6 +586,7 @@ static void reset_view(void)
     gChronSeen = 0;
 }
 
+static void hide_page(void);
 static void open_spec(const FSSpec *spec)
 {
     short ref;
@@ -549,12 +604,14 @@ static void open_spec(const FSSpec *spec)
     free(buf);
     if (!ok) {
         EncoreAlert(0, "\pThis is not a Firmament world, or it was made by another version.",
-                    "\pFirmament 0.3 opens worlds saved by Firmament 0.3.");
+                    "\pFirmament 1.0 opens worlds saved by Firmament 0.3 and later.");
         return;
     }
     gFile = *spec;
     gHaveFile = 1;
     gDirty = 0;
+    gPlaying = 1;
+    hide_page();
     reset_view();
     set_title();
 }
@@ -568,168 +625,9 @@ static void open_dialog(void)
         open_spec(&reply.sfFile);
 }
 
-/* ------------------------------------------------------------ dialogs */
-
-/* one item of a dialog item list ('DITL' layout), built in code */
-static int put_item(uint8_t *p, short top, short left, short bottom, short right, uint8_t type, const char *text)
-{
-    size_t n = text ? strlen(text) : 0;
-    memset(p, 0, 4);
-    p[4] = (uint8_t)(top >> 8); p[5] = (uint8_t)top;
-    p[6] = (uint8_t)(left >> 8); p[7] = (uint8_t)left;
-    p[8] = (uint8_t)(bottom >> 8); p[9] = (uint8_t)bottom;
-    p[10] = (uint8_t)(right >> 8); p[11] = (uint8_t)right;
-    p[12] = type;
-    p[13] = (uint8_t)n;
-    memcpy(p + 14, text, n);
-    return (int)((14 + n + 1) & ~1u);
-}
-
-enum { DI_BUTTON = 4, DI_CHECK = 5, DI_RADIO = 6, DI_TEXT = 8, DI_EDIT = 16, DI_OFF = 128 };
-
-static DialogPtr make_dialog(const uint8_t *items, int len, int count, int w, int h, const char *title)
-{
-    Handle hd = NewHandle(len);
-    Rect r, screen;
-    unsigned char t[64];
-    uint8_t head[2] = { (uint8_t)((count - 1) >> 8), (uint8_t)(count - 1) };
-    EncoreSetHandleData(hd, 0, items, len);
-    EncoreSetHandleData(hd, 0, head, 2);
-    EncoreGetScreenBounds(&screen);
-    SetRect(&r, 0, 0, (short)w, (short)h);
-    OffsetRect(&r, (short)((screen.right - screen.left - w) / 2), 110);
-    pstr(t, title);
-    return NewColorDialog(NULL, &r, t, true, movableDBoxProc, (WindowPtr)-1, false, 0, hd);
-}
-
-static ControlHandle item_control(DialogPtr d, int item)
-{
-    short type;
-    Handle h;
-    Rect box;
-    GetDialogItem(d, (short)item, &type, &h, &box);
-    return (ControlHandle)h;
-}
-
-/* asks for the host's address; 0 if cancelled */
-static int ask_address(char *out, int cap)
-{
-    uint8_t b[400];
-    int n = 2;
-    DialogPtr d;
-    short item = 0, type;
-    Handle ih;
-    Rect box;
-    unsigned char text[256];
-    n += put_item(b + n, 86, 230, 106, 300, DI_BUTTON, "Join");
-    n += put_item(b + n, 86, 150, 106, 220, DI_BUTTON, "Cancel");
-    n += put_item(b + n, 12, 14, 46, 300, DI_TEXT | DI_OFF,
-                  "Join the Firmament game hosted on another EncoreOS computer. Its address:");
-    n += put_item(b + n, 54, 17, 70, 297, DI_EDIT, gLastHost);
-    d = make_dialog(b, n, 4, 314, 118, "Join Network Game");
-    SetDialogDefaultItem(d, 1);
-    SetDialogCancelItem(d, 2);
-    SelectDialogItemText(d, 4, 0, 255);
-    do {
-        ModalDialog(NULL, &item);
-    } while (item != 1 && item != 2);
-    GetDialogItem(d, 4, &type, &ih, &box);
-    GetDialogItemText(ih, text);
-    DisposeDialog(d);
-    if (item != 1 || text[0] == 0)
-        return 0;
-    EncorePToCStr(out, cap, text);
-    return 1;
-}
-
-/* New World: its size, how it is played, and a seed */
-static int new_world_dialog(uint64_t *seed)
-{
-    enum { NW_OK = 1, NW_CANCEL, NW_SIZE_T, NW_SIZE0, NW_MODE_T = NW_SIZE0 + 4, NW_MODE0,
-           NW_ALMIGHTY = NW_MODE0 + 3, NW_SEED_T, NW_SEED, NW_HELP, NW_COUNT = NW_HELP };
-    static const char *const sizes[4] = { "Small", "Medium", "Large", "Huge" };
-    static const char *const modes[3] = { "Sandbox: every god for itself, no winner",
-                                          "Co-op: the players are one pantheon",
-                                          "Ascension: rival gods; most worshipped wins" };
-    uint8_t b[1400];
-    int n = 2, size = gNewSize, mode = gNewMode, almighty = gNewAlmighty;
-    DialogPtr d;
-    short item = 0, type;
-    Handle ih;
-    Rect box;
-    unsigned char text[256];
-    char seedtext[24];
-    snprintf(seedtext, sizeof seedtext, "%u", (unsigned)(time(NULL) ^ (unsigned)getpid() * 2654435761u));
-    n += put_item(b + n, 238, 300, 258, 370, DI_BUTTON, "Create");
-    n += put_item(b + n, 238, 220, 258, 290, DI_BUTTON, "Cancel");
-    n += put_item(b + n, 12, 14, 28, 120, DI_TEXT | DI_OFF, "Size of the world:");
-    for (int i = 0; i < 4; i++)
-        n += put_item(b + n, (short)(30 + i * 18), 24, (short)(46 + i * 18), 120, DI_RADIO, sizes[i]);
-    n += put_item(b + n, 12, 136, 28, 370, DI_TEXT | DI_OFF, "How it is played:");
-    for (int i = 0; i < 3; i++)
-        n += put_item(b + n, (short)(30 + i * 18), 146, (short)(46 + i * 18), 380, DI_RADIO, modes[i]);
-    n += put_item(b + n, 94, 146, 110, 380, DI_CHECK, "Almighty (sandbox: all evolutions free)");
-    n += put_item(b + n, 128, 14, 144, 120, DI_TEXT | DI_OFF, "Seed:");
-    n += put_item(b + n, 130, 60, 146, 200, DI_EDIT, seedtext);
-    n += put_item(b + n, 160, 14, 228, 380, DI_TEXT | DI_OFF,
-                  "The same seed and size make the same world. In a network game everyone plays the world the "
-                  "host made, as one god each; in Ascension the great powers rest between uses.");
-    d = make_dialog(b, n, NW_COUNT, 390, 270, "New World");
-    SetDialogDefaultItem(d, NW_OK);
-    SetDialogCancelItem(d, NW_CANCEL);
-    SelectDialogItemText(d, NW_SEED, 0, 255);
-    for (;;) {
-        for (int i = 0; i < 4; i++)
-            SetControlValue(item_control(d, NW_SIZE0 + i), i == size);
-        for (int i = 0; i < 3; i++)
-            SetControlValue(item_control(d, NW_MODE0 + i), i == mode);
-        SetControlValue(item_control(d, NW_ALMIGHTY), almighty && mode == FW_SANDBOX);
-        ModalDialog(NULL, &item);
-        if (item == NW_OK || item == NW_CANCEL)
-            break;
-        if (item >= NW_SIZE0 && item < NW_SIZE0 + 4) size = item - NW_SIZE0;
-        if (item >= NW_MODE0 && item < NW_MODE0 + 3) mode = item - NW_MODE0;
-        if (item == NW_ALMIGHTY) almighty = !almighty, mode = FW_SANDBOX;
-    }
-    GetDialogItem(d, NW_SEED, &type, &ih, &box);
-    GetDialogItemText(ih, text);
-    DisposeDialog(d);
-    if (item != NW_OK)
-        return 0;
-    EncorePToCStr(seedtext, sizeof seedtext, text);
-    *seed = strtoull(seedtext, NULL, 10);
-    if (!*seed) {
-        /* words make a seed too */
-        for (const char *p = seedtext; *p; p++)
-            *seed = fw_mix(*seed ^ (unsigned char)*p);
-    }
-    gNewSize = size;
-    gNewMode = mode;
-    gNewAlmighty = almighty && mode == FW_SANDBOX;
-    return 1;
-}
-
-static void make_world(uint64_t seed)
-{
-    fw_generate(gW, seed, gNewSize);
-    gW->mode = (uint8_t)gNewMode;
-    gW->almighty = (uint8_t)gNewAlmighty;
-    gHaveFile = 0;
-    gDirty = 0;
-    reset_view();
-    set_title();
-}
-
-static void new_world(void)
-{
-    uint64_t seed;
-    if (new_world_dialog(&seed))
-        make_world(seed);
-}
-
 static void about(void)
 {
-    EncoreAlert(1, "\pFirmament 0.3",
+    EncoreAlert(1, "\pFirmament Classic 1.0",
                 "\pA god game for EncoreOS. Its world runs, and is drawn, on every core of the PC's processor "
                 "as x86-64 code, inside Mac OS 9. Open source (MIT), by Techniix.");
 }
@@ -743,44 +641,6 @@ static void net_failed(const char *why)
     EncoreAlert(2, "\pThe network game could not start.", m);
 }
 
-static void host_game(void)
-{
-    char err[160];
-    gNet = fwn_host(FW_PORT, err, sizeof err);
-    if (!gNet)
-        net_failed(err);
-}
-
-static void join_game(void)
-{
-    char addr[64], err[160];
-    static FwWorld joined;
-    if (!ask_address(addr, sizeof addr))
-        return;
-    snprintf(gLastHost, sizeof gLastHost, "%s", addr);
-    EncoreSetCursorID(4);
-    gNet = fwn_join(addr, FW_PORT, &joined, err, sizeof err);
-    EncoreSetCursorID(0);
-    if (!gNet) {
-        net_failed(err);
-        return;
-    }
-    memcpy(gW, &joined, FW_STATE_END);
-    gW->ncmd = 0;
-    gW->nfx = 0;
-    gHaveFile = 0;
-    reset_view();
-    set_title();
-}
-
-static void leave_game(void)
-{
-    fwn_close(gNet);
-    gNet = NULL;
-}
-
-/* ----------------------------------------------------------- commands */
-
 static void send(FwCommand *c)
 {
     c->tick = gW->tick;            /* applied at the start of the next tick */
@@ -791,6 +651,574 @@ static void send(FwCommand *c)
         fw_command(gW, c);
     gDirty = 1;
 }
+
+/* --------------------------------------------------- what is kept */
+
+/* a file of ours in the Preferences folder */
+static OSErr kept_file(const char *name, FSSpec *spec)
+{
+    SysEnvRec env;
+    unsigned char path[80];
+    OSErr e = SysEnvirons(curSysEnvVers, &env);
+    if (e != noErr)
+        return e;
+    EncorePStrPrintf(path, ":Preferences:%s", name);
+    return FSMakeFSSpec(env.sysVRefNum, 0, path, spec);
+}
+
+static void keep_write(const char *name, OSType type, const void *data, long len)
+{
+    FSSpec spec;
+    short ref;
+    LONGINT n = (LONGINT)len;
+    OSErr e = kept_file(name, &spec);
+    if (e != noErr && e != fnfErr)
+        return;
+    if (e == noErr) FSpDelete(&spec);
+    if (FSpCreate(&spec, CREATOR, type, smSystemScript) == noErr && FSpOpenDF(&spec, fsRdWrPerm, &ref) == noErr) {
+        FSWrite(ref, &n, (Ptr)data);
+        SetEOF(ref, n);
+        FSClose(ref);
+    }
+}
+
+static void *keep_read(const char *name, long *len)
+{
+    FSSpec spec;
+    short ref;
+    LONGINT n = 0;
+    uint8_t *buf = NULL;
+    if (kept_file(name, &spec) != noErr || FSpOpenDF(&spec, fsRdPerm, &ref) != noErr)
+        return NULL;
+    if (GetEOF(ref, &n) == noErr && n > 0 && (size_t)n <= fw_save_bound() && (buf = malloc((size_t)n + 1)) != NULL) {
+        if (FSRead(ref, &n, (Ptr)buf) != noErr) {
+            free(buf);
+            buf = NULL;
+        } else {
+            buf[n] = 0;
+        }
+    }
+    FSClose(ref);
+    *len = n;
+    return buf;
+}
+
+static void keep(void)
+{
+    char t[400];
+    int n = snprintf(t, sizeof t, "name=%s\raddress=%s\rtoken=%llu\rdeeds=%u\rtrials=%u\rgods=%u\rguided=%u\r", gKept.name, gKept.address,
+                     (unsigned long long)gKept.token, gKept.deeds, gKept.trials, gKept.gods, gKept.guided);
+    keep_write("Firmament Preferences", 0x70726566u /* 'pref' */, t, n);
+}
+
+static void recall(void)
+{
+    long len = 0;
+    char *t = keep_read("Firmament Preferences", &len);
+    for (char *p = t; p && *p;) {
+        char *e = strchr(p, '\r'), *v;
+        if (e) *e = 0;
+        if ((v = strchr(p, '=')) != NULL) {
+            *v++ = 0;
+            if (!strcmp(p, "name")) snprintf(gKept.name, sizeof gKept.name, "%s", v);
+            else if (!strcmp(p, "address")) snprintf(gKept.address, sizeof gKept.address, "%s", v);
+            else if (!strcmp(p, "token")) gKept.token = strtoull(v, NULL, 10);
+            else if (!strcmp(p, "deeds")) gKept.deeds = (uint32_t)strtoul(v, NULL, 10);
+            else if (!strcmp(p, "trials")) gKept.trials = (uint16_t)atoi(v);
+            else if (!strcmp(p, "gods")) gKept.gods = (uint16_t)atoi(v);
+            else if (!strcmp(p, "guided")) gKept.guided = (uint8_t)atoi(v);
+        }
+        p = e ? e + 1 : NULL;
+    }
+    free(t);
+    if (!gKept.name[0]) snprintf(gKept.name, sizeof gKept.name, "A god");
+    if (!gKept.token) gKept.token = fw_mix((uint64_t)time(NULL) ^ ((uint64_t)getpid() << 32) ^ (uint64_t)(now() * 1e9)) | 1;
+}
+
+/* the world as it stands, for the next time ("Back to the world") */
+static void keep_world(void)
+{
+    size_t len;
+    if (!gPlaying || (gNet && !fwn_is_host(gNet)))
+        return;
+    if (!gSaveBuf) gSaveBuf = malloc(fw_save_bound());
+    len = gSaveBuf ? fw_save(gW, gSaveBuf, fw_save_bound()) : 0;
+    if (len) keep_write("Firmament World", FILE_TYPE, gSaveBuf, (long)len);
+}
+
+/* deeds done in this world are kept */
+static void count_deeds(void)
+{
+    uint32_t had = gKept.deeds, d;
+    if (!gPlaying)
+        return;
+    d = fw_deeds(gW, my_god());
+    if (gW->mode == FW_TRIAL && gW->pan.over == 1 && gW->pan.trial) gKept.trials |= (uint16_t)(1u << (gW->pan.trial - 1));
+    if (gW->pan.god[my_god()].deity && gW->pan.god[my_god()].count[CN_KIND] + gW->pan.god[my_god()].count[CN_ANSWERS] > 0)
+        gKept.gods |= (uint16_t)(1u << gW->pan.god[my_god()].deity);
+    if (gKept.trials == (1u << FW_TRIALS) - 1) d |= 1u << DE_TRIALS;
+    if ((gKept.gods & 0x1fe) == 0x1fe) d |= 1u << DE_GODS;
+    gKept.deeds |= d;
+    if (gKept.deeds != had) {
+        for (int k = 0; k < FW_DEEDS; k++)
+            if ((gKept.deeds & ~had) >> k & 1) fw_render_say("Deed done", fw_deed_names[k], 0xffd040, -1, -1);
+        keep();
+    }
+}
+
+/* ------------------------------------------------------- the pages */
+
+static void draw_page(uint32_t frame)
+{
+    if (!gPageWin || !gPageShown)
+        return;
+    gPg.trials = gKept.trials;
+    gPg.deeds = gKept.deeds;
+    gPg.gods = gKept.gods;
+    snprintf(gPg.name, sizeof gPg.name, "%s", gKept.name);
+    gPg.online = gNet != NULL;
+    gPg.host = !gNet || fwn_is_host(gNet);
+    gPg.me = my_player();
+    gPg.typing = gTyping ? gType : NULL;
+    gPg.typing_for = gTyping == TY_SAY ? "Say:" : gTyping == TY_NAME ? "Your name:" : gTyping == TY_ADDRESS ? "Address:" : "Seed:";
+    if (gNet) {
+        const char *st = fwn_status(gNet);
+        gPg.table = *fwn_table(gNet);
+        gPg.chat = fwn_chat(gNet, &gPg.nchat);
+        snprintf(gPg.net, sizeof gPg.net, "%s", st);
+    }
+    fw_render_page(gW, &gPg, gPagePx, FW_PAGE_W, frame);
+    EncoreDrawPixels(gPageWin, 0, 0, FW_PAGE_W, FW_PAGE_H, gPagePx, FW_PAGE_W);
+}
+
+static void show_page(int page)
+{
+    Rect screen;
+    static const char *const names[] = { "Firmament", "The Table", "Join a Game", "Trials", "How It Ended", "Deeds", "How to Play" };
+    unsigned char t[64];
+    if (!gPagePx) gPagePx = calloc((size_t)FW_PAGE_W * FW_PAGE_H, sizeof *gPagePx);
+    EncoreGetScreenBounds(&screen);
+    gPg.page = page;
+    gPg.hover = gPg.down = 0;
+    if (page != PG_JOIN) gPg.net[0] = 0;
+    open_window(&gPageWin, FW_PAGE_W, FW_PAGE_H, (screen.right - screen.left - FW_PAGE_W) / 2,
+                (screen.bottom - screen.top - FW_PAGE_H) / 2 + 10, names[page]);
+    pstr(t, names[page]);
+    SetWTitle(gPageWin, t);
+    gPageShown = 1;
+    gTyping = 0;
+    if (page != PG_JOIN) fwn_look_end();
+    draw_page(0);
+}
+
+static void hide_page(void)
+{
+    if (gPageWin) HideWindow(gPageWin);
+    gPageShown = 0;
+    gTyping = 0;
+    fwn_look_end();
+    SelectWindow(gWin);
+    gToolbarDirty = 1;
+}
+
+static uint32_t new_seed(void) { return (uint32_t)(fw_mix((uint64_t)time(NULL) ^ (uint64_t)(now() * 1e6)) % 9000000 + 1000000); }
+
+/* the table as it is first laid for a way of playing */
+static void lay_table(int mode)
+{
+    FwTable *T = &gPg.table;
+    int god = T->seat[0].deity;
+    memset(T, 0, sizeof *T);
+    T->mode = (uint8_t)mode;
+    T->seed = new_seed();
+    T->size = mode == FW_SANDBOX ? SZ_MEDIUM : SZ_SMALL;
+    T->rifts = mode == FW_SANDBOX ? RS_RARE : RS_NIGHTLY;
+    T->minutes = mode == FW_ASCENSION ? 30 : 0;
+    T->almighty = mode == FW_SANDBOX;
+    T->seat[0].kind = SEAT_PERSON;
+    T->seat[0].deity = (uint8_t)(god && (god != D_ALL || mode == FW_SANDBOX) ? god : mode == FW_SANDBOX ? D_ALL : D_MAREN);
+    snprintf(T->seat[0].name, sizeof T->seat[0].name, "%s", gKept.name);
+    snprintf(T->game, sizeof T->game, "%s's game", gKept.name);
+    for (int g = 1; g < FW_MAX_GODS; g++) T->seat[g].kind = SEAT_OPEN;
+    if (mode == FW_ASCENSION)
+        for (int g = 1; g < 4; g++) {
+            T->seat[g].kind = SEAT_COMPUTER;
+            T->seat[g].level = 1;
+        }
+}
+
+/* the computer's gods: each one nobody else is */
+static void deal_gods(FwTable *T)
+{
+    for (int g = 0; g < FW_MAX_GODS; g++) {
+        FwSeat *s = &T->seat[g];
+        int clash = !s->deity;
+        if (s->kind != SEAT_COMPUTER)
+            continue;
+        for (int o = 0; o < FW_MAX_GODS; o++)
+            clash |= o != g && T->seat[o].deity == s->deity && (T->seat[o].kind == SEAT_PERSON || (T->seat[o].kind == SEAT_COMPUTER && o < g));
+        for (int k = 0; clash && k < 8; k++) {
+            int d = 1 + (int)((T->seed + (uint32_t)(g * 3 + k)) % 8), used = 0;
+            for (int o = 0; o < FW_MAX_GODS; o++)
+                used |= o != g && T->seat[o].deity == d && (T->seat[o].kind == SEAT_PERSON || T->seat[o].kind == SEAT_COMPUTER);
+            if (!used) {
+                s->deity = (uint8_t)d;
+                clash = 0;
+            }
+        }
+        snprintf(s->name, sizeof s->name, "Computer");
+    }
+}
+
+static void table_changed(void)
+{
+    deal_gods(&gPg.table);
+    if (gNet && fwn_is_host(gNet)) {
+        *fwn_table(gNet) = gPg.table;
+        fwn_table_changed(gNet);
+    }
+}
+
+/* the palette and the view for the game that begins */
+static void play(void)
+{
+    int d;
+    gPlaying = 1;
+    gCloseAt = 0;
+    gPaused = 0;
+    gHaveFile = 0;
+    gDirty = 0;
+    hide_page();
+    reset_view();
+    set_title();
+    d = gW->pan.god[my_god()].deity;
+    if (d && d != D_ALL) {
+        gPal.deity = d;
+        gPal.tab = TAB_PANTHEON;
+        gPal.power = PP_WARD + (d - 1) * 3 + 1;
+    } else {
+        gPal.tab = TAB_CREATURES;
+        gPal.power = P_FOLK;
+    }
+    /* begin over one's own people */
+    for (int v = 0; v < FW_MAX_VILLAGES; v++)
+        if (gW->vil[v].alive && gW->vil[v].patron == my_god() + 1) {
+            centre_on(gW->vil[v].cx, gW->vil[v].cy);
+            break;
+        }
+    update_menus();
+}
+
+static void begin_table(void)
+{
+    const FwTable *T;
+    uint8_t deity[8] = { 0 }, ai[8] = { 0 };
+    FwTable *mine = &gPg.table;
+    if (mine->mode != FW_SANDBOX && gNet)          /* those who did not come */
+        for (int g = 1; g < FW_MAX_GODS; g++)
+            if (mine->seat[g].kind == SEAT_OPEN) {
+                if (mine->mode == FW_ASCENSION) mine->seat[g].kind = SEAT_COMPUTER, mine->seat[g].level = 1;
+            }
+    table_changed();
+    T = mine;
+    fw_generate(gW, T->seed, T->size);
+    for (int g = 0; g < FW_MAX_GODS; g++) {
+        const FwSeat *S = &T->seat[g];
+        if (S->kind != SEAT_PERSON && S->kind != SEAT_COMPUTER)
+            continue;
+        deity[g] = S->deity ? S->deity : (uint8_t)(D_MAREN + g);
+        ai[g] = S->kind == SEAT_COMPUTER ? (S->level ? S->level : 1) : 0;
+    }
+    gW->almighty = T->mode == FW_SANDBOX && T->almighty;
+    fw_match_begin(gW, T->mode, T->rifts, (uint32_t)T->minutes * 600, deity, ai);
+    if (gNet) fwn_start(gNet, gW);
+    gView.coach = 0;
+    play();
+}
+
+static void begin_trial(int t)
+{
+    fw_trial_begin(gW, t, gThreads);
+    gView.coach = 0;
+    play();
+}
+
+/* the first world: small, kind, with Vorr, whose wards combine at once */
+static void begin_guide(void)
+{
+    uint8_t deity[8] = { D_VORR }, ai[8] = { 0 };
+    fw_generate(gW, 20261, SZ_SMALL);
+    gW->laws &= ~(1u << LAW_DISASTERS | 1u << LAW_PLAGUES | 1u << LAW_OUTLAWS | 1u << LAW_FORSAKEN | 1u << LAW_WAR);
+    fw_match_begin(gW, FW_SANDBOX, RS_OFF, 0, deity, ai);
+    play();
+    gPal.tab = TAB_CREATURES;
+    gPal.power = P_FOLK;
+    gView.coach = 1;
+    gKept.guided = 1;
+    keep();
+}
+
+static void leave_game(void)
+{
+    fwn_close(gNet);
+    gNet = NULL;
+    gChatSeen = 0;
+}
+
+static void open_table(void)
+{
+    char err[160];
+    snprintf(gPg.table.game, sizeof gPg.table.game, "%s's game", gKept.name);
+    gNet = fwn_host(FW_PORT, &gPg.table, err, sizeof err);
+    if (!gNet) net_failed(err);
+    gChatSeen = 0;
+}
+
+/* a world already begun is opened to others as it is */
+static void open_to_others(void)
+{
+    FwTable *T = &gPg.table;
+    memset(T, 0, sizeof *T);
+    T->mode = gW->mode;
+    T->size = (uint8_t)gW->size;
+    T->rifts = gW->pan.rifts;
+    T->started = 1;
+    for (int g = 0; g < FW_MAX_GODS; g++) {
+        const FwPanGod *P = &gW->pan.god[g];
+        T->seat[g].kind = g == 0 ? SEAT_PERSON : P->joined ? (P->ai ? SEAT_COMPUTER : SEAT_AWAY) : SEAT_OPEN;
+        T->seat[g].deity = P->deity;
+        T->seat[g].level = P->ai;
+        snprintf(T->seat[g].name, sizeof T->seat[g].name, "%s", g == 0 ? gKept.name : P->joined && P->ai ? "Computer" : "");
+    }
+    open_table();
+    update_menus();
+}
+
+static void join_at(const char *address)
+{
+    char err[160];
+    snprintf(gKept.address, sizeof gKept.address, "%s", address);
+    keep();
+    EncoreSetCursorID(4);
+    gNet = fwn_join(address, FW_PORT, gKept.name, gKept.token, err, sizeof err);
+    EncoreSetCursorID(0);
+    if (!gNet) {
+        show_page(PG_JOIN);
+        snprintf(gPg.net, sizeof gPg.net, "%s", err);
+        return;
+    }
+    gChatSeen = 0;
+    show_page(PG_TABLE);
+}
+
+static void start_typing(int what, const char *from)
+{
+    gTyping = what;
+    snprintf(gType, sizeof gType, "%s", from);
+    gTypeLen = (int)strlen(gType);
+}
+
+static void typed(void)
+{
+    int what = gTyping;
+    gTyping = 0;
+    switch (what) {
+    case TY_SAY:
+        if (gTypeLen && gNet) fwn_say(gNet, gType, -1, -1);
+        break;
+    case TY_NAME:
+        if (gTypeLen) {
+            snprintf(gKept.name, sizeof gKept.name, "%s", gType);
+            keep();
+            if (!gNet) {
+                snprintf(gPg.table.seat[0].name, sizeof gPg.table.seat[0].name, "%s", gKept.name);
+            } else if (fwn_is_host(gNet)) {
+                snprintf(gPg.table.seat[0].name, sizeof gPg.table.seat[0].name, "%s", gKept.name);
+                table_changed();
+            }
+        }
+        break;
+    case TY_ADDRESS:
+        if (gTypeLen) join_at(gType);
+        break;
+    case TY_SEED:
+        if (gTypeLen) {
+            uint64_t v = strtoull(gType, NULL, 10);
+            if (!v)
+                for (const char *p = gType; *p; p++) v = fw_mix(v ^ (unsigned char)*p);   /* words make a seed too */
+            gPg.table.seed = (uint32_t)v;
+            table_changed();
+        }
+        break;
+    }
+}
+
+/* a key while typing */
+static void type_key(char c)
+{
+    if (c == '\r' || c == 3) typed();
+    else if (c == 0x1b) gTyping = 0;
+    else if (c == 8) { if (gTypeLen) gType[--gTypeLen] = 0; }
+    else if (c >= 32 && c < 127 && gTypeLen < (gTyping == TY_NAME ? 20 : gTyping == TY_ADDRESS ? 60 : 100)) {
+        gType[gTypeLen++] = c;
+        gType[gTypeLen] = 0;
+    }
+    if (gPageShown) draw_page(0);
+}
+
+static void quit_now(void)
+{
+    keep_world();
+    if (gNet) leave_game();
+    exit(0);
+}
+
+static void page_button(int b)
+{
+    FwTable *T = &gPg.table;
+    int host = !gNet || fwn_is_host(gNet), me = my_player();
+    static const uint8_t length[5] = { 30, 60, 120, 0, 15 };
+    if (gNet) *T = *fwn_table(gNet);
+    if (b >= PB_TRIAL && b < PB_TRIAL + FW_TRIALS) {
+        gPg.trial = b - PB_TRIAL;
+        return;
+    }
+    if (b >= PB_FOUND && b < PB_FOUND + FW_MAX_FOUND) {
+        if (b - PB_FOUND < gPg.nfound) join_at(gPg.found[b - PB_FOUND].address);
+        return;
+    }
+    if (b > PB_GOD && b <= PB_GOD + D_ALL) {
+        if (!host) {
+            fwn_want(gNet, b - PB_GOD, T->seat[me].ready);
+        } else {
+            T->seat[0].deity = (uint8_t)(b - PB_GOD);
+            table_changed();
+        }
+        return;
+    }
+    if (b >= PB_SEAT_GOD && b < PB_SEAT_GOD + FW_MAX_GODS && host) {
+        FwSeat *s = &T->seat[b - PB_SEAT_GOD];
+        for (int k = 0; k < 8; k++) {
+            int used = 0;
+            s->deity = (uint8_t)(s->deity % 8 + 1);
+            for (int o = 0; o < FW_MAX_GODS; o++)
+                used |= &T->seat[o] != s && T->seat[o].deity == s->deity && (T->seat[o].kind == SEAT_PERSON || T->seat[o].kind == SEAT_COMPUTER);
+            if (!used) break;
+        }
+        table_changed();
+        return;
+    }
+    if (b >= PB_LEVEL && b < PB_LEVEL + FW_MAX_GODS && host) {
+        FwSeat *s = &T->seat[b - PB_LEVEL];
+        if (++s->level > 3) {                        /* past the strongest: an empty seat */
+            memset(s, 0, sizeof *s);
+            s->kind = SEAT_OPEN;
+        }
+        table_changed();
+        return;
+    }
+    if (b >= PB_SEAT && b < PB_SEAT + FW_MAX_GODS && host) {
+        FwSeat *s = &T->seat[b - PB_SEAT];
+        int kind = s->kind == SEAT_OPEN ? SEAT_COMPUTER : s->kind == SEAT_COMPUTER && gNet ? SEAT_CLOSED : SEAT_OPEN;
+        memset(s, 0, sizeof *s);
+        s->kind = (uint8_t)kind;
+        s->level = kind == SEAT_COMPUTER;
+        table_changed();
+        return;
+    }
+    switch (b) {
+    case PB_GUIDE: begin_guide(); break;
+    case PB_FREE: lay_table(FW_SANDBOX); show_page(PG_TABLE); break;
+    case PB_NIGHT: lay_table(FW_NIGHT); show_page(PG_TABLE); break;
+    case PB_MATCH: lay_table(FW_ASCENSION); table_changed(); show_page(PG_TABLE); break;
+    case PB_TRIALS: show_page(PG_TRIALS); break;
+    case PB_JOIN: gPg.net[0] = 0; show_page(PG_JOIN); break;
+    case PB_OPEN: open_dialog(); break;
+    case PB_DEEDS: show_page(PG_DEEDS); break;
+    case PB_HELP: gPg.help = 0; show_page(PG_HELP); break;
+    case PB_HELP_NEXT: gPg.help++; break;
+    case PB_BACK:
+        if (gNet && !(gPlaying && gPg.page == PG_CLOSING)) leave_game();
+        show_page(PG_TITLE);
+        break;
+    case PB_CONTINUE:
+        if (!gPlaying) {
+            long n = 0;
+            uint8_t *buf = keep_read("Firmament World", &n);
+            if (buf && fw_load(gW, buf, (size_t)n)) play();
+            else gPg.can_continue = 0;
+            free(buf);
+        } else {
+            hide_page();
+        }
+        break;
+    case PB_BEGIN:
+        if (gPg.page == PG_TRIALS) begin_trial(gPg.trial);
+        else if (host && T->seat[0].deity) begin_table();
+        break;
+    case PB_READY: if (gNet) fwn_want(gNet, T->seat[me].deity, !T->seat[me].ready); break;
+    case PB_SIZE: T->size = (uint8_t)((T->size + 1) % SZ_COUNT); table_changed(); break;
+    case PB_RIFTS: T->rifts = (uint8_t)((T->rifts + 1) % RS_COUNT); table_changed(); break;
+    case PB_ALMIGHTY: T->almighty = !T->almighty; table_changed(); break;
+    case PB_MINUTES:
+        if (T->mode == FW_NIGHT) {
+            T->minutes = (uint8_t)(T->minutes == 0 ? 40 : T->minutes == 40 ? 10 : 0);   /* ten nights, twenty, five */
+        } else {
+            int k = 0;
+            while (k < 5 && length[k] != T->minutes) k++;
+            T->minutes = length[(k + 1) % 5];
+        }
+        table_changed();
+        break;
+    case PB_SEED: start_typing(TY_SEED, ""); break;
+    case PB_HOST: open_table(); update_menus(); break;
+    case PB_CHAT: start_typing(TY_SAY, ""); break;
+    case PB_NAME: start_typing(TY_NAME, gKept.name); break;
+    case PB_ADDRESS: start_typing(TY_ADDRESS, gKept.address); break;
+    case PB_KEEP_PLAYING: hide_page(); break;
+    case PB_AGAIN:
+        if (gW->mode == FW_TRIAL) {
+            begin_trial(gW->pan.trial - 1);
+        } else if (host) {
+            /* the same table, another world */
+            T->seed = new_seed();
+            T->started = 0;
+            for (int g = 0; g < FW_MAX_GODS; g++) {
+                if (T->seat[g].kind == SEAT_AWAY) memset(&T->seat[g], 0, sizeof T->seat[g]);
+                T->seat[g].ready = 0;
+            }
+            if (!T->seat[0].kind) lay_table(gW->mode);
+            table_changed();
+            show_page(PG_TABLE);
+        }
+        break;
+    }
+}
+
+static void click_page(void)
+{
+    Point p;
+    int b;
+    EncoreGetMouseInWindow(gPageWin, &p);
+    b = fw_page_hit(p.h, p.v);
+    if (!b)
+        return;
+    /* pressed while the mouse is on it; it acts when the button comes up there */
+    gPg.down = gPg.hover = b;
+    while (Button()) {
+        EncoreGetMouseInWindow(gPageWin, &p);
+        gPg.hover = fw_page_hit(p.h, p.v);
+        draw_page(0);
+        if (gNet) fwn_poll(gNet, gW);
+        usleep(15000);
+    }
+    b = gPg.hover == gPg.down ? gPg.down : 0;
+    gPg.down = 0;
+    if (b) page_button(b);
+    draw_page(0);
+}
+
+/* ----------------------------------------------------------- commands */
 
 static void kingdom_command(int op)
 {
@@ -817,17 +1245,15 @@ static void do_menu(long choice)
         break;
     case mFile:
         switch (item) {
-        case iNew: new_world(); break;
+        case iNew: gPg.can_continue = gPlaying; show_page(PG_TITLE); break;
         case iOpen: open_dialog(); break;
         case iSave: if (gHaveFile) save_to(&gFile); else save_as(); break;
         case iSaveAs: save_as(); break;
-        case iHost: host_game(); break;
-        case iJoin: join_game(); break;
+        case iOthers: open_to_others(); break;
+        case iJoin: gPg.can_continue = gPlaying; show_page(PG_JOIN); break;
         case iLeave: leave_game(); break;
         case iQuit:
-            if (gNet)
-                leave_game();
-            exit(0);
+            quit_now();
         }
         break;
     case mWorld:
@@ -855,6 +1281,31 @@ static void do_menu(long choice)
         else if (item == iLaws) show_laws();
         else if (item == iWar) kingdom_command(C_WAR);
         else if (item == iPeace) kingdom_command(C_PEACE);
+        else if (item == iTasks) gView.no_hud = !gView.no_hud;
+        else if (item == iTalk) start_typing(TY_SAY, "");
+        else if (item == iStandings) show_page(PG_CLOSING);
+        else if (item == iAddGod || item == iGodsGo) {
+            /* one more of the eight that is not here yet; or all of them away */
+            for (int g = 1, done = 0; g < FW_MAX_GODS && !done; g++) {
+                FwCommand c;
+                memset(&c, 0, sizeof c);
+                c.op = C_AI;
+                c.x = (int16_t)g;
+                if (item == iGodsGo) {
+                    if (gW->pan.god[g].ai) send(&c);
+                } else if (!gW->pan.god[g].joined || (!gW->pan.god[g].ai && !gNet)) {
+                    int d = 0;
+                    for (int k = D_MAREN; k < D_ALL && !d; k++) {
+                        d = k;
+                        for (int o = 0; o < FW_MAX_GODS; o++) if (gW->pan.god[o].joined && gW->pan.god[o].deity == k) d = 0;
+                    }
+                    c.power = (uint8_t)(d ? d : D_PIM);
+                    c.y = 2;
+                    send(&c);
+                    done = 1;
+                }
+            }
+        }
         break;
     case mBrush:
         gPal.brush = item - 1;
@@ -908,6 +1359,36 @@ static void use_power(int tx, int ty, int option)
     }
     if (gW->winner)
         return;
+    if (gPal.power >= PP_FIRST) {
+        int p = gPal.power, god = my_god(), total, rest = pv_rest(gW, god, p, &total);
+        memset(&c, 0, sizeof c);
+        c.x = (int16_t)tx;
+        c.y = (int16_t)ty;
+        if (p > PP_WARD && p < PP_WARD + WD_COUNT) {
+            int why = fw_may_ward(gW, god, p - PP_WARD, tx, ty);
+            c.op = C_WARD;
+            c.power = (uint8_t)(p - PP_WARD);
+            if (why) {
+                snprintf(gInfo, sizeof gInfo, "%s.", fw_ward_why[why]);
+                return;
+            }
+        } else if (p > PP_SIGN && p < PP_SIGN + D_ALL) {
+            c.op = C_SIGN;
+            c.power = (uint8_t)(p - PP_SIGN);
+            if (rest) {
+                snprintf(gInfo, sizeof gInfo, "%s is resting: %d seconds more.", fw_deities[p - PP_SIGN].sign, rest / kTicksPerSecond[gSpeed] + 1);
+                return;
+            }
+        } else if (p == PP_UP || p == PP_SELL) {
+            c.op = p == PP_UP ? C_WARD_UP : C_WARD_SELL;
+        } else if (p == PP_CRACK) {
+            c.op = C_CRACK;
+        } else {
+            return;
+        }
+        send(&c);
+        return;
+    }
     memset(&c, 0, sizeof c);
     c.op = C_POWER;
     c.power = (uint8_t)gPal.power;
@@ -935,7 +1416,7 @@ static void use_power(int tx, int ty, int option)
 /* powers that act once a click, not while the button is held */
 static int one_click(int p)
 {
-    return p == P_METEOR || p == P_SUNFALL || p == P_LIGHTNING || p == P_VOLCANO || p == P_EARTHQUAKE ||
+    return p >= PP_FIRST || p == P_METEOR || p == P_SUNFALL || p == P_LIGHTNING || p == P_VOLCANO || p == P_EARTHQUAKE ||
            p == P_TORNADO || p == P_MAGNET || p == P_ANOINT || p == P_BEACON || p == P_ARMAGEDDON ||
            (p >= P_FOLK && p <= P_PHOENIX);
 }
@@ -948,7 +1429,19 @@ static void key(char c, int cmd)
             do_menu(m);
         return;
     }
+    if (gTyping) {
+        type_key(c);
+        return;
+    }
+    if (gPageShown && FrontWindow() == gPageWin) {
+        if (c == '\r' && gPg.page == PG_TABLE) page_button(PB_BEGIN);
+        else if (c == 0x1b && gPlaying && !gNet) hide_page();
+        else if (gPg.page == PG_HELP && c == ' ') page_button(PB_HELP_NEXT);
+        return;
+    }
     switch (c) {
+    case 't': case 'T': if (gNet) start_typing(TY_SAY, ""); break;
+    case 'h': case 'H': gView.no_hud = !gView.no_hud; break;
     case ' ': if (!(gNet && !fwn_is_host(gNet))) gPaused = !gPaused; break;
     case 0x1c: gView.cam_x -= 64 / gView.zoom + 2; gFollow = 0; break;   /* arrows */
     case 0x1d: gView.cam_x += 64 / gView.zoom + 2; gFollow = 0; break;
@@ -973,6 +1466,11 @@ static void hover(void)
 {
     Point p;
     int pw = -1, br, tab;
+    if (gPageShown && FrontWindow() == gPageWin) {
+        EncoreGetMouseInWindow(gPageWin, &p);
+        gPg.hover = fw_page_hit(p.h, p.v);
+        return;
+    }
     if (FrontWindow() == gEvoWin && gEvoWin) {
         int f, t, b;
         EncoreGetMouseInWindow(gEvoWin, &p);
@@ -997,8 +1495,10 @@ static void hover(void)
     }
     EncoreGetMouseInWindow(gWin, &p);
     if (p.h >= 0 && p.h < FW_TOOLBAR_W && p.v >= 0 && p.v < gCH - STATUS_H &&
-        fw_toolbar_hit(&gPal, gCH - STATUS_H, p.h, p.v, &pw, &br, &tab) == 1) {
-        if (pw != gPal.hover) {
+        fw_toolbar_hit(gW, my_god(), &gPal, gCH - STATUS_H, p.h, p.v, &pw, &br, &tab) == 1) {
+        if (pw != gPal.hover && pw >= PP_FIRST) {
+            snprintf(gInfo, sizeof gInfo, "%s", fw_pal_name(gW, my_god(), pw));
+        } else if (pw != gPal.hover) {
             int rest = fw_power_ready(gW, my_god(), pw), fam = fw_family_of(pw);
             if (rest)
                 snprintf(gInfo, sizeof gInfo, "%s (resting)", fw_power_names[pw]);
@@ -1026,10 +1526,15 @@ static void click_world(EventRecord *ev, int *painting, int *last_tx, int *last_
     int tx, ty, pw = gPal.power, br = gPal.brush, tab = gPal.tab, hit;
     EncoreGetMouseInWindow(gWin, &p);
     if (p.h < FW_TOOLBAR_W) {
-        hit = fw_toolbar_hit(&gPal, gCH - STATUS_H, p.h, p.v, &pw, &br, &tab);
+        hit = fw_toolbar_hit(gW, my_god(), &gPal, gCH - STATUS_H, p.h, p.v, &pw, &br, &tab);
         if (hit == 1) {
-            gPal.power = pw;
-            snprintf(gInfo, sizeof gInfo, "%s", fw_power_names[pw]);
+            if (pw >= PP_DEITY) {
+                gPal.deity = pw - PP_DEITY;          /* all the gods: this one's powers */
+                gPal.power = PP_SIGN + gPal.deity;
+            } else {
+                gPal.power = pw;
+            }
+            snprintf(gInfo, sizeof gInfo, "%s", fw_pal_name(gW, my_god(), pw));
         } else if (hit == 2) {
             gPal.brush = br;
         } else if (hit == 3) {
@@ -1055,8 +1560,46 @@ static void click_world(EventRecord *ev, int *painting, int *last_tx, int *last_
             return;
         }
     }
+    {
+        int vx, vy, gx = 0, gy = 0, h;
+        FwCommand c;
+        to_view(p, &vx, &vy);
+        h = p.v < gCH - STATUS_H ? fw_hud_hit(gW, &gView, vx, vy, &gx, &gy) : 0;
+        memset(&c, 0, sizeof c);
+        c.x = (int16_t)(gView.hud_god - 1);
+        switch (h) {
+        case 1: gFollow = 0; centre_on(gx, gy); return;
+        case 2: gView.no_hud = !gView.no_hud; update_menus(); return;
+        case 3: gView.coach = gView.coach == 2 ? 3 : 0; return;
+        case 4: gView.hud_god = gView.hud_god == gx + 1 ? 0 : gx + 1; return;
+        case HB_PACT: c.op = C_PACT; send(&c); return;
+        case HB_BREAK: c.op = C_BREAK; send(&c); return;
+        case HB_GIFT: c.op = C_GIFT; c.y = 50; send(&c); return;
+        case HB_LEVEL:
+            c.op = C_AI;
+            c.y = (int16_t)(gW->pan.god[gView.hud_god - 1].ai % 3 + 1);
+            send(&c);
+            return;
+        case HB_HOME:
+            for (int v = 0, best = 0; v < FW_MAX_VILLAGES; v++)
+                if (gW->vil[v].alive && gW->vil[v].patron == gView.hud_god && gW->vil[v].pop > best) {
+                    best = gW->vil[v].pop;
+                    centre_on(gW->vil[v].cx, gW->vil[v].cy);
+                }
+            gFollow = 0;
+            return;
+        }
+    }
     if (!map_point(p, &tx, &ty))
         return;
+    /* Option-click in a network game: a mark for the others to see (the Titan's stomp keeps its own) */
+    if (gNet && (ev->modifiers & optionKey) && !(gPal.power == P_TITAN && gW->titan)) {
+        char t[80];
+        int v = fw_ctile(gW, tx, ty)->village;
+        snprintf(t, sizeof t, v ? "look here, by %s" : "look here", v ? gW->vil[v - 1].name : "");
+        fwn_say(gNet, t, tx, ty);
+        return;
+    }
     if (ev->modifiers & cmdKey) {
         /* Command-drag moves the map */
         Point q = p;
@@ -1164,9 +1707,15 @@ static void click_laws(void)
     int l;
     EncoreGetMouseInWindow(gLawWin, &p);
     l = fw_laws_hit(p.h, p.v);
-    if (l && gW->mode != FW_ASCENSION) {
+    if (l && gW->mode < FW_ASCENSION) {
         FwCommand c;
         memset(&c, 0, sizeof c);
+        if (l == LAW_COUNT + 1) {
+            c.op = C_RIFTS;
+            c.x = (int16_t)((gW->pan.rifts + 1) % RS_COUNT);
+            send(&c);
+            return;
+        }
         c.op = C_LAW;
         c.x = (int16_t)(l - 1);
         c.y = (int16_t)!fw_law(gW, l - 1);
@@ -1268,7 +1817,26 @@ int main(void)
             present_size(gPres, &gView.w, &gView.h);
         }
     }
-    make_world((uint64_t)time(NULL) ^ ((uint64_t)getpid() << 32));
+    recall();
+    /* a world turning quietly behind the title */
+    fw_generate(gW, (uint64_t)time(NULL) ^ ((uint64_t)getpid() << 32), SZ_SMALL);
+    for (int g = 0; g < 3; g++) {
+        FwCommand c = { 0, (uint8_t)g, (uint8_t)(D_MAREN + (time(NULL) / 7 + g * 3) % 8), 0, C_GOD, 0, 0, 0, 0 };
+        FwCommand a = { 0, 0, 0, 0, C_AI, (int16_t)g, 2, 0, 0 };
+        fw_command(gW, &c);
+        fw_command(gW, &a);
+    }
+    reset_view();
+    set_title();
+    while (EncoreNextDocument(&doc, &print))
+        open_spec(&doc);
+    if (!gPlaying) {
+        long n = 0;
+        uint8_t *kept = keep_read("Firmament World", &n);
+        gPg.can_continue = kept != NULL;
+        free(kept);
+        show_page(PG_TITLE);
+    }
     last_tick = now();
 
     while (!EncoreQuitRequested()) {
@@ -1289,6 +1857,8 @@ int main(void)
                     if (gPres)
                         present_key(gPres);
                     draw_status();
+                } else if (w == gPageWin) {
+                    draw_page(frame);
                 } else if (w == gEvoWin) {
                     draw_evolution(frame);
                 } else if (w == gChronWin) {
@@ -1324,8 +1894,13 @@ int main(void)
                 case inGoAway:
                     if (TrackGoAway(w, ev.where)) {
                         if (w == gWin)
-                            exit(0);
-                        HideWindow(w);
+                            quit_now();
+                        if (w == gPageWin) {
+                            if (gPlaying) hide_page();
+                            else quit_now();
+                        } else {
+                            HideWindow(w);
+                        }
                     }
                     break;
                 case inSysWindow:
@@ -1337,6 +1912,8 @@ int main(void)
                     }
                     if (w == gWin)
                         click_world(&ev, &painting, &last_tx, &last_ty);
+                    else if (w == gPageWin)
+                        click_page();
                     else if (w == gEvoWin)
                         click_evolution();
                     else if (w == gKingWin)
@@ -1377,15 +1954,36 @@ int main(void)
                 pstr(m, fwn_ended(gNet));
                 leave_game();
                 EncoreAlert(2, "\pThe network game is over.", m);
+                if (gPageShown) show_page(PG_TITLE);
+                else gPaused = 1;                /* the world stays, to go on with alone */
                 update_menus();
+            } else {
+                int n;
+                const FwChatLine *l = fwn_chat(gNet, &n);
+                for (; gChatSeen < n; gChatSeen++) {
+                    const FwChatLine *k = &l[gChatSeen % FW_CHAT_LINES];
+                    if (gPlaying && !gPageShown)
+                        fw_render_say(k->from < FW_MAX_GODS ? fwn_table(gNet)->seat[k->from].name : "", k->text,
+                                      k->from < FW_MAX_GODS ? fw_god_colour[k->from] : 0xc0c0c0, k->x, k->y);
+                }
+                if (!fwn_is_host(gNet)) {
+                    if (fwn_world_came(gNet)) {
+                        if (!gPlaying || gPageShown) play();
+                        gW->nfx = 0;
+                    }
+                    /* the host has cleared the table for another */
+                    if (gPlaying && !gPageShown && !fwn_table(gNet)->started) show_page(PG_TABLE);
+                } else {
+                    fwn_pause(gNet, gPaused);
+                }
             }
         }
         if (gNet && !fwn_is_host(gNet)) {
             int k = 0;
-            while (gW->tick < fwn_allowed(gNet) && k++ < 16)
+            while (fwn_table(gNet)->started && gW->tick < fwn_allowed(gNet) && k++ < 16)
                 run_tick();
             last_tick = t;
-        } else if (gPaused) {
+        } else if (gPaused || (gNet && !fwn_table(gNet)->started) || (gPlaying && gPageShown && !gNet)) {
             last_tick = t;
         } else {
             double step = 1.0 / kTicksPerSecond[gSpeed];
@@ -1398,13 +1996,27 @@ int main(void)
             if (t - last_tick > 1)
                 last_tick = t;           /* behind: do not try to catch up */
         }
-        if (gW->winner && !gWinnerShown) {
-            unsigned char m[200];
-            int me = gW->winner - 1 == my_god();
+        /* it is over: the last picture for a moment, then the closing page */
+        if (gPlaying && (gW->winner || gW->pan.over) && !gWinnerShown) {
             gWinnerShown = 1;
-            EncorePStrPrintf(m, "%s worshipped in most of the world for long enough to rise above it. "
-                             "The world goes on; its gods' powers are stilled.", me ? "You were" : "A rival god was");
-            EncoreAlert(1, me ? "\pYou have ascended!" : "\pA rival god has ascended.", m);
+            gCloseAt = t + 4;
+            count_deeds();
+        }
+        if (gCloseAt > 0 && t >= gCloseAt) {
+            gCloseAt = 0;
+            show_page(PG_CLOSING);
+        }
+        /* the guide goes on when a step is done */
+        if (gView.coach && gPlaying && fw_coach_done(gW, my_god(), gView.coach - 1)) {
+            gView.coach++;
+            if (gView.coach == 6) {
+                FwCommand c;
+                memset(&c, 0, sizeof c);
+                c.op = C_CRACK;
+                c.power = 1;
+                c.x = -1;
+                send(&c);
+            }
         }
         /* drawing: up to 30 frames a second, the rest twice a second */
         if (gPres && present_poll(gPres)) {
@@ -1425,6 +2037,8 @@ int main(void)
             if (gInsWin && frame % 3 == 0)
                 draw_inspector(frame);
             draw_world(frame);
+            if (gPageShown && frame % 2 == 0)
+                draw_page(frame);
             if (gEvoWin && FrontWindow() == gEvoWin && frame % 3 == 0)
                 draw_evolution(frame);
             last_draw = t;
@@ -1436,6 +2050,10 @@ int main(void)
                 gInfo[0] = 0;
         }
         if (t - last_side >= 1.0) {
+            static int minute;
+            count_deeds();
+            if (gPageShown && gPg.page == PG_JOIN) gPg.nfound = fwn_look(gPg.found, FW_MAX_FOUND);
+            if (++minute % 180 == 0 && gPlaying && !gPaused) keep_world();
             if (gChronWin && gW->nchron != gChronSeen)
                 draw_chronicle();
             if (gKingWin && frame % 2 == 0)
@@ -1449,5 +2067,7 @@ int main(void)
         if (t - last_draw < 0.025)
             usleep(2000);
     }
+    keep_world();
+    if (gNet) leave_game();
     return 0;
 }
