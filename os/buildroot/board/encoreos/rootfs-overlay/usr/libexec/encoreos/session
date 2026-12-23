@@ -370,9 +370,25 @@ start_linux_apps() {
         fi
         [ -f "$lhome/.themes/EncoreOS-Platinum/gtk-3.0/gtk.css" ] && theme=EncoreOS-Platinum
     fi
+    # the same for Qt apps (package encoreos-qt-theme), in ~/.config/Kvantum;
+    # an app without the style engine Kvantum keeps its own look. Which theme
+    # Kvantum uses is written once: the person may choose another.
+    qstyle=""
+    src=/usr/share/encoreos/qt-theme/EncoreOS-Platinum
+    if [ -d "$src" ] && [ -d "$lhome" ]; then
+        kv=$lhome/.config/Kvantum
+        if ! cmp -s "$src/EncoreOS-Platinum.svg" "$kv/EncoreOS-Platinum/EncoreOS-Platinum.svg" ||
+           ! cmp -s "$src/EncoreOS-Platinum.kvconfig" "$kv/EncoreOS-Platinum/EncoreOS-Platinum.kvconfig"; then
+            setpriv --reuid=linux --regid=linux --init-groups sh -c 'mkdir -p "$1/EncoreOS-Platinum" && cp "$2"/EncoreOS-Platinum.* "$1/EncoreOS-Platinum/" &&
+                { [ -e "$1/kvantum.kvconfig" ] || printf "[General]\ntheme=EncoreOS-Platinum\n" > "$1/kvantum.kvconfig"; }' \
+                sh "$kv" "$src" || log "the Platinum Qt theme could not be copied"
+        fi
+        [ -f "$kv/EncoreOS-Platinum/EncoreOS-Platinum.svg" ] && qstyle=kvantum
+    fi
     want="ENCORE_WS_SCALE=$scale
 LANG=$lang${theme:+
-GTK_THEME=$theme}"
+GTK_THEME=$theme}${qstyle:+
+QT_STYLE_OVERRIDE=$qstyle}"
     if [ "$(cat /run/encoreos/linux-apps.env 2>/dev/null)" != "$want" ] ||
        ! systemctl -q is-active encoreos-linux-apps.service; then
         mkdir -p /run/encoreos

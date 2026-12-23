@@ -234,11 +234,40 @@ THEME = "EncoreOS-Platinum"
 
 def set_theme() -> None:
     """Flatpak apps get the Platinum GTK theme: they may read the Linux
-    user's ~/.themes (where the session puts it) and GTK_THEME names it.
-    Idempotent; does nothing before the session has copied the theme."""
-    if not os.path.isfile(os.path.join(HOME, ".themes", THEME, "gtk-3.0", "gtk.css")):
-        return
-    _run(["flatpak", "override", "--system", "--filesystem=~/.themes:ro", f"--env=GTK_THEME={THEME}"])
+    user's ~/.themes (where the session puts it) and GTK_THEME names it. The
+    same for Qt apps with ~/.config/Kvantum. Idempotent; does nothing before
+    the session has copied the themes."""
+    options = []
+    if os.path.isfile(os.path.join(HOME, ".themes", THEME, "gtk-3.0", "gtk.css")):
+        options += ["--filesystem=~/.themes:ro", f"--env=GTK_THEME={THEME}"]
+    if os.path.isfile(os.path.join(HOME, ".config/Kvantum", THEME, f"{THEME}.svg")):
+        options += ["--filesystem=xdg-config/Kvantum:ro", "--env=QT_STYLE_OVERRIDE=kvantum"]
+    if options:
+        _run(["flatpak", "override", "--system", *options])
+
+
+KDE_RUNTIME = re.compile(r"org\.kde\.Platform/(\w+/[\w.-]+)$")
+
+
+def add_qt_style() -> None:
+    """The style engine Kvantum for the Qt apps there are: Debian's package
+    next to Debian's Qt, and Flathub's add-on for each version of the KDE
+    runtime. An app without it keeps its own look, so failing is no error."""
+    info = os.path.join(ROOT, "var/lib/dpkg/info")
+    have = os.listdir(info) if os.path.isdir(info) else []
+    if any(re.match(r"libqt[56]widgets", f) for f in have) and "qt-style-kvantum.list" not in have:
+        try:
+            _run(["apt-get", "install", "-y", "--no-install-recommends", "qt-style-kvantum"])
+        except RuntimeError as e:
+            sys.stderr.write(f"linuxsystem: Kvantum: {e}\n")
+    lines: list[str] = []
+    _run(["flatpak", "list", "--system", "--columns=runtime"], progress=lambda ln: lines.append(ln.strip()))
+    for version in sorted({m.group(1) for m in map(KDE_RUNTIME.match, lines) if m}):
+        try:
+            _run(["flatpak", "install", "-y", "--noninteractive", "--system", "--or-update", "flathub",
+                  f"runtime/org.kde.KStyle.Kvantum/{version}"])
+        except RuntimeError as e:           # not made for every version
+            sys.stderr.write(f"linuxsystem: Kvantum for {version}: {e}\n")
 
 
 # EncoreOS's notification server in each app's D-Bus session (rootfs
@@ -293,6 +322,7 @@ def install(app: str) -> None:
             status("installing", 40 + int(m.group(1)) * 59 // 100, f"Installing {app}", app)
 
     _run(["flatpak", "install", "-y", "--noninteractive", "--system", "flathub", app], progress=progress)
+    add_qt_style()
     status("installed", 100, f"{app} is installed.", app)
 
 
@@ -356,6 +386,8 @@ def update() -> None:
             status("updating", 55 + min(100, int(m.group(1))) * 40 // 100, "Updating Linux applications")
 
     _run(["flatpak", "update", "-y", "--noninteractive", "--system"], progress=progress)
+    set_theme()
+    add_qt_style()
     # what no application needs any more
     _run(["flatpak", "uninstall", "--unused", "-y", "--noninteractive", "--system"])
     status("updated", 100, "The Linux applications are up to date.")

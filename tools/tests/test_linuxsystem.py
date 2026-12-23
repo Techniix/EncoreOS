@@ -73,6 +73,51 @@ def test_set_theme_only_when_the_theme_is_there(tmp_path, monkeypatch):
     (css / "gtk.css").write_text("/* theme */")
     ls.set_theme()
     assert calls == [["flatpak", "override", "--system", "--filesystem=~/.themes:ro", "--env=GTK_THEME=EncoreOS-Platinum"]]
+    qt = tmp_path / ".config/Kvantum" / ls.THEME
+    qt.mkdir(parents=True)
+    (qt / f"{ls.THEME}.svg").write_text("<svg/>")
+    ls.set_theme()
+    assert calls[1][-2:] == ["--filesystem=xdg-config/Kvantum:ro", "--env=QT_STYLE_OVERRIDE=kvantum"]
+
+
+def test_qt_style_for_the_runtimes_in_use(tmp_path, monkeypatch):
+    calls = []
+
+    def run(args, progress=None, **kw):
+        calls.append(args)
+        if args[:2] == ["flatpak", "list"]:
+            for ln in ("org.kde.Platform/x86_64/6.9\n", "org.gnome.Platform/x86_64/48\n", "org.kde.Platform/x86_64/5.15-24.08\n",
+                       "org.kde.Platform/x86_64/6.9\n", "\n"):
+                progress(ln)
+        if args[-1].endswith("/6.9"):
+            raise RuntimeError("no such version")
+    monkeypatch.setattr(ls, "ROOT", str(tmp_path))
+    monkeypatch.setattr(ls, "_run", run)
+    ls.add_qt_style()
+    assert [a[-1] for a in calls[1:]] == ["runtime/org.kde.KStyle.Kvantum/x86_64/5.15-24.08", "runtime/org.kde.KStyle.Kvantum/x86_64/6.9"]
+    calls.clear()
+    info = tmp_path / "var/lib/dpkg/info"
+    info.mkdir(parents=True)
+    (info / "libqt6widgets6.list").write_text("")
+    ls.add_qt_style()
+    assert calls[0][-1] == "qt-style-kvantum"
+    (info / "qt-style-kvantum.list").write_text("")
+    calls.clear()
+    ls.add_qt_style()
+    assert calls[0][:2] == ["flatpak", "list"]
+
+
+def test_qt_theme_has_every_part_its_settings_name(tmp_path):
+    import re
+    import subprocess
+    import sys
+    from pathlib import Path
+    make = Path(__file__).resolve().parents[2] / "os/buildroot/package/encoreos-qt-theme/make-theme.py"
+    subprocess.run([sys.executable, str(make), str(tmp_path)], check=True)
+    ids = re.findall(r'<g id="([^"]+)"', (tmp_path / "EncoreOS-Platinum.svg").read_text())
+    assert len(ids) == len(set(ids)) > 400
+    for el in set(re.findall(r"element=(\S+)", (tmp_path / "EncoreOS-Platinum.kvconfig").read_text())):
+        assert any(i.startswith(el) for i in ids), el
 
 
 def test_notification_packages_added_once(tmp_path, monkeypatch):
@@ -146,6 +191,7 @@ def test_installed_and_update(tmp_path, monkeypatch):
             progress("Updating 1/2... 50%")
     monkeypatch.setattr(ls, "_run", run)
     ls.update()
-    assert ran == [["apt-get", "update"], ["apt-get", "-y"], ["apt-get", "clean"], ["flatpak", "update"], ["flatpak", "uninstall"]]
+    assert ran == [["apt-get", "update"], ["apt-get", "-y"], ["apt-get", "clean"], ["flatpak", "update"], ["flatpak", "list"],
+                   ["flatpak", "uninstall"]]
     assert said[-1] == ("updated", 100)
     assert [p for _, p in said] == sorted(p for _, p in said)

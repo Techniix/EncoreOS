@@ -1,0 +1,6 @@
+config BR2_PACKAGE_ENCOREOS_QT_THEME
+	bool "encoreos-qt-theme"
+	help
+	  The Platinum look for Linux apps made with Qt 5 and 6: a theme
+	  for the style engine Kvantum, drawn by make-theme.py. The
+	  engine itself comes with the Linux system (Debian and Flathub).
