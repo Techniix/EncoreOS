@@ -9,6 +9,8 @@ resource 'vers' (1) {
     "1.0, EncoreOS: the PC's disks in the Finder"
 };
 
+#include "printer-icon.r"
+
 /* background only: started by the Process Manager from the Extensions folder */
 resource 'SIZE' (-1) {
     reserved,

@@ -51,6 +51,7 @@
 #include "../wifi/core/wifimac.h"
 #include "core/afpmount.h"
 #include "programs.h"
+#include "printer.h"
 #include "../installer/appearance_compat.h"   /* Folder Manager constants */
 
 pascal OSErr PBVolumeMount(ParmBlkPtr paramBlock);
@@ -866,7 +867,7 @@ static void TidyOldPrograms(void)
 int main(void)
 {
     EventRecord ev;
-    unsigned long next = 0, nextClock = 0, nextFront = 0;
+    unsigned long next = 0, nextClock = 0, nextFront = 0, nextPrinter = TickCount() + 20 * 60;
     Boolean busy;
     wm_bridge_init(&gBridge, gBuf, sizeof gBuf);
     TidyOldPrograms();
@@ -888,6 +889,10 @@ int main(void)
             FollowFront();
             FollowVolume();
             nextFront = TickCount() + 30;
+        }
+        if (TickCount() >= nextPrinter) {
+            DesktopPrinter(&gBridge, Notify);
+            nextPrinter = TickCount() + 60 * 60;    /* a printer may be switched on later */
         }
         SpecialKeys();
         EnergySaver();

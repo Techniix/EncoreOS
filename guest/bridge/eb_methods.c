@@ -1049,6 +1049,22 @@ int eb_sound_volume(eb_conn *c, uint32_t volume)
     return EB_OK;
 }
 
+int eb_print_printer(eb_conn *c, char *name, size_t name_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "print.printer", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "name", &v) == CborNoError) {
+        size_t l = name_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (name && cbor_value_copy_text_string(&v, name, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
 int eb_bluetooth_status(eb_conn *c, char *state, size_t state_size, uint32_t *scanning, char *job, size_t job_size, char *address, size_t address_size, char *code, size_t code_size, char *message, size_t message_size)
 {
     CborParser p;

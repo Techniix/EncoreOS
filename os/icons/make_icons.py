@@ -323,7 +323,39 @@ def power_key():
     save(img, "power-key")
 
 
+def printer():
+    """The desktop printer EncoreOS Disks makes (os/pcdisks/printer.c)."""
+    img, d = new()
+    d.polygon([(150, 230), (180, 60), (380, 60), (360, 230)], fill=(255, 255, 255), outline=INK, width=W)
+    for i in range(4):
+        d.line([(200 - i * 5, 100 + i * 30), (345 - i * 4, 100 + i * 30)], fill=DARK, width=10)
+    d.rounded_rectangle([60, 210, 452, 390], radius=26, fill=GREY, outline=INK, width=W)
+    d.line([(76, 250), (436, 250)], fill=(255, 255, 255), width=12)
+    d.rectangle([120, 330, 392, 356], fill=INK)
+    d.polygon([(130, 356), (382, 356), (412, 456), (100, 456)], fill=(255, 255, 255), outline=INK, width=W)
+    d.ellipse([388, 272, 416, 300], fill=(80, 200, 110), outline=INK, width=6)
+    save(img, "printer")
+
+
+def printer_rez():
+    """Its icon as resources 300 (os/pcdisks/printer-icon.r)."""
+    import sys
+    sys.path.insert(0, os.path.join(HERE, "../../tools"))
+    from encoreos.nativepack import icon_resources
+    out = ["/* Written by os/icons/make_icons.py from printer.png: the desktop printer's icon */"]
+    for t, _, _, data in icon_resources(os.path.join(HERE, "printer.png"), b"EnDk", b"appe", "x"):
+        t = t if isinstance(t, str) else t.decode("mac_roman")
+        if t in ("ICN#", "icl4", "icl8", "ics#", "ics4", "ics8"):
+            out.append(f"data '{t}' (300) {{")
+            out += [f'    $"{data[i:i + 32].hex().upper()}"' for i in range(0, len(data), 32)]
+            out.append("};")
+    with open(os.path.join(HERE, "../pcdisks/printer-icon.r"), "w") as f:
+        f.write("\n".join(out) + "\n")
+
+
 if __name__ == "__main__":
+    printer()
+    printer_rez()
     about()
     pc_monitor()
     network_shares()

@@ -58,7 +58,7 @@ fn printer_for(queue: &str, known: &str, default: &str) -> Option<String> {
     names.first().map(|n| n.to_string())
 }
 
-fn printer(queue: &str) -> Option<String> {
+pub fn printer(queue: &str) -> Option<String> {
     printer_for(queue, &output("ENCORED_LPSTAT", "lpstat", &["-e"]), &output("ENCORED_LPSTAT", "lpstat", &["-d"]))
 }
 
