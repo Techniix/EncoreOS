@@ -1963,6 +1963,36 @@ int eb_linux_remove(eb_conn *c, const char *app)
     return EB_OK;
 }
 
+int eb_linux_installed(eb_conn *c, void (*apps_each)(void *user, const char *item), void *apps_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "linux.installed", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "apps", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (apps_each) apps_each(apps_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+int eb_linux_update(eb_conn *c)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "linux.update", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 int eb_linux_job(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size, char *app, size_t app_size)
 {
     CborParser p;

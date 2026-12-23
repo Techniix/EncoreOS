@@ -26,7 +26,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
-    ("linux", 1, &["poll", "send", "allow", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
+    ("linux", 1, &["poll", "send", "allow", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
     ("install", 1, &["disks", "plan", "schedule", "cancel"]),
@@ -515,6 +515,14 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 Err((c, m)) => reply_err(&id, &c, &m),
             },
             _ => reply_err(&id, "bad-args", "app must be text"),
+        },
+        "linux.installed" => match crate::linuxwin::installed() {
+            Ok(l) => reply_ok(&id, map(vec![("apps", Value::Array(l.iter().map(|x| text(x)).collect()))])),
+            Err((c, m)) => reply_err(&id, &c, &m),
+        },
+        "linux.update" => match st.jobs.update() {
+            Ok(()) => reply_ok(&id, map(vec![])),
+            Err((c, m)) => reply_err(&id, &c, &m),
         },
         "linux.job" => {
             let (state, percent, message, app) = crate::linuxwin::job_status();

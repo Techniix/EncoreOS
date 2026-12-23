@@ -554,9 +554,14 @@ impl Jobs {
         self.spawn(&["remove-system"])
     }
 
+    /// Updates Debian and every Flathub app in the background.
+    pub fn update(&self) -> Result<(), (String, String)> {
+        self.spawn(&["update"])
+    }
+
     fn spawn(&self, args: &[&str]) -> Result<(), (String, String)> {
         if self.busy() {
-            return Err(("busy".into(), "Another Linux application is being installed; wait for it to finish.".into()));
+            return Err(("busy".into(), "Linux applications are already being installed, removed or updated. Wait until that is done.".into()));
         }
         let child = tool(args)
             .stdin(std::process::Stdio::null())
@@ -578,6 +583,12 @@ pub fn storage() -> Result<(bool, u64), (String, String)> {
         (Some(s), Some(bytes)) if out.status.success() => Ok((s == "1", bytes)),
         _ => Err(("failed".into(), "The Linux system's size could not be measured.".into())),
     }
+}
+
+/// The Flathub apps that are installed: "ID TAB name".
+pub fn installed() -> Result<Vec<String>, (String, String)> {
+    let out = tool(&["installed"]).output_within(30).map_err(|e| ("failed".to_string(), e.to_string()))?;
+    Ok(String::from_utf8_lossy(&out.stdout).lines().filter(|l| !l.is_empty()).map(String::from).collect())
 }
 
 /// Flathub apps for some words: "ID TAB name TAB summary".

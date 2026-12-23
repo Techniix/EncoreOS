@@ -10,7 +10,10 @@
  *     | Floorp - Customizable Firefox-based...|
  *     +---------------------------------------+
  *     Installing Firefox: 62%
- *                              [Close] [Install]
+ *     [Remove Linux System...] [Update All]     [Close] [Install]
+ *
+ * "Show Installed" lists the applications there are, and Install becomes
+ * Remove; the next search brings Flathub back.
  *
  * The work is on the PC (encored's linux service, tools/encoreos/
  * linuxsystem.py): the first installation sets up the Linux system
@@ -28,14 +31,16 @@
 
 #define kMaxHits 30
 
-enum { iInstall = 1, iClose, iPrompt, iWords, iSearch, iList, iStatus, iRemoveSys };
+enum { iInstall = 1, iClose, iPrompt, iWords, iSearch, iList, iStatus, iRemoveSys, iShow, iUpdate };
 
 static ListHandle gList;
 static char gIds[kMaxHits][96];
 static int gHits;
-static Boolean gWatching;           /* an install started here is under way */
-static Boolean gRemovingSys;        /* the job is the Linux system's removal */
-static char gWatchApp[96];
+static Boolean gInstalled;          /* the list shows what is installed */
+static Boolean gWatching;           /* a job started here is under way */
+enum { kJobInstall, kJobRemove, kJobUpdate, kJobRemoveSys };
+static short gJob;                  /* which */
+static char gWatchName[200];        /* the application's, UTF-8 */
 static unsigned long gNextPoll;
 static wm_bridge *gB;
 
@@ -84,6 +89,17 @@ static pascal void DrawList(DialogPtr d, short item)
     if (gList) LUpdate(d->visRgn, gList);
 }
 
+/* The list as Flathub's hits, or as what is installed */
+static void Mode(DialogPtr d, Boolean installed)
+{
+    short kind;
+    Handle h;
+    Rect r;
+    gInstalled = installed;
+    GetDialogItem(d, iInstall, &kind, &h, &r);
+    SetControlTitle((ControlHandle)h, installed ? "\pRemove" : "\pInstall");
+}
+
 /* --- searching and installing --------------------------------------------- */
 
 static void AddHit(void *user, const char *line)
@@ -111,6 +127,19 @@ static void AddHit(void *user, const char *line)
     gHits++;
 }
 
+static void Redraw(DialogPtr d)
+{
+    short kind;
+    Handle h;
+    Rect r;
+    LSetDrawingMode(true, gList);
+    SetPort(d);
+    GetDialogItem(d, iList, &kind, &h, &r);
+    InvalRect(&r);
+    EraseRect(&r);
+    DrawList(d, iList);
+}
+
 static void Search(DialogPtr d)
 {
     short kind;
@@ -126,6 +155,7 @@ static void Search(DialogPtr d)
     memcpy(mac, s + 1, s[0]);
     mac[s[0]] = 0;
     wc_mac_to_utf8(mac, s[0], utf8, sizeof utf8);
+    Mode(d, false);
     SetText(d, iStatus, "Searching Flathub\xE2\x80\xA6");
     LSetDrawingMode(false, gList);
     LDelRow(0, 0, gList);
@@ -139,12 +169,24 @@ static void Search(DialogPtr d)
         snprintf(line, sizeof line, gHits ? "%d found. Choose one and click Install." : "Nothing found.", gHits);
         SetText(d, iStatus, line);
     }
-    LSetDrawingMode(true, gList);
-    SetPort(d);
-    GetDialogItem(d, iList, &kind, &h, &r);
-    InvalRect(&r);
-    EraseRect(&r);
-    DrawList(d, iList);
+    Redraw(d);
+}
+
+static void ShowInstalled(DialogPtr d)
+{
+    eb_conn *c;
+    char line[120];
+    Mode(d, true);
+    LSetDrawingMode(false, gList);
+    LDelRow(0, 0, gList);
+    gHits = 0;
+    if (!(c = wm_conn(gB)) || wm_done(gB, eb_linux_installed(c, AddHit, NULL)) != EB_OK)
+        SetText(d, iStatus, "EncoreOS is not answering.");
+    else {
+        snprintf(line, sizeof line, gHits ? "%d installed from Flathub." : "Nothing is installed from Flathub yet.", gHits);
+        SetText(d, iStatus, line);
+    }
+    Redraw(d);
 }
 
 /* How much the Linux system takes, in the status line, and whether there
@@ -167,6 +209,72 @@ static void ShowStorage(DialogPtr d)
     }
     GetDialogItem(d, iRemoveSys, &kind, &h, &r);
     HiliteControl((ControlHandle)h, set_up ? 0 : 255);
+    GetDialogItem(d, iUpdate, &kind, &h, &r);
+    HiliteControl((ControlHandle)h, set_up ? 0 : 255);
+}
+
+/* row: the application's line in the list, or -1 */
+static void Watch(short job, short row)
+{
+    char mac[200], *dash;
+    short len = sizeof mac - 1;
+    Cell c = { 0, 0 };
+    gWatchName[0] = 0;
+    if (row >= 0) {
+        c.v = row;
+        LGetCell(mac, &len, c, gList);
+        mac[len] = 0;
+        if ((dash = strstr(mac, " \321 "))) *dash = 0;     /* "Firefox - what it is" */
+        wc_mac_to_utf8(mac, strlen(mac), gWatchName, sizeof gWatchName);
+    }
+    gJob = job;
+    gWatching = true;
+    gNextPoll = 0;
+}
+
+/* One application, after the person agrees */
+static void RemoveApp(DialogPtr d)
+{
+    Cell c = { 0, 0 };
+    AlertStdAlertParamRec p;
+    short hit = 0, len = 200;
+    char name[200], q[256];
+    Str255 s;
+    eb_conn *conn;
+    int res;
+    if (!LGetSelect(true, &c, gList) || c.v >= gHits) { SysBeep(1); return; }
+    LGetCell(name, &len, c, gList);
+    name[len < 199 ? len : 199] = 0;
+    snprintf(q, sizeof q, "Remove \322%.180s\323?", name);
+    wm_pstr(s, q);
+    memset(&p, 0, sizeof p);
+    p.movable = true;
+    p.defaultText = (ConstStringPtr)"\pRemove";
+    p.cancelText = (ConstStringPtr)"\pCancel";
+    p.defaultButton = kAlertStdAlertOKButton;
+    p.cancelButton = kAlertStdAlertCancelButton;
+    StandardAlert(kAlertCautionAlert, s, "\pYour documents and the application\325s settings are kept. You can get it again later.", &p, &hit);
+    if (hit != kAlertStdAlertOKButton) return;
+    if (!(conn = wm_conn(gB))) { SetText(d, iStatus, "EncoreOS is not answering."); return; }
+    res = wm_done(gB, eb_linux_remove(conn, gIds[c.v]));
+    if (res != EB_OK) {
+        SetText(d, iStatus, res == EB_ERR_HOST && conn->message[0] ? conn->message : "The application could not be removed.");
+        return;
+    }
+    Watch(kJobRemove, c.v);
+    SetText(d, iStatus, "Removing\xE2\x80\xA6");
+}
+
+static void UpdateAll(DialogPtr d)
+{
+    eb_conn *c = wm_conn(gB);
+    int res = c ? wm_done(gB, eb_linux_update(c)) : EB_ERR_HOST;
+    if (res != EB_OK) {
+        SetText(d, iStatus, c && res == EB_ERR_HOST && c->message[0] ? c->message : "The update could not start.");
+        return;
+    }
+    Watch(kJobUpdate, -1);
+    SetText(d, iStatus, "Looking for updates\xE2\x80\xA6");
 }
 
 /* Remove the whole Linux system, after the person agrees (Cancel is the
@@ -196,10 +304,7 @@ static void RemoveSystem(DialogPtr d)
         SetText(d, iStatus, res == EB_ERR_HOST && c->message[0] ? c->message : "The Linux system could not be removed.");
         return;
     }
-    gWatchApp[0] = 0;
-    gWatching = true;
-    gRemovingSys = true;
-    gNextPoll = 0;
+    Watch(kJobRemoveSys, -1);
     SetText(d, iStatus, "Removing the Linux system\xE2\x80\xA6");
 }
 
@@ -215,9 +320,7 @@ static void Install(DialogPtr d)
         SetText(d, iStatus, res == EB_ERR_HOST && conn->message[0] ? conn->message : "The installation could not start.");
         return;
     }
-    strcpy(gWatchApp, gIds[c.v]);
-    gWatching = true;
-    gNextPoll = 0;
+    Watch(kJobInstall, c.v);
     SetText(d, iStatus, "Starting\xE2\x80\xA6 The first application also sets up the Linux system (a few minutes).");
 }
 
@@ -232,21 +335,30 @@ Boolean GetAppsPoll(char *doneMsg, size_t cap)
     if (!(c = wm_conn(gB))) return false;
     if (wm_done(gB, eb_linux_job(c, state, sizeof state, &pct, msg, sizeof msg, app, sizeof app)) != EB_OK)
         return false;
-    if (!strcmp(state, "removed-system") || (gRemovingSys && !strcmp(state, "failed"))) {
-        gWatching = gRemovingSys = false;
-        if (!strcmp(state, "removed-system"))
-            snprintf(doneMsg, cap, "The Linux system is removed.");
-        else
-            snprintf(doneMsg, cap, "The Linux system could not be removed: %s", msg);
-        return true;
-    }
-    if (!strcmp(state, "installed") || !strcmp(state, "failed")) {
-        gWatching = false;
-        if (!strcmp(state, "installed"))
-            snprintf(doneMsg, cap, "%s is installed. Open it from the Applications menu.", app);
-        else
-            snprintf(doneMsg, cap, "%s could not be installed: %s", gWatchApp, msg);
-        return true;
+    {
+        static const char *const end[] = { "installed", "removed", "updated", "removed-system" };
+        Boolean failed = !strcmp(state, "failed");
+        if (failed || !strcmp(state, end[gJob])) {
+            gWatching = false;
+            switch (gJob) {
+            case kJobInstall:
+                if (failed) snprintf(doneMsg, cap, "%s could not be installed: %s", gWatchName, msg);
+                else snprintf(doneMsg, cap, "%s is installed. Open it from the Applications menu.", gWatchName);
+                break;
+            case kJobRemove:
+                if (failed) snprintf(doneMsg, cap, "%s could not be removed: %s", gWatchName, msg);
+                else snprintf(doneMsg, cap, "%s is removed.", gWatchName);
+                break;
+            case kJobUpdate:
+                if (failed) snprintf(doneMsg, cap, "The Linux applications could not be updated: %s", msg);
+                else snprintf(doneMsg, cap, "The Linux applications are up to date.");
+                break;
+            default:
+                if (failed) snprintf(doneMsg, cap, "The Linux system could not be removed: %s", msg);
+                else snprintf(doneMsg, cap, "The Linux system is removed.");
+            }
+            return true;
+        }
     }
     snprintf(doneMsg, cap, "%s (%lu%%)", msg, (unsigned long)pct);
     return false;
@@ -275,10 +387,12 @@ static pascal Boolean Filter(DialogPtr d, EventRecord *e, short *item)
         }
     } else if (e->what == nullEvent && gWatching) {
         char line[220];
-        Boolean removing = gRemovingSys;
-        Boolean done = GetAppsPoll(line, sizeof line);
+        Boolean done;
+        line[0] = 0;
+        done = GetAppsPoll(line, sizeof line);
+        if (done && gInstalled) ShowInstalled(d);
+        if (done) ShowStorage(d);
         if (line[0]) SetText(d, iStatus, line);
-        if (done && removing) ShowStorage(d);   /* nothing left to remove */
     }
     return false;
 }
@@ -293,16 +407,19 @@ void GetLinuxApps(wm_bridge *b)
     UserItemUPP draw;
     Point cs = { 0, 0 };
     gB = b;
+    gInstalled = false;
     if (!items) return;
     *(short *)*items = -1;
     AddItem(items, 286, 400, 306, 480, 4, "Install");
     AddItem(items, 286, 310, 306, 390, 4, "Close");
-    AddItem(items, 12, 16, 30, 480, 8 | 128, "Find Linux applications on Flathub:");
+    AddItem(items, 12, 16, 30, 350, 8 | 128, "Find Linux applications on Flathub:");
     AddItem(items, 38, 19, 54, 386, 16, "");
     AddItem(items, 36, 400, 56, 480, 4, "Search");
     AddItem(items, 70, 17, 250, 479, 0 | 128, "");          /* the list */
     AddItem(items, 258, 16, 280, 480, 8 | 128, "Linux applications open in their own Mac windows.");
     AddItem(items, 286, 16, 306, 186, 4, "Remove Linux System\311");   /* Mac OS Roman ellipsis */
+    AddItem(items, 9, 366, 29, 480, 4, "Show Installed");
+    AddItem(items, 286, 196, 306, 286, 4, "Update All");
     SetRect(&r, 0, 0, 496, 318);
     {
         Rect sc = (*GetMainDevice())->gdRect;
@@ -333,7 +450,9 @@ void GetLinuxApps(wm_bridge *b)
         ModalDialog(filter, &hit);
         if (hit == iClose) break;
         if (hit == iSearch) Search(gDlg);
-        if (hit == iInstall) Install(gDlg);
+        if (hit == iInstall) { if (!gInstalled) Install(gDlg); else if (!gWatching) RemoveApp(gDlg); else SysBeep(1); }
+        if (hit == iShow) ShowInstalled(gDlg);
+        if (hit == iUpdate) { if (!gWatching) UpdateAll(gDlg); else SysBeep(1); }
         if (hit == iRemoveSys && !gWatching) RemoveSystem(gDlg);
     }
     if (gList) LDispose(gList);

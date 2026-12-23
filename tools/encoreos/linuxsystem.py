@@ -304,6 +304,63 @@ def remove(app: str) -> None:
     status("removed", 100, f"{app} is removed.", app)
 
 
+def installed() -> list[str]:
+    """The Flathub applications that are installed: "ID TAB name". From
+    Flatpak's own folders, as starting Flatpak takes a second or more."""
+    base = os.path.join(ROOT, "var/lib/flatpak")
+    out = []
+    try:
+        ids = sorted(os.listdir(os.path.join(base, "app")))
+    except OSError:
+        return []
+    for app in filter(APP_ID.match, ids):
+        name = app
+        try:
+            with open(os.path.join(base, "app", app, "current/active/export/share/applications", app + ".desktop"),
+                      encoding="utf-8", errors="replace") as f:
+                name = next((ln[5:].strip() for ln in f if ln.startswith("Name=")), app) or app
+        except OSError:
+            pass
+        out.append(f"{app}\t{name}")
+    return sorted(out, key=lambda ln: ln.split("\t")[1].casefold())
+
+
+def update() -> None:
+    """Everything in the Linux system: Debian's packages (security fixes
+    among them, and programs installed with apt), then the Flathub ones."""
+    if not is_set_up():
+        raise RuntimeError("There are no Linux applications yet.")
+    status("updating", 5, "Looking for updates")
+    try:
+        _run(["apt-get", "update"])
+    except RuntimeError as e:
+        sys.stderr.write(f"linuxsystem: {e}\n")
+        raise RuntimeError("the update servers could not be reached. Check that the PC is connected to the Internet.") from e
+    status("updating", 15, "Updating the Linux system")
+    done = 0
+
+    def package(line: str) -> None:
+        nonlocal done
+        if line.startswith(("Unpacking ", "Setting up ")):
+            done += 1
+            status("updating", min(50, 15 + done), "Updating the Linux system")
+
+    # a configuration file the person changed stays as it is
+    _run(["apt-get", "-y", "-o", "Dpkg::Options::=--force-confold", "upgrade"], progress=package)
+    _run(["apt-get", "clean"])
+    status("updating", 55, "Updating Linux applications")
+
+    def progress(line: str) -> None:
+        m = re.search(r"(\d{1,3})%", line)
+        if m:
+            status("updating", 55 + min(100, int(m.group(1))) * 40 // 100, "Updating Linux applications")
+
+    _run(["flatpak", "update", "-y", "--noninteractive", "--system"], progress=progress)
+    # what no application needs any more
+    _run(["flatpak", "uninstall", "--unused", "-y", "--noninteractive", "--system"])
+    status("updated", 100, "The Linux applications are up to date.")
+
+
 def size(root: str | None = None) -> int:
     """Bytes the Linux system takes on disk (allocated blocks, links not
     followed, each file counted once)."""
@@ -355,7 +412,8 @@ def search(words: str, limit: int = 30) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    if not argv or argv[0] not in ("setup", "install", "remove", "search", "status", "size", "remove-system"):
+    if not argv or argv[0] not in ("setup", "install", "remove", "search", "status", "size", "remove-system",
+                                   "installed", "update"):
         sys.stderr.write(__doc__)
         return 2
     cmd = argv[0]
@@ -374,11 +432,15 @@ def main(argv: list[str]) -> int:
             print(f"{int(is_set_up())} {size() if os.path.isdir(ROOT) else 0}")
         elif cmd == "remove-system":
             remove_system()
+        elif cmd == "installed":
+            print("\n".join(installed()))
+        elif cmd == "update":
+            update()
         else:
             sys.stderr.write(__doc__)
             return 2
     except Exception as e:  # reported to Mac OS through status.json
-        if cmd in ("setup", "install", "remove", "remove-system"):
+        if cmd in ("setup", "install", "remove", "remove-system", "update"):
             app = argv[1] if len(argv) > 1 else ""
             status("failed", 0, f"{e}", app)
         sys.stderr.write(f"linuxsystem: {e}\n")

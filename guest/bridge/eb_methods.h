@@ -238,7 +238,13 @@ int eb_linux_install(eb_conn *c, const char *app);
 /* Remove an installed Flathub application in the background */
 int eb_linux_remove(eb_conn *c, const char *app);
 
-/* The last install or remove: state (none, setting-up, installing, installed, removing, removed, removed-system, ready, failed), percent, message, app ID */
+/* The Flathub applications that are installed: ID TAB name, by name */
+int eb_linux_installed(eb_conn *c, void (*apps_each)(void *user, const char *item), void *apps_user);
+
+/* Update the Linux system (Debian's packages) and every Flathub application in the background; progress in linux.job (updating, updated, failed) */
+int eb_linux_update(eb_conn *c);
+
+/* The last install or remove: state (none, setting-up, installing, installed, removing, removed, removed-system, updating, updated, ready, failed), percent, message, app ID */
 int eb_linux_job(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size, char *app, size_t app_size);
 
 /* Whether the Linux system is set up (1 or 0) and the megabytes it takes on disk (Debian, Flatpak and the apps; not the Linux user's files) */

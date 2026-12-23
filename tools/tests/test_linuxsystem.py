@@ -1,6 +1,8 @@
 """The Linux system for Linux apps: image choice, Flathub search, commands."""
 import json
 
+import pytest
+
 from encoreos import linuxsystem as ls
 
 
@@ -118,3 +120,32 @@ def test_resolv_conf_can_be_mounted_over(tmp_path):
     f.write_text("nameserver 1.1.1.1\n")
     ls.own_resolv_conf(str(tmp_path))
     assert f.read_text() == "nameserver 1.1.1.1\n"
+
+
+def test_installed_and_update(tmp_path, monkeypatch):
+    monkeypatch.setattr(ls, "ROOT", str(tmp_path / "linux-system"))
+    said, ran = [], []
+    monkeypatch.setattr(ls, "status", lambda *a: said.append(a[:2]))
+    assert ls.installed() == []
+    with pytest.raises(RuntimeError, match="no Linux applications"):
+        ls.update()
+    base = tmp_path / "linux-system/var/lib/flatpak/app"
+    for app, name in (("org.gimp.GIMP", "GNU Image Manipulation Program"), ("org.b.App", "aardvark"), ("org.c.Broken", None)):
+        d = base / app / "current/active/export/share/applications"
+        d.mkdir(parents=True)
+        if name:
+            (d / f"{app}.desktop").write_text(f"[Desktop Entry]\nName[de]=nein\nName={name}\n")
+    assert ls.installed() == ["org.b.App\taardvark", "org.gimp.GIMP\tGNU Image Manipulation Program", "org.c.Broken\torg.c.Broken"]
+    (tmp_path / "linux-system/etc").mkdir()
+    (tmp_path / "linux-system/etc/encoreos-linux-system").write_text("x")
+
+    def run(args, as_root=True, progress=None):
+        ran.append(args[:2])
+        if progress:
+            progress("Unpacking libc6 (2.41) ...")
+            progress("Updating 1/2... 50%")
+    monkeypatch.setattr(ls, "_run", run)
+    ls.update()
+    assert ran == [["apt-get", "update"], ["apt-get", "-y"], ["apt-get", "clean"], ["flatpak", "update"], ["flatpak", "uninstall"]]
+    assert said[-1] == ("updated", 100)
+    assert [p for _, p in said] == sorted(p for _, p in said)
