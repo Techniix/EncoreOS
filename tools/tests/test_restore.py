@@ -145,3 +145,11 @@ def test_reserved_space_that_was_read_is_not_copied(tmp_path):
         os.pread(fd, 1 << 20, at)
     os.close(fd)
     assert rs.written(str(disk)) == 4096
+
+
+def test_an_automatic_point_without_room_shows_nothing(data, monkeypatch, capsys):
+    said = []
+    monkeypatch.setattr(rs, "free", lambda: 0)
+    rs.at_start("preview-1", True, said.append, said.append)
+    assert said == [] and rs.points() == []
+    assert "not enough room" in capsys.readouterr().err

@@ -324,9 +324,15 @@ def at_start(version: str = "", auto: bool = True, progress=lambda pct: None, sa
         say("Saving a restore point of Macintosh HD...")
         make("Saved by you", "asked", progress)
     elif auto and version and version != last:
-        say("Saving a restore point of Macintosh HD...")
+        said: list[bool] = []
+
+        def begun(pct: int) -> None:        # no box for one that has no room
+            if not said:
+                said.append(True)
+                say("Saving a restore point of Macintosh HD...")
+            progress(pct)
         try:
-            make(f"Before EncoreOS {version}" if last else "First restore point", "auto", progress)
+            make(f"Before EncoreOS {version}" if last else "First restore point", "auto", begun)
         except RestoreError as e:           # nobody asked: go on without
             print(f"restore: {e}", file=sys.stderr)
     if version and version != last:
