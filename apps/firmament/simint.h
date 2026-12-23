@@ -92,4 +92,22 @@ void armies_step(FwWorld *w);
 void eras_step(FwWorld *w);
 void forsaken_check(FwWorld *w, int god, int v);
 
+/* pantheon.c */
+int pan_command(FwWorld *w, const FwCommand *c, int god);    /* 1: it was one of its own */
+void pan_cast(FwWorld *w, int god, int power, int x, int y, int r);  /* a power was used */
+void pan_convert(FwWorld *w, int god, int v);                /* a town turned to a god */
+void pan_answer(FwWorld *w, int god, int v);
+void pan_kind(FwWorld *w, int god);
+void pan_betray(FwWorld *w, int god);
+void pan_fallen(FwWorld *w, const FwCreature *c);            /* a creature died */
+void pan_evolved(FwWorld *w, int god);
+int pan_spares(const FwWorld *w, const FwCreature *a, const FwCreature *b);  /* a god's gift holds a back from b */
+void pan_tick(FwWorld *w);
+int fw_pact(const FwWorld *w, int a, int b);                 /* both agreed */
+
+/* sim.c, for the gods played by the computer */
+void apply_command(FwWorld *w, const FwCommand *c);
+int power_mood(int power);
+int cure(FwWorld *w, FwCreature *c, int miracle);
+
 #endif

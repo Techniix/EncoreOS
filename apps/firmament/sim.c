@@ -195,7 +195,7 @@ int fw_god_of_player(const FwWorld *w, int player)
 int fw_power_ready(const FwWorld *w, int god, int power)
 {
     const FwGod *g;
-    if (w->mode != FW_ASCENSION || power < 0 || power >= P_COUNT || god < 0 || god >= FW_MAX_GODS)
+    if (w->mode < FW_ASCENSION || power < 0 || power >= P_COUNT || god < 0 || god >= FW_MAX_GODS)
         return 0;
     g = &w->god[god];
     if (w->tick < g->window[power] || w->tick >= g->ready[power])
@@ -214,10 +214,17 @@ static void use_power(FwWorld *w, int god, int power)
 {
     FwGod *g = &w->god[god];
     int open = one_shot(power) ? 0 : FW_BRUSH_WINDOW;
-    if (w->mode != FW_ASCENSION || !fw_cooldown[power] || w->tick < g->window[power])
+    if (w->mode < FW_ASCENSION || !fw_cooldown[power] || w->tick < g->window[power])
         return;
     g->window[power] = w->tick + (uint32_t)open;
-    g->ready[power] = w->tick + (uint32_t)open + fw_cooldown[power];
+    {
+        /* what a god is best at rests less, and so do all with the Wandering Compass */
+        const FwPanGod *P = &w->pan.god[god];
+        uint32_t rest = fw_cooldown[power];
+        if (P->deity && fw_deities[P->deity].family == fw_family_of(power)) rest = rest * 2 / 3;
+        if ((P->relics >> RL_COMPASS) & 1) rest = rest * 3 / 4;
+        g->ready[power] = w->tick + (uint32_t)open + rest;
+    }
 }
 
 int fw_evolved(const FwWorld *w, int god, int fam, int tier, int branch)
@@ -270,6 +277,7 @@ static void evolve(FwWorld *w, int god, int fam, int tier, int branch, int x, in
         g->branch[fam] &= (uint8_t)~(1u << (tier - 1));
     chronicle(w, EV_EVOLVE, god, fam, (tier - 1) * 2 + branch, x, y, 0);
     fx(w, FX_EVOLVE, x, y, 6, fam, god);
+    pan_evolved(w, god);
 }
 
 /* 0 neutral (shaping the land, making peoples), 1 kind, 2 wrath */
@@ -303,6 +311,10 @@ int answers(int prayer, int p)
 void sway(FwWorld *w, int v, int god, int amount)
 {
     FwVillage *V = &w->vil[v];
+    if (V->patron && V->patron != god + 1 && fw_pact(w, V->patron - 1, god))
+        return;                            /* gods in a pact leave each other's towns alone */
+    if (!V->patron && w->pan.god[god].joined)
+        pan_convert(w, god, v);
     if (!V->patron || V->patron == god + 1) {
         V->patron = (uint8_t)(god + 1);
         V->faith = (uint8_t)clampi(V->faith + amount, 0, 100);
@@ -312,6 +324,7 @@ void sway(FwWorld *w, int v, int god, int amount)
         V->patron = (uint8_t)(god + 1);
         V->faith = (uint8_t)clampi(amount - V->faith, 5, 100);
         chronicle(w, EV_CONVERT, god, v + 1, 0, V->cx, V->cy, 0);
+        pan_convert(w, god, v);
     }
 }
 
@@ -333,13 +346,14 @@ void witness(FwWorld *w, int god, int power, int x, int y, int r)
         lean = fam == FAM_NONE ? 2 : leaning(V->race, fam);
         if (V->prayer && answers(V->prayer, power)) {
             /* a prayer answered: the strongest faith there is */
-            g->grace += (25 + V->pop) * lean / 2;
+            g->grace += (w->mode >= FW_ASCENSION ? 8 + V->pop / 8 : 25 + V->pop) * lean / 2;
             g->answered++;
             sway(w, v, god, 40 * lean / 2);
             V->prayer = PR_NONE;
             V->prayer_left = 0;
             V->graced_at = w->tick;
             chronicle(w, EV_ANSWER, god, v + 1, 0, V->cx, V->cy, 0);
+            pan_answer(w, god, v);
             fx(w, FX_FAITH, V->cx, V->cy, 4, god, 0);
             continue;
         }
@@ -362,6 +376,7 @@ void witness(FwWorld *w, int god, int power, int x, int y, int r)
                 if (struck && power != P_LIGHTNING && power != P_ERASE) {
                     V->betrayed = (uint16_t)clampi(V->betrayed + 10, 0, 1000);
                     forsaken_check(w, god, v);
+                    pan_betray(w, god);
                 }
             }
             else if (V->patron)
@@ -371,6 +386,11 @@ void witness(FwWorld *w, int god, int power, int x, int y, int r)
             V->graced_at = w->tick;
             sway(w, v, god, 5 * lean / 2);
             fx(w, FX_FAITH, V->cx, V->cy, 1, god, 0);
+            pan_kind(w, god);
+            if (w->pan.event.kind == WE_FESTIVAL) {      /* at the festival, twice the thanks */
+                g->grace += 1 + V->pop / 16;
+                w->pan.event.favour[god] = (uint16_t)clampi(w->pan.event.favour[god] + 2, 0, 60000);
+            }
         }
     }
 }
@@ -489,6 +509,7 @@ void kill(FwWorld *w, FwCreature *c)
     int risen = 0, x = c->x, y = c->y;
     if (!c->kind)
         return;
+    pan_fallen(w, c);
     if (c->village && w->vil[c->village - 1].pop)
         w->vil[c->village - 1].pop--;
     if (c->flags & CF_PROPHET)
@@ -582,6 +603,8 @@ int enemies(const FwWorld *w, const FwCreature *a, const FwCreature *b)
         return 0;
     if (a->traits & TR_MAD)
         return 1;
+    if (pan_spares(w, a, b))
+        return 0;
     ra = kKind[ka].role;
     rb = kKind[kb].role;
     /* the Forsaken hunts the faithful of the god who betrayed it, and anyone in its way */
@@ -882,7 +905,7 @@ static void people_power(FwWorld *w, const FwCommand *c, int r, int god)
         case P_MADNESS: k->traits |= TR_MAD; break;
         case P_HEAL:
             k->hp = (uint16_t)max_hp(k);
-            cure(w, k, EVO(god, FAM_LIFE, 1, 1));      /* Miracle Cure: and never again */
+            w->pan.god[god].count[CN_HEALED] += (uint32_t)(cure(w, k, EVO(god, FAM_LIFE, 1, 1)) != 0);   /* Miracle Cure: and never again */
             k->traits &= (uint16_t)~(TR_MAD | TR_CURSED);
             break;
         case P_PLAGUE:
@@ -962,13 +985,15 @@ void strike(FwWorld *w, int x, int y, int god, int chain)
     }
 }
 
-static void apply_command(FwWorld *w, const FwCommand *c)
+void apply_command(FwWorld *w, const FwCommand *c)
 {
     int god = fw_god_of_player(w, c->player), fam, r;
     FwGod *g = &w->god[god];
     g->alive = 1;
     if (w->winner)
         return;                            /* the game is over: a god has ascended */
+    if (pan_command(w, c, god))
+        return;
     if (c->op == C_EVOLVE) {
         evolve(w, god, c->power, c->x, c->y, c->x2, c->y2);
         return;
@@ -1007,7 +1032,7 @@ static void apply_command(FwWorld *w, const FwCommand *c)
     }
     if (c->op == C_LAW) {
         /* world laws: not in Ascension, where they would decide the game */
-        if (w->mode != FW_ASCENSION && c->x >= 0 && c->x < LAW_COUNT) {
+        if (w->mode < FW_ASCENSION && c->x >= 0 && c->x < LAW_COUNT) {
             if (c->y) w->laws |= 1u << c->x;
             else w->laws &= ~(1u << c->x);
         }
@@ -1027,6 +1052,8 @@ static void apply_command(FwWorld *w, const FwCommand *c)
         return;
     if (fw_power_ready(w, god, c->power))
         return;                            /* Ascension: this power is resting */
+    if (c->power == P_ARMAGEDDON && w->mode >= FW_ASCENSION && !fw_last_act(w))
+        return;                            /* not before the last act */
     use_power(w, god, c->power);
     r = kRadius[c->brush & 3];
     {
@@ -1034,13 +1061,13 @@ static void apply_command(FwWorld *w, const FwCommand *c)
         FwCreature *pr = live(w, g->prophet);
         if (pr && iabs(pr->x - c->x) <= FW_PROPHET_REACH && iabs(pr->y - c->y) <= FW_PROPHET_REACH) {
             r += r ? 1 : 0;
-            if (w->mode == FW_ASCENSION && g->ready[c->power] > w->tick)
+            if (w->mode >= FW_ASCENSION && g->ready[c->power] > w->tick)
                 g->ready[c->power] -= (g->ready[c->power] - w->tick) / 2;
         }
     }
     fam = fw_family_of(c->power);
     if (fam != FAM_NONE && g->mastery[fam] < 1000000)
-        g->mastery[fam]++;
+        g->mastery[fam] += w->pan.god[god].deity && fw_deities[w->pan.god[god].deity].family == fam ? 2 : 1;
     switch (c->power) {
     case P_RAISE: case P_LOWER: case P_WATER: case P_SAND: case P_FOREST:
         brush(w, c->x, c->y, r + EVO(god, FAM_EARTH, 1, 1), c->power, god, tile_power);   /* Gentle Hands */
@@ -1324,6 +1351,7 @@ static void apply_command(FwWorld *w, const FwCommand *c)
     }
     }
     witness(w, god, c->power, c->x, c->y, r);
+    pan_cast(w, god, c->power, c->x, c->y, r);
 }
 
 /* ------------------------------------------------------- parallel parts */
@@ -1576,6 +1604,9 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
             }
             goto walk;
         }
+        /* what came out of a rift goes for a town (pantheon.c) */
+        if (c->task == TASK_RAID && FW_IS_MONSTER(c->kind) && (tx != c->x || ty != c->y))
+            goto walk;
         if (FW_IS_PERSON(c->kind)) {
             int patron = c->village ? w->vil[c->village - 1].patron : 0;
             /* a god's beacon calls its faithful to it (as Populous's magnet did) */
@@ -2387,5 +2418,7 @@ void fw_tick(FwWorld *w, int threads)
     /* 8. the plagues, counted */
     if (w->tick % 100 == 0)
         strains(w);
+    /* 9. the pantheon: wards, rifts, tasks, the gods the computer plays */
+    pan_tick(w);
     w->tick++;
 }

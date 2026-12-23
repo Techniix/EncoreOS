@@ -223,7 +223,7 @@ void fw_describe(const FwWorld *w, int x, int y, char *out, int cap)
         n += snprintf(out + n, (size_t)(cap - n), ". %s%s (%s): %u people", v->name,
                       v->capital ? ", capital" : "", k ? k->name : "free", v->pop);
         if (v->patron && n < cap)
-            n += snprintf(out + n, (size_t)(cap - n), ", worships %s (faith %u)", fw_god_name(v->patron - 1), v->faith);
+            n += snprintf(out + n, (size_t)(cap - n), ", worships %s (faith %u)", fw_deity_name(w, v->patron - 1), v->faith);
         if (v->prayer && n < cap)
             n += snprintf(out + n, (size_t)(cap - n), ", praying for %s", fw_prayer_names[v->prayer]);
         if (v->culture && n < cap)
@@ -339,23 +339,23 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
                  fw_prayer_names[e->a8 < PR_COUNT ? e->a8 : 0]);
         break;
     case EV_ANSWER:
-        snprintf(out, (size_t)cap, "%s%s answers the prayers of %s.", year, fw_god_name(e->a8), va ? va->name : "a town");
+        snprintf(out, (size_t)cap, "%s%s answers the prayers of %s.", year, fw_deity_name(w, e->a8), va ? va->name : "a town");
         break;
     case EV_CONVERT:
-        snprintf(out, (size_t)cap, "%s%s turns to %s.", year, va ? va->name : "A town", fw_god_name(e->a8));
+        snprintf(out, (size_t)cap, "%s%s turns to %s.", year, va ? va->name : "A town", fw_deity_name(w, e->a8));
         break;
     case EV_SHRINE:
-        snprintf(out, (size_t)cap, "%s%s raises a shrine to %s.", year, va ? va->name : "A town", fw_god_name(e->a8));
+        snprintf(out, (size_t)cap, "%s%s raises a shrine to %s.", year, va ? va->name : "A town", fw_deity_name(w, e->a8));
         break;
     case EV_EVOLVE:
-        snprintf(out, (size_t)cap, "%s%s's %s powers evolve: %s.", year, fw_god_name(e->a8),
+        snprintf(out, (size_t)cap, "%s%s's %s powers evolve: %s.", year, fw_deity_name(w, e->a8),
                  fw_family_names[e->a < FAM_COUNT ? e->a : 0],
                  fw_evolution_names[e->a < FAM_COUNT ? e->a : 0][e->b / 2 % 3][e->b & 1]);
         break;
     case EV_STRAIN: {
         const char *sn = e->a && e->a <= FW_MAX_STRAINS ? w->strain[e->a - 1].name : "plague";
         if (e->a8)
-            snprintf(out, (size_t)cap, "%s%s looses the %s.", year, fw_god_name(e->a8 - 1), sn);
+            snprintf(out, (size_t)cap, "%s%s looses the %s.", year, fw_deity_name(w, e->a8 - 1), sn);
         else
             snprintf(out, (size_t)cap, "%sThe %s breaks out in %s.", year, sn,
                      e->b && e->b <= FW_MAX_VILLAGES ? w->vil[e->b - 1].name : "a crowded town");
@@ -388,28 +388,28 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         break;
     case EV_CREED:
         snprintf(out, (size_t)cap, "%s%s is founded in %s, in worship of %s.", year, crd(w, e->a),
-                 town(w, e->x, e->y), fw_god_name(e->a8));
+                 town(w, e->x, e->y), fw_deity_name(w, e->a8));
         break;
     case EV_SCHISM:
         snprintf(out, (size_t)cap, "%sSchism! %s breaks away from %s.", year, crd(w, e->a), crd(w, e->b));
         break;
     case EV_MISSION:
-        snprintf(out, (size_t)cap, "%s%s's missionary %s brings %s to %s.", year, fw_god_name(e->a8), name, crd(w, e->b),
+        snprintf(out, (size_t)cap, "%s%s's missionary %s brings %s to %s.", year, fw_deity_name(w, e->a8), name, crd(w, e->b),
                  va ? va->name : "a town");
         break;
     case EV_TEMPLE:
         snprintf(out, (size_t)cap, "%s%s raises %s to %s.", year, va ? va->name : "A town",
-                 fw_building_names[e->b < BL_COUNT ? e->b : 0], fw_god_name(e->a8));
+                 fw_building_names[e->b < BL_COUNT ? e->b : 0], fw_deity_name(w, e->a8));
         break;
     case EV_DYNASTY:
         snprintf(out, (size_t)cap, "%s%s takes the throne of %s: the house of %s begins.", year, name,
                  ka ? ka->name : "?", e->b && e->b <= FW_MAX_CLANS ? w->clan[e->b - 1].name : "?");
         break;
     case EV_PROPHET:
-        snprintf(out, (size_t)cap, "%s%s anoints %s as prophet.", year, fw_god_name(e->a8), name);
+        snprintf(out, (size_t)cap, "%s%s anoints %s as prophet.", year, fw_deity_name(w, e->a8), name);
         break;
     case EV_PROPHET_DIED:
-        snprintf(out, (size_t)cap, "%sThe prophet of %s is dead.", year, fw_god_name(e->a8));
+        snprintf(out, (size_t)cap, "%sThe prophet of %s is dead.", year, fw_deity_name(w, e->a8));
         break;
     case EV_PACT:
         snprintf(out, (size_t)cap, "%s%s is sworn.", year, e->a && e->a <= FW_MAX_ALLIANCES ? w->pact[e->a - 1].name : "A pact");
@@ -456,11 +456,11 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
                  e->b && e->b <= FW_MAX_ARMIES ? w->army[e->b - 1].name : "outlaws");
         break;
     case EV_FORSAKEN:
-        snprintf(out, (size_t)cap, "%sBetrayed by %s once too often, %s raises the Forsaken!", year, fw_god_name(e->a8),
+        snprintf(out, (size_t)cap, "%sBetrayed by %s once too often, %s raises the Forsaken!", year, fw_deity_name(w, e->a8),
                  va ? va->name : "a town");
         break;
     case EV_FORSAKEN_END:
-        snprintf(out, (size_t)cap, "%sThe Forsaken that hunted %s's faithful is destroyed.", year, fw_god_name(e->a8));
+        snprintf(out, (size_t)cap, "%sThe Forsaken that hunted %s's faithful is destroyed.", year, fw_deity_name(w, e->a8));
         break;
     case EV_ERA:
         if (e->a == 1)
@@ -482,7 +482,73 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         break;
     }
     case EV_ASCEND:
-        snprintf(out, (size_t)cap, "%s%s ascends, worshipped in %u of %u towns!", year, fw_god_name(e->a8), e->a, e->b);
+        snprintf(out, (size_t)cap, "%s%s ascends, worshipped in %u of %u towns!", year, fw_deity_name(w, e->a8), e->a, e->b);
+        break;
+    case EV_GOD: {
+        const FwDeity *d = &fw_deities[e->a < D_COUNT ? e->a : 0];
+        snprintf(out, (size_t)cap, "%s%s, %s, turns to this world.", year, d->name, d->title);
+        break;
+    }
+    case EV_SIGN: {
+        const FwDeity *d = &fw_deities[e->a < D_COUNT ? e->a : 0];
+        snprintf(out, (size_t)cap, "%s%s: %s, by %s.", year, d->sign, fw_deity_name(w, e->a8), town(w, e->x, e->y));
+        break;
+    }
+    case EV_RIFT:
+        snprintf(out, (size_t)cap, "%sThe firmament cracks: %s opens near %s!", year, fw_rift_names[e->a8 % RF_COUNT],
+                 e->b && e->b <= FW_MAX_VILLAGES ? w->vil[e->b - 1].name : "the towns");
+        break;
+    case EV_RIFT_SEALED:
+        if (e->a && e->a <= RL_COUNT)
+            snprintf(out, (size_t)cap, "%s%s seals a rift, and finds %s where it was.", year, fw_deity_name(w, e->a8),
+                     fw_relic_names[e->a - 1]);
+        else
+            snprintf(out, (size_t)cap, "%s%s seals a rift.", year, fw_deity_name(w, e->a8));
+        break;
+    case EV_RIFT_SHUT:
+        snprintf(out, (size_t)cap, "%sA rift closes by itself; %u came through.", year, e->a);
+        break;
+    case EV_WARD_LOST:
+        snprintf(out, (size_t)cap, "%s%s's %s is destroyed%s%s.", year, fw_deity_name(w, e->a8), fw_wards[e->a < WD_COUNT ? e->a : 1].name,
+                 e->b ? " by " : "", e->b ? fw_deity_name(w, e->b - 1) : "");
+        break;
+    case EV_TASK:
+        snprintf(out, (size_t)cap, "%s%s completes a task (+%u Glory).", year, fw_deity_name(w, e->a8), e->b);
+        break;
+    case EV_WORLD:
+        snprintf(out, (size_t)cap, "%s%s. %s", year, fw_wevent_names[e->a8 % WE_COUNT], fw_wevent_text[e->a8 % WE_COUNT]);
+        break;
+    case EV_WORLD_WON: {
+        static const char *const how[WE_COUNT] = { "is remembered", "keeps the falling star", "is praised by the oracle",
+                                                   "is toasted at the festival", "brought down the leviathan", "outlasted the eclipse" };
+        snprintf(out, (size_t)cap, "%s%s %s.", year, fw_deity_name(w, e->a8), how[e->a % WE_COUNT]);
+        break;
+    }
+    case EV_GODS_PACT:
+        snprintf(out, (size_t)cap, e->b ? "%s%s and %s swear a pact." : "%s%s offers %s a pact.", year, fw_deity_name(w, e->a8),
+                 fw_deity_name(w, e->a));
+        break;
+    case EV_GODS_BREAK:
+        snprintf(out, (size_t)cap, "%s%s breaks faith with %s!", year, fw_deity_name(w, e->a8), fw_deity_name(w, e->a));
+        break;
+    case EV_GODS_GIFT:
+        snprintf(out, (size_t)cap, "%s%s gives %s %u Grace.", year, fw_deity_name(w, e->a8), fw_deity_name(w, e->a), e->b);
+        break;
+    case EV_LAST_ACT:
+        snprintf(out, (size_t)cap, "%sThe last act begins. Glory counts double.", year);
+        break;
+    case EV_MATCH_END:
+        snprintf(out, (size_t)cap, "%sIt is finished. %s stands first, with %u Glory.", year, fw_deity_name(w, e->a8), e->a);
+        break;
+    case EV_NIGHTFALL:
+        snprintf(out, (size_t)cap, "%sNight %u falls.", year, e->a);
+        break;
+    case EV_NIGHT_END:
+        if (e->b) snprintf(out, (size_t)cap, "%sDawn, at last. %u town%s stood through it.", year, e->b, e->b == 1 ? "" : "s");
+        else snprintf(out, (size_t)cap, "%sThe last faithful town falls on night %u.", year, e->a);
+        break;
+    case EV_TRIAL:
+        snprintf(out, (size_t)cap, e->a == 1 ? "%sTrial passed: %s." : "%sTrial failed: %s.", year, fw_trials[e->b % FW_TRIALS].name);
         break;
     default:
         snprintf(out, (size_t)cap, "%s...", year);
@@ -584,7 +650,7 @@ int fw_load(FwWorld *w, const uint8_t *in, size_t len)
 #define GET(p, l) do { if (n + (l) > len) return 0; memcpy((p), in + n, (l)); n += (l); } while (0)
     memset(&t, 0, FW_STATE_END);
     GET(&t, offsetof(FwWorld, tiles));
-    if (t.magic != FW_MAGIC || t.version != FW_VERSION || t.w < 16 || t.h < 16 || t.w > FW_MAX_W || t.h > FW_MAX_H)
+    if (t.magic != FW_MAGIC || (t.version != FW_VERSION && t.version != 3) || t.w < 16 || t.h < 16 || t.w > FW_MAX_W || t.h > FW_MAX_H)
         return 0;
     total = t.w * t.h;
     for (int i = 0; i < total;) {
@@ -602,7 +668,14 @@ int fw_load(FwWorld *w, const uint8_t *in, size_t len)
     if (t.ncr < 0 || t.ncr > FW_MAX_CREATURES)
         return 0;
     GET(t.cr, sizeof(FwCreature) * (size_t)t.ncr);
-    GET((uint8_t *)&t + TAIL_START, FW_STATE_END - TAIL_START);
+    if (t.version == 3) {
+        /* a world from before the pantheon: it gets an empty one */
+        GET((uint8_t *)&t + TAIL_START, offsetof(FwWorld, pan) - TAIL_START);
+        t.version = FW_VERSION;
+        t.pan.start = t.tick;
+    } else {
+        GET((uint8_t *)&t + TAIL_START, FW_STATE_END - TAIL_START);
+    }
 #undef GET
     memcpy(w, &t, FW_STATE_END);
     w->ncmd = 0;

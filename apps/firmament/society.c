@@ -1512,7 +1512,7 @@ void kingdoms(FwWorld *w)
             G->dread += fw_rand(w, (uint32_t)v, 0, 0x38) % 400 < V->pop;   /* they worship in fear too */
     }
     /* Ascension: a god who holds most of the world long enough wins */
-    if (w->mode == FW_ASCENSION && !w->winner) {
+    if (w->mode == FW_ASCENSION && !w->winner && !w->pan.over) {
         int nv = 0;
         for (int v = 0; v < FW_MAX_VILLAGES; v++)
             nv += w->vil[v].alive;

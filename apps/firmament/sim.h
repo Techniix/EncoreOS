@@ -10,7 +10,8 @@
  * The rules are spread over: sim.c (the tick, the land, creatures,
  * powers), society.c (towns, work, buildings, cultures, languages,
  * creeds, clans, kingdoms, faith), politics.c (alliances, plots, armies,
- * outlaws, the Forsaken, eras), world.c (making worlds, names, texts,
+ * outlaws, the Forsaken, eras), pantheon.c (gods, wards, rifts, tasks,
+ * matches), world.c (making worlds, names, texts,
  * saving). simint.h holds what they share.
  *
  * Copyright (c) 2026 Techniix
@@ -21,6 +22,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
+
+#include "pantheon.h"
 
 /* worlds come in four sizes; the largest is the arrays' size */
 #define FW_MAX_W 1024
@@ -159,6 +162,16 @@ extern const char *const fw_power_help[P_COUNT];
 enum { C_POWER, C_TITAN_MOVE, C_TITAN_STOMP, C_MAGNET_DROP, C_WAR, C_PEACE,
        C_EVOLVE,     /* power = family, x = tier (1-3), y = branch (0 or 1) */
        C_LAW,        /* x = law, y = 1 on, 0 off (sandbox and the host only) */
+       /* pantheon.c */
+       C_GOD,        /* power = D_*: which god this player is (free once; any time in Free Play) */
+       C_SIGN,       /* the signature power, at x, y; power = whose (D_*), for a god who is all of them */
+       C_WARD,       /* power = WD_*, at x, y */
+       C_WARD_UP, C_WARD_SELL,      /* the ward at x, y */
+       C_RIFTS,      /* x = RS_* (Free Play) */
+       C_PACT,       /* x = the god: offers a pact, or accepts the one offered */
+       C_BREAK,      /* x = the god: ends the pact, or refuses the offer */
+       C_GIFT,       /* x = the god, y = how much Grace */
+       C_AI,         /* x = the god, y = 0 a person, 1 to 3 the computer (the host only) */
 };
 
 /*
@@ -197,7 +210,10 @@ extern const int8_t fw_affinity[5][FAM_COUNT];
  *               least FW_ASCEND_MIN of them) for FW_ASCEND_TICKS ascends and
  *               wins.
  */
-enum { FW_SANDBOX, FW_COOP, FW_ASCENSION };
+enum { FW_SANDBOX, FW_COOP, FW_ASCENSION,
+       FW_NIGHT,     /* the Long Night: alone or together, hold out until the last dawn */
+       FW_TRIAL,     /* a set challenge for one player */
+       FW_MODES };
 #define FW_ASCEND_SHARE 60
 #define FW_ASCEND_MIN 6
 #define FW_ASCEND_TICKS 2000
@@ -473,6 +489,9 @@ enum {
     /* politics */
     EV_PACT, EV_PACT_JOIN, EV_PACT_END, EV_PLOT, EV_PLOT_FAIL, EV_ARMY, EV_SIEGE, EV_BAND,
     EV_RAID, EV_FORSAKEN, EV_FORSAKEN_END, EV_ERA, EV_ITEM, EV_HOLY_WAR,
+    /* the pantheon: a8 is the god, unless said */
+    EV_GOD, EV_SIGN, EV_RIFT, EV_RIFT_SEALED, EV_RIFT_SHUT, EV_WARD_LOST, EV_TASK, EV_WORLD, EV_WORLD_WON,
+    EV_GODS_PACT, EV_GODS_BREAK, EV_LAST_ACT, EV_MATCH_END, EV_NIGHTFALL, EV_NIGHT_END, EV_TRIAL, EV_GODS_GIFT,
     EV_COUNT
 };
 typedef struct {
@@ -539,6 +558,7 @@ typedef struct FwWorld {
     FwPlot plot[FW_MAX_PLOTS];
     FwArmy army[FW_MAX_ARMIES];
     FwItem item[FW_MAX_ITEMS];
+    FwPantheon pan;                   /* since version 4; stays the last of the state */
     /* ---- not part of the state ---- */
     FwCommand cmd[FW_MAX_COMMANDS];
     int32_t ncmd;
@@ -548,7 +568,7 @@ typedef struct FwWorld {
 
 #define FW_STATE_END offsetof(FwWorld, cmd)
 #define FW_MAGIC 0x46774c33u          /* 'FwL3' */
-#define FW_VERSION 3
+#define FW_VERSION 4                  /* fw_load also opens 3, which had no pantheon */
 
 static inline FwTile *fw_tile(FwWorld *w, int x, int y) { return &w->tiles[y * w->w + x]; }
 static inline const FwTile *fw_ctile(const FwWorld *w, int x, int y) { return &w->tiles[y * w->w + x]; }
