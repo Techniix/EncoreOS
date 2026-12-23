@@ -102,7 +102,7 @@ returns = { state = "text", percent = "uint", message = "text" }
 [services.network]
 version = 1
 [services.network.methods.list]
-doc = "The PC's wired and Wi-Fi connections, one line each: device TAB Ethernet/Wi-Fi TAB state (connected, connecting, disconnected, unplugged) TAB connection TAB dhcp/manual TAB address TAB subnet mask TAB router TAB name servers (spaces between) TAB own name servers with DHCP (0/1) TAB speed; connected ones first"
+doc = "The PC's wired and Wi-Fi connections, one line each: device TAB Ethernet/Wi-Fi TAB state (connected, connecting, disconnected, unplugged) TAB connection TAB dhcp/manual TAB address TAB subnet mask TAB router TAB name servers (spaces between) TAB own name servers with DHCP (0/1) TAB speed TAB IPv6 address; connected ones first"
 args = {}
 returns = { connections = "array<text>" }
 [services.network.methods.set]
@@ -113,6 +113,15 @@ returns = {}
 doc = "How far the last network.set has come: none, running, done or failed, with the reason"
 args = {}
 returns = { state = "text", message = "text" }
+
+[services.network.methods.airplane]
+doc = "Airplane mode: whether the PC has radios that can be switched off (radios 0/1), and whether all of them are off (on 0/1), by this or by the computer's own key"
+args = {}
+returns = { radios = "uint", on = "uint" }
+[services.network.methods.set_airplane]
+doc = "Switch every radio of the PC off (1) or on (0): Wi-Fi, Bluetooth, mobile"
+args = { on = "uint" }
+returns = {}
 
 [services.network.methods.vpns]
 doc = "The PC's WireGuard VPNs, one line each: name TAB uuid TAB on (0/1)"

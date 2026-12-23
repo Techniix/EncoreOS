@@ -16,17 +16,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { kBtn = 4, kRadio = 6, kStat = 8 | 128, kEdit = 16, kUser = 0 | 128 };
+enum { kBtn = 4, kCheck = 5, kRadio = 6, kStat = 8 | 128, kEdit = 16, kUser = 0 | 128 };
 enum { iApply = 1, iDone, iListLabel, iList, iConfigure, iDHCP, iManual, iL1, iAddr, iL2, iMask, iL3, iRouter, iL4, iDNS,
-       iNote, iVPN, iIdle = 99 };
+       iNote, iVPN, iL5, iSix, iPlane, iIdle = 99 };
 
 typedef struct {
-    char device[24], kind[12], state[16], name[96], method[8], address[20], mask[20], router[20], dns[128], own[4], speed[16];
+    char device[24], kind[12], state[16], name[96], method[8], address[20], mask[20], router[20], dns[128], own[4], speed[16], ipv6[48];
 } Link;
 
 static Link gLink[8], gNew[8];
 static short gCount, gNewCount, gSel;
-static Boolean gManual, gBusy;
+static Boolean gManual, gBusy, gPlane;
 static Str255 gLoaded[4];              /* the fields as they were filled in */
 static ListHandle gList;
 static unsigned long gNext;
@@ -98,8 +98,11 @@ static void Fill(DialogPtr d, const char *a, const char *m, const char *r, const
 static void Note(DialogPtr d)
 {
     Link *l = Sel();
+    SetText(d, iSix, l && l->ipv6[0] ? l->ipv6 : "none");
     if (gBusy) SetText(d, iNote, "Connecting with the new settings\311");
     else if (!l) SetText(d, iNote, "This PC has no network connection that EncoreOS can use.");
+    else if (gPlane && strcmp(l->kind, "Ethernet"))
+        SetText(d, iNote, "Airplane mode is on: Wi-Fi, Bluetooth and other radios of this PC are off.");
     else if (!strcmp(l->state, "unplugged"))
         SetText(d, iNote, strcmp(l->kind, "Ethernet") ? "Wi-Fi is off. Turn it on in the Wi-Fi control panel."
                                                       : "No cable is plugged in.");
@@ -124,7 +127,7 @@ static void Each(void *u, const char *line)
 {
     static const struct { size_t at, cap; } f[] = {
 #define F(m) { offsetof(Link, m), sizeof ((Link *)0)->m }
-        F(device), F(kind), F(state), F(name), F(method), F(address), F(mask), F(router), F(dns), F(own), F(speed)
+        F(device), F(kind), F(state), F(name), F(method), F(address), F(mask), F(router), F(dns), F(own), F(speed), F(ipv6)
 #undef F
     };
     Link *l = &gNew[gNewCount];
@@ -155,6 +158,31 @@ static void Row(const Link *l, char *mac, size_t cap)
                  !strcmp(l->state, "unplugged") ? (strcmp(l->kind, "Ethernet") ? "Off" : "No cable") : "Not connected");
 }
 
+/* The PC's radios; its own airplane key changes them, too */
+static void Plane(DialogPtr d)
+{
+    eb_conn *c;
+    uint32_t radios = 0, on = 0;
+    Rect r;
+    ControlHandle h = (ControlHandle)Item(d, iPlane, &r);
+    if (!(c = wm_conn(&gBridge)) || wm_done(&gBridge, eb_network_airplane(c, &radios, &on)) != EB_OK) return;
+    if ((*h)->contrlHilite != (radios ? 0 : 255)) HiliteControl(h, radios ? 0 : 255);
+    SetControlValue(h, (short)on);
+    if (gPlane != (on != 0)) { gPlane = on != 0; Note(d); }
+}
+
+static void SetPlane(DialogPtr d)
+{
+    eb_conn *c;
+    char why[256];
+    if (!(c = wm_conn(&gBridge)) || wm_done(&gBridge, eb_network_set_airplane(c, !gPlane)) != EB_OK) {
+        wc_utf8_to_mac(c && c->message[0] ? c->message : "EncoreOS\342\200\231s services are not answering.", why, sizeof why);
+        wm_alert(ModalApp, gPlane ? "Airplane mode is still on." : "Airplane mode was not turned on.", why, "OK", NULL);
+    }
+    gNext = TickCount() + 60;
+    Plane(d);
+}
+
 /* Ask the PC again; keep the choice and whatever is being typed. */
 static void Refresh(DialogPtr d, Boolean force)
 {
@@ -169,6 +197,7 @@ static void Refresh(DialogPtr d, Boolean force)
         if (force) SetText(d, iNote, "EncoreOS\325s services are not answering.");
         return;
     }
+    Plane(d);
     if (!force && gNewCount == gCount && !memcmp(gNew, gLink, sizeof gLink[0] * (size_t)gCount)) return;
     typing = !force && Dirty(d);
     if (Sel()) strcpy(device, Sel()->device);
@@ -483,8 +512,8 @@ int main(void)
 
     sa_start("\pAbout PC Network\311");
     *(short *)*items = -1;
-    wm_add_item(items, 294, 330, 314, 400, kBtn, "Apply");
-    wm_add_item(items, 294, 244, 314, 314, kBtn, "Done");
+    wm_add_item(items, 344, 330, 364, 400, kBtn, "Apply");
+    wm_add_item(items, 344, 244, 364, 314, kBtn, "Done");
     wm_add_item(items, 12, 16, 28, 400, kStat, "Connections of this PC:");
     wm_add_item(items, 32, 17, 80, 399, kUser, "");
     wm_add_item(items, 95, 16, 111, 110, kStat, "Configure:");
@@ -495,12 +524,15 @@ int main(void)
         wm_add_item(items, t, 16, (short)(t + 16), 122, kStat, label[i]);
         wm_add_item(items, (short)(t - 1), 130, (short)(t + 15), i == 3 ? 398 : 270, kEdit, "");
     }
-    wm_add_item(items, 238, 16, 286, 400, kStat, "");
-    wm_add_item(items, 294, 16, 314, 86, kBtn, "VPN\311");
-    SetRect(&r, 0, 0, 416, 326);
+    wm_add_item(items, 286, 16, 334, 400, kStat, "");
+    wm_add_item(items, 344, 16, 364, 86, kBtn, "VPN\311");
+    wm_add_item(items, 229, 16, 245, 122, kStat, "IPv6 address:");
+    wm_add_item(items, 229, 130, 245, 400, kStat, "");
+    wm_add_item(items, 256, 14, 274, 400, kCheck, "Airplane mode (Wi-Fi and Bluetooth off)");
+    SetRect(&r, 0, 0, 416, 376);
     {
         Rect sc = (*GetMainDevice())->gdRect;
-        OffsetRect(&r, (short)((sc.right - sc.left - 416) / 2), (short)(40 + (sc.bottom - sc.top - 40 - 326) / 3));
+        OffsetRect(&r, (short)((sc.right - sc.left - 416) / 2), (short)(40 + (sc.bottom - sc.top - 40 - 376) / 3));
     }
     d = NewDialog(NULL, &r, "\pPC Network", false, 5, (WindowPtr)-1, false, 0, items);
     if (!d) return 1;
@@ -541,6 +573,8 @@ int main(void)
         } else if (hit == iVPN) {
             VPNs();
             SetPort(d);
+        } else if (hit == iPlane) {
+            SetPlane(d);
         } else if (hit == iApply) {
             Apply(d);
         } else if (hit == iDHCP && gManual) {

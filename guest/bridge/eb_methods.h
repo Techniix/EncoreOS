@@ -63,7 +63,7 @@ int eb_disks_connected(eb_conn *c, void (*shares_each)(void *user, const char *i
 int eb_disks_infinite_hd(eb_conn *c, char *state, size_t state_size, uint32_t *percent, char *message, size_t message_size);
 #define EB_NETWORK_VERSION 1
 
-/* The PC's wired and Wi-Fi connections, one line each: device TAB Ethernet/Wi-Fi TAB state (connected, connecting, disconnected, unplugged) TAB connection TAB dhcp/manual TAB address TAB subnet mask TAB router TAB name servers (spaces between) TAB own name servers with DHCP (0/1) TAB speed; connected ones first */
+/* The PC's wired and Wi-Fi connections, one line each: device TAB Ethernet/Wi-Fi TAB state (connected, connecting, disconnected, unplugged) TAB connection TAB dhcp/manual TAB address TAB subnet mask TAB router TAB name servers (spaces between) TAB own name servers with DHCP (0/1) TAB speed TAB IPv6 address; connected ones first */
 int eb_network_list(eb_conn *c, void (*connections_each)(void *user, const char *item), void *connections_user);
 
 /* Change a connection's addresses: by DHCP (manual=0; dns optional, replaces the network's name servers) or typed in; wrong input is refused with the reason, the change itself runs on (network.change), and settings that do not connect are taken back */
@@ -71,6 +71,12 @@ int eb_network_set(eb_conn *c, const char *device, uint32_t manual, const char *
 
 /* How far the last network.set has come: none, running, done or failed, with the reason */
 int eb_network_change(eb_conn *c, char *state, size_t state_size, char *message, size_t message_size);
+
+/* Airplane mode: whether the PC has radios that can be switched off (radios 0/1), and whether all of them are off (on 0/1), by this or by the computer's own key */
+int eb_network_airplane(eb_conn *c, uint32_t *radios, uint32_t *on);
+
+/* Switch every radio of the PC off (1) or on (0): Wi-Fi, Bluetooth, mobile */
+int eb_network_set_airplane(eb_conn *c, uint32_t on);
 
 /* The PC's WireGuard VPNs, one line each: name TAB uuid TAB on (0/1) */
 int eb_network_vpns(eb_conn *c, void (*vpns_each)(void *user, const char *item), void *vpns_user);

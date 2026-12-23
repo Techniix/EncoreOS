@@ -576,6 +576,48 @@ int eb_network_change(eb_conn *c, char *state, size_t state_size, char *message,
     return EB_OK;
 }
 
+int eb_network_airplane(eb_conn *c, uint32_t *radios, uint32_t *on)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "network.airplane", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "radios", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (radios) *radios = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "on", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (on) *on = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
+struct eb_network_set_airplane_args {
+    uint32_t on;
+};
+static CborError eb_network_set_airplane_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_network_set_airplane_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "on");
+    e |= cbor_encode_uint(m, a->on);
+    return e;
+}
+int eb_network_set_airplane(eb_conn *c, uint32_t on)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_network_set_airplane_args a = { on };
+    int r = eb_call(c, "network.set_airplane", eb_network_set_airplane_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 int eb_network_vpns(eb_conn *c, void (*vpns_each)(void *user, const char *item), void *vpns_user)
 {
     CborParser p;

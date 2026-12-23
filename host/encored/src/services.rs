@@ -19,7 +19,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("icons", 1, &["for_app"]),
     ("programs", 1, &["list", "read"]),
     ("disks", 1, &["eject", "list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
-    ("network", 1, &["list", "set", "change", "vpns", "vpn_add", "vpn_switch", "vpn_remove"]),
+    ("network", 1, &["list", "set", "change", "vpns", "vpn_add", "vpn_switch", "vpn_remove", "airplane", "set_airplane"]),
     ("wifi", 1, &["status", "scan", "join", "join_enterprise", "forget", "power", "saved", "prefer", "portal"]),
     ("bluetooth", 1, &["status", "devices", "scan", "power", "pair", "answer", "connect", "forget"]),
     ("sound", 1, &["devices", "choose", "volume"]),
@@ -336,6 +336,12 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             Ok(()) => reply_ok(&id, map(vec![])),
             Err((code, message)) => reply_err(&id, &code, &message),
         },
+        // one radio switched on by itself: airplane mode is over, also for
+        // the next start
+        m @ ("wifi.power" | "bluetooth.power") if uint_arg(args, "on") != 0 && st.dir.join("airplane-mode").exists() => {
+            let _ = std::fs::remove_file(st.dir.join("airplane-mode"));
+            if m == "wifi.power" { wifi(st, &id, m, args) } else { bluetooth(st, &id, m, args) }
+        }
         m if m.starts_with("bluetooth.") => bluetooth(st, &id, m, args),
         "network.list" => match st.network.list() {
             Ok(v) => reply_ok(&id, map(vec![("connections", Value::Array(v.iter().map(|l| text(&l.line())).collect()))])),
@@ -350,6 +356,15 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 Err((code, message)) => reply_err(&id, &code, &message),
             }
         }
+        "network.airplane" => {
+            let a = st.network.airplane();
+            reply_ok(&id, map(vec![("radios", Value::Integer(u64::from(a.is_some()).into())),
+                                   ("on", Value::Integer(u64::from(a == Some(true)).into()))]))
+        }
+        "network.set_airplane" => match st.network.set_airplane(uint_arg(&args, "on") != 0, &st.dir) {
+            Ok(()) => reply_ok(&id, map(vec![])),
+            Err((code, message)) => reply_err(&id, &code, &message),
+        },
         "network.vpns" => match st.network.vpns() {
             Ok(v) => reply_ok(&id, map(vec![("vpns", Value::Array(v.iter().map(|l| text(l)).collect()))])),
             Err(e) => reply_err(&id, "failed", &e),

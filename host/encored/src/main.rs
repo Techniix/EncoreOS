@@ -101,6 +101,11 @@ fn main() {
     linuxroot::start(state.lock().unwrap().linux.asks.clone());
     lpd::start(&state.lock().unwrap().run);
     macshare::start();
+    // airplane mode stays on over a restart
+    {
+        let s = state.lock().unwrap();
+        network::keep_airplane(&s.sysfs, &s.dir_path());
+    }
     // a laptop's brightness keys move the backlight
     brightkeys::spawn(state.lock().unwrap().sysfs.clone());
     // Infinite HD: carry on with a download that a restart interrupted

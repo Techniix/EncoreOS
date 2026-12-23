@@ -6,7 +6,7 @@
 //! connection and its TCP/IP control panel stays as it is.
 
 use crate::wifi::{Nmcli, Runner};
-use std::net::Ipv4Addr;
+use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -28,13 +28,15 @@ pub struct Link {
     pub own_dns: bool,
     /// "1 Gb/s", from the cable; empty for Wi-Fi
     pub speed: String,
+    /// The address other computers reach the PC at by IPv6, when it has one
+    pub ipv6: String,
 }
 
 impl Link {
     /// One tab-separated line for the Bridge.
     pub fn line(&self) -> String {
         [self.device.as_str(), self.kind, self.state, &self.connection.replace('\t', " "), self.method, &self.address,
-         &self.mask, &self.router, &self.dns.join(" "), if self.own_dns { "1" } else { "0" }, &self.speed].join("\t")
+         &self.mask, &self.router, &self.dns.join(" "), if self.own_dns { "1" } else { "0" }, &self.speed, &self.ipv6].join("\t")
     }
 }
 
@@ -104,7 +106,8 @@ impl Network {
     }
 
     fn addresses(&self, n: &mut Link) {
-        let show = self.runner.run(&["-t", "-e", "no", "-f", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS", "device", "show", &n.device]);
+        let mut six: Vec<Ipv6Addr> = Vec::new();
+        let show = self.runner.run(&["-t", "-e", "no", "-f", "IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,IP6.ADDRESS", "device", "show", &n.device]);
         for l in show.unwrap_or_default().lines() {
             let Some((k, val)) = l.split_once(':') else { continue };
             if k.starts_with("IP4.ADDRESS") && n.address.is_empty() {
@@ -116,8 +119,15 @@ impl Network {
                 n.router = val.into();
             } else if k.starts_with("IP4.DNS") {
                 n.dns.push(val.into());
+            } else if k.starts_with("IP6.ADDRESS") {
+                six.extend(val.split('/').next().and_then(|a| a.parse::<Ipv6Addr>().ok()));
             }
         }
+        // the Internet's address before one that is only the home's (fc00::/7);
+        // every connection has a link-local one (fe80::), which says nothing
+        six.retain(|a| a.segments()[0] & 0xffc0 != 0xfe80 && !a.is_loopback());
+        six.sort_by_key(|a| a.segments()[0] & 0xfe00 == 0xfc00);
+        n.ipv6 = six.first().map(|a| a.to_string()).unwrap_or_default();
         if let Some(u) = self.uuid(&n.device) {
             let get = |k: &str| self.runner.run(&["-g", k, "connection", "show", "uuid", &u]).unwrap_or_default().trim().to_string();
             n.method = match get("ipv4.method").as_str() {
@@ -161,6 +171,80 @@ impl Network {
         if cfg!(test) { work() } else { std::thread::spawn(work); }
         Ok(())
     }
+}
+
+// --- airplane mode -----------------------------------------------------------
+// The kernel's own switches (rfkill), so Wi-Fi, Bluetooth and mobile radios
+// all obey, NetworkManager and BlueZ see it, and a laptop's airplane key and
+// this show the same thing. A file in the state folder keeps it for the next
+// start (systemd's rfkill service would run before that folder is there).
+
+impl Network {
+    fn radios(&self) -> Vec<PathBuf> {
+        let Ok(d) = std::fs::read_dir(self.sysfs.join("class/rfkill")) else { return Vec::new() };
+        // receiving satellites disturbs nobody
+        d.flatten().map(|e| e.path()).filter(|p| read(&p.join("type")) != "gps" && p.join("soft").exists()).collect()
+    }
+
+    /// None without a radio; else whether all of them are off.
+    pub fn airplane(&self) -> Option<bool> {
+        let r = self.radios();
+        (!r.is_empty()).then(|| r.iter().all(|p| read(&p.join("soft")) == "1" || read(&p.join("hard")) == "1"))
+    }
+
+    /// A radio is on although airplane mode was: somebody ended it.
+    fn forget_airplane(&self, kept: &Path) {
+        if kept.exists() && self.airplane() == Some(false) {
+            let _ = std::fs::remove_file(kept);
+        }
+    }
+
+    pub fn set_airplane(&self, on: bool, state: &Path) -> Result<(), (String, String)> {
+        let r = self.radios();
+        if r.is_empty() {
+            return Err(("not-found".into(), "This PC has no Wi-Fi, Bluetooth or other radio.".into()));
+        }
+        let kept = state.join("airplane-mode");
+        if !on {
+            let _ = std::fs::remove_file(&kept);
+        }
+        for p in &r {
+            std::fs::write(p.join("soft"), if on { "1" } else { "0" }).map_err(|e| ("failed".to_string(), e.to_string()))?;
+        }
+        if on {
+            let _ = std::fs::write(&kept, "1\n");
+        }
+        if !on && r.iter().all(|p| read(&p.join("hard")) == "1") {
+            return Err(("switch".into(), "The radios are off by a switch or key on the computer itself.".into()));
+        }
+        Ok(())
+    }
+}
+
+/// Airplane mode from the last time: each radio is switched off once, when
+/// its driver has come up (some take a while to load their firmware). Later,
+/// the computer's own key can end it, which then also counts for next time.
+pub fn keep_airplane(sysfs: &Path, state: &Path) {
+    let (n, kept) = (Network::new(sysfs), state.join("airplane-mode"));
+    std::thread::spawn(move || {
+        let mut done: Vec<PathBuf> = Vec::new();
+        for _ in 0..60 {
+            for p in n.radios() {
+                if kept.exists() && !done.contains(&p) && std::fs::write(p.join("soft"), "1").is_ok() {
+                    done.push(p);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        loop {
+            n.forget_airplane(&kept);
+            std::thread::sleep(std::time::Duration::from_secs(5));
+        }
+    });
+}
+
+fn read(p: &Path) -> String {
+    std::fs::read_to_string(p).unwrap_or_default().trim().to_string()
 }
 
 // --- VPN (WireGuard) ---------------------------------------------------------
@@ -348,7 +432,8 @@ mod tests {
                     "wlp5s0:wifi:connected:Home\\: upstairs\nenp4s0:ethernet:connected:Wired connection 1\n\
                      enp6s0:ethernet:unavailable:\ndocker0:bridge:connected:docker0\nlo:loopback:unmanaged:\n",
                 l if l.ends_with("device show enp4s0") && l.contains("IP4") =>
-                    "IP4.ADDRESS[1]:192.168.86.40/23\nIP4.GATEWAY:192.168.86.1\nIP4.DNS[1]:192.168.86.1\nIP4.DNS[2]:1.1.1.1\n",
+                    "IP4.ADDRESS[1]:192.168.86.40/23\nIP4.GATEWAY:192.168.86.1\nIP4.DNS[1]:192.168.86.1\nIP4.DNS[2]:1.1.1.1\n\
+                     IP6.ADDRESS[1]:fe80::1234/64\nIP6.ADDRESS[2]:fd00:1::5/64\nIP6.ADDRESS[3]:2001:db8::40/64\n",
                 l if l.contains("CON-UUID") && l.ends_with("enp6s0") => "\n",
                 l if l.contains("CON-UUID") => "u-1\n",
                 l if l.starts_with("-g ipv4.method") => "auto\n",
@@ -381,9 +466,39 @@ mod tests {
         let v = n.list().unwrap();
         assert_eq!(v.iter().map(|l| l.device.as_str()).collect::<Vec<_>>(), ["enp4s0", "wlp5s0", "enp6s0"]);
         assert_eq!(v[0].line(), "enp4s0\tEthernet\tconnected\tWired connection 1\tdhcp\t192.168.86.40\t255.255.254.0\t\
-                                 192.168.86.1\t192.168.86.1 1.1.1.1\t0\t");
+                                 192.168.86.1\t192.168.86.1 1.1.1.1\t0\t\t2001:db8::40");
+        assert_eq!(v[1].ipv6, "");
         assert_eq!(v[1].connection, "Home: upstairs");
         assert_eq!((v[2].state, v[2].method), ("unplugged", ""));
+    }
+
+    #[test]
+    fn airplane_mode_switches_every_radio() {
+        let d = std::env::temp_dir().join(format!("encored-air-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (_, mut n) = net(false);
+        n.sysfs = d.clone();
+        assert_eq!(n.airplane(), None);
+        assert!(n.set_airplane(true, &d).is_err());
+        for (i, t) in ["wlan", "bluetooth", "gps"].iter().enumerate() {
+            let p = d.join(format!("class/rfkill/rfkill{i}"));
+            std::fs::create_dir_all(&p).unwrap();
+            for (f, v) in [("type", *t), ("soft", "0"), ("hard", "0")] { std::fs::write(p.join(f), format!("{v}\n")).unwrap(); }
+        }
+        assert_eq!(n.airplane(), Some(false));
+        n.set_airplane(true, &d).unwrap();
+        assert_eq!(n.airplane(), Some(true));
+        assert!(d.join("airplane-mode").exists());
+        assert_eq!(read(&d.join("class/rfkill/rfkill2/soft")), "0");
+        std::fs::write(d.join("class/rfkill/rfkill0/soft"), "0").unwrap();      // Wi-Fi turned on again by itself
+        assert_eq!(n.airplane(), Some(false));
+        n.forget_airplane(&d.join("airplane-mode"));
+        assert!(!d.join("airplane-mode").exists());
+        n.set_airplane(false, &d).unwrap();
+        for i in 0..2 { std::fs::write(d.join(format!("class/rfkill/rfkill{i}/hard")), "1").unwrap(); }
+        assert_eq!(n.airplane(), Some(true));
+        assert_eq!(n.set_airplane(false, &d).unwrap_err().0, "switch");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
