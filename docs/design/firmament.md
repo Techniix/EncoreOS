@@ -31,20 +31,20 @@ OS 9 side).
 families; new powers and units; scheming; alliances; eras; armies and
 chaos; barbarians and outlaws; betrayed followers turning on their god;
 weapons and gear; professions, resources and town buildings (temples
-above all); far more creatures; ideas from Populous; more visual depth
+above all); far more creatures; more ways to lead a people; more visual depth
 and an interface that pops.* Done in five stages (`PROJECT.md`):
 
 - **Society.** Twelve crafts, seven goods, eighteen buildings (shrine,
   temple and cathedral among them); cultures with tenets that split;
   languages whose syllables drift and name every person and place;
   creeds with doctrines, missionaries and schisms; clans and dynasties.
-  From Populous: a Prophet the god anoints, a Beacon its faithful
+  Leading a people: a Prophet the god anoints, a Beacon its faithful
   gather at, Flatten Land, Grace that grows with followers.
 - **Politics and chaos.** Alliances; plots (coups, assassinations,
   secession, holy wars, betrayal, union); armies with captains that
   march and besiege; outlaws and barbarian bands; the Forsaken, made
   when a god keeps striking its own faithful; eight ages of the world;
-  ten World Laws; Armageddon.
+  ten World Laws; the Reckoning.
 - **Creatures and gear.** 43 kinds (sixteen animals with habitats and a
   balanced food chain, twelve monsters, five great ones, caravans);
   weapons of six materials up to star metal from meteor craters, armour,

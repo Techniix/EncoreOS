@@ -75,6 +75,7 @@ jobs:
           # Firmament's rules are deterministic whatever the number of threads
           # and after a save and load; faith and resting powers work
           build/app-firmament/firmament-simtest 2000
+          build/app-firmament/firmament-matchtest 2 15
           # and a network game keeps every machine's world identical
           build/app-firmament/firmament-nettest
           # and its art draws (images of a world after 300 ticks)

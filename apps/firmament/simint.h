@@ -101,6 +101,7 @@ void pan_kind(FwWorld *w, int god);
 void pan_betray(FwWorld *w, int god);
 void pan_fallen(FwWorld *w, const FwCreature *c);            /* a creature died */
 void pan_evolved(FwWorld *w, int god);
+int pan_stands_at(const FwWorld *w, const FwCreature *c, int *tx, int *ty);   /* the rift it goes to hold */
 int pan_spares(const FwWorld *w, const FwCreature *a, const FwCreature *b);  /* a god's gift holds a back from b */
 void pan_tick(FwWorld *w);
 

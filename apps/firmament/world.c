@@ -464,7 +464,7 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         break;
     case EV_ERA:
         if (e->a == 1)
-            snprintf(out, (size_t)cap, "%sArmageddon! Every people marches to the last battle.", year);
+            snprintf(out, (size_t)cap, "%sThe Reckoning! Every people marches to the last battle.", year);
         else
             snprintf(out, (size_t)cap, "%s%s begins. %s", year, fw_era_names[e->a8 < ERA_COUNT ? e->a8 : 0],
                      fw_era_text[e->a8 < ERA_COUNT ? e->a8 : 0]);
@@ -495,18 +495,47 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         break;
     }
     case EV_RIFT:
-        snprintf(out, (size_t)cap, "%sThe firmament cracks: %s opens near %s!", year, fw_rift_names[e->a8 % RF_COUNT],
+        snprintf(out, (size_t)cap, "%sNight, and %s opens near %s!", year, fw_rift_names[e->a8 % RF_COUNT],
                  e->b && e->b <= FW_MAX_VILLAGES ? w->vil[e->b - 1].name : "the towns");
         break;
     case EV_RIFT_SEALED:
         if (e->a && e->a <= RL_COUNT)
-            snprintf(out, (size_t)cap, "%s%s seals a rift, and finds %s where it was.", year, fw_deity_name(w, e->a8),
+            snprintf(out, (size_t)cap, "%s%s closes a rift for good, and finds %s where it was.", year, fw_deity_name(w, e->a8),
                      fw_relic_names[e->a - 1]);
         else
-            snprintf(out, (size_t)cap, "%s%s seals a rift.", year, fw_deity_name(w, e->a8));
+            snprintf(out, (size_t)cap, "%s%s closes a rift for good.", year, fw_deity_name(w, e->a8));
         break;
     case EV_RIFT_SHUT:
-        snprintf(out, (size_t)cap, "%sA rift closes by itself; %u came through.", year, e->a);
+        snprintf(out, (size_t)cap, "%sMorning. A rift sleeps again, and is stronger; %u came through.", year, e->a);
+        break;
+    case EV_OMEN:
+        snprintf(out, (size_t)cap, "%sThe sky darkens over %s. It will wake tonight, near %s.", year, fw_rift_names[e->a8 % RF_COUNT],
+                 e->b && e->b <= FW_MAX_VILLAGES ? w->vil[e->b - 1].name : "the towns");
+        break;
+    case EV_TAKEN:
+        snprintf(out, (size_t)cap, "%sSomeone from %s got up in the night and walked to the rift.", year,
+                 e->a && e->a <= FW_MAX_VILLAGES ? w->vil[e->a - 1].name : "the road");
+        break;
+    case EV_SEAL:
+        snprintf(out, (size_t)cap, "%sAn old seal gives up its words: %s", year, fw_seal_lines[e->a % FW_SEAL_LINES]);
+        break;
+    case EV_REMEMBER: {
+        static const char *const what[RM_COUNT] = { "A hill gets up and looks around.", "An old road comes up out of the ground.",
+                                                    "The rifts are held shut.", "The honoured dead stand with their towns.",
+                                                    "The stone is warm today, everywhere." };
+        snprintf(out, (size_t)cap, "%s%s", year, what[e->a % RM_COUNT]);
+        break;
+    }
+    case EV_GIANT_LIES:
+        snprintf(out, (size_t)cap, "%sThe giant lies down, and is a hill again.", year);
+        break;
+    case EV_SAINT:
+        snprintf(out, (size_t)cap, "%s%s keeps the name of %s, saint %s.", year, va ? va->name : "A town",
+                 e->a && e->a <= FW_SAINTS ? w->pan.saint[e->a - 1].name : "one of its own", fw_saint_names[e->a8 % ST_COUNT]);
+        break;
+    case EV_JOINT:
+        snprintf(out, (size_t)cap, "%s%s and %s, together: a joint miracle by %s.", year, fw_deity_name(w, e->a8), fw_deity_name(w, e->a),
+                 town(w, e->x, e->y));
         break;
     case EV_WARD_LOST:
         snprintf(out, (size_t)cap, "%s%s's %s is destroyed%s%s.", year, fw_deity_name(w, e->a8), fw_wards[e->a < WD_COUNT ? e->a : 1].name,

@@ -22,6 +22,7 @@
 
 #include "net.h"
 #include "pages.h"
+#include "sounds.h"
 #include "present.h"
 #include "render.h"
 #include "sim.h"
@@ -36,7 +37,7 @@ enum { mApple = 128, mFile, mWorld, mGods, mBrush };
 enum { iAbout = 1 };
 enum { iNew = 1, iOpen, iSep1, iSave, iSaveAs, iSep2, iOthers, iJoin, iLeave, iSep6, iQuit };
 enum { iPause = 1, iSep3, iSlow, iNormal, iFast, iFastest, iSep4, iZoomIn, iZoomOut, iSep5,
-       iOvNone, iOvKingdoms, iOvFaith, iOvPlague, iSep7, iMinimap, iNight, iNames };
+       iOvNone, iOvKingdoms, iOvFaith, iOvPlague, iSep7, iMinimap, iNight, iNames, iSep11, iSounds, iListen };
 enum { iEvolution = 1, iChronicle, iKingdoms, iInspector, iHistory, iLaws, iSep8, iWar, iPeace, iSep9,
        iTasks, iTalk, iStandings, iSep10, iAddGod, iGodsGo };
 
@@ -94,8 +95,9 @@ static struct {
     uint64_t token;
     uint32_t deeds;
     uint16_t trials, gods;
-    uint8_t guided;
+    uint8_t guided, quiet;
 } gKept;
+static int gListen;                         /* to what beats beneath the stone */
 
 static const int kTicksPerSecond[4] = { 5, 10, 20, 40 };
 
@@ -235,6 +237,7 @@ static void draw_world(uint32_t frame)
 {
     gView.god = my_god();
     gView.host = !gNet || fwn_is_host(gNet);
+    gView.backdrop = !gPlaying;
     gView.typing = gTyping == TY_SAY && !gPageShown ? gType : NULL;
     aim();
     if (gPres) {
@@ -274,8 +277,9 @@ static uint32_t event_colour(int type)
     case EV_PRAYER: case EV_ANSWER: case EV_SHRINE: case EV_CONVERT: case EV_EVOLVE: case EV_ASCEND: return 0x806000;
     case EV_PLAGUE: case EV_STRAIN: case EV_MUTATE: case EV_ENDEMIC: case EV_GONE: return 0x407010;
     case EV_DISASTER: case EV_MONSTER: case EV_WARD_LOST: case EV_GODS_BREAK: return 0x802040;
-    case EV_RIFT: case EV_RIFT_SEALED: case EV_RIFT_SHUT: case EV_NIGHTFALL: return 0x602080;
-    case EV_TASK: case EV_WORLD: case EV_WORLD_WON: case EV_GOD: case EV_SIGN: case EV_LAST_ACT: case EV_MATCH_END: return 0x806000;
+    case EV_RIFT: case EV_RIFT_SEALED: case EV_RIFT_SHUT: case EV_NIGHTFALL: case EV_OMEN: case EV_TAKEN: return 0x602080;
+    case EV_TASK: case EV_WORLD: case EV_WORLD_WON: case EV_GOD: case EV_SIGN: case EV_LAST_ACT: case EV_MATCH_END:
+    case EV_SEAL: case EV_REMEMBER: case EV_SAINT: case EV_JOINT: case EV_GIANT_LIES: return 0x806000;
     }
     return 0x000000;
 }
@@ -463,6 +467,9 @@ static void update_menus(void)
     CheckItem(gMenus[2], iMinimap, gView.minimap);
     CheckItem(gMenus[2], iNight, !gView.no_night);
     CheckItem(gMenus[2], iNames, !gView.no_names);
+    CheckItem(gMenus[2], iSounds, !gKept.quiet);
+    CheckItem(gMenus[2], iListen, gListen);
+    if (gKept.quiet) DisableItem(gMenus[2], iListen); else EnableItem(gMenus[2], iListen);
     /* in a network game the world is everyone's: the host sets the pace,
        nobody replaces the world */
     if (gNet) {
@@ -511,7 +518,7 @@ static void make_menus(void)
                "Open to Others;Join a Game...;Leave the Network Game;(-;Quit/Q");
     gMenus[2] = NewMenu(mWorld, "\pWorld");
     AppendMenu(gMenus[2], "\pPause/P;(-;Slow;Normal;Fast;Very Fast;(-;Zoom In/=;Zoom Out/-;(-;"
-               "Plain Map;Kingdoms/K;Faith/F;Plagues/L;(-;Minimap/M;Day and Night;Names");
+               "Plain Map;Kingdoms/K;Faith/F;Plagues/L;(-;Minimap/M;Day and Night;Names;(-;Sounds;Listen Beneath the Stone/B");
     gMenus[3] = NewMenu(mGods, "\pGods");
     AppendMenu(gMenus[3], "\pEvolution.../E;Chronicle/R;Kingdoms/J;Inspector/I;History/Y;World Laws...;(-;"
                "Declare War;Make Peace;(-;Tasks and Standings/H;Talk to the Gods/T;The Standings.../G;(-;"
@@ -706,8 +713,8 @@ static void *keep_read(const char *name, long *len)
 static void keep(void)
 {
     char t[400];
-    int n = snprintf(t, sizeof t, "name=%s\raddress=%s\rtoken=%llu\rdeeds=%u\rtrials=%u\rgods=%u\rguided=%u\r", gKept.name, gKept.address,
-                     (unsigned long long)gKept.token, gKept.deeds, gKept.trials, gKept.gods, gKept.guided);
+    int n = snprintf(t, sizeof t, "name=%s\raddress=%s\rtoken=%llu\rdeeds=%u\rtrials=%u\rgods=%u\rguided=%u\rquiet=%u\r", gKept.name, gKept.address,
+                     (unsigned long long)gKept.token, gKept.deeds, gKept.trials, gKept.gods, gKept.guided, gKept.quiet);
     keep_write("Firmament Preferences", 0x70726566u /* 'pref' */, t, n);
 }
 
@@ -727,6 +734,7 @@ static void recall(void)
             else if (!strcmp(p, "trials")) gKept.trials = (uint16_t)atoi(v);
             else if (!strcmp(p, "gods")) gKept.gods = (uint16_t)atoi(v);
             else if (!strcmp(p, "guided")) gKept.guided = (uint8_t)atoi(v);
+            else if (!strcmp(p, "quiet")) gKept.quiet = (uint8_t)atoi(v);
         }
         p = e ? e + 1 : NULL;
     }
@@ -1267,6 +1275,16 @@ static void do_menu(long choice)
         else if (item == iMinimap) gView.minimap = !gView.minimap;
         else if (item == iNight) gView.no_night = !gView.no_night;
         else if (item == iNames) gView.no_names = !gView.no_names;
+        else if (item == iSounds) {
+            gKept.quiet = !gKept.quiet;
+            sound_off(gKept.quiet);
+            if (gKept.quiet) gListen = 0;
+            else sound_play(TN_TALK, 200, now());
+            keep();
+        } else if (item == iListen) {
+            gListen = !gListen;
+            snprintf(gInfo, sizeof gInfo, "%s", gListen ? "Something beats, a long way down." : "");
+        }
         break;
     case mGods:
         if (item == iEvolution) show_evolution();
@@ -1381,6 +1399,9 @@ static void use_power(int tx, int ty, int option)
             }
         } else if (p == PP_UP || p == PP_SELL) {
             c.op = p == PP_UP ? C_WARD_UP : C_WARD_SELL;
+        } else if (p >= PP_REMEMBER && p < PP_REMEMBER + RM_COUNT) {
+            c.op = C_REMEMBER;
+            c.power = (uint8_t)(p - PP_REMEMBER);
         } else if (p == PP_CRACK) {
             c.op = C_CRACK;
         } else {
@@ -1528,7 +1549,7 @@ static void click_world(EventRecord *ev, int *painting, int *last_tx, int *last_
     if (p.h < FW_TOOLBAR_W) {
         hit = fw_toolbar_hit(gW, my_god(), &gPal, gCH - STATUS_H, p.h, p.v, &pw, &br, &tab);
         if (hit == 1) {
-            if (pw >= PP_DEITY) {
+            if (pw >= PP_DEITY && pw < PP_REMEMBER) {
                 gPal.deity = pw - PP_DEITY;          /* all the gods: this one's powers */
                 gPal.power = PP_SIGN + gPal.deity;
             } else {
@@ -1758,11 +1779,82 @@ static void click_kingdoms(EventRecord *ev)
 
 /* ----------------------------------------------------------------- main */
 
+/* how loud something at a place is: by how far it is from the view */
+static int loud(int x, int y)
+{
+    int cx = gView.cam_x + gView.w / gView.zoom / 2, cy = gView.cam_y + gView.h / gView.zoom / 2;
+    int rx = gView.w / gView.zoom / 2 + 1, ry = gView.h / gView.zoom / 2 + 1;
+    int dx = abs(x - cx) * 100 / rx, dy = abs(y - cy) * 100 / ry, d = dx > dy ? dx : dy;
+    return d <= 100 ? 230 - d / 2 : d < 260 ? 180 - (d - 100) : 0;
+}
+
+/* what is heard: what happens in sight, and the news that everyone hears */
+static void hear(double t)
+{
+    static uint32_t heard;
+    int me = my_god();
+    if (gKept.quiet)
+        return;
+    for (int i = 0; i < gW->nfx; i++) {
+        const FwFx *f = &gW->fx[i];
+        int v = f->x >= 0 ? loud(f->x, f->y) : 0, s = -1;
+        switch (f->type) {
+        case FX_BOOM: case FX_SUNFALL: case FX_QUAKE: s = TN_BOOM; if (f->size < 3) v = v * 2 / 3; break;
+        case FX_BOLT: s = TN_THUNDER; break;
+        case FX_SPLASH: s = TN_SPLASH; v = v * 2 / 3; break;
+        case FX_HEAL: case FX_FAITH: s = TN_KIND; if (f->size < 2) v = 0; break;
+        }
+        if (s >= 0) sound_play(s, v, t);
+    }
+    if (heard > gW->nchron || gW->nchron - heard > 40) heard = gW->nchron;      /* another world */
+    for (; heard < gW->nchron; heard++) {
+        const FwEvent *e = &gW->chron[heard % FW_CHRONICLE];
+        int near = e->x > 0 || e->y > 0 ? loud(e->x, e->y) : 150, far = near < 110 ? 110 : near;
+        switch (e->type) {
+        case EV_RIFT: sound_play(TN_RIFT, far, t); break;
+        case EV_OMEN: sound_play(TN_OMEN, far, t); break;
+        case EV_RIFT_SEALED: sound_play(TN_SEALED, far, t); break;
+        case EV_RIFT_SHUT: sound_play(TN_DAWN, 150, t); break;
+        case EV_NIGHTFALL: sound_play(TN_DUSK, 170, t); break;
+        case EV_TAKEN: sound_play(TN_TAKEN, far, t); break;
+        case EV_SEAL: case EV_REMEMBER: case EV_GIANT_LIES: sound_play(TN_OLD, far, t); break;
+        case EV_SAINT: sound_play(TN_SAINT, far, t); break;
+        case EV_JOINT: sound_play(TN_JOINT, 230, t); break;
+        case EV_WAR: sound_play(TN_HORN, near < 60 ? 60 : near, t); break;
+        case EV_MATCH_END: case EV_WORLD_WON: sound_play(gW->pan.over == 2 ? TN_LOST : TN_WON, 230, t); break;
+        }
+    }
+    (void)me;
+}
+
+/* the heart beneath the stone: even while the seals hold, faltering while
+   a rift stands open, and more with each one */
+static void beat(double t)
+{
+    static double next;
+    static uint32_t n;
+    int open = 0;
+    double gap;
+    if (!gListen || gPaused || t < next)
+        return;
+    for (int i = 0; i < FW_MAX_RIFTS; i++) open += gW->pan.rift[i].alive && gW->pan.rift[i].state == RA_OPEN;
+    n++;
+    gap = 1.35;
+    if (open) {
+        uint32_t r = (uint32_t)fw_mix(n * 7919ull);
+        gap += ((int)(r % 100) - 40) / 100.0 * (open > 4 ? 1.6 : 0.4 * open);
+        if (r / 100 % 9 < (uint32_t)open) gap += 1.2;            /* one is missed */
+    }
+    sound_play(TN_HEART, 200, t);
+    next = t + gap;
+}
+
 static void run_tick(void)
 {
     double a = now();
     fw_tick(gW, gThreads);
     gTickMs = gTickMs * 0.9 + (now() - a) * 1000 * 0.1;
+    hear(now());
     fw_render_take_fx(gW);
     gW->nfx = 0;
     if (gNet)
@@ -1906,6 +1998,8 @@ int main(void)
                 case inSysWindow:
                     break;
                 case inContent:
+                    if (w == gWin && gPageShown)
+                        w = gPageWin;            /* the page is dealt with first */
                     if (w != FrontWindow()) {
                         SelectWindow(w);
                         break;
@@ -2006,6 +2100,7 @@ int main(void)
             gCloseAt = 0;
             show_page(PG_CLOSING);
         }
+        beat(t);
         /* the guide goes on when a step is done */
         if (gView.coach && gPlaying && fw_coach_done(gW, my_god(), gView.coach - 1)) {
             gView.coach++;

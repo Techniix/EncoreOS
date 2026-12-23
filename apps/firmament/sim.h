@@ -121,6 +121,7 @@ extern const char *const fw_job_names[JOB_COUNT];
 #define CF_HERO      0x10    /* a legend */
 #define CF_MISSION   0x20    /* a missionary on the road */
 #define CF_CHIEF     0x40    /* leads a band of outlaws */
+#define CF_DEAD      0x80    /* one of the honoured dead, here for a night */
 
 /* a town's stores */
 enum { RES_FOOD, RES_WOOD, RES_STONE, RES_IRON, RES_GOLD, RES_WEAPONS, RES_ARMOR, RES_COUNT };
@@ -169,6 +170,7 @@ enum { C_POWER, C_TITAN_MOVE, C_TITAN_STOMP, C_MAGNET_DROP, C_WAR, C_PEACE,
        C_WARD_UP, C_WARD_SELL,      /* the ward at x, y */
        C_RIFTS,      /* x = RS_* (Free Play) */
        C_CRACK,      /* a rift, now: at x, y or (x -1) near a town; power = its strength, 0 as it would be (Free Play) */
+       C_REMEMBER,   /* power = RM_*, at x, y */
        C_PACT,       /* x = the god: offers a pact, or accepts the one offered */
        C_BREAK,      /* x = the god: ends the pact, or refuses the offer */
        C_GIFT,       /* x = the god, y = how much Grace */
@@ -493,6 +495,7 @@ enum {
     /* the pantheon: a8 is the god, unless said */
     EV_GOD, EV_SIGN, EV_RIFT, EV_RIFT_SEALED, EV_RIFT_SHUT, EV_WARD_LOST, EV_TASK, EV_WORLD, EV_WORLD_WON,
     EV_GODS_PACT, EV_GODS_BREAK, EV_LAST_ACT, EV_MATCH_END, EV_NIGHTFALL, EV_NIGHT_END, EV_TRIAL, EV_GODS_GIFT,
+    EV_OMEN, EV_TAKEN, EV_SEAL, EV_REMEMBER, EV_SAINT, EV_JOINT, EV_GIANT_LIES,
     EV_COUNT
 };
 typedef struct {

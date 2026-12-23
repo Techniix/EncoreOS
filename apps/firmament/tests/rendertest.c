@@ -161,8 +161,12 @@ int main(int argc, char **argv)
         for (int ry = 0; ry < 5; ry++)
             for (int rx = 0; rx < 5 && n < WD_COUNT; rx++) cmd((int)w.tick, 0, C_WARD, n++, fx - 9 + rx * 4, fy - 8 + ry * 4, 0);
         cmd((int)w.tick, 0, C_RIFTS, 0, RS_NIGHTLY, 0, 0);
+        cmd((int)w.tick + 2, 0, C_REMEMBER, RM_GIANT, fx - 12, fy + 6, 0);
+        cmd((int)w.tick + 3, 0, C_REMEMBER, RM_DEAD, fx, fy, 0);
         cmd((int)w.tick + 5, 0, C_SIGN, D_VORR, fx + 14, fy, 0);
         while (w.tick % FW_DAY != 810) {
+            /* one opens near the town (the giant seals those that sleep) */
+            if (w.tick % FW_DAY == 740) cmd((int)w.tick, 0, C_CRACK, 6, fx + 4, fy + 14, 0);
             fw_tick(&w, 4);
             fw_render_take_fx(&w);
             w.nfx = 0;
@@ -173,7 +177,9 @@ int main(int argc, char **argv)
             char name[32];
             int cx = fx, cy = fy;
             v.zoom = zs[z];
-            if (z == 0 && w.pan.rift[0].alive) cx = (fx + w.pan.rift[0].x) / 2, cy = (fy + w.pan.rift[0].y) / 2;
+            /* over an open rift, if there is one */
+            for (int i = 0; i < FW_MAX_RIFTS; i++)
+                if (z < 2 && w.pan.rift[i].alive && w.pan.rift[i].state == RA_OPEN) cx = w.pan.rift[i].x, cy = w.pan.rift[i].y;
             v.cam_x = cx - v.w / v.zoom / 2;
             v.cam_y = cy - v.h / v.zoom / 2;
             v.no_night = z == 2;
@@ -187,6 +193,30 @@ int main(int argc, char **argv)
             save(dir, name, px, W, H, W);
         }
         v.ghost = v.coach = 0;
+        /* the same scar asleep, by day, close; and an old seal */
+        for (int i = 0; i < FW_MAX_RIFTS; i++)
+            if (w.pan.rift[i].alive) {
+                FwRift keep = w.pan.rift[i];
+                w.pan.rift[i].state = RA_ASLEEP;
+                v.zoom = 32, v.no_night = 1;
+                for (int f = 0; f < RF_COUNT; f++) {
+                    char name[24];
+                    w.pan.rift[i].flavour = (uint8_t)f, w.pan.rift[i].strength = (uint8_t)(1 + f), w.pan.rift[i].turn = (uint8_t)(f * 50);
+                    v.cam_x = w.pan.rift[i].x - v.w / v.zoom / 2, v.cam_y = w.pan.rift[i].y - v.h / v.zoom / 2;
+                    fw_render_map(&w, &v, px, W, 12);
+                    snprintf(name, sizeof name, "rift-asleep-%d", f);
+                    save(dir, name, px + FW_TOOLBAR_W, W - FW_TOOLBAR_W, H, W);
+                }
+                w.pan.rift[i] = keep;
+                break;
+            }
+        if (w.pan.seal[0].alive) {
+            v.zoom = 32;
+            v.cam_x = w.pan.seal[0].x - v.w / v.zoom / 2, v.cam_y = w.pan.seal[0].y - v.h / v.zoom / 2;
+            fw_render_map(&w, &v, px, W, 12);
+            save(dir, "seal", px + FW_TOOLBAR_W, W - FW_TOOLBAR_W, H, W);
+        }
+        v.no_night = 0;
     }
     /* the Inspector: a person of note, a town, a kingdom */
     {

@@ -39,7 +39,7 @@ const char *const fw_power_names[P_COUNT] = {
     "Eagles", "Frogs",
     "Skeletons", "Zombies", "Demons", "Rimewalkers", "Trolls", "Golems", "Wraiths", "Slimes", "Treants",
     "Harpies", "Sandworm", "Sea Serpent", "Dragon", "Star Visitors", "Titan", "Phoenix",
-    "Divine Magnet", "Erase", "Armageddon",
+    "Divine Magnet", "Erase", "The Reckoning",
 };
 
 const char *const fw_power_help[P_COUNT] = {

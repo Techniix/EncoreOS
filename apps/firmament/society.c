@@ -18,7 +18,7 @@
  * big creeds split. People belong to clans, and kingdoms pass along a
  * ruling clan: a dynasty.
  *
- * From Populous: a god's prophet preaches its creed and makes its powers
+ * A god's prophet preaches its creed and makes its powers
  * stronger nearby; its beacon gathers its followers; its followers' number
  * is its strength (Grace from worshippers).
  *
@@ -1486,7 +1486,7 @@ void kingdoms(FwWorld *w)
             }
         }
     }
-    /* faith: worshippers are a god's strength (as in Populous); temples multiply it */
+    /* faith: worshippers are a god's strength; temples multiply it */
     for (int g = 0; g < FW_MAX_GODS; g++)
         w->god[g].followers = 0;
     for (int v = 0; v < FW_MAX_VILLAGES; v++) {

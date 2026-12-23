@@ -16,6 +16,7 @@
 #include "simint.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* -------------------------------------------------------------- the gods */
@@ -57,11 +58,11 @@ const FwDeity fw_deities[D_COUNT] = {
         "Daybreak", "Light falls, even at midnight: the sick are cured, the hurt healed, the undead burned, a rift half closed.",
         "She has never once been late, and would like that to be noticed.",
         FAM_LIFE, K_FOLK, 235, 185, 50 },
-    [D_PIM] = { "Pim", "the Dice",
-        "Lucky Break", "Now and then one of his towns finds gold, a bumper crop or a hero in the family.",
-        "Roll of the Dice", "Something happens. It is usually good.",
-        "Nobody remembers voting for him.",
-        FAM_SKY, 0, 200, 70, 140 },
+    [D_PIM] = { "Pim", "the Fox",
+        "Found Things", "Now and then one of his towns finds gold, a bumper crop or a hero in the family.",
+        "The Turn of a Coin", "Something happens. It is usually good. He will not say what it was going to be.",
+        "He was here before the others arrived and has not mentioned it.",
+        FAM_SKY, 0, 30, 150, 135 },
     [D_ALL] = { "The Pantheon", "all of them at once",
         "Every Gift", "All eight gifts.",
         "Every Signature", "All eight signature powers, chosen from the list.",
@@ -94,7 +95,7 @@ const FwWardKind fw_wards[WD_COUNT] = {
     [WD_HALO] = { "Halo", "Heals people and wards together.", TG_LIGHT | TG_WATER, 6, 18, 8, 280, 50 },
     [WD_DICE] = { "Loaded Dice", "Hits for almost nothing or for almost everything.", TG_CHANCE, 7, 18, 1, 240, 40 },
     [WD_POOL] = { "Wishing Pool", "A trickle of Grace. Now and then a monster is turned into a chicken.", TG_CHANCE | TG_WATER, 6, 60, 0, 240, 55 },
-    [WD_PIPER] = { "Piper", "Enemies follow the tune to it and away from town.", TG_CHANCE, 14, 20, 0, 600, 40 },
+    [WD_PIPER] = { "Will o' Lights", "Enemies follow the lights to it and away from town.", TG_CHANCE, 14, 20, 0, 600, 40 },
 };
 
 const char *const fw_combo_names[CB_COUNT] = { "Live Water", "Firestorm", "Steam", "Garden", "Magma", "Eclipse",
@@ -115,9 +116,34 @@ static const struct { uint8_t a, b; } kCombo[CB_COUNT] = {
     { TG_LIGHT, TG_SHADE }, { TG_LIFE, TG_EARTH }, { TG_LIFE, TG_SHADE }, { TG_CHANCE, 255 },
 };
 
-const char *const fw_rift_names[RF_COUNT] = { "a rift of bone", "a rift of embers", "a rift of frost", "a rift of the void" };
+const char *const fw_rift_names[RF_COUNT] = { "the rift in the meadow", "the rift in the woods", "the rift in the ice", "the rift in the sands",
+                                              "the rift in the marsh", "the rift in the burnt country" };
+const char *const fw_remember_names[RM_COUNT] = { "Wake a Giant", "The Old Road", "The Holding", "The Honoured Dead", "The Warm Stone" };
+const char *const fw_remember_help[RM_COUNT] = {
+    "What looked like a hill gets up, walks to the nearest rift and holds it. When it is done it lies down again.",
+    "A road older than the towns comes up from under grass and sea, from here to the nearest one.",
+    "Every rift is held shut until the dusk after next. Those that stand open close.",
+    "Those your towns still name stand with them until morning.",
+    "The ground is warm for a day. No one goes hungry and hurts mend: everywhere, whoever they pray to.",
+};
+/* cut in a script no one reads any more; the peoples guess */
+const char *const fw_seal_lines[FW_SEAL_LINES] = {
+    "\"We held the seventh until the light. Count again.\"",
+    "\"Do not build where the birds will not sit.\"",
+    "\"It opened from below. We had always watched the sky.\"",
+    "\"The tall ones are not asleep. They are resting.\"",
+    "\"Here the stone was warm. Leave something. Say nothing.\"",
+    "\"Whoever closed the last one did not come home to say how.\"",
+    "\"They ask us who we pray to. We have stopped asking.\"",
+    "\"Not every door is there to keep us out.\"",
+    "\"If the ground beats slow, do not run. Sit with it.\"",
+    "\"We were many. Name one of us, and we are one more.\"",
+    "\"The eyes are not looking at you. That is worse.\"",
+    "\"Three roads met here. Two of them are under the sea.\"",
+};
+const char *const fw_saint_names[ST_COUNT] = { "", "of the healed", "of the harvest", "of courage", "of the watch" };
 const char *const fw_rift_settings[RS_COUNT] = { "Off", "Rare", "Nightly", "Relentless" };
-const char *const fw_relic_names[RL_COUNT] = { "the Night Lantern", "the First Anvil", "the Listening Chalice", "the Smiling Mask",
+const char *const fw_relic_names[RL_COUNT] = { "the Night Lantern", "the First Anvil", "the Listening Chalice", "the Fox Mask",
                                                "the Unworn Crown", "the Cracked Bell", "the Wandering Compass", "the Phoenix Feather" };
 const char *const fw_relic_help[RL_COUNT] = {
     "Wards strike a quarter harder at night.", "Wards cost a quarter less.", "Answered prayers give more Grace.",
@@ -305,11 +331,13 @@ void pan_betray(FwWorld *w, int god) { glory(w, god, -2); }
 
 void pan_evolved(FwWorld *w, int god) { glory(w, god, 5); }
 
+static void sainthood(FwWorld *w, const FwCreature *c);
 void pan_fallen(FwWorld *w, const FwCreature *c)
 {
     int v, x = c->x, y = c->y;
     if (x < 0 || !fw_in(w, x, y))
         return;
+    if (FW_IS_PERSON(c->kind)) sainthood(w, c);
     if (FW_IS_MONSTER(c->kind)) {
         v = fw_ctile(w, x, y)->village;
         if (v && w->vil[v - 1].patron) {
@@ -331,6 +359,10 @@ void pan_fallen(FwWorld *w, const FwCreature *c)
 int pan_spares(const FwWorld *w, const FwCreature *a, const FwCreature *b)
 {
     int g;
+    /* a guardian that a god has called stands with the peoples, and they with it */
+    if (((a->kind == K_GOLEM && (a->traits & TR_BLESSED)) && FW_IS_PERSON(b->kind)) ||
+        ((b->kind == K_GOLEM && (b->traits & TR_BLESSED)) && FW_IS_PERSON(a->kind)))
+        return 1;
     if (!b->village || !FW_IS_PERSON(b->kind) || !(g = w->vil[b->village - 1].patron))
         return 0;
     g--;
@@ -341,6 +373,8 @@ int pan_spares(const FwWorld *w, const FwCreature *a, const FwCreature *b)
 }
 
 /* ---------------------------------------------------------------- wards */
+
+static void rift_hold(FwWorld *w, int i, int god, int n);
 
 static int ward_foe(const FwWorld *w, int god, const FwCreature *c)
 {
@@ -529,9 +563,8 @@ static void ward_act(FwWorld *w, int i)
         /* nothing to do: it presses on a rift in reach */
         for (int k = 0; k < FW_MAX_RIFTS; k++) {
             FwRift *R = &w->pan.rift[k];
-            if (R->alive && dist2(R->x, R->y, W->x, W->y) <= range + 2) {
-                R->seal++;
-                R->by[W->god]++;
+            if (R->alive && R->state == RA_OPEN && dist2(R->x, R->y, W->x, W->y) <= range + 2) {
+                rift_hold(w, k, W->god, 1);
                 fx(w, FX_SPARK, W->x, W->y, 1, R->x, R->y);
                 break;
             }
@@ -710,62 +743,147 @@ static int dry_way(const FwWorld *w, int x, int y, int tx, int ty)
 static int rift_strength(const FwWorld *w)
 {
     uint32_t days = (w->tick - w->pan.start) / 1200;
-    int s = 1 + (int)(days / 4) + (int)(w->pan.wrath / 250);
+    int s = 1 + (int)(days / 5) + (int)(w->pan.wrath / 250);
     if (w->mode == FW_NIGHT) s = 1 + w->pan.night;
     if (w->pan.rifts == RS_RELENTLESS) s += 1;
     return clampi(s, 1, 9);
 }
 
-/* at a place, or (x -1) at one some way from a town */
-static int rift_open(FwWorld *w, uint32_t salt, int strength, int x0, int y0)
+/* what a rift is torn from decides what comes out of it */
+static int country(const FwWorld *w, int x, int y)
 {
-    int slot = -1, bx = x0, by = y0, found = x0 >= 0, bv = -1;
+    int n[RF_COUNT] = { 0 }, best = 0;
+    for (int dy = -4; dy <= 4; dy++)
+        for (int dx = -4; dx <= 4; dx++) {
+            const FwTile *t;
+            if (!fw_in(w, x + dx, y + dy))
+                continue;
+            t = fw_ctile(w, x + dx, y + dy);
+            if (t->terrain == T_ASH || t->terrain == T_LAVA || t->terrain == T_ROCK || t->biome == B_CORRUPT) n[RF_BURNT] += 2;
+            else if (t->terrain == T_SWAMP) n[RF_MARSH] += 3;
+            else if (t->biome == B_TUNDRA || t->terrain == T_SNOW || t->terrain == T_ICE) n[RF_ICE]++;
+            else if (t->biome == B_DESERT || t->terrain == T_SAND) n[RF_DESERT]++;
+            else if (t->terrain == T_FOREST) n[RF_WOODS] += 2;
+            else if (t->terrain == T_GRASS || t->terrain == T_FARM) n[RF_MEADOW]++;
+        }
+    for (int k = 1; k < RF_COUNT; k++)
+        if (n[k] > n[best]) best = k;
+    return best;
+}
+
+static int nearest_town(const FwWorld *w, int x, int y, uint32_t r)
+{
+    int best = -1, bs = 1 << 30;
+    for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+        const FwVillage *V = &w->vil[v];
+        int s;
+        if (!V->alive)
+            continue;
+        s = dist2(V->cx, V->cy, x, y) - (V->temple ? 8 : 0);
+        if (s < bs || (s == bs && (r & 1))) best = v, bs = s;
+    }
+    return best;
+}
+
+/* the scar itself, asleep: at a place, or (x -1) at one some way from a town */
+/* in a world with no wild country left: the fields between towns, clear of
+   any house and not at anyone's hearth */
+static int open_field(const FwWorld *w, int x, int y, int r)
+{
+    for (int v = 0; v < FW_MAX_VILLAGES; v++)
+        if (w->vil[v].alive && dist2(w->vil[v].cx, w->vil[v].cy, x, y) < r) return 0;
+    for (int j = -2; j <= 2; j++)
+        for (int i = -2; i <= 2; i++)
+            if (fw_in(w, x + i, y + j) && fw_ctile(w, x + i, y + j)->building) return 0;
+    return 1;
+}
+
+static int rift_tear(FwWorld *w, uint32_t salt, int x0, int y0)
+{
+    int slot = -1, bx = x0, by = y0, found = x0 >= 0;
+    FwRift *R;
     for (int i = 0; i < FW_MAX_RIFTS && slot < 0; i++)
         if (!w->pan.rift[i].alive) slot = i;
     if (slot < 0)
-        return 0;
-    for (int k = 0; k < 200 && !found; k++) {
-        uint32_t r = fw_rand(w, salt, (uint32_t)k, 0x92);
-        int v = (int)(r % FW_MAX_VILLAGES), a = 20 + (int)((r >> 10) % 20), side = (int)((r >> 16) & 3);
-        int off = (int)((r >> 18) % (uint32_t)(2 * a + 1)) - a, x, y;
-        /* a town, then a place some way off; the slots fill from the front */
-        for (int j = 0; j < FW_MAX_VILLAGES && !w->vil[v].alive; j++)
-            v = (v + 1) % FW_MAX_VILLAGES;
-        if (!w->vil[v].alive)
-            return 0;
-        x = w->vil[v].cx + (side == 0 ? a : side == 1 ? -a : off);
-        y = w->vil[v].cy + (side == 2 ? a : side == 3 ? -a : off);
-        if (!fw_in(w, x, y) || !fw_walkable(w, x, y, K_FOLK) || kingdoms_land(w, x, y, k < 120 ? 14 : 9) ||
-            !dry_way(w, x, y, w->vil[v].cx, w->vil[v].cy))
+        return -1;
+    for (int k = 0; k < 1100 && !found; k++) {
+        uint32_t r = (uint32_t)fw_mix(w->seed ^ fw_mix(((uint64_t)salt << 24) ^ (uint64_t)k ^ 0x92));
+        int v = (int)(r % FW_MAX_VILLAGES), a = (k < 400 ? 18 : k < 850 ? 9 : 5) + (int)((r >> 10) % 20), side = (int)((r >> 16) & 3);
+        int off = (int)((r >> 18) % (uint32_t)(2 * a + 1)) - a, x, y, close = 0;
+        for (int j = 0; j < FW_MAX_VILLAGES && !w->vil[v].alive; j++) v = (v + 1) % FW_MAX_VILLAGES;
+        if (w->vil[v].alive) {
+            x = w->vil[v].cx + (side == 0 ? a : side == 1 ? -a : off);
+            y = w->vil[v].cy + (side == 2 ? a : side == 3 ? -a : off);
+        } else {
+            x = (int)((r >> 2) % (uint32_t)w->w);       /* no one here yet: anywhere on land */
+            y = (int)((r >> 13) % (uint32_t)w->h);
+        }
+        for (int i = 0; i < FW_MAX_RIFTS; i++) close |= w->pan.rift[i].alive && dist2(w->pan.rift[i].x, w->pan.rift[i].y, x, y) < (k < 450 ? 14 : 10);
+        if (close || !fw_in(w, x, y) || !fw_walkable(w, x, y, K_FOLK) || (k < 700 ? kingdoms_land(w, x, y, k < 200 ? 14 : k < 450 ? 10 : 7) : !open_field(w, x, y, k < 850 ? 8 : 5)) ||   /* a crowded world leaves less room */
+            (w->vil[v].alive && !dry_way(w, x, y, w->vil[v].cx, w->vil[v].cy)))
             continue;
-        found = 1, bx = x, by = y, bv = v;
+        found = 1, bx = x, by = y;
     }
     if (!found)
+        return -1;
+    R = &w->pan.rift[slot];
+    memset(R, 0, sizeof *R);
+    R->alive = 1;
+    R->flavour = (uint8_t)country(w, bx, by);
+    R->strength = 1;
+    R->taint = 4;
+    R->turn = (uint8_t)(fw_mix(w->seed + salt * 7u + (uint64_t)slot) & 255);
+    R->x = (int16_t)bx;
+    R->y = (int16_t)by;
+    R->need = 110;
+    R->opened = w->tick;
+    return slot;
+}
+
+/* it is going to wake: how strong, what is coming and where it will go */
+static void rift_ready(FwWorld *w, int i, int strength)
+{
+    static const uint8_t out[RF_COUNT][FW_RIFT_KINDS] = {
+        [RF_MEADOW] = { K_SKELETON, K_ZOMBIE, K_ZOMBIE, K_SLIME },  [RF_WOODS] = { K_SKELETON, K_WRAITH, K_HARPY, K_ZOMBIE },
+        [RF_ICE] = { K_RIME, K_SKELETON, K_RIME, K_WRAITH },        [RF_DESERT] = { K_SKELETON, K_SKELETON, K_DEMON, K_HARPY },
+        [RF_MARSH] = { K_SLIME, K_ZOMBIE, K_SLIME, K_WRAITH },      [RF_BURNT] = { K_DEMON, K_SKELETON, K_DEMON, K_HARPY } };
+    FwRift *R = &w->pan.rift[i];
+    int towns = 0, v = nearest_town(w, R->x, R->y, 0);
+    for (int k = 0; k < FW_MAX_VILLAGES; k++) towns += w->vil[k].alive;
+    R->strength = (uint8_t)clampi(strength + R->nights, 1, 9);
+    memcpy(R->kinds, out[R->flavour % RF_COUNT], sizeof R->kinds);
+    R->boss = R->strength >= 8 ? K_DRAGON : R->strength >= 4 ? K_TROLL : 0;    /* the last is the worst */
+    R->left = (uint16_t)((4 + 3 * R->strength) * (12 + towns) / 16);           /* a fuller world draws more of them */
+    R->out = 0;
+    R->town = (uint16_t)(v + 1);
+    R->need = (uint16_t)(80 + 30 * R->strength);
+    if (R->seal > R->need * 3 / 4) R->seal = (uint16_t)(R->need * 3 / 4);
+}
+
+static void rift_wake(FwWorld *w, int i, int hold)
+{
+    FwRift *R = &w->pan.rift[i];
+    R->state = RA_OPEN;
+    R->wait = (uint8_t)hold;
+    R->opened = w->tick;
+    R->until = w->tick + 460;
+    chronicle(w, EV_RIFT, R->flavour, i + 1, R->town, R->x, R->y, 0);
+    fx(w, FX_ERA, R->x, R->y, 12, 0, 0);
+    fx(w, FX_QUAKE, R->x, R->y, 6, 0, 0);
+}
+
+/* one at once, without a warning (an eclipse, or a god who asks for it) */
+static int rift_open(FwWorld *w, uint32_t salt, int strength, int x, int y)
+{
+    int i = -1;
+    /* a scar near the place, if there is one, or any that sleeps */
+    for (int k = 0; k < FW_MAX_RIFTS && i < 0; k++)
+        if (w->pan.rift[k].alive && w->pan.rift[k].state != RA_OPEN && (x < 0 || dist2(w->pan.rift[k].x, w->pan.rift[k].y, x, y) < 8)) i = k;
+    if (i < 0) i = rift_tear(w, salt, x, y);
+    if (i < 0)
         return 0;
-    {
-        FwRift *R = &w->pan.rift[slot];
-        uint32_t r = fw_rand(w, salt, 7, 0x93);
-        const FwTile *t = fw_ctile(w, bx, by);
-        memset(R, 0, sizeof *R);
-        R->alive = 1;
-        R->flavour = (uint8_t)(t->biome == B_TUNDRA && r % 3 ? RF_FROST : t->biome == B_DESERT && r % 3 ? RF_EMBER : (r >> 4) % RF_COUNT);
-        if (R->flavour == RF_VOID && strength < 3) R->flavour = RF_BONE;
-        R->strength = (uint8_t)strength;
-        R->x = (int16_t)bx;
-        R->y = (int16_t)by;
-        {
-            /* a fuller world draws more of them */
-            int towns = 0;
-            for (int v = 0; v < FW_MAX_VILLAGES; v++) towns += w->vil[v].alive;
-            R->left = (uint16_t)((4 + 3 * strength) * (12 + towns) / 16);
-        }
-        R->wait = 60;                        /* a moment to see it coming */
-        R->need = (uint16_t)(80 + 30 * strength);
-        R->opened = w->tick;
-        R->until = w->tick + 560;
-        chronicle(w, EV_RIFT, R->flavour, slot + 1, bv + 1, bx, by, 0);
-        fx(w, FX_ERA, bx, by, 12, 0, 0);
-    }
+    rift_ready(w, i, strength);
+    rift_wake(w, i, 60);
     return 1;
 }
 
@@ -804,17 +922,9 @@ static void rift_sealed(FwWorld *w, int i)
 }
 
 /* where those who come out of a rift are going */
-static void raid_target(const FwWorld *w, uint32_t r, FwCreature *c)
+static void raid_target(const FwWorld *w, uint32_t r, FwCreature *c, int town)
 {
-    int best = -1, bs = 1 << 30;
-    for (int v = 0; v < FW_MAX_VILLAGES; v++) {
-        const FwVillage *V = &w->vil[v];
-        int s;
-        if (!V->alive)
-            continue;
-        s = dist2(V->cx, V->cy, c->x, c->y) - (V->temple ? 8 : 0);
-        if (s < bs || (s == bs && (r & 1))) best = v, bs = s;
-    }
+    int best = town > 0 && w->vil[town - 1].alive ? town - 1 : nearest_town(w, c->x, c->y, r);
     if (best < 0) {
         c->task = TASK_WANDER;
         return;
@@ -824,58 +934,124 @@ static void raid_target(const FwWorld *w, uint32_t r, FwCreature *c)
     c->ty = (int16_t)clampi(w->vil[best].cy + (int)((r >> 16) % 7) - 3, 0, w->h - 1);
 }
 
+/* a god's push; one asleep is shut hard, and gives half as easily */
 static void rift_push(FwWorld *w, int i, int god, int n)
 {
     FwRift *R = &w->pan.rift[i];
     if (relic(w, god, RL_BELL)) n = n * 3 / 2;
+    if (R->state == RA_ASLEEP) n = (n + 1) / 2;
     R->seal = (uint16_t)clampi(R->seal + n, 0, 60000);
     R->by[god] = (uint16_t)clampi(R->by[god] + n, 0, 60000);
     if (R->seal >= R->need) rift_sealed(w, i);
 }
 
+/* what peoples and wards can do without a god's hand: hold it, not close it */
+static void rift_hold(FwWorld *w, int i, int god, int n)
+{
+    FwRift *R = &w->pan.rift[i];
+    if (R->seal + n > R->need * 3 / 4)
+        return;
+    R->seal = (uint16_t)(R->seal + n);
+    if (god >= 0) R->by[god] = (uint16_t)clampi(R->by[god] + n, 0, 60000);
+}
+
+/* a town's priests and soldiers go to an open rift near it by themselves */
+int pan_stands_at(const FwWorld *w, const FwCreature *c, int *tx, int *ty)
+{
+    const FwVillage *V;
+    if (!c->village || c->army || (c->job != JOB_SOLDIER && c->job != JOB_PRIEST) || c->id % 3 == 0)
+        return 0;
+    V = &w->vil[c->village - 1];
+    for (int i = 0; i < FW_MAX_RIFTS; i++) {
+        const FwRift *R = &w->pan.rift[i];
+        if (R->alive && R->state == RA_OPEN && dist2(R->x, R->y, V->cx, V->cy) <= 26) {
+            *tx = R->x + (int)(c->id % 7) - 3;
+            *ty = R->y + (int)(c->id / 7 % 7) - 3;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* what the taint does to the living, now and then */
+static void taint_step(FwWorld *w, int i)
+{
+    const FwRift *R = &w->pan.rift[i];
+    int n = w->ncr;
+    for (int k = 0; k < n; k++) {
+        FwCreature *c = &w->cr[k];
+        uint32_t r;
+        int d;
+        if (!c->kind || c->x < 0 || FW_IS_THING(c->kind) || (d = dist2(c->x, c->y, R->x, R->y)) > R->taint + 4)
+            continue;
+        r = fw_rand(w, c->id, (uint32_t)i, 0xa1);
+        if (FW_IS_ANIMAL(c->kind) && c->kind != K_FISH && d <= R->taint && !(c->traits & TR_MAD) && r % 30 == 0) {
+            /* a beast that came too close turns */
+            c->traits |= TR_MAD | TR_STRONG | TR_TOUGH;
+            c->level = 3;
+            c->hp = (uint16_t)max_hp(c);
+            fx(w, FX_DREAD, c->x, c->y, 1, 0, 0);
+        } else if (FW_IS_PERSON(c->kind) && !(c->flags & CF_DEAD)) {
+            if (c->mood > 25) c->mood = (uint8_t)(c->mood - 2);         /* they go home shaken */
+            if (R->state == RA_OPEN && r % 900 == 0 && !(c->flags & (CF_HERO | CF_PROPHET | CF_RULER))) {
+                /* one who got up in the night and walked to it */
+                int x = c->x, y = c->y;
+                chronicle(w, EV_TAKEN, 0, c->village, 0, x, y, c->id);
+                c->hp = 0;
+                kill(w, c);
+                spawn(w, K_WRAITH, x, y);
+            }
+        }
+    }
+}
+
 static void rifts_step(FwWorld *w)
 {
-    static const uint8_t out[RF_COUNT][4] = {
-        { K_SKELETON, K_SKELETON, K_ZOMBIE, K_WRAITH }, { K_DEMON, K_DEMON, K_SKELETON, K_HARPY },
-        { K_RIME, K_RIME, K_TROLL, K_WRAITH }, { K_WRAITH, K_HARPY, K_DEMON, K_SLIME } };
     for (int i = 0; i < FW_MAX_RIFTS; i++) {
         FwRift *R = &w->pan.rift[i];
         if (!R->alive)
             continue;
-        if (w->tick % 5 == 0) {
-            /* a hero or a prophet beside it holds it shut */
-            int hit[24], n = around(w, R->x, R->y, 5, 0, 0, hit, 24);
-            for (int k = 0; k < n && R->alive; k++) {
+        if (w->tick % 50 == (uint32_t)i * 5) taint_step(w, i);
+        if (R->state == RA_ASLEEP)
+            continue;
+        if (w->tick % 5 == 0 && R->state == RA_OPEN) {
+            /* those who stand at its lip hold it: heroes and prophets best */
+            int hit[24], n = around(w, R->x, R->y, 6, 0, 0, hit, 24), few = 0;
+            for (int k = 0; k < n; k++) {
                 const FwCreature *c = &w->cr[hit[k]];
                 int p = c->village ? w->vil[c->village - 1].patron : 0;
-                if (p && (c->flags & (CF_HERO | CF_PROPHET))) rift_push(w, i, p - 1, 2);
+                if (c->flags & (CF_HERO | CF_PROPHET)) rift_hold(w, i, p - 1, 2);
+                else if (c->job == JOB_PRIEST || c->job == JOB_SOLDIER) {
+                    if (++few % 3 == 0) rift_hold(w, i, p - 1, 1);
+                }
             }
-            if (R->alive && R->seal >= R->need) rift_sealed(w, i);
-            if (!R->alive)
-                continue;
             if (w->tick % 25 == 0) fx(w, FX_DREAD, R->x, R->y, 3, 0, 0);
         }
+        if (R->state == RA_OMEN)
+            continue;
         if (R->wait) {
             R->wait--;
         } else if (R->left) {
             uint32_t r = fw_rand(w, (uint32_t)i, R->out, 0x95);
-            int kind = out[R->flavour][(r >> 4) % 4];
-            FwCreature *c;
-            if (R->left == 1 && R->strength >= 4) kind = R->strength >= 8 ? K_DRAGON : K_TROLL;   /* the last is the worst */
-            c = spawn(w, kind, R->x + (int)(r % 3) - 1, R->y + (int)((r >> 2) % 3) - 1);
+            int kind = R->left == 1 && R->boss ? R->boss : R->kinds[(r >> 4) % FW_RIFT_KINDS];
+            FwCreature *c = spawn(w, kind, R->x + (int)(r % 3) - 1, R->y + (int)((r >> 2) % 3) - 1);
             R->wait = (uint8_t)clampi(34 - 3 * R->strength, 8, 40);
             R->left--;
             R->out++;
             if (c) {
                 c->level = (uint8_t)(R->strength * 2 / 3);
                 c->hp = (uint16_t)max_hp(c);
-                raid_target(w, r, c);
+                raid_target(w, r, c, R->town);
                 fx(w, FX_SMOKE, c->x, c->y, 2, 0, 0);
             }
         }
         if (w->tick >= R->until) {
-            /* it closes by itself, having let through what it had */
-            R->alive = 0;
+            /* dawn: it sleeps again, and is the stronger for the night */
+            R->state = RA_ASLEEP;
+            if (R->nights < 6) R->nights++;
+            if (R->taint < 11) R->taint++;
+            R->seal = (uint16_t)(R->seal / 3);
+            for (int g = 0; g < FW_MAX_GODS; g++) R->by[g] /= 3;
             w->pan.let_through++;
             chronicle(w, EV_RIFT_SHUT, R->flavour, R->out, 0, R->x, R->y, 0);
             fx(w, FX_SMOKE, R->x, R->y, 4, 0, 0);
@@ -885,17 +1061,22 @@ static void rifts_step(FwWorld *w)
     if (w->tick % 40 == 7)
         for (int i = 0; i < w->ncr; i++) {
             FwCreature *c = &w->cr[i];
-            if (c->task == TASK_RAID && FW_IS_MONSTER(c->kind) && c->x >= 0 && dist2(c->x, c->y, c->tx, c->ty) <= 2)
-                raid_target(w, fw_rand(w, c->id, 0, 0x96), c);
+            if (c->task == TASK_RAID && FW_IS_MONSTER(c->kind) && c->id != w->pan.giant && c->x >= 0 && dist2(c->x, c->y, c->tx, c->ty) <= 2)
+                raid_target(w, fw_rand(w, c->id, 0, 0x96), c, 0);
         }
     if (w->pan.wrath && w->tick % 10 == 0) w->pan.wrath--;
 }
 
+/* dusk: which will wake tonight; nightfall: they do */
+#define DUSK 580
 static void nightfall(FwWorld *w)
 {
     uint32_t day = w->tick / 1200 + 1, r = fw_rand(w, day, 0, 0x97);
     int n = 0, s = rift_strength(w), any = 0;
-    if (DAY_TICK(w) != 700 || w->pan.last_night == day || w->pan.over)
+    if (DAY_TICK(w) == 700)
+        for (int i = 0; i < FW_MAX_RIFTS; i++)
+            if (w->pan.rift[i].alive && w->pan.rift[i].state == RA_OMEN) rift_wake(w, i, 20);
+    if (DAY_TICK(w) != DUSK || w->pan.last_night == day || w->pan.over)
         return;
     w->pan.last_night = day;
     for (int v = 0; v < FW_MAX_VILLAGES; v++) any |= w->vil[v].alive;
@@ -913,8 +1094,286 @@ static void nightfall(FwWorld *w)
         case RS_RELENTLESS: n = 2 + s / 3; break;
         }
     }
-    for (int k = 0; k < n; k++)
-        rift_open(w, day * 16 + (uint32_t)k, s, -1, -1);
+    if (w->tick < w->pan.held_until)
+        return;                              /* a remembrance holds them all shut */
+    for (int k = 0; k < n; k++) {
+        /* the scars that are there first, then a new one tears */
+        int i = -1, c = 0;
+        for (int j = 0; j < FW_MAX_RIFTS; j++)
+            if (w->pan.rift[j].alive && w->pan.rift[j].state == RA_ASLEEP && fw_rand(w, (uint32_t)j, (uint32_t)k, 0xa2) % (uint32_t)++c == 0) i = j;
+        if (i < 0) i = rift_tear(w, day * 16 + (uint32_t)k, -1, -1);
+        if (i < 0)
+            break;
+        rift_ready(w, i, s);
+        w->pan.rift[i].state = RA_OMEN;
+        chronicle(w, EV_OMEN, w->pan.rift[i].flavour, i + 1, w->pan.rift[i].town, w->pan.rift[i].x, w->pan.rift[i].y, 0);
+        fx(w, FX_DREAD, w->pan.rift[i].x, w->pan.rift[i].y, 6, 0, 0);
+    }
+}
+
+/* ------------------------------------------------- those who came before */
+
+/* once in a world's life: the scars that are as old as it is, and the seals */
+static void lay_old_things(FwWorld *w)
+{
+    int n = 3 + w->size * 2, live = w->pan.rifts != RS_OFF || w->mode == FW_NIGHT;
+    if (live && !(w->pan.laid & 2)) {
+        w->pan.laid |= 2;
+        for (int k = 0; k < 2 + w->size; k++) rift_tear(w, 900 + (uint32_t)k, -1, -1);
+    }
+    if (w->pan.laid & 1)
+        return;
+    w->pan.laid |= 1;
+    for (int k = 0, at = 0; k < 900 && at < n && at < FW_MAX_SEALS; k++) {
+        uint32_t r = (uint32_t)fw_mix(w->seed ^ fw_mix((uint64_t)k + 0x5ea1));
+        int x = (int)(r % (uint32_t)w->w), y = (int)((r >> 14) % (uint32_t)w->h), close = 0;
+        const FwTile *t = fw_ctile(w, x, y);
+        for (int i = 0; i < at; i++) close |= dist2(w->pan.seal[i].x, w->pan.seal[i].y, x, y) < 24;
+        for (int i = 0; i < FW_MAX_RIFTS; i++) close |= w->pan.rift[i].alive && dist2(w->pan.rift[i].x, w->pan.rift[i].y, x, y) < 10;
+        if (close || (t->terrain != T_GRASS && t->terrain != T_HILLS && t->terrain != T_SAND && t->terrain != T_FOREST) ||
+            kingdoms_land(w, x, y, 11))
+            continue;
+        w->pan.seal[at].alive = 1;
+        w->pan.seal[at].line = (uint8_t)(((r >> 5) + (uint32_t)at * 5) % FW_SEAL_LINES);
+        w->pan.seal[at].kind = (uint8_t)(((r >> 9) + (uint32_t)at) % RM_COUNT);
+        w->pan.seal[at].x = (int16_t)x;
+        w->pan.seal[at].y = (int16_t)y;
+        fw_tile(w, x, y)->terrain = t->terrain == T_FOREST ? T_GRASS : t->terrain;
+        at++;
+    }
+}
+
+/* people who linger at a seal tend it, without quite knowing why */
+static void seals_step(FwWorld *w)
+{
+    for (int i = 0; i < FW_MAX_SEALS; i++) {
+        FwSeal *S = &w->pan.seal[i];
+        int hit[16], n;
+        if (!S->alive || S->spent)
+            continue;
+        n = around(w, S->x, S->y, 4, 0, 0, hit, 16);
+        for (int k = 0; k < n; k++) {
+            const FwCreature *c = &w->cr[hit[k]];
+            int g = c->village ? w->vil[c->village - 1].patron - 1 : -1, by = 1;
+            if (g < 0)
+                continue;
+            if (c->job == JOB_PRIEST) by = 3;
+            if (c->flags & CF_PROPHET) by = 5;
+            S->tended[g] = (uint16_t)(S->tended[g] + by);
+            if (S->tended[g] >= FW_SEAL_TEND) {
+                S->spent = (uint8_t)(g + 1);
+                if (w->pan.god[g].remember[S->kind] < 9) w->pan.god[g].remember[S->kind]++;
+                glory(w, g, 12);
+                chronicle(w, EV_SEAL, g, S->line, S->kind, S->x, S->y, 0);
+                fx(w, FX_FAITH, S->x, S->y, 5, g, 0);
+                break;
+            }
+        }
+    }
+}
+
+static void remember(FwWorld *w, int god, int kind, int x, int y)
+{
+    FwPanGod *P = &w->pan.god[god];
+    if (kind < 0 || kind >= RM_COUNT || !fw_in(w, x, y))
+        return;
+    if (LIMITED(w)) {
+        if (!P->remember[kind])
+            return;
+        if (kind == RM_GIANT && w->pan.giant)
+            return;                          /* one is up already */
+        P->remember[kind]--;
+    }
+    switch (kind) {
+    case RM_GIANT: {
+        FwCreature *c;
+        if (w->pan.giant || !(c = spawn(w, K_GOLEM, x, y)))
+            return;
+        c->level = 14;
+        c->traits |= TR_GIANT | TR_TOUGH | TR_STRONG | TR_BLESSED;
+        c->hp = (uint16_t)(max_hp(c) + 900);
+        c->task = TASK_RAID;
+        w->pan.giant = c->id;
+        w->pan.giant_until = w->tick + 1000;
+        w->pan.giant_god = (uint8_t)god;
+        fx(w, FX_QUAKE, x, y, 8, 0, 0);
+        break;
+    }
+    case RM_ROAD: {
+        /* from the place to the nearest town, over whatever has covered it since */
+        int v = nearest_town(w, x, y, 0), n;
+        if (v < 0)
+            return;
+        n = clampi(dist2(x, y, w->vil[v].cx, w->vil[v].cy), 1, 60);
+        for (int s = 0; s <= n; s++)
+            for (int side = 0; side < 2; side++) {
+                int xx = x + (w->vil[v].cx - x) * s / n + (side && abs(w->vil[v].cy - y) > abs(w->vil[v].cx - x));
+                int yy = y + (w->vil[v].cy - y) * s / n + (side && abs(w->vil[v].cy - y) <= abs(w->vil[v].cx - x));
+                FwTile *t;
+                if (!fw_in(w, xx, yy))
+                    continue;
+                t = fw_tile(w, xx, yy);
+                if (is_water(t->terrain) || t->terrain == T_LAVA) {
+                    t->terrain = T_ROCK;
+                    set_height(t, 98);
+                    t->terrain = T_SAND;
+                    fx(w, FX_SPLASH, xx, yy, 1, 0, 0);
+                }
+                if (!t->building && t->terrain != T_MOUNTAIN && t->terrain != T_SNOW) t->flags |= TF_ROAD;
+            }
+        witness(w, god, P_BOUNTY, w->vil[v].cx, w->vil[v].cy, 3);
+        break;
+    }
+    case RM_HOLD:
+        /* until the next dusk but one, nothing opens; what is open shuts, and is not the stronger for it */
+        w->pan.held_until = w->tick - w->tick % 1200 + 1200 + DUSK + 1;
+        for (int i = 0; i < FW_MAX_RIFTS; i++)
+            if (w->pan.rift[i].alive) {
+                w->pan.rift[i].state = RA_ASLEEP;
+                fx(w, FX_MAGIC, w->pan.rift[i].x, w->pan.rift[i].y, 4, 0, 0);
+            }
+        break;
+    case RM_DEAD:
+        for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+            FwVillage *V = &w->vil[v];
+            if (!V->alive || !V->patron || (V->patron != god + 1 && !fw_pact(w, V->patron - 1, god)))
+                continue;
+            for (int k = 0; k < 6; k++) {
+                FwCreature *c = spawn(w, V->race, V->cx + k % 3 - 1, V->cy + k / 3);
+                if (!c)
+                    break;
+                c->village = (uint16_t)(v + 1);
+                V->pop++;
+                c->flags |= CF_DEAD;
+                c->job = JOB_SOLDIER;
+                c->age = 30;
+                c->level = 6;
+                c->traits |= TR_BLESSED | TR_BRAVE | TR_STRONG;
+                c->weapon = FW_WEAPON(WP_SWORD, MAT_STEEL);
+                c->hp = (uint16_t)max_hp(c);
+            }
+            fx(w, FX_HEAL, V->cx, V->cy, 3, 0, 0);
+        }
+        w->pan.dead_out = 1;
+        break;
+    case RM_WARM:
+        w->pan.warm_until = w->tick + 1200;
+        fx(w, FX_HEAL, x, y, 12, 0, 0);
+        glory(w, god, 6);                    /* for everyone, rivals too: it is noticed */
+        break;
+    }
+    chronicle(w, EV_REMEMBER, god, kind, 0, x, y, 0);
+    fx(w, FX_ERA, x, y, 14, 0, 0);
+}
+
+static void remembrances_step(FwWorld *w)
+{
+    if (w->pan.giant) {
+        FwCreature *c = live(w, w->pan.giant);
+        if (!c) {
+            w->pan.giant = 0;
+        } else {
+            int best = -1, bs = 1 << 30;
+            for (int i = 0; i < FW_MAX_RIFTS; i++)
+                if (w->pan.rift[i].alive) {
+                    int s = dist2(w->pan.rift[i].x, w->pan.rift[i].y, c->x, c->y) - (w->pan.rift[i].state == RA_OPEN ? 200 : 0);
+                    if (s < bs) bs = s, best = i;
+                }
+            c->hurt = 3;                     /* awake: it fights what comes */
+            if (best >= 0) {
+                c->task = TASK_RAID;
+                c->tx = w->pan.rift[best].x;
+                c->ty = w->pan.rift[best].y;
+                if (w->tick % 5 == 0 && dist2(c->x, c->y, c->tx, c->ty) <= 3) {
+                    fx(w, FX_DUST, c->x, c->y, 2, 0, 0);
+                    rift_push(w, best, w->pan.giant_god, w->pan.rift[best].state == RA_ASLEEP ? 6 : 3);
+                }
+            }
+            if (w->tick >= w->pan.giant_until) {
+                /* it lies down, and is a hill again */
+                for (int dy = -2; dy <= 2; dy++)
+                    for (int dx = -2; dx <= 2; dx++)
+                        if (fw_in(w, c->x + dx, c->y + dy) && abs(dx) + abs(dy) < 4) {
+                            FwTile *t = fw_tile(w, c->x + dx, c->y + dy);
+                            if (!t->building && !is_water(t->terrain)) set_height(t, 180 - (abs(dx) + abs(dy)) * 4), t->terrain = T_HILLS;
+                        }
+                chronicle(w, EV_GIANT_LIES, 0, 0, 0, c->x, c->y, 0);
+                fx(w, FX_QUAKE, c->x, c->y, 5, 0, 0);
+                c->kind = K_NONE;
+                w->pan.giant = 0;
+            }
+        }
+    }
+    if (w->pan.dead_out && DAY_TICK(w) == 1100) {
+        /* the honoured dead go with the morning */
+        w->pan.dead_out = 0;
+        for (int i = 0; i < w->ncr; i++)
+            if (w->cr[i].kind && (w->cr[i].flags & CF_DEAD)) {
+                FwCreature *c = &w->cr[i];
+                fx(w, FX_HEAL, c->x, c->y, 0, 0, 0);
+                if (c->village && w->vil[c->village - 1].pop) w->vil[c->village - 1].pop--;
+                c->kind = K_NONE;
+            }
+    }
+    if (w->tick % 50 == 20) {
+        if (w->tick < w->pan.warm_until) {
+            for (int v = 0; v < FW_MAX_VILLAGES; v++)
+                if (w->vil[v].alive) w->vil[v].res[RES_FOOD] += 4 + w->vil[v].pop / 6;
+            for (int i = 0; i < w->ncr; i++)
+                if (FW_IS_PERSON(w->cr[i].kind)) w->cr[i].hp = (uint16_t)clampi(w->cr[i].hp + 8, 0, max_hp(&w->cr[i]));
+        }
+        /* the saints look after their own towns */
+        for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+            FwVillage *V = &w->vil[v];
+            if (!V->alive) {
+                w->pan.saint[v].domain = 0;
+                continue;
+            }
+            switch (w->pan.saint[v].domain) {
+            case ST_HARVEST: V->res[RES_FOOD] += 3 + V->pop / 10; break;
+            case ST_WATCH: {
+                int hit[1];
+                if (around(w, V->cx, V->cy, 9, V->patron - 1, 1, hit, 1)) {
+                    fx(w, FX_BEAM, V->cx, V->cy, 1, w->cr[hit[0]].x, w->cr[hit[0]].y);
+                    hurt(w, &w->cr[hit[0]], 35);
+                }
+                break;
+            }
+            case ST_COURAGE: V->loyalty = (uint8_t)clampi(V->loyalty + 2, 0, 100); break;
+            }
+        }
+        for (int i = 0; i < w->ncr; i++) {
+            FwCreature *c = &w->cr[i];
+            int d = FW_IS_PERSON(c->kind) && c->village ? w->pan.saint[c->village - 1].domain : 0;
+            if (d == ST_HEALING) c->hp = (uint16_t)clampi(c->hp + 6, 0, max_hp(c));
+            if (d == ST_COURAGE) c->traits |= TR_BRAVE;
+        }
+    }
+}
+
+/* a prophet or a hero of a town has died: the town may keep them */
+static void sainthood(FwWorld *w, const FwCreature *c)
+{
+    FwSaint *S;
+    char nm[64];
+    if (!c->village || !(c->flags & (CF_PROPHET | CF_HERO)) || (c->flags & CF_DEAD) || !w->vil[c->village - 1].patron)
+        return;
+    S = &w->pan.saint[c->village - 1];
+    if (S->domain && !(c->flags & CF_PROPHET))
+        return;                              /* only a prophet takes the place of another */
+    S->domain = (uint8_t)(c->flags & CF_PROPHET ? (c->id & 1 ? ST_HEALING : ST_HARVEST) : c->id & 1 ? ST_COURAGE : ST_WATCH);
+    fw_creature_name(w, c, nm, sizeof nm);
+    {
+        /* the first name, without a title */
+        const char *p = nm;
+        char *sp;
+        static const char *const titles[] = { "Prophet ", "King ", "Queen ", "Captain ", "Hero ", "Chief " };
+        for (size_t k = 0; k < sizeof titles / sizeof titles[0]; k++)
+            if (!strncmp(p, titles[k], strlen(titles[k]))) p += strlen(titles[k]);
+        snprintf(S->name, sizeof S->name, "%.26s", p);
+        if ((sp = strchr(S->name, ' ')) != NULL) *sp = 0;
+    }
+    chronicle(w, EV_SAINT, S->domain, c->village, 0, c->x, c->y, c->id);
 }
 
 /* --------------------------------------------------- the signature powers */
@@ -1010,6 +1469,49 @@ static void dice(FwWorld *w, int god, int x, int y)
     fx(w, FX_MAGIC, x, y, 6, 0, 0);
 }
 
+/* two gods who are sworn to each other, at one place within a few seconds:
+   something neither can do alone */
+static void joint(FwWorld *w, int god, int x, int y)
+{
+    FwPanGod *P = &w->pan.god[god];
+    for (int o = 0; o < FW_MAX_GODS; o++) {
+        FwPanGod *O = &w->pan.god[o];
+        int hit[24], n;
+        if (o == god || !O->joined || !fw_pact(w, god, o) || !O->sign_at || w->tick - O->sign_at > 80 ||
+            dist2(O->sign_x, O->sign_y, x, y) > 10)
+            continue;
+        n = around(w, x, y, 14, god, 1, hit, 24);
+        for (int k = 0; k < n; k++) hurt(w, &w->cr[hit[k]], 260);
+        for (int i = 0; i < w->ncr; i++) {
+            FwCreature *c = &w->cr[i];
+            if (!FW_IS_PERSON(c->kind) || c->x < 0 || dist2(c->x, c->y, x, y) > 14)
+                continue;
+            if (c->strain) cure(w, c, 1);
+            c->traits |= TR_BLESSED;
+            c->mood = 100;
+            c->hp = (uint16_t)max_hp(c);
+        }
+        for (int i = 0; i < FW_MAX_RIFTS; i++)
+            if (w->pan.rift[i].alive && dist2(w->pan.rift[i].x, w->pan.rift[i].y, x, y) <= 14) {
+                w->pan.rift[i].by[o] = (uint16_t)(w->pan.rift[i].by[o] + 60);
+                w->pan.rift[i].by[god] = (uint16_t)(w->pan.rift[i].by[god] + 60);
+                w->pan.rift[i].seal = w->pan.rift[i].need;
+                rift_push(w, i, god, 1);
+            }
+        glory(w, god, 15);
+        glory(w, o, 15);
+        O->sign_at = 0;                      /* spent: a third would need another */
+        chronicle(w, EV_JOINT, god, o, 0, x, y, 0);
+        fx(w, FX_EVOLVE, x, y, 14, 0, god);
+        fx(w, FX_EVOLVE, x, y, 9, 0, o);
+        fx(w, FX_FLASH, x, y, 5, 0, 0);
+        return;
+    }
+    P->sign_at = w->tick + !w->tick;
+    P->sign_x = (int16_t)x;
+    P->sign_y = (int16_t)y;
+}
+
 static void sign(FwWorld *w, int god, int which, int x, int y)
 {
     FwPanGod *P = &w->pan.god[god];
@@ -1026,6 +1528,7 @@ static void sign(FwWorld *w, int god, int which, int x, int y)
         return;
     P->sign_ready = w->tick + (uint32_t)sign_rest(w, god);
     chronicle(w, EV_SIGN, god, d, 0, x, y, 0);
+    joint(w, god, x, y);
     switch (d) {
     case D_MAREN:
         n = around(w, x, y, 9, god, 1, hit, 24);
@@ -1108,7 +1611,7 @@ static void sign(FwWorld *w, int god, int which, int x, int y)
         }
         {
             FwCreature *c = spawn(w, K_GOLEM, x, y);
-            if (c) c->hurt = 250;            /* awake: it fights what comes */
+            if (c) c->hurt = 250, c->traits |= TR_BLESSED;   /* awake: it fights what comes, and spares people */
         }
         fx(w, FX_BOOM, x, y, 2, 0, 0);
         witness(w, god, P_BLESS, x, y, 6);
@@ -1685,6 +2188,9 @@ int pan_command(FwWorld *w, const FwCommand *c, int god)
     case C_RIFTS:
         if (!LIMITED(w) && c->x >= 0 && c->x < RS_COUNT) w->pan.rifts = (uint8_t)c->x;
         return 1;
+    case C_REMEMBER:
+        remember(w, god, c->power, c->x, c->y);
+        return 1;
     case C_CRACK:
         if (!LIMITED(w) && (c->x < 0 || (fw_in(w, c->x, c->y) && fw_walkable(w, c->x, c->y, K_FOLK))))
             rift_open(w, w->tick, c->power ? clampi(c->power, 1, 9) : rift_strength(w), c->x < 0 ? -1 : c->x, c->y);
@@ -1832,7 +2338,7 @@ static void ai_step(FwWorld *w, int g)
     /* rifts */
     if ((r >> 7) % 4 < (uint32_t)lvl)
         for (int i = 0; i < FW_MAX_RIFTS; i++)
-            if (w->pan.rift[i].alive) {
+            if (w->pan.rift[i].alive && (w->pan.rift[i].state == RA_OPEN || (r >> 21) % 40 == 0)) {
                 if (d == D_SOLENNE && w->tick >= P->sign_ready) ai_do(w, g, C_SIGN, d, w->pan.rift[i].x, w->pan.rift[i].y, 0);
                 else ai_do(w, g, C_POWER, P_RAIN, w->pan.rift[i].x, w->pan.rift[i].y, 1);
                 P->next_think = w->tick + 9 + (uint32_t)(3 - lvl) * 8;
@@ -1861,6 +2367,23 @@ static void ai_step(FwWorld *w, int g)
             }
         }
     }
+    /* what the seals have given it: in need, or when it has too many */
+    for (int k = 0, open = 0; k < RM_COUNT; k++) {
+        if (!P->remember[k] || home < 0)
+            continue;
+        for (int i = 0; i < FW_MAX_RIFTS; i++) open += w->pan.rift[i].alive && w->pan.rift[i].state == RA_OPEN;
+        if (((k == RM_GIANT || k == RM_HOLD || k == RM_DEAD) && open) || ((k == RM_ROAD || k == RM_WARM) && (r >> 9) % 16 == 0)) {
+            ai_do(w, g, C_REMEMBER, k, w->vil[home].cx, w->vil[home].cy + 4, 0);
+            return;
+        }
+    }
+    /* a seal no one has tended: the faithful are called to it */
+    if (lvl >= 2 && (r >> 10) % 24 == 0 && home >= 0 && G->beacon_until <= w->tick)
+        for (int i = 0; i < FW_MAX_SEALS; i++)
+            if (w->pan.seal[i].alive && !w->pan.seal[i].spent && dist2(w->pan.seal[i].x, w->pan.seal[i].y, w->vil[home].cx, w->vil[home].cy) < 50) {
+                ai_do(w, g, C_POWER, P_BEACON, w->pan.seal[i].x, w->pan.seal[i].y, 0);
+                return;
+            }
     /* an event it can win */
     if (w->pan.event.kind == WE_STAR || w->pan.event.kind == WE_ORACLE) {
         if ((r >> 11) % 6 < (uint32_t)lvl) {
@@ -2192,9 +2715,16 @@ uint32_t fw_deeds(const FwWorld *w, int g)
 
 void pan_tick(FwWorld *w)
 {
+    for (int g = 0; g < FW_MAX_GODS && w->pan.laid != 3; g++)
+        if (w->pan.god[g].joined) {
+            lay_old_things(w);
+            break;
+        }
     nightfall(w);
     rifts_step(w);
     wards_step(w);
+    if (w->tick % 10 == 6) seals_step(w);
+    remembrances_step(w);
     gifts_step(w);
     event_step(w);
     if (w->tick % 10 == 3) tasks_step(w);

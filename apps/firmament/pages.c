@@ -126,12 +126,29 @@ static void title(const Canvas *c, uint32_t frame)
         { "Trials", "Twelve set challenges.", PB_TRIALS },
         { "Join a Game", "One that someone else is hosting.", PB_JOIN },
     };
-    const FwSprite *r = fw_spritef("rift", (int)(frame / 8 % 4));
     sky(c, frame, 330);
-    if (r) {
-        disc(c, W - 150, 150, 110, 0x9050e0, 60 + tri((int)frame * 5) / 6, 1);
-        spr_draw(c, r, W - 150 - r->w * 3, 4, 5, 1, 0, 0xc080ff, NULL, 255);
+    /* the moon that belongs to the rifts: ashen, cracked, always the same face */
+    disc(c, W - 122, 92, 92, 0x9068d0, 60, 1);
+    for (int yy = -46; yy <= 46; yy++)
+        for (int xx = -46; xx <= 46; xx++) {
+            int d2 = xx * xx + yy * yy, s2;
+            uint32_t h;
+            if (d2 > 46 * 46)
+                continue;
+            s2 = 150 - (xx + yy) / 1 - (d2 > 43 * 43 ? 40 : 0);
+            h = hash2(xx / 9 + 40, yy / 7 + 40, 0x3007);
+            if (((xx % 9) * (xx % 9) + (yy % 7) * (yy % 7)) < 14 && h % 3 == 0) s2 -= 26;
+            put(c, W - 122 + xx, 92 + yy, rgb(s2 + 14, s2, s2 + 26));
+        }
+    for (int k = 0, x = W - 140, y = 48; k < 13; k++) {
+        int x2 = x + (int)(hash2(k, 0, 0x3008) % 13) - 4, y2 = y + 7;
+        line(c, x, y, x2, y2, 0x181024, 256, 0);
+        line(c, x + 1, y, x2 + 1, y2, 0x181024, 256, 0);
+        if (k % 3 == 1) line(c, x2, y2, x2 + (k & 1 ? 13 : -12), y2 + 8, 0x281a38, 256, 0);
+        line(c, x, y, x2, y2, 0x9050e0, 90 + tri((int)frame * 4 + k * 40) / 3, 1);
+        x = x2, y = y2;
     }
+    pv_title_scar(c, W - 126, 330, 24, frame);
     tx(c, 3, 33, 27, "Firmament", 0x000000);
     tx(c, 3, 30, 24, "Firmament", GOLD);
     tx(c, 2, 34, 74, "Classic", 0xe8c890);
@@ -146,7 +163,7 @@ static void title(const Canvas *c, uint32_t frame)
         hot(26, y, 390, 35, m[i].id);
     }
     {
-        int x = W - 224, y = 306;
+        int x = W - 224, y = 166;
         if (gP->can_continue) push(c, x, y, 200, "Back to the world", PB_CONTINUE);
         push(c, x, y + 26, 200, "Open a saved world...", PB_OPEN);
         push(c, x, y + 52, 98, "Deeds", PB_DEEDS);
@@ -486,12 +503,22 @@ static void help(const Canvas *c)
           "monsters, a blessing answers war. An answered prayer is worth more than anything else you can do.\n \n"
           "Each people has its own taste. Folk love life and rain, Sylvans the storm, Stoutkin the earth, Grimlings fire." },
         { "Nights, rifts and wards",
-          "At night the firmament wears thin, and where it cracks a rift opens. What comes out goes for the nearest town. Any power "
-          "used on a rift pushes it shut; what your god is best at pushes harder. A rift left alone closes at dawn, having done its worst.\n \n"
-          "Wrath wears the sky thinner. Sealing a rift gives Glory, and now and then a relic.",
+          "The old scars in the ground are rifts asleep. At dusk the sky darkens over one, and you see what is coming and which town "
+          "it will walk to; in the dark it opens. Any power used on it pushes it shut, by day too, though a sleeping one gives half as "
+          "easily. Priests, soldiers and heroes go by themselves and hold it, but only a god closes it for good.\n \n"
+          "One left alone sleeps again at dawn, wider and stronger, and spoils the country round it.",
           "Wards stand near your towns and act by themselves. Each god has three. Within four tiles of each other they combine by what they "
           "are made of: storm beside water shocks a crowd, fire beside storm spreads, life beside earth mends itself, chance beside "
           "anything might do anything. The page of each ward names its combinations when the mouse is on it." },
+        { "What was here before",
+          "Someone was here before the peoples, and left seals: rings of worn stones. When enough people linger about one it is lit, and "
+          "a remembrance is given to their god. It waits in the Pantheon tab until it is called on, once: a hill gets up, a road comes "
+          "out of the sea, the rifts are held, the dead stand with their towns, a cold land is warmed.\n \n"
+          "Nobody knows who they were. Listen Beneath the Stone, in the World menu, and hear what they left running.",
+          "A prophet or hero who dies among their own may be remembered as a saint, and a saint looks after the town: its sick, its "
+          "harvest, its courage or its watch.\n \n"
+          "Two gods with a pact who use their greatest powers on one place, within a few seconds, make a joint miracle that "
+          "neither can make alone." },
         { "Glory",
           "Tasks give Glory, three at a time, fitted to the world as it is. So do answered prayers, sealed rifts, towns won over and each "
           "day a town stays faithful. Every few minutes something happens that every god wants a part in: a falling star, an oracle, a "

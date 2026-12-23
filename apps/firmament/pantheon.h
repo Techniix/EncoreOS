@@ -67,21 +67,53 @@ typedef struct {
     uint32_t built;
 } FwWard;
 
-/* rifts: cracks in the firmament */
-enum { RF_BONE, RF_EMBER, RF_FROST, RF_VOID, RF_COUNT };
+/*
+ * Rifts: scars in the ground that do not belong to it. A few are as old as
+ * the world and sleep; at dusk an omen shows over the ones that will wake,
+ * with what is coming and which way it will walk. From nightfall to dawn
+ * an open rift sends it out, and one left open goes back to sleep stronger.
+ * Peoples can hold a rift back by themselves, but only a god can close one,
+ * and that is for good. What grew where it tore gives it its character.
+ */
+enum { RF_MEADOW, RF_WOODS, RF_ICE, RF_DESERT, RF_MARSH, RF_BURNT, RF_COUNT };
 extern const char *const fw_rift_names[RF_COUNT];
 enum { RS_OFF, RS_RARE, RS_NIGHTLY, RS_RELENTLESS, RS_COUNT };
 extern const char *const fw_rift_settings[RS_COUNT];
 #define FW_MAX_RIFTS 8
+#define FW_RIFT_KINDS 4
+enum { RA_ASLEEP, RA_OMEN, RA_OPEN };
 typedef struct {
-    uint8_t alive, flavour, strength, wait;
+    uint8_t alive, state;                /* RA_* */
+    uint8_t flavour, strength, wait;
+    uint8_t nights;                      /* how often it has been left to itself */
+    uint8_t taint, turn;                 /* how far it reaches into the land, in tiles; which way it runs */
     int16_t x, y;
     uint16_t left, out;                  /* still to come; come so far */
     uint16_t seal, need;
+    uint16_t town;                       /* + 1: where they will walk */
+    uint8_t kinds[FW_RIFT_KINDS], boss;  /* K_*: what is coming */
+    uint8_t pad[3];
     uint32_t opened, until;
     uint16_t by[8];                      /* who has done how much to seal it */
     uint32_t last[8];                    /* the tick each god last pushed at it */
 } FwRift;
+
+/* what those who came before left: seals that people can tend, and the
+   remembrances they give up, one use each */
+enum { RM_GIANT, RM_ROAD, RM_HOLD, RM_DEAD, RM_WARM, RM_COUNT };
+extern const char *const fw_remember_names[RM_COUNT];
+extern const char *const fw_remember_help[RM_COUNT];
+#define FW_SEAL_LINES 12
+extern const char *const fw_seal_lines[FW_SEAL_LINES];
+#define FW_MAX_SEALS 10
+#define FW_SEAL_TEND 240
+typedef struct { uint8_t alive, spent, line, kind; int16_t x, y; uint16_t tended[8]; } FwSeal;
+
+/* a town's patron saint: a prophet or hero of its own who has died */
+enum { ST_NONE, ST_HEALING, ST_HARVEST, ST_COURAGE, ST_WATCH, ST_COUNT };
+extern const char *const fw_saint_names[ST_COUNT];
+typedef struct { uint8_t domain; char name[27]; } FwSaint;
+#define FW_SAINTS 512                    /* one a town */
 
 /* relics: what a sealed rift or a won event leaves */
 enum { RL_LANTERN, RL_ANVIL, RL_CHALICE, RL_MASK, RL_CROWN, RL_BELL, RL_COMPASS, RL_FEATHER, RL_COUNT };
@@ -132,6 +164,9 @@ typedef struct {
     uint32_t storm_until;
     uint32_t mood;                       /* the computer's: whom it is after (+ 1), and since when */
     uint32_t next_think;
+    uint8_t remember[8];                 /* RM_*: remembrances it may call on */
+    int16_t sign_x, sign_y;              /* where and when it last used its signature (joint miracles) */
+    uint32_t sign_at;
 } FwPanGod;
 
 enum { PT_NONE, PT_OFFERED, PT_PACT };   /* pact[a][b]: a towards b */
@@ -153,6 +188,12 @@ typedef struct {
     uint32_t last_night;                 /* the day whose night has been dealt with, + 1 */
     uint32_t sealed, let_through;        /* rifts, ever */
     uint32_t done_at;                    /* the tick it was over */
+    FwSeal seal[FW_MAX_SEALS];
+    FwSaint saint[FW_SAINTS];
+    uint32_t laid;                       /* the scars and seals of this world are in place */
+    uint32_t held_until, warm_until;     /* remembrances at work */
+    uint32_t giant, giant_until;         /* the giant that has got up */
+    uint8_t giant_god, dead_out, pad2[2];
     uint32_t spare[16];
 } FwPantheon;
 

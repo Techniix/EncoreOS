@@ -27,6 +27,7 @@ typedef struct {
     uint32_t selected;       /* a creature to ring and name, 0 none */
     int ghost, gx, gy;       /* a ward about to be placed (WD_*), and where; PP_UP or PP_SELL over a ward */
     int no_hud;              /* hide the tasks and the standings */
+    int backdrop;            /* only a picture behind the title: nothing over the map */
     int hud_god;             /* the god whose card is open under the standings, + 1 */
     int host;                /* this player decides about the computer's gods */
     const char *typing;      /* what is being typed to the other gods, NULL not typing */
@@ -56,7 +57,7 @@ int fw_minimap_hit(const FwWorld *w, const FwView *v, int px, int py, int *tx, i
 enum { TAB_LAND, TAB_WEATHER, TAB_LIFE, TAB_CREATURES, TAB_WILDS, TAB_MONSTERS, TAB_DIVINE, TAB_PANTHEON,
        TAB_COUNT };
 /* what the Pantheon tab holds, beside the powers: the signature, wards, their tools, and (for all gods at once) whose */
-enum { PP_FIRST = 200, PP_SIGN = PP_FIRST, PP_WARD = 220, PP_UP = 250, PP_SELL, PP_CRACK, PP_DEITY = 260 };
+enum { PP_FIRST = 200, PP_SIGN = PP_FIRST, PP_WARD = 220, PP_UP = 250, PP_SELL, PP_CRACK, PP_DEITY = 260, PP_REMEMBER = 280 };
 const char *fw_pal_name(const FwWorld *w, int god, int power);
 void fw_pal_help(const FwWorld *w, int god, int power, char *out, int cap);
 extern const char *const fw_tab_names[TAB_COUNT];

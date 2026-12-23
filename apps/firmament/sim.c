@@ -1057,7 +1057,7 @@ void apply_command(FwWorld *w, const FwCommand *c)
     use_power(w, god, c->power);
     r = kRadius[c->brush & 3];
     {
-        /* near the god's prophet its powers reach further, and rest less (Populous) */
+        /* near the god's prophet its powers reach further, and rest less */
         FwCreature *pr = live(w, g->prophet);
         if (pr && iabs(pr->x - c->x) <= FW_PROPHET_REACH && iabs(pr->y - c->y) <= FW_PROPHET_REACH) {
             r += r ? 1 : 0;
@@ -1073,7 +1073,7 @@ void apply_command(FwWorld *w, const FwCommand *c)
         brush(w, c->x, c->y, r + EVO(god, FAM_EARTH, 1, 1), c->power, god, tile_power);   /* Gentle Hands */
         break;
     case P_FLATTEN: {
-        /* Populous's gift: level ground for towns to grow on */
+        /* level ground for towns to grow on */
         int h = fw_ctile(w, c->x, c->y)->height, rr = r + 1 + EVO(god, FAM_EARTH, 1, 1);
         if (h < 97) h = 100;
         for (int dy = -rr; dy <= rr; dy++)
@@ -1576,7 +1576,7 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
         }
         if (w->armageddon && w->tick - w->armageddon < 3000 && c->kind != K_TITAN && !FW_IS_THING(c->kind) &&
             c->age >= 6 && c->kind != K_FISH) {
-            /* Armageddon: everyone marches to the god's mark */
+            /* the Reckoning: everyone marches to the god's mark */
             for (int g = 0; g < FW_MAX_GODS; g++)
                 if (w->god[g].beacon_until == w->armageddon + 3000) {
                     tx = w->god[g].beacon_x + (int)((r >> 12) % 13) - 6;
@@ -1609,7 +1609,7 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
             goto walk;
         if (FW_IS_PERSON(c->kind)) {
             int patron = c->village ? w->vil[c->village - 1].patron : 0;
-            /* a god's beacon calls its faithful to it (as Populous's magnet did) */
+            /* a god's beacon calls its faithful to it */
             if (patron && w->god[patron - 1].beacon_until > w->tick && c->task != TASK_FOUND) {
                 const FwGod *g = &w->god[patron - 1];
                 if (iabs(g->beacon_x - c->x) + iabs(g->beacon_y - c->y) < 70 &&
@@ -1619,6 +1619,9 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
                     goto walk;
                 }
             }
+            /* and an open rift near a town, its priests and soldiers */
+            if (c->task != TASK_FOUND && pan_stands_at(w, c, &tx, &ty))
+                goto walk;
             if (c->task == TASK_FOUND) {
                 if (iabs(c->x - c->tx) <= 1 && iabs(c->y - c->ty) <= 1) {
                     in->act = ACT_FOUND;

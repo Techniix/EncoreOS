@@ -516,7 +516,7 @@ def w_dice():
             c.put(x0 + 2 + px * s // 4 + 1, by - s - 1, GOD(240), 254)
 
     die(2, YB, 13, [(0, 0), (2, 0), (1, 1), (0, 2), (2, 2)], 0xf0e8dc)
-    die(15, YB - 1, 9, [(0, 0), (2, 2)], 0xe85a78)
+    die(15, YB - 1, 9, [(0, 0), (2, 2)], 0x2aa090)
     die(8, YB - 19, 8, [(1, 1)], 0xf0c848)
     return c
 
@@ -542,29 +542,27 @@ def w_pool():
 
 
 def w_piper():
+    """three lights in a ring of standing reeds"""
     c = Canvas(W, H)
-    plinth(c, 6, 3)
-    r = ramp(0xc84878, 4)
-    y2 = ramp(0xe8c040, 4)
-    for k in range(4, 12):                       # legs, one crossed over
-        c.put(CX - 2, YB - k + 1, r[2])
-        c.put(CX - 1, YB - k + 1, r[1])
-        c.put(CX + 2 - (k > 7), YB - k + 1, y2[2])
-        c.put(CX + 3 - (k > 7), YB - k + 1, y2[1])
-    for k in range(11):
-        half = 3.4 - abs(k - 3) * 0.12
-        for x in range(int(CX - half), int(CX + half) + 1):
-            c.put(x, YB - 11 - k, (r if (x + k // 4) % 4 < 2 else y2)[2 if x < CX + 1 else 1])
-    ball(c, CX + 0.5, YB - 24, 3, 3, 0xe8c0a0)
-    for k in range(6):                            # the cap, with a bell
-        c.hline(CX - 3 + k // 2, CX + 3 - k // 3, YB - 26 - k, r[2] if k % 2 else y2[2])
-    c.put(CX + 4, YB - 30, (255, 230, 120), 254)
-    c.put(CX - 1, YB - 24, (40, 26, 30))
-    c.put(CX + 1, YB - 24, (40, 26, 30))
-    for k in range(9):                            # the pipe
-        c.put(CX + 1 + k, YB - 22 + k // 3, ramp(0xb08040, 3)[2 if k % 3 else 0])
-    for x, y in ((24, 14), (27, 9), (22, 6)):     # notes
-        glowing(c, [(x, y, 255), (x - 1, y, 230), (x, y - 1, 230), (x, y - 2, 230), (x, y - 3, 230), (x + 1, y - 3, 200)])
+    st = ramp(0x6a7a5a, 4)
+    for x in range(3, 26):
+        if hsh(x, 6) % 3:
+            c.put(x, YB, st[hsh(x, 7) % 3])
+            c.put(x, YB + 1, st[0])
+    for x0, h, lean in ((5, 15, -1), (9, 20, 1), (20, 21, -1), (24, 14, 1)):
+        for k in range(h):
+            x = x0 + round(lean * k * k / 160)
+            c.put(x, YB - k, st[2 if k < h - 4 else 3])
+            if k > h - 6:
+                c.put(x + 1, YB - k, ramp(0x8a5a34, 3)[1])
+                c.put(x, YB - k, ramp(0x8a5a34, 3)[2])
+    for cx, cy, r in ((14, 12, 4.2), (8, 21, 2.8), (21, 23, 3.0)):
+        c.ellipse(cx, cy, r, r, lambda nx, ny, x, y: (255, 255, 236) if nx * nx + ny * ny < 0.25 else GOD(255) if nx * nx + ny * ny < 0.7 else GOD(180))
+        for y in range(int(cy - r - 1), int(cy + r + 2)):
+            for x in range(int(cx - r - 1), int(cx + r + 2)):
+                if c.solid(x, y) and (x + 0.5 - cx) ** 2 + (y + 0.5 - cy) ** 2 <= r * r:
+                    c.put(x, y, c.get(x, y), 254)
+    glowing(c, [(15, 18, 200), (13, 20, 150), (9, 26, 180), (20, 28, 180), (17, 6, 160)])
     return c
 
 
@@ -576,48 +574,204 @@ WARDS = ("tide_pool", "maelstrom", "coral", "spire", "wind_gate", "conduit", "st
 # --------------------------------------------------------------- rifts
 
 def rift(frame):
-    """a crack hanging in the air, its edge in the colour of what is beyond"""
-    c = Canvas(44, 60)
-    pts = []
-    for i in range(13):
-        y = 4 + i * 4
-        x = 22 + [0, 2, -2, 1, 4, 0, -4, -1, 3, 1, -2, 1, 0][i] + math.sin(i * 1.3 + frame * 1.57) * 1.2
-        half = [0.4, 1.6, 3, 4.4, 6, 7, 7.4, 6.6, 5.4, 4, 2.8, 1.4, 0.4][i] * (1 + 0.1 * math.sin(frame * 1.57 + i))
-        pts.append((x, y, half))
-    for i in range(12):
-        (x0, y0, h0), (x1, y1, h1) = pts[i], pts[i + 1]
+    """a scar in the ground, seen small: fangs of black glass, fire, eyes"""
+    c = Canvas(48, 36)
+    top = [22, 20, 17, 18, 14, 12, 13, 10, 11, 9, 11, 13, 12, 16, 17, 20, 22]
+    bot = [23, 25, 26, 28, 28, 30, 29, 31, 30, 31, 29, 30, 28, 27, 25, 24, 23]
+    for x in range(4, 45):
+        f = (x - 4) / 40 * 16
+        i = min(15, int(f))
+        t = top[i] + (top[i + 1] - top[i]) * (f - i)
+        b2 = bot[i] + (bot[i + 1] - bot[i]) * (f - i)
+        for y in range(int(t) - 3, int(b2) + 4):
+            if t <= y <= b2:
+                h = (y - t) / max(1, b2 - t)
+                n = math.sin(x * 0.7 + frame * 1.57) + math.sin(x * 0.31 - frame * 1.57 + y * 0.5)
+                v = h * 1.3 + n * 0.22
+                col = (14, 6, 24) if v < 0.25 else (52, 18, 96) if v < 0.55 else (112, 44, 200) if v < 0.85 else (176, 96, 255) if v < 1.15 else (232, 190, 255)
+                c.put(x, y, col, 254 if v > 0.4 else 255)
+            else:
+                e = t - y if y < t else y - b2
+                c.put(x, y, (120, 60, 220) if e < 1 else (30, 24, 40) if (x + y) % 3 else (18, 14, 26), 254 if e < 1 else 255)
+    for x0, y0, h, lean in ((7, 21, 8, 1), (13, 16, 10, 2), (21, 12, 11, 1), (30, 11, 11, -1), (38, 16, 9, -2), (43, 21, 7, -1),
+                            (12, 31, 7, 1), (20, 33, 9, 2), (28, 33, 8, -1), (36, 30, 7, -2)):
+        for k in range(h):
+            w = (h - k) * 0.28
+            x = x0 + lean * k * k / 22
+            for xx in range(int(x - w), int(x + w) + 1):
+                c.put(xx, y0 - k, (58, 48, 78) if xx < x else (22, 16, 32))
+    for i, (x, y) in enumerate(((16, 22), (26, 18), (33, 23), (22, 27))):
+        if (frame + i) % 4 != 3:
+            c.put(x, y, (255, 70, 60), 254)
+            c.put(x + 2, y, (255, 70, 60), 254)
+    c.outline((12, 8, 18))
+    return c
+
+
+def fang(i):
+    """black glass standing at the lips, violet running up in it"""
+    c = Canvas(18, 34)
+    h, lean, w0 = ((26, 1.6, 4.2), (20, -1.4, 3.4), (30, -0.9, 3.8), (14, 0.8, 3.6))[i]
+    for k in range(h):
+        x = 9 + lean * (k / 8) ** 2
+        w = w0 * (1 - k / h) + 0.4
+        for xx in range(int(round(x - w)), int(round(x + w)) + 1):
+            f = (xx - x) / max(w, 0.5)
+            col = (92, 82, 116) if f < -0.55 else (46, 38, 62) if f < 0.1 else (24, 18, 34)
+            c.put(xx, 32 - k, col)
+        if k < h * 0.55 and (k + i) % 4 != 3:
+            c.put(int(x + math.sin(k * 0.9) * w * 0.5), 32 - k, (150, 80, 255) if k < h * 0.3 else (96, 48, 180), 254)
+    c.outline((10, 6, 16))
+    return c
+
+
+# what the taint makes of what grew in a place: (dark, middle, sore)
+TAINT = {"meadow": (0x3a3430, 0x6a5a3c, 0xe0cc50), "woods": (0x2a2c26, 0x46503a, 0xa0d040), "ice": (0x34405a, 0x6a80a8, 0x90e8ff),
+         "desert": (0x3c2420, 0x70382e, 0xd03828), "marsh": (0x26302a, 0x3e5a40, 0x80c860), "burnt": (0x241c1c, 0x4a3028, 0xff8a30)}
+
+
+def blight(kind, i):
+    c = Canvas(26, 30)
+    d, m, sore = (rgb(v) for v in TAINT[kind])
+    dk, md = ramp(d, 4), ramp(m, 4)
+
+    def blister(cx, cy, r):
+        c.ellipse(cx, cy, r, r * 0.9, lambda nx, ny, x, y: md[lit(nx, ny)])
+        c.ellipse(cx - r * 0.2, cy - r * 0.2, r * 0.5, r * 0.5, lambda nx, ny, x, y: sore)
+        for y in range(int(cy - r), int(cy + r)):
+            for x in range(int(cx - r), int(cx + r)):
+                if c.get(x, y) == sore:
+                    c.put(x, y, sore, 254)
+
+    def thorns(x0, yb, n):
+        for k in range(n):
+            x = x0 + math.sin(k * 0.45 + i) * 5
+            y = yb - k
+            c.put(x, y, dk[2])
+            c.put(x + 1, y, dk[1])
+            if k % 3 == 0:
+                s = 1 if k % 2 else -1
+                c.put(x + s * 2, y - 1, md[3])
+                c.put(x + s * 3, y - 2, md[3])
+        c.put(x, y - 1, sore, 254)
+
+    if kind == "woods" or (kind == "marsh" and i):
+        for k in range(20):                            # a clawed tree, sacs hanging from it
+            c.put(12 + math.sin(k * 0.35) * 1.6, 28 - k, dk[2])
+            c.put(13 + math.sin(k * 0.35) * 1.6, 28 - k, dk[1])
+        for s, k0 in ((-1, 9), (1, 12), (-1, 16), (1, 18)):
+            for k in range(8):
+                c.put(13 + s * k, 28 - k0 - k // 2 + (k > 5) * (k - 5), dk[2])
+            blister(13 + s * 7, 28 - k0 + 1, 2.4)
+    elif kind in ("ice", "desert", "burnt") and i == 0:
+        thorns(8, 28, 17)
+        thorns(17, 28, 12)
+    elif kind == "marsh":
+        for x0, h, r in ((8, 11, 6), (18, 7, 4.5)):
+            for k in range(h):
+                c.put(x0, 28 - k, dk[2])
+                c.put(x0 + 1, 28 - k, dk[1])
+            c.ellipse(x0 + 0.5, 28 - h, r, r * 0.6, lambda nx, ny, x, y: md[lit(nx, ny)] if ny < 0.4 else None)
+            c.put(x0 - 2, 29 - h + 3, sore, 254)
+            c.put(x0 + 3, 29 - h + 4, sore, 254)
+    else:
+        blister(8, 24, 4.6)
+        blister(17, 25, 3.8)
+        blister(13, 20, 3.4)
+        if i:
+            for k in range(11):                        # a mouth on a stalk
+                c.put(20 + math.sin(k * 0.5), 28 - k, dk[2])
+            c.ellipse(20, 14, 3.6, 3, lambda nx, ny, x, y: (30, 8, 14) if nx * nx + ny * ny < 0.45 else md[2])
+            for x in (18, 20, 22):
+                c.put(x, 13, (240, 230, 210))
+                c.put(x, 16, (240, 230, 210))
+    c.outline((14, 10, 16))
+    return c
+
+
+def seal(spent):
+    """an altar older than the towns, half in the ground"""
+    c = Canvas(44, 40)
+    yb = 36
+    base = 0x8c8c86
+    for x0, w, h, by, lean in ((4, 5, 15, yb - 4, 0.10), (34, 5, 19, yb - 5, -0.08), (12, 4, 21, yb - 10, 0.03), (27, 4, 12, yb - 10, -0.05)):
+        for k in range(h):
+            for dx in range(w):
+                if k > h - 3 and hsh(x0 + dx, k) % 2:
+                    continue
+                c.put(x0 + dx + lean * k, by - k, stone_px(x0 + dx, by - k, base, dx < w // 2))
+            if k in (5, 9, 13) and k < h - 4:
+                c.put(x0 + w // 2 + lean * k, by - k, (90, 86, 80) if spent else (255, 206, 120), 255 if spent else 254)
+    for y in range(yb - 9, yb + 1):
+        for x in range(9, 36):
+            nx, ny = (x - 22) / 13.5, (y - (yb - 4)) / 5
+            d2 = nx * nx + ny * ny
+            if d2 <= 1:
+                c.put(x, y, stone_px(x, y, 0x9a988e, ny < 0) if d2 > 0.72 else stone_px(x, y, 0x7a7870, True))
+    for a in range(14):                                # the ring of writing
+        an = a * math.pi / 7
+        x, y = 22 + math.cos(an) * 8.6, yb - 4.5 + math.sin(an) * 3
+        c.put(x, y, (104, 100, 92) if spent else (255, 214, 130), 255 if spent else 254)
+    c.put(22, yb - 5, (110, 106, 98) if spent else (255, 246, 214), 255 if spent else 254)
+    c.put(21, yb - 5, (110, 106, 98) if spent else (255, 224, 150), 255 if spent else 254)
+    c.put(23, yb - 5, (110, 106, 98) if spent else (255, 224, 150), 255 if spent else 254)
+    g = ramp(0x6e9a3a, 3)
+    for x in range(2, 42):
+        if hsh(x, 3) % 3 == 0:
+            c.put(x, yb + 1, g[1])
+            c.put(x, yb, g[2])
+    c.outline(OUTLINE)
+    return c
+
+
+def memory(i):
+    """the remembrances, for the palette"""
+    c = Canvas(24, 24)
+    if i == 0:                                         # the giant: a hill with a face
+        t = ramp(0x7a8a5a, 4)
+        c.ellipse(12, 17, 10, 11, lambda nx, ny, x, y: t[lit(nx, ny)] if y < 21 else None)
+        c.hline(8, 10, 13, (30, 30, 24))
+        c.hline(14, 16, 13, (30, 30, 24))
+        c.hline(10, 14, 17, (50, 52, 40))
+        c.put(5, 8, t[3])
+    elif i == 1:                                       # a road coming up out of water
+        c.rect(1, 13, 22, 21, (60, 130, 200))
+        c.poly([(9, 3), (14, 3), (20, 21), (3, 21)], lambda x, y: stone_px(x, y, 0xb0a48c, x < 12))
+    elif i == 2:                                       # hands closed over a scar
+        c.line(6, 20, 18, 4, (160, 80, 255))
+        c.line(7, 20, 19, 4, (90, 40, 160))
         for k in range(4):
-            f = k / 4
-            y, x, h = int(y0 + k), x0 + (x1 - x0) * f, h0 + (h1 - h0) * f
-            for xx in range(int(round(x - h - 2)), int(round(x + h + 2)) + 1):
-                d = abs(xx + 0.5 - x)
-                if d <= h * 0.62:
-                    st = hsh(xx * 3 + frame, y, frame // 2) % 61
-                    c.put(xx, y, (255, 255, 255) if st == 0 else (28, 10, 40) if (xx + y) % 5 else (52, 20, 74), 254)
-                elif d <= h:
-                    c.put(xx, y, GOD(255), 254)
-                elif d <= h + 1.6:
-                    c.put(xx, y, GOD(150), 254)
-    # splinters
-    for i in range(9):
-        a = i * 2.4 + frame * 0.5
-        r = 11 + (hsh(i, 4) % 7)
-        x, y = 22 + math.cos(a) * r, 30 + math.sin(a) * r * 1.4
-        glowing(c, [(x, y, 255), (x + 1, y, 180)])
+            c.hline(5 + k, 14 + k, 17 - k * 4, (236, 204, 160))
+            c.hline(5 + k, 14 + k, 18 - k * 4, (190, 150, 110))
+    elif i == 3:                                       # one of the honoured dead
+        for y in range(4, 21):
+            for x in range(6, 18):
+                d = math.hypot((x - 11.5) / 5.5, (y - 10) / 7)
+                if d < 1 or (y > 10 and 6 < x < 17 and (x + y) % 5 and y < 21):
+                    c.put(x, y, (200, 226, 255) if x < 11 else (140, 176, 226), 254)
+        c.put(9, 9, (30, 40, 80))
+        c.put(14, 9, (30, 40, 80))
+    else:                                              # the warm stone
+        c.ellipse(12, 14, 9, 7, lambda nx, ny, x, y: ramp(0x9a5a3a, 4)[lit(nx, ny)])
+        c.ellipse(12, 14, 5, 4, lambda nx, ny, x, y: (255, 170, 70) if nx * nx + ny * ny > 0.35 else (255, 236, 170))
+        for x in (6, 12, 18):
+            for k in range(4):
+                c.put(x + (k % 2), 5 - k, (255, 200, 140), 254)
+    c.outline(OUTLINE)
     return c
 
 
 # ------------------------------------------------------------- portraits
 
 SKIN = {"tide": 0x8ac4c8, "storm": 0xb8b4d4, "stone": 0xa89680, "wild": 0xd8b088, "forge": 0x8a4a34, "shade": 0x8a7ca8,
-        "dawn": 0xf0cc98, "dice": 0xf4d0c0}
+        "dawn": 0xf0cc98, "dice": 0xd87a34}
 
 
 def portrait(god):
     S = 48
     c = Canvas(S, S)
     aura = {"tide": 0x2a6aa8, "storm": 0x3a3468, "stone": 0x6a5238, "wild": 0x3a6a34, "forge": 0x7a2a14, "shade": 0x2a1a3a,
-            "dawn": 0xe8a04a, "dice": 0x8a3a6a, "all": 0x2a2a4a}[god]
+            "dawn": 0xe8a04a, "dice": 0x1c6a62, "all": 0x2a2a4a}[god]
     a = ramp(aura, 5)
     for y in range(S):
         for x in range(S):
@@ -629,7 +783,7 @@ def portrait(god):
                 i = max(0, i - 1)
             c.put(x, y, a[i])
     if god == "all":
-        cols = (0x2878c8, 0x6e5abe, 0x8c6946, 0x46963c, 0xd75f1e, 0x5a326e, 0xebb932, 0xc8468c)
+        cols = (0x2878c8, 0x6e5abe, 0x8c6946, 0x46963c, 0xd75f1e, 0x5a326e, 0xebb932, 0x1e9687)
         for i, col in enumerate(cols):
             an = i * math.pi / 4 - math.pi / 2
             ball(c, 24 + math.cos(an) * 14, 24 + math.sin(an) * 14, 5, 5, col)
@@ -640,11 +794,11 @@ def portrait(god):
         return c
     sk = ramp(SKIN[god], 4)
     robe = ramp({"tide": 0x1e5a8a, "storm": 0x4a4a78, "stone": 0x7a6a54, "wild": 0x4a7a3a, "forge": 0x3a3a42, "shade": 0x3a2650,
-                 "dawn": 0xf0e4c8, "dice": 0xc84878}[god], 4)
+                 "dawn": 0xf0e4c8, "dice": 0x1e4a50}[god], 4)
     broad = {"stone": 19, "forge": 18, "storm": 16}.get(god, 13)
     # hair behind
     hair = ramp({"tide": 0x2a8ab0, "storm": 0xe8ecf8, "stone": 0x6a6258, "wild": 0x8a3a1a, "forge": 0x2a1a14, "shade": 0x1a1224,
-                 "dawn": 0xf8d060, "dice": 0xe8b030}[god], 4)
+                 "dawn": 0xf8d060, "dice": 0xb85a24}[god], 4)
     if god in ("tide", "wild", "dawn", "shade"):
         for y in range(8, 44):
             half = 12 + (y - 8) * (0.12 if god != "wild" else 0.2)
@@ -809,27 +963,39 @@ def portrait(god):
         c.put(17, 25, (246, 170, 130))
         c.put(30, 25, (246, 170, 130))
     elif god == "dice":
-        # a grin, a two-coloured cap with bells, one eyebrow up
-        for y in range(5, 15):
-            for x in range(13, 36):
-                if (x - 24) ** 2 / 130 + (y - 15) ** 2 / 95 <= 1:
-                    c.put(x, y, ramp(0xc84878 if x < 24 else 0xe8c040, 4)[2 if (x < 20 or 24 <= x < 29) else 1])
-        for s, col in ((-1, 0xc84878), (1, 0xe8c040)):
-            for k in range(10):
-                c.rect(24 + s * (9 + k) - 1, 9 - k // 3 + k * k // 14, 24 + s * (9 + k) + 1, 12 - k // 3 + k * k // 14, ramp(col, 4)[1 + (k % 3 == 0)])
-            ball(c, 24 + s * 20, 16, 2, 2, 0xf8e070)
-        c.hline(14, 34, 14, (250, 244, 230))
-        c.hline(14, 34, 15, (214, 200, 180))
-        c.line(18, 18, 21, 17, (90, 60, 20))
-        c.line(27, 16, 30, 17, (90, 60, 20))
-        c.hline(19, 28, 27, mouth)
-        c.hline(20, 27, 28, (255, 255, 250))
-        c.hline(21, 26, 29, mouth)
-        c.put(18, 26, mouth)
-        c.put(29, 26, mouth)
-        for x in range(13, 36, 4):
-            c.put(x, 38, (250, 240, 130))
-            c.put(x + 1, 39, (250, 240, 130))
+        # a fox, all russet and cream, a high collar, a coin turned over in one hand
+        fur, cream = ramp(0xd87a34, 4), ramp(0xf4e4c8, 4)
+        for y in range(8, 37):                          # the head drawn anew over the plain one
+            for x in range(10, 39):
+                nx = (x + 0.5 - 24) / (12.5 if y < 24 else max(1.5, 12.5 - (y - 24) * 1.05))
+                if abs(nx) <= 1 and y > 9 + abs(x - 24) * 0.15:
+                    cheek = abs(nx) > 0.42 + (30 - y) * 0.03 and y > 21
+                    t = cream if cheek or (y > 27 and abs(x - 24) > 1.5) else fur
+                    c.put(x, y, t[3 if nx < -0.5 else 2 if nx < 0.45 else 1])
+        for s, x0 in ((-1, 14), (1, 33)):                # ears
+            for k in range(13):
+                half = (13 - k) * 0.42
+                for x in range(int(x0 + s * k * 0.25 - half), int(x0 + s * k * 0.25 + half) + 1):
+                    inner = abs(x - (x0 + s * k * 0.25)) < half - 1.6 and k < 9
+                    c.put(x, 13 - k, (60, 34, 30) if k > 9 else cream[1] if inner else fur[2 if s < 0 else 1])
+        for ex, s in ((18, -1), (29, 1)):                # long, half-closed eyes
+            c.line(ex - 3 * s * -1, 20, ex + 3 * s, 18, (40, 22, 16))
+            for dx in range(-2, 3):
+                c.put(ex + dx, 20 + (0 if dx * s > 0 else 1), (240, 206, 90), 254)
+            c.vline(ex, 19, 21, (30, 16, 12))
+        for x, y in ((22, 34), (23, 34), (24, 34), (25, 34), (23, 35), (24, 35)):
+            c.put(x, y, (34, 22, 22))
+        c.hline(20, 23, 37, (90, 44, 26))
+        c.hline(25, 28, 36, (90, 44, 26))
+        for s in (-1, 1):                                # the collar
+            for k in range(11):
+                for w2 in range(5):
+                    c.put(24 + s * (8 + k // 2 + w2), 47 - k, robe[3 if s < 0 else 1] if w2 else (214, 176, 80))
+        go = ramp(0xf0c040, 4)                           # the coin
+        c.ellipse(39, 36, 5.4, 5.4, lambda nx, ny, x, y: go[0] if nx * nx + ny * ny > 0.72 else go[lit(nx, ny)])
+        for x, y in ((39, 33), (39, 34), (38, 35), (40, 35), (38, 37), (40, 37), (39, 38), (39, 36)):
+            c.put(x, y, go[0])
+        c.put(36, 33, (255, 255, 236), 254)
     return c
 
 
@@ -865,13 +1031,18 @@ def relic(i):
         c.vline(10, 10, 14, go[1])
         c.hline(6, 13, 15, go[1])
         c.hline(6, 13, 4, (120, 200, 240))
-    elif i == 3:    # mask
-        c.ellipse(10, 10, 6.5, 7.5, lambda nx, ny, x, y: ramp(0xf0ece0, 4)[lit(nx, ny)])
+    elif i == 3:    # a carved fox mask
+        wd = ramp(0xb8622c, 4)
+        for y in range(3, 17):
+            half = 6.5 if y < 9 else 6.5 - (y - 9) * 0.85
+            for x in range(int(10 - half), int(10 + half) + 1):
+                if y < 6 and abs(x - 10) < 3:
+                    continue
+                c.put(x, y, wd[3 if x < 8 else 2 if x < 12 else 1])
         for x in (7, 12):
-            c.hline(x - 1, x + 1, 8, (30, 20, 30))
-        c.hline(7, 12, 13, (200, 50, 60))
-        c.put(6, 12, (200, 50, 60))
-        c.put(13, 12, (200, 50, 60))
+            c.hline(x - 1, x + 1, 9, (30, 18, 14))
+        c.vline(10, 6, 12, (244, 226, 196))
+        c.hline(9, 11, 15, (34, 22, 20))
     elif i == 4:    # crown
         for x in range(4, 16):
             top = 6 if (x - 4) % 4 in (0, 3) else 9
@@ -1143,11 +1314,20 @@ def draw(sheet):
         c.outline(OUTLINE)
         sheet.add("ward_" + n, c, (CX, YB))
     for f in range(4):
-        sheet.add(f"rift{f}", rift(f), (22, 54))
+        sheet.add(f"rift{f}", rift(f), (24, 30))
     for i, g in enumerate(("tide", "storm", "stone", "wild", "forge", "shade", "dawn", "dice", "all")):
         sheet.add(f"god{i + 1}", portrait(g), (0, 0), trim=False)
     for i in range(8):
         sheet.add(f"relic{i}", relic(i), (0, 0), trim=False)
+    for i in range(4):
+        sheet.add(f"fang{i}", fang(i), (9, 32))
+    for k in TAINT:
+        for i in range(2):
+            sheet.add(f"blight_{k}{i}", blight(k, i), (13, 28))
+    sheet.add("seal0", seal(False), (22, 36))
+    sheet.add("seal1", seal(True), (22, 36))
+    for i in range(5):
+        sheet.add(f"memory{i}", memory(i), (0, 0), trim=False)
     for i in range(5):
         sheet.add(f"mark{i}", mark(i), (12, 22), trim=False)
     sheet.add("hut_sylvan", *hut_sylvan())

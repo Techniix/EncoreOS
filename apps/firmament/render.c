@@ -1354,7 +1354,7 @@ static uint32_t strain_colour(int s)
 
 /* ---------------------------------------------------- things on the land */
 
-enum { OB_CREATURE, OB_BUILDING, OB_TREE, OB_PEAK, OB_SPRITE, OB_WARD, OB_RIFT };
+enum { OB_CREATURE, OB_BUILDING, OB_TREE, OB_PEAK, OB_SPRITE, OB_WARD, OB_GROWTH };
 typedef struct {
     int y, x;            /* the foot, on the screen */
     int idx;             /* creature index, or tile x | y << 16 */
@@ -1705,13 +1705,30 @@ static void collect(const FwWorld *w, const FwView *v, const Canvas *c, int ox, 
         to_screen(v, W->x + 0.5f, W->y + 1.0f, ox, oy, &sx, &sy);
         if (sx > c->x0 - 60 && sy > c->y0 - 20 && sx < c->x1 + 60 && sy < c->y1 + 100) add_obj(OB_WARD, sx, sy - 1, i, 0);
     }
-    for (int i = 0; i < FW_MAX_RIFTS; i++) {
-        const FwRift *R = &w->pan.rift[i];
-        int sx, sy;
-        if (!R->alive)
-            continue;
-        to_screen(v, R->x + 0.5f, R->y + 1.0f, ox, oy, &sx, &sy);
-        if (sx > c->x0 - 200 && sy > c->y0 - 60 && sx < c->x1 + 200 && sy < c->y1 + 300) add_obj(OB_RIFT, sx, sy, i, 0);
+    if (z >= 6 && fw_sheets_init()) {
+        const FwSprite *sp;
+        int x16, y16, size, got;
+        for (int i = 0; (got = pv_growth(w, i, &x16, &y16, &sp, &size)) >= 0; i++) {
+            int sx, sy;
+            if (!got || !sp)
+                continue;
+            to_screen(v, (float)x16 / 16.0f, (float)y16 / 16.0f, ox, oy, &sx, &sy);
+            if (sx < c->x0 - 60 || sy < c->y0 - 20 || sx > c->x1 + 60 || sy > c->y1 + 100)
+                continue;
+            add_obj(OB_GROWTH, sx, sy, (x16 / 16) | (y16 / 16) << 16, size);
+            gObj[gNObj - 1].spr = sp;
+        }
+        for (int i = 0; i < FW_MAX_SEALS; i++) {
+            const FwSeal *S = &w->pan.seal[i];
+            int sx, sy;
+            if (!S->alive)
+                continue;
+            to_screen(v, S->x + 0.5f, S->y + 1.2f, ox, oy, &sx, &sy);
+            if (sx < c->x0 - 60 || sy < c->y0 - 20 || sx > c->x1 + 60 || sy > c->y1 + 100)
+                continue;
+            add_obj(OB_GROWTH, sx, sy, S->x | S->y << 16, 16);
+            gObj[gNObj - 1].spr = fw_sprite(S->spent ? "seal1" : "seal0");
+        }
     }
     if (z < 6)
         return;
@@ -1783,11 +1800,12 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
             tx = o->idx & 0xffff;
             ty = o->idx >> 16 & 0x7fff;
         }
-        if (o->type == OB_WARD || o->type == OB_RIFT) {
-            if (o->type == OB_RIFT) {
-                pv_rift(w, v, c, o->idx, o->x, o->y, frame);
-                continue;
-            }
+        if (o->type == OB_GROWTH) {
+            light_at(tx * 256 + 128, ty * 256 + 128, L);
+            spr_draw(c, o->spr, o->x - o->spr->fx * z * o->var / 256, o->y - o->spr->fy * z * o->var / 256, z * o->var, 256, 0, 0, L, 255);
+            continue;
+        }
+        if (o->type == OB_WARD) {
             light_at(w->pan.ward[o->idx].x * 256 + 128, w->pan.ward[o->idx].y * 256 + 128, L);
             pv_ward(w, v, c, o->idx, o->x, o->y, L, frame);
             continue;
@@ -1933,7 +1951,9 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
             }
             flip = !k->dir;
             if (k->strain) tint = 0x70c040, tint_t = 90;
-            if (k->traits & TR_MAD) tint = 0xb040c0, tint_t = 70;
+            if (k->traits & TR_MAD) tint = FW_IS_ANIMAL(k->kind) ? 0x1c0c28 : 0xb040c0, tint_t = FW_IS_ANIMAL(k->kind) ? 170 : 70;
+            if (k->flags & CF_DEAD) tint = 0xb8dcff, tint_t = 170, alpha = 150 + tri((int)frame * 4) / 6;   /* the honoured dead */
+            if (k->id == w->pan.giant) u *= 3, tint = 0x5a7a40, tint_t = 60;                          /* moss on its shoulders */
             flash = k->hurt > 3;
             break;
         }
@@ -2211,6 +2231,7 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
         }
     }
 
+    pv_ground(w, v, &c, ox, oy, frame);
     draw_objects(w, v, &c, ox, oy, frame);
     draw_villages(w, v, &c, ox, oy, frame);
     pv_over_map(w, v, &c, ox, oy, frame);
@@ -2222,11 +2243,13 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
         for (int sy = 0; sy < v->h; sy++)
             for (int sx = 0; sx < v->w; sx++)
                 glow(&c, v->x + sx, v->y + sy, 0xffffff, (int)(gFlash * 255));
-    if (v->minimap)
-        draw_minimap(w, v, &c, frame);
-    draw_era(w, v, &c);
-    draw_toasts(v, &c);
-    pv_hud(w, v, &c, frame);
+    if (!v->backdrop) {
+        if (v->minimap)
+            draw_minimap(w, v, &c, frame);
+        draw_era(w, v, &c);
+        draw_toasts(v, &c);
+        pv_hud(w, v, &c, frame);
+    }
 }
 
 /* ------------------------------------------------------------------ icons */
@@ -3198,6 +3221,7 @@ static int worth_telling(const FwEvent *e)
     case EV_GOD: case EV_RIFT: case EV_RIFT_SEALED: case EV_RIFT_SHUT: case EV_WARD_LOST: case EV_TASK: case EV_WORLD:
     case EV_WORLD_WON: case EV_GODS_PACT: case EV_GODS_BREAK: case EV_GODS_GIFT: case EV_LAST_ACT: case EV_MATCH_END:
     case EV_NIGHTFALL: case EV_NIGHT_END: case EV_TRIAL:
+    case EV_OMEN: case EV_TAKEN: case EV_SEAL: case EV_REMEMBER: case EV_SAINT: case EV_JOINT: case EV_GIANT_LIES:
         return 1;
     }
     return 0;
@@ -3209,7 +3233,8 @@ static uint32_t tell_colour(int type)
     case EV_WAR: case EV_REBEL: case EV_CONQUER: case EV_FALL: case EV_SIEGE: case EV_HOLY_WAR: case EV_PLOT: return 0xd03030;
     case EV_PACT: case EV_PEACE: return 0x30a040;
     case EV_PLAGUE: return 0x70b030;
-    case EV_FORSAKEN: case EV_FORSAKEN_END: case EV_RIFT: case EV_NIGHTFALL: return 0xa040e0;
+    case EV_FORSAKEN: case EV_FORSAKEN_END: case EV_RIFT: case EV_NIGHTFALL: case EV_OMEN:
+    case EV_TAKEN: return 0xa040e0;
     case EV_WARD_LOST: case EV_GODS_BREAK: return 0xd03030;
     case EV_GODS_PACT: case EV_GODS_GIFT: case EV_RIFT_SEALED: return 0x30a040;
     case EV_ERA: return 0x60a0e0;

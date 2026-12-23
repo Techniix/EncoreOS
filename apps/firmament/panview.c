@@ -164,7 +164,11 @@ static const char *const kWardSprite[WD_COUNT] = {
     "ward_bulwark", "ward_drum", "ward_thorns", "ward_elder", "ward_spores", "ward_forge", "ward_sentinel", "ward_bellows",
     "ward_lantern", "ward_veil", "ward_well", "ward_mirror", "ward_flame", "ward_halo", "ward_dice", "ward_pool", "ward_piper",
 };
-static const uint32_t kRiftColour[RF_COUNT] = { 0xc8e0b0, 0xff7020, 0x80d8ff, 0xc060ff };
+static const uint32_t kRiftColour = 0xa050ff;
+/* the second colour of a rift: what the taint makes of the country it tore */
+static const uint32_t kSore[RF_COUNT] = { 0xe0cc50, 0xa0d040, 0x90e8ff, 0xd03828, 0x80c860, 0xff8a30 };
+static const uint32_t kSoil[RF_COUNT] = { 0x3a3426, 0x20261c, 0x384258, 0x44241c, 0x1c281e, 0x1c1414 };
+static const char *const kBlight[RF_COUNT] = { "blight_meadow", "blight_woods", "blight_ice", "blight_desert", "blight_marsh", "blight_burnt" };
 
 /* ---------------------------------------------------------------- wards */
 
@@ -214,36 +218,358 @@ void pv_ward(const FwWorld *w, const FwView *v, const Canvas *c, int i, int sx, 
 
 /* ----------------------------------------------------------------- rifts */
 
-void pv_rift(const FwWorld *w, const FwView *v, const Canvas *c, int i, int sx, int sy, uint32_t frame)
+/*
+ * A rift is a scar in the ground, worked out at sixteen pixels a tile and
+ * kept until it changes: the stained soil, plates of black glass with the
+ * cracks between them, the chasm, and veins that reach out over the land.
+ * What moves is only a number a pixel (Scar.phase): the fire in the chasm
+ * and the light running along cracks and veins.
+ */
+enum { SC_NONE, SC_STILL, SC_FIRE, SC_CRACK, SC_VEIN };
+typedef struct {
+    uint32_t key;
+    int size;                /* pixels a side; the middle is the rift */
+    uint32_t *col;           /* colour, and how thick it lies in the top byte */
+    uint8_t *kind, *phase;
+} Scar;
+static Scar gScar[FW_MAX_RIFTS + 1];     /* the last is the title page's */
+
+/* smooth noise along a line and over the plane, 0 to 1 */
+static float n1(float x, uint32_t s)
 {
-    const FwRift *R = &w->pan.rift[i];
-    const FwSprite *sp = fw_spritef("rift", (int)(frame / 6 % 4));
-    uint32_t col = kRiftColour[R->flavour % RF_COUNT];
-    int z = v->zoom, age = (int)(w->tick - R->opened), grow = age < 40 ? age * 256 / 40 : 256;
-    int left = R->need ? 256 - R->seal * 200 / R->need : 256, num, h;
-    if (!sp)
+    int i = (int)floorf(x);
+    float f = x - (float)i, a = (float)(hash2(i, 0, s) & 1023) / 1023.0f, b = (float)(hash2(i + 1, 0, s) & 1023) / 1023.0f;
+    f = f * f * (3 - 2 * f);
+    return a + (b - a) * f;
+}
+static float n2(float x, float y, uint32_t s)
+{
+    int i = (int)floorf(x), j = (int)floorf(y);
+    float f = x - (float)i, g = y - (float)j, a, b, c, d;
+    a = (float)(hash2(i, j, s) & 1023), b = (float)(hash2(i + 1, j, s) & 1023);
+    c = (float)(hash2(i, j + 1, s) & 1023), d = (float)(hash2(i + 1, j + 1, s) & 1023);
+    f = f * f * (3 - 2 * f), g = g * g * (3 - 2 * g);
+    return ((a + (b - a) * f) * (1 - g) + (c + (d - c) * f) * g) / 1023.0f;
+}
+
+static void scar_put(Scar *S, int x, int y, uint32_t c, int a, int kind, int phase)
+{
+    int k = y * S->size + x;
+    if (x < 0 || y < 0 || x >= S->size || y >= S->size || S->kind[k] == SC_FIRE)
         return;
-    num = (z < 4 ? 8 : z * 2) * (grow * left >> 8) / 256;
-    if (num < 1) num = 1;
-    h = sp->h * num / 16;
-    disc(c, sx, sy - h / 2, h * 3 / 4 + z, col, 70 + tri((int)frame * 9) / 5, 1);
-    for (int yy = -z / 3; yy <= z / 3; yy++)
-        for (int xx = -z * 2; xx <= z * 2; xx++)
-            if (xx * xx + yy * yy * 36 < z * z * 4) blend(c, sx + xx, sy + yy, 0x180820, 90);
-    spr_draw(c, sp, sx - sp->fx * num / 16, sy - sp->fy * num / 16, num, 16, 0, col, NULL, 255);
-    /* light falls out of it */
-    for (int k = 0; k < 5; k++) {
-        int a = (int)(hash2(k, (int)(frame / 9), 0x71f) % 628), len = z * 2 + (int)(hash2(k, 3, 0x72) % 20);
-        line(c, sx, sy - h / 2, sx + (int)(cosf((float)a / 100) * (float)len), sy - h / 2 + (int)(sinf((float)a / 100) * (float)len), col, 60, 1);
+    S->col[k] = (c & 0xffffff) | (uint32_t)a << 24;
+    S->kind[k] = (uint8_t)kind;
+    S->phase[k] = (uint8_t)phase;
+}
+
+/* seed gives it its own shape; reach in tiles; open 0 to 16 */
+static const Scar *scar_make(int slot, uint32_t seed, int turn, int flavour, int strength, int reach, int open)
+{
+    Scar *S = &gScar[slot];
+    uint32_t key = (uint32_t)fw_mix(((uint64_t)seed << 24) ^ (uint64_t)(turn << 16 | flavour << 12 | strength << 8 | reach << 3) ^ ((uint64_t)open << 40)) | 1;
+    int size = reach * 32 + 32, half = size / 2;
+    float th = ((float)(turn & 255) / 255.0f - 0.5f) * 1.5f, cs = cosf(th), sn = sinf(th);
+    float len = (float)(24 + 6 * strength) * (0.72f + 0.28f * (float)open / 16.0f), wide = 2.2f + (4.5f + 0.9f * (float)strength) * (float)open / 16.0f;
+    float glass = 13.0f + 2.2f * (float)strength;
+    if (S->key == key)
+        return S;
+    if (S->size != size) {
+        free(S->col), free(S->kind), free(S->phase);
+        S->col = malloc(sizeof *S->col * (size_t)(size * size));
+        S->kind = malloc((size_t)(size * size));
+        S->phase = malloc((size_t)(size * size));
+        S->size = S->col && S->kind && S->phase ? size : 0;
+        if (!S->size) return S;
     }
-    /* how far it has been pushed shut */
-    if (R->seal) {
-        int bw = z * 3 < 36 ? 36 : z * 3;
-        fill(c, sx - bw / 2 - 1, sy + 6, bw + 2, 6, 0x101010);
-        fill(c, sx - bw / 2, sy + 7, R->seal * bw / (R->need ? R->need : 1), 4, 0xfff0b0);
+    S->key = key;
+    memset(S->kind, SC_NONE, (size_t)(size * size));
+    for (int y = 0; y < size; y++)
+        for (int x = 0; x < size; x++) {
+            float ax = (float)(x - half), ay = (float)(y - half) * 1.35f, u = ax * cs + ay * sn, v = -ax * sn + ay * cs;
+            float mid = (n1(u / 8.0f, seed) - 0.5f) * 9.0f + (n1(u / 23.0f, seed + 1) - 0.5f) * 14.0f, t = fabsf(u) / len;
+            float hw = t < 1 ? wide * (1 - powf(t, 1.8f)) * (0.7f + 0.6f * n1(u / 5.0f, seed + 2)) : 0;
+            float d = fabsf(v - mid) - hw, e = t < 1 ? d : sqrtf((fabsf(u) - len) * (fabsf(u) - len) + (v - mid) * (v - mid));
+            float r = sqrtf(ax * ax + ay * ay) / ((float)reach * 16.0f);
+            if (t < 1 && d < 0) {
+                S->kind[y * size + x] = SC_STILL;
+                scar_put(S, x, y, 0, 255, SC_FIRE, (int)clampi((int)((v - mid + hw) / (2 * hw + 0.01f) * 255), 0, 255));
+                continue;
+            }
+            if (e < glass * (0.55f + 0.75f * n2((float)x / 9, (float)y / 9, seed + 3))) {
+                /* plates of glass: how near the edge of its cell a pixel is */
+                float b1 = 1e9f, b2 = 1e9f;
+                int cx = x / 9, cy = y / 7;
+                uint32_t id = 0;
+                for (int j = cy - 1; j <= cy + 1; j++)
+                    for (int i = cx - 1; i <= cx + 1; i++) {
+                        uint32_t h = hash2(i, j, seed + 4);
+                        float px = (float)i * 9 + (float)(h & 7) + 1, py = (float)j * 7 + (float)(h >> 4 & 7), q = (px - (float)x) * (px - (float)x) + (py - (float)y) * (py - (float)y) * 1.6f;
+                        if (q < b1) b2 = b1, b1 = q, id = h;
+                        else if (q < b2) b2 = q;
+                    }
+                if (sqrtf(b2) - sqrtf(b1) < 1.1f) scar_put(S, x, y, 0x3a1c6a, 255, SC_CRACK, (int)(e * 9) & 255);
+                else scar_put(S, x, y, shade(0x1c1826, (int)(id >> 8 & 15) - 7 + ((float)x - half + ((float)y - half) < 0 ? 5 : 0)), 255, SC_STILL, 0);
+                if (e < 1.4f) scar_put(S, x, y, 0x8a48f0, 255, SC_CRACK, 0);
+                continue;
+            }
+            /* stained soil, thinner outward and never even */
+            if (slot < FW_MAX_RIFTS) {
+                float n = n2((float)x / 14, (float)y / 11, seed + 5) * 0.7f + n2((float)x / 5, (float)y / 5, seed + 6) * 0.3f, k = 1.15f - r - n * 0.75f;
+                if (k > 0) scar_put(S, x, y, hash2(x / 2, y / 2, seed) % 23 == 0 ? kSore[flavour % RF_COUNT] : kSoil[flavour % RF_COUNT], clampi((int)(k * 420), 0, 205), SC_STILL, 0);
+            }
+        }
+    /* veins, and veins from those */
+    for (int k = 0; k < 9 + strength; k++) {
+        uint32_t h = hash2(k, 1, seed + 9);
+        float a = (float)k * 6.2832f / (float)(9 + strength) + (float)(h & 63) / 100.0f, x = (float)half + cosf(a) * len * 0.5f, y = (float)half + sinf(a) * 8;
+        float far = (float)reach * 16.0f * (0.6f + (float)(h >> 8 & 127) / 300.0f);
+        for (int st = 0; st < 2; st++) {
+            float px = x, py = y, b = a + (st ? ((h >> 16 & 1) ? 0.8f : -0.8f) : 0);
+            int n = (int)(far * (st ? 0.45f : 1.0f));
+            for (int i = 0; i < n; i++) {
+                b += (n1((float)i / 7.0f, h + (uint32_t)st) - 0.5f) * 0.42f;
+                px += cosf(b), py += sinf(b) * 0.75f;
+                scar_put(S, (int)px, (int)py, 0x120c1a, 255, SC_VEIN, i * 3 + (int)(h >> 20 & 63));
+                if (i < n * 2 / 3) scar_put(S, (int)px, (int)py + 1, 0x1a1026, 200, SC_STILL, 0);
+                if (!st && i == n / 3) x = px, y = py;
+            }
+        }
+    }
+    return S;
+}
+
+/* the fire down in it: v 0 at the far lip, 1 at the near one */
+static uint32_t rift_fire(int x, int y, int v, uint32_t frame, int open)
+{
+    float f = (float)frame * 0.045f, h = (float)v / 255.0f;
+    float n = n2((float)x / 5.0f, (float)y / 9.0f + f * 1.6f, 0xf1a) * 0.6f + n2((float)x / 2.6f + f * 0.4f, (float)y / 6.0f + f * 2.6f, 0xf1b) * 0.4f;
+    float k = (h * 0.95f + (n - 0.5f) * 1.1f) * (0.45f + 0.55f * (float)open / 16.0f);
+    if (k < 0.12f) return hash2(x, y, 7) % 9 ? 0x0c0614 : 0x1c1028;
+    if (k < 0.30f) return 0x2c1058;
+    if (k < 0.48f) return 0x5a22b0;
+    if (k < 0.66f) return 0x8a40ee;
+    if (k < 0.82f) return 0xb878ff;
+    return 0xe6c8ff;
+}
+
+/* a scar with its middle at (cx, cy), num/16 screen pixels to one of its own */
+static void scar_draw(const Canvas *c, const Scar *S, int cx, int cy, int num, const int *L, uint32_t frame, int open, uint32_t seed)
+{
+    int dw = S->size * num / 16, x0 = cx - dw / 2, y0 = cy - dw / 2, beat = 150 + tri((int)frame * 5) * 106 / 255, bl = num / 16 < 1 ? 1 : num / 16;
+    if (!S->size)
+        return;
+    for (int yy = 0; yy < dw; yy += bl) {
+        int sy = yy * 16 / num;
+        if (y0 + yy + bl <= c->y0 || y0 + yy >= c->y1 || sy >= S->size)
+            continue;
+        for (int xx = 0; xx < dw; xx += bl) {
+            int sx = xx * 16 / num, k, a, w;
+            uint32_t col;
+            if (x0 + xx + bl <= c->x0 || x0 + xx >= c->x1 || sx >= S->size)
+                continue;
+            k = sy * S->size + sx;
+            if (!S->kind[k])
+                continue;
+            col = S->col[k] & 0xffffff;
+            a = (int)(S->col[k] >> 24);
+            a += a >> 7;
+            switch (S->kind[k]) {
+            case SC_FIRE: col = rift_fire(sx, sy, S->phase[k], frame, open); a = 256; break;
+            case SC_CRACK:
+                w = tri((int)frame * 7 - S->phase[k] * 4);
+                col = mix(L ? litc(col, L) : col, 0x9a58ff, (w * (4 + open) / 20) * beat / 256);
+                break;
+            case SC_VEIN:
+                /* a streak of light that runs outward */
+                w = (int)(frame * 2 + 256 - S->phase[k]) & 63;
+                if (w < 7) col = mix(col, 0xc890ff, (7 - w) * 36);
+                else if (L) col = litc(col, L);
+                break;
+            default: if (L) col = litc(col, L);
+            }
+            for (int j = 0; j < bl; j++)
+                for (int i = 0; i < bl; i++) blend(c, x0 + xx + i, y0 + yy + j, col, a);
+        }
+    }
+    /* eyes: they open, look, and close */
+    for (int i = 0; i < 9; i++) {
+        uint32_t h = hash2(i, (int)((frame + (uint32_t)i * 37) / 150), seed + 77);
+        int t = (int)((frame + (uint32_t)i * 37) % 150), ex, ey, k, e = clampi(num / 12, 1, 6);
+        if ((int)(h % 16) > open + 2 || t > 96 || (t > 44 && t < 48))
+            continue;
+        ex = S->size / 2 + (int)(h >> 5 & 63) - 32;
+        ey = S->size / 2 + (int)(h >> 12 & 31) - 16;
+        k = ey * S->size + ex;
+        if (ex < 3 || ey < 1 || ex + 4 >= S->size || S->kind[k] != SC_FIRE || S->kind[k + 3] != SC_FIRE || S->phase[k] < 40 || S->phase[k] > 200)
+            continue;
+        for (int side = 0; side < 2; side++) {
+            int px = x0 + (ex + side * 3) * num / 16, py = y0 + ey * num / 16;
+            disc(c, px, py, e * 3, 0xff2010, t < 12 ? t * 8 : 96, 1);
+            fill(c, px - e / 2, py - e / 3, e + 1, e * 2 / 3 + 1, 0xff6050);
+        }
     }
 }
 
+/* for the title page: one of its own, large, wide open */
+void pv_title_scar(const Canvas *c, int cx, int cy, int num, uint32_t frame)
+{
+    scar_draw(c, scar_make(FW_MAX_RIFTS, 0x71f1e, 128, RF_BURNT, 6, 5, 16), cx, cy, num, NULL, frame, 16, 0x71f1e);
+}
+
+static int rift_openness(const FwWorld *w, const FwRift *R)
+{
+    int t = (int)(w->tick - R->opened);
+    if (R->state == RA_OPEN) return clampi(3 + t / 2, 3, 16);
+    return R->state == RA_OMEN ? 4 : 2;
+}
+
+/* on the ground, under everything that stands on it */
+void pv_ground(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy, uint32_t frame)
+{
+    for (int i = 0; i < FW_MAX_RIFTS; i++) {
+        const FwRift *R = &w->pan.rift[i];
+        int sx, sy, L[3], far, open;
+        uint32_t seed = (uint32_t)R->x * 7919u + (uint32_t)R->y * 104729u;
+        if (!R->alive)
+            continue;
+        to_screen(v, R->x + 0.5f, R->y + 0.5f, ox, oy, &sx, &sy);
+        far = (R->taint + 1) * v->zoom;
+        if (sx + far < c->x0 || sy + far < c->y0 || sx - far > c->x1 || sy - far > c->y1)
+            continue;
+        light_at(R->x * 256 + 128, R->y * 256 + 128, L);
+        open = rift_openness(w, R);
+        scar_draw(c, scar_make(i, seed, R->turn, R->flavour, R->strength, R->taint, open), sx, sy, v->zoom, L, frame, open, seed);
+        if (R->state == RA_OPEN) disc(c, sx, sy, v->zoom * 3, kRiftColour, 60 + tri((int)frame * 6) / 6, 1);
+    }
+}
+
+/* what stands about a rift: fangs along its lips, and what grows there now */
+int pv_growth(const FwWorld *w, int n, int *tx16, int *ty16, const FwSprite **sp, int *size)
+{
+    int i = n / 48, k = n % 48;
+    const FwRift *R;
+    uint32_t h;
+    float th, a, d;
+    if (i >= FW_MAX_RIFTS)
+        return -1;
+    R = &w->pan.rift[i];
+    if (!R->alive)
+        return 0;
+    h = hash2(R->x * 331 + k, R->y, 0x6207);
+    th = ((float)R->turn / 255.0f - 0.5f) * 1.5f;
+    *size = 16;
+    if (k < 8 + R->strength) {
+        /* along the crack, on both sides of it */
+        float len = (float)(24 + 6 * R->strength), u = ((float)(h & 255) / 127.5f - 1.0f) * len * 0.95f, side = k & 1 ? 1.0f : -1.0f;
+        float off = side * (5.0f + (float)R->strength * (R->state == RA_OPEN ? 0.9f : 0.4f) + (float)(h >> 8 & 3));
+        *tx16 = R->x * 16 + 8 + (int)(u * cosf(th) - off * sinf(th));
+        *ty16 = R->y * 16 + 8 + (int)((u * sinf(th) + off * cosf(th)) / 1.35f);
+        *sp = fw_spritef("fang", (int)(h >> 12 & 3));
+        /* they have grown when it stands open */
+        *size = R->state == RA_OPEN ? 15 + (int)(h >> 14 & 7) : 9 + (int)(h >> 14 & 3);
+        return 1;
+    }
+    if (k >= 10 + R->taint * 3)
+        return 0;
+    a = (float)(h & 1023) / 163.0f;
+    d = ((float)(h >> 10 & 255) / 255.0f * 0.7f + 0.3f) * (float)R->taint * 15.0f;
+    *tx16 = R->x * 16 + 8 + (int)(cosf(a) * d);
+    *ty16 = R->y * 16 + 8 + (int)(sinf(a) * d * 0.75f);
+    *sp = fw_spritef(kBlight[R->flavour % RF_COUNT], (int)(h >> 20 & 1));
+    *size = 11 + (int)(h >> 22 & 7);
+    {
+        int tx = *tx16 / 16, ty = *ty16 / 16;
+        const FwTile *t;
+        if (!fw_in(w, tx, ty)) return 0;
+        t = fw_ctile(w, tx, ty);
+        if (t->building || t->terrain == T_DEEP || t->terrain == T_SHALLOW || (t->flags & TF_ROAD)) return 0;
+    }
+    return 1;
+}
+
+/* the storm that turns over an open rift, black lightning, and those who
+   walk about it and are only seen */
+static void rift_above(const FwWorld *w, const FwView *v, const Canvas *c, int i, int ox, int oy, uint32_t frame)
+{
+    const FwRift *R = &w->pan.rift[i];
+    int z = v->zoom, sx, sy, open = R->state == RA_OPEN, dark = open ? 256 : R->state == RA_OMEN ? 150 : 0;
+    to_screen(v, R->x + 0.5f, R->y + 0.5f, ox, oy, &sx, &sy);
+    if (sx < c->x0 - 300 || sy < c->y0 - 300 || sx > c->x1 + 300 || sy > c->y1 + 300)
+        return;
+    for (int k = 0; dark && k < 34; k++) {
+        uint32_t h = hash2(k, i, 0x5c0d);
+        float r = (float)z * (2.4f + (float)(h & 255) / 255.0f * 5.5f), a = (float)(h >> 8 & 1023) / 163.0f + (float)frame * 0.014f * 6.0f / (2.0f + r / (float)z);
+        int x = sx + (int)(cosf(a) * r), y = sy - z * 4 + (int)(sinf(a) * r * 0.45f), rad = z + (int)(h >> 20 & 7) * z / 5 + 1;
+        disc(c, x, y + z * 4, rad, 0x06030c, 20 * dark / 256, 0);
+        disc(c, x, y, rad, (h & 4) ? 0x2c1c44 : (h & 8) ? 0x181022 : 0x100a18, 74 * dark / 256, 0);
+    }
+    if (open && hash2((int)(frame / 4), i, 0xb01) % 11 == 0) {
+        int x = sx + (int)(hash2((int)(frame / 4), 1, 0xb02) % (uint32_t)(z * 6 + 1)) - z * 3, y = sy - z * 4;
+        for (int k = 0; k < 7; k++) {
+            int x2 = x + (int)(hash2((int)(frame / 4), k, 0xb03) % (uint32_t)(z + 1)) - z / 2, y2 = y + z * 4 / 7 + 1;
+            line(c, x - 1, y, x2 - 1, y2, 0xa060ff, 256, 1);
+            line(c, x + 1, y, x2 + 1, y2, 0xa060ff, 256, 1);
+            line(c, x, y, x2, y2, 0x000000, 256, 0);
+            x = x2, y = y2;
+        }
+    }
+    if (z >= 8 && (open || fw_is_night(w)))
+        for (int k = 0; k < 3; k++) {
+            /* cowled, going round and round, never by the same way back */
+            float t = (float)frame * 0.006f + (float)(k * 21 + i * 5), px = sinf(t) + 0.5f * sinf(t * 1.7f + (float)k), py = cosf(t * 0.8f) + 0.5f * sinf(t * 1.3f + 2);
+            int x = sx + (int)(px * (float)z * 3.4f), y = sy + (int)(py * (float)z * 2.2f), a = 60 + tri((int)frame * 2 + k * 170) / 3, u = z / 8;
+            for (int yy = 0; yy < 13; yy++) {
+                int hw = yy < 3 ? yy + 1 : yy < 10 ? 3 : 3 - (yy + (int)(frame / 6)) % 2;
+                for (int xx = -hw * u; xx <= hw * u; xx++)
+                    for (int q = 0; q < u; q++) blend(c, x + xx, y - (13 - yy) * u + q, yy < 5 && abs(xx) < u + 1 ? 0x05030a : 0x3a2a5a, a);
+            }
+        }
+    if (R->state == RA_ASLEEP)
+        return;
+    /* the way they will walk, or are walking, and what they are */
+    if (R->town && w->vil[R->town - 1].alive) {
+        int tx, ty, n;
+        to_screen(v, w->vil[R->town - 1].cx + 0.5f, w->vil[R->town - 1].cy + 0.5f, ox, oy, &tx, &ty);
+        n = (int)sqrtf((float)((tx - sx) * (tx - sx) + (ty - sy) * (ty - sy))) / 14;
+        for (int k = 1; k < n; k++) {
+            float f = ((float)k + (float)(frame % 24) / 24.0f) / (float)n;
+            int x = sx + (int)((float)(tx - sx) * f), y = sy + (int)((float)(ty - sy) * f);
+            disc(c, x, y, 5, 0xa050ff, 70, 1);
+            disc(c, x, y, 2, 0xd8a8ff, 220, 0);
+        }
+    }
+    {
+        int kinds[5], nk = 0, wd, x, y = sy - z * 5 - 56;
+        char s[32];
+        for (int k = 0; k < FW_RIFT_KINDS + 1; k++) {
+            int kd = k < FW_RIFT_KINDS ? R->kinds[k] : R->boss, had = !kd;
+            for (int q = 0; q < nk; q++) had |= kinds[q] == kd;
+            if (!had) kinds[nk++] = kd;
+        }
+        snprintf(s, sizeof s, "%u to come", R->left);
+        wd = nk * 27 + 9 > tx_w(1, s) + 14 ? nk * 27 + 9 : tx_w(1, s) + 14;
+        x = sx - wd / 2;
+        if (R->left && nk && y > c->y0 - 60) {
+            if (y < c->y0 + 24) y = c->y0 + 24;
+            for (int yy = 0; yy < 46; yy++)
+                for (int xx = 0; xx < wd; xx++) blend(c, x + xx, y + yy, xx == 0 || yy == 0 || xx == wd - 1 || yy == 45 ? 0xa060ff : 0x140c20, 220);
+            for (int k = 0; k < 6; k++) fill(c, sx - 5 + k, y + 46 + k, 11 - 2 * k, 1, 0x3a2060);
+            tx_mid(c, 1, sx, y + 2, s, 0xe8d0ff);
+            for (int k = 0; k < nk; k++) {
+                /* the icon's own clip is only its square, so it is drawn when that is on the map */
+                int ix = x + 6 + k * 27, iy = y + 18;
+                if (ix >= c->x0 && iy >= c->y0 && ix + 24 < c->x1 && iy + 24 < c->y1) fw_draw_icon(c->px, c->stride, ix, iy, P_SKELETON + kinds[k] - K_SKELETON);
+            }
+        }
+    }
+    if (R->seal) {
+        /* how far it has been closed; the notch is as far as people can hold it alone */
+        int bw = z * 4 < 48 ? 48 : z * 4, x = sx - bw / 2, y = sy + z * 2 + 4;
+        fill(c, x - 1, y, bw + 2, 7, 0x101010);
+        fill(c, x, y + 1, clampi(R->seal * bw / (R->need ? R->need : 1), 0, bw), 5, 0xfff0b0);
+        fill(c, x + bw * 3 / 4, y - 1, 1, 9, 0xa060ff);
+    }
+}
 
 /* ------------------------------------------------------- over the ground */
 
@@ -312,6 +638,8 @@ void pv_over_map(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int
         }
         if (hash2((int)frame / 3, g, 0xf1a) % 9 == 0) disc(c, sx, sy - z * 6, z * 5, 0xd0d8ff, 60, 1);
     }
+    for (int i = 0; i < FW_MAX_RIFTS; i++)
+        if (w->pan.rift[i].alive) rift_above(w, v, c, i, ox, oy, frame);
     /* the place of an event */
     if (E->kind && E->kind != WE_ECLIPSE && E->kind != WE_FESTIVAL) {
         int bob = tri((int)frame * 6) / 50;
@@ -395,9 +723,12 @@ void pv_minimap(const FwWorld *w, const Canvas *c, int x, int y, int mw, int mh,
     for (int i = 0; i < FW_MAX_RIFTS; i++)
         if (w->pan.rift[i].alive) {
             int px = x + w->pan.rift[i].x * mw / w->w, py = y + w->pan.rift[i].y * mh / w->h;
-            disc(c, px, py, 2 + (int)(frame / 8 & 1), 0xff50ff, 255, 0);
-            disc(c, px, py, 1, 0xffffff, 255, 0);
+            int awake = w->pan.rift[i].state != RA_ASLEEP;
+            disc(c, px, py, 1 + awake * (1 + (int)(frame / 8 & 1)), awake ? 0xb050ff : 0x401870, 255, 0);
+            if (awake) disc(c, px, py, 1, 0xffffff, 255, 0);
         }
+    for (int i = 0; i < FW_MAX_SEALS; i++)
+        if (w->pan.seal[i].alive && !w->pan.seal[i].spent) disc(c, x + w->pan.seal[i].x * mw / w->w, y + w->pan.seal[i].y * mh / w->h, 1, 0xffd890, 255, 0);
     if (w->pan.event.kind && w->pan.event.kind != WE_ECLIPSE && w->pan.event.kind != WE_FESTIVAL)
         disc(c, x + w->pan.event.x * mw / w->w, y + w->pan.event.y * mh / w->h, 2, frame / 12 & 1 ? 0xffe060 : 0xffffff, 255, 0);
 }
@@ -417,7 +748,10 @@ int pv_tab(const FwWorld *w, int god, int deity, int *out)
     for (int k = 0; k < 3; k++) out[n++] = PP_WARD + (d - 1) * 3 + 1 + k;
     out[n++] = PP_UP;
     out[n++] = PP_SELL;
-    if (w->mode < FW_ASCENSION) out[n++] = PP_CRACK;
+    if (w->mode < FW_ASCENSION && w->pan.god[god % FW_MAX_GODS].deity != D_ALL) out[n++] = PP_CRACK;
+    /* what the old seals have given */
+    for (int k = 0; k < RM_COUNT && n < 16; k++)
+        if (w->mode < FW_ASCENSION ? w->pan.god[god % FW_MAX_GODS].deity != D_ALL || k < 2 : w->pan.god[god % FW_MAX_GODS].remember[k] > 0) out[n++] = PP_REMEMBER + k;
     return n;
 }
 
@@ -448,7 +782,8 @@ const char *fw_pal_name(const FwWorld *w, int god, int p)
     if (p > PP_WARD && p < PP_WARD + WD_COUNT) return fw_wards[p - PP_WARD].name;
     if (p == PP_UP) return "Strengthen";
     if (p == PP_SELL) return "Take Down";
-    if (p == PP_CRACK) return "Crack the Sky";
+    if (p == PP_CRACK) return "Tear a Rift";
+    if (p >= PP_REMEMBER && p < PP_REMEMBER + RM_COUNT) return fw_remember_names[p - PP_REMEMBER];
     if (p > PP_DEITY && p <= PP_DEITY + D_ALL) return fw_deities[p - PP_DEITY].name;
     return "";
 }
@@ -464,7 +799,11 @@ void fw_pal_help(const FwWorld *w, int god, int p, char *out, int cap)
         else snprintf(out, (size_t)cap, "%s", fw_wards[p - PP_WARD].help);
     } else if (p == PP_UP) snprintf(out, (size_t)cap, "Makes a ward stronger, twice. %s", limited ? "It costs what the ward did, and then twice that." : "");
     else if (p == PP_SELL) snprintf(out, (size_t)cap, "Takes one of your wards down%s", limited ? ", for half its Grace." : ".");
-    else if (p == PP_CRACK) snprintf(out, (size_t)cap, "Opens a rift where you click, whatever the hour. See what your wards make of it.");
+    else if (p >= PP_REMEMBER && p < PP_REMEMBER + RM_COUNT) {
+        int have = w->pan.god[god % FW_MAX_GODS].remember[p - PP_REMEMBER];
+        if (limited) snprintf(out, (size_t)cap, "%s You can call on it %d time%s.", fw_remember_help[p - PP_REMEMBER], have, have == 1 ? "" : "s");
+        else snprintf(out, (size_t)cap, "%s", fw_remember_help[p - PP_REMEMBER]);
+    } else if (p == PP_CRACK) snprintf(out, (size_t)cap, "Opens a rift where you click, whatever the hour. See what your wards make of it.");
     else if (p > PP_DEITY && p <= PP_DEITY + D_ALL) snprintf(out, (size_t)cap, "%s, %s. Her or his powers and wards.", fw_deities[p - PP_DEITY].name, fw_deities[p - PP_DEITY].title);
 }
 
@@ -495,9 +834,14 @@ void pv_icon(const FwWorld *w, const FwView *v, uint32_t *px, int stride, int x,
         const FwSprite *sp = fw_sprite(kWardSprite[p - PP_WARD]);
         int big = sp ? (sp->w > sp->h ? sp->w : sp->h) : 1;
         if (sp) spr_draw(&c, sp, x + 12 - sp->w * 12 / big, y + 12 - sp->h * 12 / big, 24, big, 0, god, NULL, 255);
+    } else if (p >= PP_REMEMBER && p < PP_REMEMBER + RM_COUNT) {
+        int have = w->pan.god[v->god % FW_MAX_GODS].remember[p - PP_REMEMBER];
+        char s[4];
+        spr_draw(&c, fw_spritef("memory", p - PP_REMEMBER), x, y, 1, 1, 0, 0, NULL, 255);
+        if (have > 1) snprintf(s, sizeof s, "%d", have % 10), text_sh(&c, x + 18, y + 16, s, 0xffffff);
     } else if (p == PP_CRACK) {
         const FwSprite *sp = fw_spritef("rift", (int)(frame / 8 % 4));
-        if (sp) spr_draw(&c, sp, x + 12 - sp->w * 12 / sp->h, y, 24, sp->h, 0, 0xc060ff, NULL, 255);
+        if (sp) spr_draw(&c, sp, x, y + 12 - sp->h * 12 / sp->w, 24, sp->w, 0, 0xc060ff, NULL, 255);
     } else if (p == PP_UP || p == PP_SELL) {
         uint32_t col = p == PP_UP ? 0x30a040 : 0xb03828;
         for (int k = 0; k < 9; k++) {
@@ -568,7 +912,7 @@ static const char *const kCoach[FW_COACH_STEPS][2] = {
     { "Let it rain", "Open the Sky tab, choose Rain and draw it over the town. Kindness that people see earns Grace, and their faith." },
     { "Raise a ward", "Open the Pantheon tab. The three wards of your god stand there; set one beside the town." },
     { "And another beside it", "Wards within four tiles of each other combine by what they are made of. Set a second, different one close by: a golden line shows a combination." },
-    { "Watch the sky", "A rift is opening. Use any power on it to push it shut, again and again, while your wards deal with what comes out." },
+    { "What does not belong", "A rift is opening. The trail shows which way they will walk. Use any power on it, again and again, to push it shut, while your wards deal with what comes out." },
     { "Your signature", "The face in the sun, in the Pantheon tab, is your god's own power. Use it wherever you like." },
     { "That is all there is to it", "Prayers show as light above a town: answer them. The Inspector tells you about anyone you click. The rest is yours to find." },
 };
@@ -638,8 +982,8 @@ void pv_hud(const FwWorld *w, const FwView *v, const Canvas *c, uint32_t frame)
     gHudH = 0;
     gSkipW = 0;
     for (int i = 0; i < FW_MAX_RIFTS; i++)
-        if (w->pan.rift[i].alive)
-            edge_mark(v, c, w->pan.rift[i].x, w->pan.rift[i].y, kRiftColour[w->pan.rift[i].flavour % RF_COUNT], fw_spritef("rift", (int)(frame / 8 % 4)), frame);
+        if (w->pan.rift[i].alive && w->pan.rift[i].state != RA_ASLEEP)
+            edge_mark(v, c, w->pan.rift[i].x, w->pan.rift[i].y, kRiftColour, fw_spritef("rift", (int)(frame / 8 % 4)), frame);
     if (w->pan.event.kind && w->pan.event.kind != WE_FESTIVAL && w->pan.event.kind != WE_ECLIPSE)
         edge_mark(v, c, w->pan.event.x, w->pan.event.y, 0xffe070, fw_spritef("mark", w->pan.event.kind - 1), frame);
     if (n && v->w > 420) {

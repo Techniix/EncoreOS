@@ -15,7 +15,7 @@
  *   a vengeful being that hunts that god's faithful and drains its Grace
  *   until someone brings it down.
  * - Eras: the world's mood for a while, chosen by what is happening in it.
- * - Armageddon: every people marches to the god's mark and fights.
+ * - The Reckoning: every people marches to the god's mark and fights.
  *
  * Runs from fw_tick: politics() and eras_step() every 50 ticks,
  * armies_step() every 10. World laws (w->laws) can stop each of these.
@@ -893,7 +893,7 @@ void eras_step(FwWorld *w)
     }
 }
 
-/* ---------------------------------------------------------- Armageddon */
+/* ---------------------------------------------------------- the Reckoning */
 
 static void armageddon(FwWorld *w)
 {
