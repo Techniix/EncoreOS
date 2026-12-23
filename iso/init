@@ -101,6 +101,27 @@ if [ -n "$reset_pram" ]; then
     (while kill -0 $chime_pid 2>/dev/null; do sleep 0.1; done
      /bin/chime "$chime_vol" 2>/dev/ttyS0) &
 fi
+# Verbose start: Command-V, as on later Macs, or the chooser's entry for it.
+# No splash; everything the kernel and systemd say goes to the screen until
+# Mac OS takes it over. (The kernel's own console is the serial port, so its
+# log is copied to the text console here, and goes on being copied after
+# switch_root.)
+verbose=""
+start_verbose() {
+    [ -z "$verbose" ] || return 0
+    verbose=1
+    kill $splash_pid 2>/dev/null; wait $splash_pid 2>/dev/null
+    splash_pid=""
+    echo on > /proc/sys/kernel/printk_devkmsg 2>/dev/null
+    echo "EncoreOS: verbose start" > /dev/kmsg
+    # records are "level,number,time,flags;text"; lines that begin with a
+    # space only add details
+    # (cat, as the kernel gives a record whole or not at all)
+    cat /dev/kmsg 2>/dev/null | while IFS= read -r l; do
+        case "$l" in " "*) ;; *) echo "${l#*;}" ;; esac
+    done > /dev/tty0 2>/dev/null &
+}
+case ",$keys," in *,command,*) case ",$keys," in *,v,*) start_verbose ;; esac ;; esac
 # the user's Mac OS disc, when this is install media from the Media
 # Creator (appended partition, iso/build-base.sh)
 for i in 1 2 3 4 5; do
@@ -134,10 +155,7 @@ EOF2
         chosen=$?
         echo "EncoreOS chooser: entry $chosen chosen" > /dev/ttyS0
         if [ "$chosen" = 1 ]; then
-            # verbose start: the text console shows again once the
-            # chooser has let go of the display
-            echo 7 > /proc/sys/kernel/printk
-            dmesg > /dev/tty0
+            start_verbose
         fi
         if [ "$chosen" -ge 2 ] && [ "$chosen" -lt 255 ]; then
             # another system: start it through the firmware's BootNext
@@ -222,7 +240,7 @@ if [ -n "$sysdev" ]; then
     [ -n "$keys" ] && echo "$keys" > /run/encoreos/startup-keys
     [ -n "$reset_pram" ] && : > /run/encoreos/reset-pram
     [ -n "$disc" ] && echo "$disc" > /run/encoreos/macdisc
-    echo "$splash_pid" > /run/encoreos/splash.pid
+    [ -n "$splash_pid" ] && echo "$splash_pid" > /run/encoreos/splash.pid
     [ -f /etc/encoreos/happymac.raw ] && cp /etc/encoreos/happymac.raw /run/encoreos/
     # the EncoreOS data partition that belongs to this installed system
     # (EncoreOS Setup; encoreos-data-generator mounts it by PARTUUID)
@@ -242,6 +260,7 @@ if [ -n "$sysdev" ]; then
     mount --move /media /newroot/media/encoreos-boot
     mount --move /dev /newroot/dev
     umount /proc /sys 2>/dev/null
+    [ -n "$verbose" ] && exec switch_root /newroot /sbin/init --log-target=kmsg --show-status=no
     exec switch_root /newroot /sbin/init
 fi
 if [ -d /sys/firmware/efi ]; then mode=UEFI; else mode="legacy BIOS"; fi

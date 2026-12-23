@@ -16,7 +16,8 @@ both (`.github/workflows/iso.yml`).
   other Mac OS startup keys) go to Linux and on to Mac OS 9 through
   macrt, the firmware and the keyboard driver (Shift = extensions off).
   Command-Option-P-R resets PRAM: the initramfs chimes again and the
-  session makes `nvram.img` anew.
+  session makes `nvram.img` anew. Command-V is a verbose start: no splash,
+  the kernel's and systemd's messages on the screen instead.
   Two ways, because PC firmware differs: GRUB's `keystatus` (works on
   BIOS PCs; GRUB then adds `encoreos.keys=shift` to the kernel command
   line), and `keys/keys.c` in the initramfs, which reads the held keys
