@@ -118,21 +118,25 @@ def find_icon(name: str, dirs: list[Path]) -> Path | None:
     return None
 
 
-def cache_key(icon: Path, linux_badge: bool = True) -> str:
+def cache_key(icon: Path, linux_badge: bool = True, classic: bool = True) -> str:
     h = hashlib.sha256(icon.read_bytes())
     h.update(b"encoreos-icon-v%d" % CONVERTER_VERSION)
     h.update(b"badge" if linux_badge else b"plain")
+    if not classic:
+        h.update(b"own")
     return h.hexdigest()[:32]
 
 
 def icon_for_app(app: str, cache: Path | None = None,
                  dirs: list[Path] | None = None,
-                 linux_badge: bool = True) -> tuple[IconFamily, str]:
+                 linux_badge: bool = True, classic: bool = True) -> tuple[IconFamily, str]:
     """A classic icon family for an app, and where it came from.
 
     linux_badge (default on, owner request) puts the penguin badge on
     every size, the generic icon included, so a Linux app can be told
     from a Mac app in the Finder and the Application menu.
+
+    classic=False keeps the app's artwork as it is.
 
     The second value is ``"converted:PATH"``, ``"cache:PATH"`` or
     ``"generic"``.  A source icon that cannot be read falls back to the
@@ -155,11 +159,11 @@ def icon_for_app(app: str, cache: Path | None = None,
         return fallback()
     entry = None
     if cache is not None:
-        entry = cache / (cache_key(icon, linux_badge) + ".icns")
+        entry = cache / (cache_key(icon, linux_badge, classic) + ".icns")
         if entry.is_file():
             return IconFamily(parse_icns(entry.read_bytes())), f"cache:{icon}"
     try:
-        family = convert(load_source(icon), linux_badge)
+        family = convert(load_source(icon), linux_badge, classic)
     except Exception:  # unreadable or unsupported (e.g. SVG without cairosvg)
         return fallback()
     if entry is not None:

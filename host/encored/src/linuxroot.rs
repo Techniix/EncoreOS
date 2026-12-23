@@ -76,6 +76,11 @@ impl Asks {
         }).chain(apps).collect()
     }
 
+    /// Has Mac OS list the apps again: how their icons look was changed.
+    pub fn look_again(&self) {
+        self.inner.lock().unwrap().ended = true;
+    }
+
     /// The person's answer. False when the question is no longer open.
     pub fn answer(&self, id: u64, yes: bool) -> bool {
         let mut g = self.inner.lock().unwrap();

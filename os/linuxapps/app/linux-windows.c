@@ -251,17 +251,128 @@ static Boolean FindStub(short vRef, long dir, const char *id, FSSpec *out)
     return found;
 }
 
+/* How icons look now ("classic-linux-icons", "linux-badge"): kept in each
+   app's 'STR ' 129, so that a change is found whenever it was made. */
+static char gLook[3];
+
+static void LookSetting(void *user, const char *key, const char *value)
+{
+    (void)user;
+    if (!strcmp(key, "classic-linux-icons")) gLook[0] = value[0];
+    if (!strcmp(key, "linux-badge")) gLook[1] = value[0];
+}
+
+static void ReadLook(void)
+{
+    eb_conn *c = wm_conn(&gBridge);
+    strcpy(gLook, "11");
+    if (!c || wm_done(&gBridge, eb_prefs_get(c, LookSetting, NULL)) != EB_OK) gLook[0] = 0;  /* leave them */
+}
+
+/* What Get Info says under the name and as the version ('vers' 2 and 1):
+   the Finder's own Kind is "application program" for every program. */
+static void PutInfo(void)
+{
+    static const char *const kText[2] = { "Runs in Linux on this PC", "Linux application" };
+    short id;
+    for (id = 1; id <= 2; id++) {
+        const char *t = kText[id - 1];
+        long n = (long)strlen(t);
+        Handle h = Get1Resource('vers', id);
+        if (h || !(h = NewHandleClear(6 + 1 + 1 + n))) continue;
+        (*h)[0] = 1;                    /* 1.0, released, US */
+        (*h)[2] = (char)0x80;
+        (*h)[7] = (char)n;              /* no short text; the long one */
+        memcpy(*h + 8, t, (size_t)n);
+        AddResource(h, 'vers', id, "\p");
+    }
+}
+
+/* The app's icon into the stub's open resource file, with its look */
+static Boolean PutIcon(const char *id)
+{
+    eb_conn *c;
+    Handle h, look;
+    size_t len = 0;
+    char source[32];
+    if (!(c = wm_conn(&gBridge)) ||
+        wm_done(&gBridge, eb_icons_for_app(c, id, gIcns, sizeof gIcns, &len, source, sizeof source)) != EB_OK ||
+        len <= 8 || PtrToHand(gIcns, &h, (long)len) != noErr)
+        return false;
+    {
+        Handle old = Get1Resource('icns', -16455);
+        if (old) { RemoveResource(old); DisposeHandle(old); }
+        old = Get1Resource('STR ', 129);
+        if (old) { RemoveResource(old); DisposeHandle(old); }
+    }
+    AddResource(h, 'icns', -16455, "\p");
+    PutInfo();
+    if (gLook[0] && (look = NewHandle(3))) {
+        (*look)[0] = 2;
+        memcpy(*look + 1, gLook, 2);
+        AddResource(look, 'STR ', 129, "\plook");
+    }
+    return true;
+}
+
+static void SetIconFlag(FSSpec *spec)
+{
+    FInfo fi;
+    if (FSpGetFInfo(spec, &fi) != noErr) return;
+    fi.fdFlags |= 0x0400;                     /* kHasCustomIcon */
+    FSpSetFInfo(spec, &fi);
+}
+
+/* The Finder looks at a file again when told to (kAESync) */
+static void TellFinder(FSSpec *spec)
+{
+    AliasHandle alias = NULL;
+    AEAddressDesc finder;
+    AppleEvent ev, reply;
+    OSType sig = 'MACS';
+    if (NewAliasMinimal(spec, &alias) != noErr) return;
+    if (AECreateDesc(typeApplSignature, &sig, sizeof sig, &finder) == noErr) {
+        if (AECreateAppleEvent('FNDR', 'fupd', &finder, kAutoGenerateReturnID, kAnyTransactionID, &ev) == noErr) {
+            HLock((Handle)alias);
+            AEPutParamPtr(&ev, keyDirectObject, typeAlias, *alias, GetHandleSize((Handle)alias));
+            AESend(&ev, &reply, kAENoReply, kAENormalPriority, kAEDefaultTimeout, NULL, NULL);
+            AEDisposeDesc(&ev);
+        }
+        AEDisposeDesc(&finder);
+    }
+    DisposeHandle((Handle)alias);
+}
+
+/* An icon made while the settings were others is made again. */
+static void RefreshIcon(FSSpec *spec, const char *id)
+{
+    short res;
+    Handle h;
+    Boolean done = false;
+    if (!gLook[0] || (res = FSpOpenResFile(spec, fsRdPerm)) == -1) return;
+    h = Get1Resource('STR ', 129);
+    if (h && GetHandleSize(h) == 3 && !memcmp(*h + 1, gLook, 2)) done = true;
+    CloseResFile(res);
+    if (!done && (res = FSpOpenResFile(spec, fsRdWrPerm)) != -1) {
+        UseResFile(res);
+        done = PutIcon(id);
+        CloseResFile(res);
+        if (done) {
+            SetIconFlag(spec);
+            TellFinder(spec);
+        }
+    }
+    UseResFile(gOwnRes);
+}
+
 static void WriteStub(const char *id, const unsigned char *menuName)
 {
     short vRef, ref, res;
     long dir, len;
     FSSpec spec;
-    FInfo fi;
     Str63 name;
     Handle code, h;
-    eb_conn *c;
-    size_t icnsLen = 0;
-    char source[32];
+    Boolean icon;
     int i, n = menuName[0] > 31 ? 31 : menuName[0];
     if (StubFolder(&vRef, &dir) != noErr) return;
     name[0] = (unsigned char)n;
@@ -294,6 +405,7 @@ static void WriteStub(const char *id, const unsigned char *menuName)
                 FSClose(ref);
             }
             DisposeHandle(code);
+            RefreshIcon(&spec, id);
         }
         return;
     }
@@ -318,16 +430,10 @@ static void WriteStub(const char *id, const unsigned char *menuName)
         AddResource(h, 'STR ', 128, "\pdesktop ID");
     }
     /* the classic icon, when the PC can make one */
-    if ((c = wm_conn(&gBridge)) &&
-        wm_done(&gBridge, eb_icons_for_app(c, id, gIcns, sizeof gIcns, &icnsLen, source, sizeof source)) == EB_OK &&
-        icnsLen > 8 && PtrToHand(gIcns, &h, (long)icnsLen) == noErr)
-        AddResource(h, 'icns', -16455, "\p");
+    icon = PutIcon(id);
     CloseResFile(res);
     UseResFile(gOwnRes);
-    if (icnsLen > 8 && FSpGetFInfo(&spec, &fi) == noErr) {
-        fi.fdFlags |= 0x0400;                 /* kHasCustomIcon */
-        FSpSetFInfo(&spec, &fi);
-    }
+    if (icon) SetIconFlag(&spec);
 }
 
 static void Out(const char *fmt, ...);
@@ -435,6 +541,7 @@ static void MakeNextStub(void)
 {
     Str255 menuName;
     if (gStubNext < 0) return;
+    if (gStubNext == 0) ReadLook();
     if (gStubNext >= gAppCount) { gStubNext = -1; RemoveOldStubs(); return; }
     GetMenuItemText(gApps, (short)(gStubNext + 1), menuName);
     WriteStub(gAppIds[gStubNext], menuName);

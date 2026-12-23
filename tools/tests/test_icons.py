@@ -5,6 +5,7 @@ PIL = pytest.importorskip("PIL")
 from PIL import Image, ImageDraw  # noqa: E402
 
 from encoreos.icons import convert as ic  # noqa: E402
+from encoreos.icons.lookup import cache_key  # noqa: E402
 
 
 def _logo(size=256):
@@ -99,3 +100,13 @@ def test_the_images_own_command(tmp_path):
     out = tmp_path / "x.icns"
     assert main(["app", "no.such.App", str(out), "--cache", str(tmp_path / "c")]) == 0
     assert out.read_bytes()[:4] == b"icns"
+
+
+def test_own_artwork_fills_the_icon_without_a_shadow(tmp_path):
+    src = Image.new("RGBA", (64, 64), (200, 30, 30, 255))
+    own = ic.render(src, 32, classic=False)
+    assert own.getpixel((31, 31))[3] == 255          # to the edge
+    assert ic.render(src, 32).getpixel((31, 31))[3] < 255
+    p = tmp_path / "a.png"
+    src.save(p)
+    assert len({cache_key(p, b, c) for b in (True, False) for c in (True, False)}) == 4

@@ -899,6 +899,9 @@ fn prefs_set(st: &mut State, id: &Value, args: &Value) -> Value {
             .args(["try-restart", "encoreos-touchpad@*.service"])
             .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
     }
+    if now.iter().any(|k| matches!(k, Value::Text(k) if k == "classic-linux-icons" || k == "linux-badge")) {
+        st.linux.asks.look_again();
+    }
     if now.iter().any(|k| matches!(k, Value::Text(k) if k == "disks-infinite-hd")) {
         crate::infinitehd::apply(&st.dir, st.settings.get("disks-infinite-hd").map(String::as_str) == Some("1"));
     }
@@ -914,9 +917,6 @@ fn icons_for_app(st: &mut State, id: &Value, args: &Value) -> Value {
     };
     if app.is_empty() || app.len() > 255 || app.contains('\0') {
         return reply_err(id, "bad-args", "bad app name");
-    }
-    if st.settings.get("classic-linux-icons").map(String::as_str) == Some("0") {
-        return reply_err(id, "off", "classic icons are turned off");
     }
     let cache = st.dir.join("icons");
     let out = st.dir.join("icon-out.icns");
@@ -934,10 +934,14 @@ fn icons_for_app(st: &mut State, id: &Value, args: &Value) -> Value {
     if st.settings.get("linux-badge").map(String::as_str) == Some("0") {
         cmd.arg("--no-badge");
     }
+    if st.settings.get("classic-linux-icons").map(String::as_str) == Some("0") {
+        cmd.arg("--own");           // the app's artwork as it is
+    }
     let _ = std::fs::create_dir_all(&st.dir);
     match cmd.output_within(60) {
         Ok(o) if o.status.success() => {
-            let source = String::from_utf8_lossy(&o.stdout).trim().rsplit("from ").next().unwrap_or("").to_string();
+            let line = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            let source = icon_source(&line);
             match std::fs::read(&out) {
                 Ok(bytes) => reply_ok(id, map(vec![("icns", Value::Bytes(bytes)), ("source", text(&source))])),
                 Err(e) => reply_err(id, "io", &e.to_string()),
@@ -946,6 +950,13 @@ fn icons_for_app(st: &mut State, id: &Value, args: &Value) -> Value {
         Ok(o) => reply_err(id, "convert", String::from_utf8_lossy(&o.stderr).trim()),
         Err(e) => reply_err(id, "convert", &e.to_string()),
     }
+}
+
+/// "converted", "cache" or "generic" from the converter's line ("OUT: from
+/// converted:PATH"). Without the path: Mac programs keep a few characters
+/// for it, and one that is too long cost them the whole answer.
+fn icon_source(line: &str) -> &str {
+    line.split(": from ").nth(1).unwrap_or("").split(':').next().unwrap_or("")
 }
 
 /// The PC's local time in Mac OS's count: seconds since 1904-01-01 local
@@ -1172,10 +1183,18 @@ mod tests {
     }
 
     #[test]
-    fn icons_honour_the_switch() {
+    fn an_icons_source_is_short() {
+        assert_eq!(icon_source("/tmp/a.icns: from converted:/usr/share/icons/hicolor/48x48/apps/a from b.png"), "converted");
+        assert_eq!(icon_source("/tmp/a.icns: from generic"), "generic");
+        assert_eq!(icon_source(""), "");
+    }
+
+    #[test]
+    fn changed_icon_settings_reach_mac_os() {
         let mut st = tmp_state("i");
-        st.settings.insert("classic-linux-icons".into(), "0".into());
-        let r = call(&mut st, "icons.for_app", map(vec![("app", text("org.example.App"))]));
-        assert_eq!(get(get(&r, "error").unwrap(), "code"), Some(&text("off")));
+        assert!(!st.linux.asks.events().contains(&"apps".to_string()));
+        call(&mut st, "prefs.set", map(vec![("settings", map(vec![("classic-linux-icons", text("0"))]))]));
+        assert!(st.linux.asks.events().contains(&"apps".to_string()));
+        assert!(!st.linux.asks.events().contains(&"apps".to_string()));
     }
 }

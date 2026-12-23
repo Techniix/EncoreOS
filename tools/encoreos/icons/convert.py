@@ -136,7 +136,9 @@ def _with_shadow(art: "Image.Image", offset: int) -> "Image.Image":
     return Image.alpha_composite(shadow, art)
 
 
-def render(src: "Image.Image", size: int) -> "Image.Image":
+def render(src: "Image.Image", size: int, classic: bool = True) -> "Image.Image":
+    if not classic:
+        return _fit(src, size, 0)
     offset = 2 if size >= 48 else 1
     return _with_shadow(_fit(src, size, offset), offset)
 
@@ -284,12 +286,13 @@ def decode_32bit(packed: bytes, size: int) -> tuple[bytes, bytes, bytes]:
     return planes[0], planes[1], planes[2]
 
 
-def convert(src: "Image.Image", linux_badge: bool = False) -> IconFamily:
-    """An icon family; with linux_badge, every size carries the penguin
+def convert(src: "Image.Image", linux_badge: bool = False, classic: bool = True) -> IconFamily:
+    """An icon family: classic (the drop shadow of Mac OS icons), or the
+    artwork as it is, in full size. With linux_badge, every size carries the penguin
     badge that marks a Linux application (icons/badge.py)."""
     _need_pil()
     el = {}
-    i48, i32, i16 = render(src, 48), render(src, 32), render(src, 16)
+    i48, i32, i16 = (render(src, n, classic) for n in (48, 32, 16))
     if linux_badge:
         from .badge import apply
         i48, i32, i16 = apply(i48), apply(i32), apply(i16)

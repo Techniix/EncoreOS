@@ -34,7 +34,7 @@ returns = { applied = "array<text>", at_restart = "array<text>" }
 [services.icons]
 version = 1
 [services.icons.methods.for_app]
-doc = "A classic icon family ('icns' data) for a Linux program, converted and cached on the host; honours classic-linux-icons and linux-badge"
+doc = "A classic icon family ('icns' data) for a Linux program, converted and cached on the host; honours classic-linux-icons (0: the app's artwork as it is) and linux-badge; source: converted, cache or generic"
 args = { app = "text" }
 returns = { icns = "bytes", source = "text" }
 

@@ -21,7 +21,7 @@ int eb_prefs_get(eb_conn *c, void (*settings_each)(void *user, const char *key, 
 int eb_prefs_set(eb_conn *c, const char *const *settings_keys, const char *const *settings_values, int settings_count, void (*applied_each)(void *user, const char *item), void *applied_user, void (*at_restart_each)(void *user, const char *item), void *at_restart_user);
 #define EB_ICONS_VERSION 1
 
-/* A classic icon family ('icns' data) for a Linux program, converted and cached on the host; honours classic-linux-icons and linux-badge */
+/* A classic icon family ('icns' data) for a Linux program, converted and cached on the host; honours classic-linux-icons (0: the app's artwork as it is) and linux-badge; source: converted, cache or generic */
 int eb_icons_for_app(eb_conn *c, const char *app, void *icns, size_t icns_cap, size_t *icns_len, char *source, size_t source_size);
 #define EB_PROGRAMS_VERSION 1
 
