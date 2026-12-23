@@ -65,7 +65,9 @@ jobs:
             done
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
-          img=$(pick buildroot); mc=$(pick mediacreator); apps=$(pick guest)
+          # the image run that was tried before publishing; empty: as above
+          tried=51359806756
+          img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
           {
