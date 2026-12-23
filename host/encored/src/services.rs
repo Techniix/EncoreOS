@@ -239,7 +239,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 return reply_err(&id, "starting", "the file server is not ready");
             }
             reply_ok(&id, map(vec![("volumes", Value::Array(vols.iter().map(|v| text(&format!(
-                "{}\t{}\t{}", v.name, u8::from(v.readonly), u8::from(v.removable)))).collect()))]))
+                "{}\t{}\t{}\t{}", v.name, u8::from(v.readonly), u8::from(v.removable), v.kind()))).collect()))]))
         }
         "disks.eject" => match get(args, "name") {
             Some(Value::Text(n)) => {

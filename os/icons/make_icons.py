@@ -353,6 +353,71 @@ def printer():
     save(img, "printer")
 
 
+def drive(d, y=0):
+    """A hard disk seen from the front and a little from above."""
+    d.polygon([(96, 210 + y), (416, 210 + y), (476, 290 + y), (36, 290 + y)], fill=(236, 236, 240), outline=INK, width=W)
+    d.rounded_rectangle([36, 284 + y, 476, 420 + y], radius=16, fill=GREY, outline=INK, width=W)
+    d.line([(56, 304 + y), (456, 304 + y)], fill=(255, 255, 255), width=10)
+    d.line([(60, 402 + y), (456, 402 + y)], fill=DARK, width=10)
+    d.ellipse([410, 338 + y, 440, 368 + y], fill=(80, 200, 110), outline=INK, width=6)
+
+
+def volume_pc():
+    img, d = new()
+    drive(d)
+    d.rounded_rectangle([70, 322, 226, 390], radius=10, fill=BLUE, outline=INK, width=W // 2)
+    text(d, (148, 357), "PC", 58, fill=(255, 255, 255))
+    save(img, "volume-pc")
+
+
+def volume_home():
+    img, d = new()
+    drive(d, 40)
+    d.rectangle([176, 150, 336, 296], fill=(255, 250, 230), outline=INK, width=W)
+    d.polygon([(256, 40), (376, 166), (136, 166)], fill=(214, 90, 70), outline=INK, width=W)
+    d.rectangle([228, 206, 284, 296], fill=(120, 84, 60), outline=INK, width=W // 2)
+    save(img, "volume-home")
+
+
+def volume_usb():
+    img, d = new()
+    d.rectangle([330, 190, 470, 322], fill=(236, 236, 240), outline=INK, width=W)
+    d.rectangle([384, 218, 420, 244], fill=INK)
+    d.rectangle([384, 268, 420, 294], fill=INK)
+    d.rounded_rectangle([42, 160, 340, 352], radius=40, fill=BLUE, outline=INK, width=W)
+    d.line([(80, 192), (300, 192)], fill=(150, 170, 240), width=12)
+    text(d, (180, 262), "PC", 92, fill=(255, 255, 255))
+    save(img, "volume-usb")
+
+
+def volume_net():
+    img, d = new()
+    drive(d, -90)
+    d.rectangle([236, 326, 276, 420], fill=DARK, outline=INK, width=W // 2)
+    d.rounded_rectangle([20, 410, 492, 450], radius=16, fill=(240, 190, 60), outline=INK, width=W)
+    d.rounded_rectangle([196, 394, 316, 466], radius=14, fill=GREY, outline=INK, width=W)
+    save(img, "volume-net")
+
+
+# icns resources of EncoreOS Disks (os/pcdisks/pcdisks.c, Dress)
+VOLUMES = {400: "volume-pc", 401: "volume-home", 402: "volume-usb", 403: "volume-net"}
+
+
+def volumes_rez():
+    """Their icons as 'icns' resources (os/pcdisks/volume-icons.r)."""
+    import sys
+    sys.path.insert(0, os.path.join(HERE, "../../tools"))
+    from encoreos.icons.convert import convert
+    out = ["/* Written by os/icons/make_icons.py from volume-*.png: icons of the PC's disks */"]
+    for rid, name in VOLUMES.items():
+        data = convert(Image.open(os.path.join(HERE, name + ".png")), classic=False).encode()
+        out.append(f"data 'icns' ({rid}, \"{name}\", purgeable) {{")
+        out += [f'    $"{data[i:i + 32].hex().upper()}"' for i in range(0, len(data), 32)]
+        out.append("};")
+    with open(os.path.join(HERE, "../pcdisks/volume-icons.r"), "w") as f:
+        f.write("\n".join(out) + "\n")
+
+
 def printer_rez():
     """Its icon as resources 300 (os/pcdisks/printer-icon.r)."""
     import sys
@@ -372,6 +437,11 @@ def printer_rez():
 if __name__ == "__main__":
     printer()
     printer_rez()
+    volume_pc()
+    volume_home()
+    volume_usb()
+    volume_net()
+    volumes_rez()
     about()
     pc_monitor()
     network_shares()

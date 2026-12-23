@@ -69,8 +69,18 @@ typedef struct {
     Boolean putAway;           /* the user took it off the desktop */
     Boolean seen;              /* offered in this round */
     Boolean removable;         /* a USB stick or card: put away = eject */
+    char kind;                 /* 'p' the PC's, 'h' Linux Home, 'u' USB, 'n' a network share */
     unsigned long retryAt;
+    unsigned long dressAt;     /* give it its icon then; 0: done */
 } Disk;
+
+/* Icon Services (Mac OS 8.5), missing from Multiverse.h: declared from the
+   documented API, linked from IconServicesLib */
+typedef struct OpaqueEnIconRef *EnIconRef;
+extern pascal OSErr GetIconRefFromFile(const FSSpec *file, EnIconRef *ref, short *label);
+extern pascal OSErr RegisterIconRefFromIconFamily(OSType creator, OSType iconType, Handle family, EnIconRef *ref);
+extern pascal OSErr OverrideIconRef(EnIconRef old, EnIconRef with);
+extern pascal OSErr ReleaseIconRef(EnIconRef ref);
 
 static wm_bridge gBridge;
 static char gIhdState[24];      /* Infinite HD's last state, to notice changes */
@@ -96,6 +106,64 @@ static Boolean StillMounted(short vRefNum)
     return PBHGetVInfoSync(&pb) == noErr;
 }
 
+/* Mac OS shows the file server's icon, one bit deep, for a volume of its:
+   ours instead, by kind (os/icons/make_icons.py). Nothing is written to
+   the disk. A few seconds after the mount: the Finder asks for the icon
+   anew when it meets the volume, which ends an override made before. */
+static void Dress(const Disk *d)
+{
+    static const char kKinds[] = "phun";
+    static EnIconRef refs[4];
+    const char *k = strchr(kKinds, d->kind);
+    int i = k && *k ? (int)(k - kKinds) : 0;
+    FSSpec root;
+    EnIconRef old;
+    short label;
+    Str255 name;
+    if (!refs[i]) {
+        Handle h = GetResource('icns', (short)(400 + i));
+        if (!h || RegisterIconRefFromIconFamily('EnDk', 'vol0' + i, h, &refs[i]) != noErr) {
+            refs[i] = NULL;
+            return;
+        }
+    }
+    wm_pstr(name, d->name);
+    root.vRefNum = d->vRefNum;
+    root.parID = 1;                             /* fsRtParID */
+    memcpy(root.name, name, name[0] + 1);
+    if (GetIconRefFromFile(&root, &old, &label) != noErr) return;
+    OverrideIconRef(old, refs[i]);
+    ReleaseIconRef(old);
+}
+
+/* The Finder has drawn the volume by now, with the server's icon, and
+   looks at it again only when that place on the screen has to be drawn
+   again. It keeps the place in the volume's root folder. */
+static void Redraw(Disk *d)
+{
+    CInfoPBRec pb;
+    Rect r;
+    RgnHandle rgn;
+    Point at;
+    volatile unsigned long list = 0x09D6;       /* low memory: WindowList */
+    memset(&pb, 0, sizeof pb);
+    pb.dirInfo.ioVRefNum = d->vRefNum;
+    pb.dirInfo.ioDrDirID = 2;
+    pb.dirInfo.ioFDirIndex = -1;
+    if (PBGetCatInfoSync(&pb) != noErr || !(rgn = NewRgn())) return;
+    at = pb.dirInfo.ioDrUsrWds.frLocation;
+    if (at.h || at.v) {
+        SetRect(&r, (short)(at.h - 8), (short)(at.v - 8), (short)(at.h + 40), (short)(at.v + 40));
+        RectRgn(rgn, &r);
+        SectRgn(rgn, GetGrayRgn(), rgn);
+    } else {
+        CopyRgn(GetGrayRgn(), rgn);
+    }
+    PaintOne(NULL, rgn);
+    PaintBehind(*(WindowPeek *)list, rgn);
+    DisposeRgn(rgn);
+}
+
 static OSErr Mount(Disk *d)
 {
     static const uint8_t ip[4] = { 10, 0, 2, 2 };
@@ -106,7 +174,10 @@ static OSErr Mount(Disk *d)
     memset(&pb, 0, sizeof pb);
     pb.ioParam.ioBuffer = (Ptr)info;
     err = PBVolumeMount(&pb);
-    if (err == noErr) d->vRefNum = pb.ioParam.ioVRefNum;
+    if (err == noErr) {
+        d->vRefNum = pb.ioParam.ioVRefNum;
+        d->dressAt = TickCount() + 240;
+    }
     return err;
 }
 
@@ -136,9 +207,11 @@ static void Offered(void *user, const char *line)
     }
     d->seen = true;
     {
-        /* "name TAB read-only TAB removable" */
+        /* "name TAB read-only TAB removable TAB kind" */
         const char *t2 = strchr(tab + 1, '\t');
+        const char *t3 = t2 ? strchr(t2 + 1, '\t') : NULL;
         d->removable = t2 && t2[1] == '1';
+        d->kind = t3 && t3[1] ? t3[1] : d->removable ? 'u' : 'p';
     }
 }
 
@@ -192,6 +265,11 @@ static void Check(void)
             /* a USB stick or card put away is ejected, as on a Mac: the PC
                lets go of it and powers it down */
             if (d->removable) EjectDisk(d);
+        }
+        if (d->dressAt && d->vRefNum && TickCount() >= d->dressAt) {
+            d->dressAt = 0;
+            Dress(d);
+            Redraw(d);
         }
         if (!d->vRefNum && !d->putAway && TickCount() >= d->retryAt) {
             if (Mount(d) != noErr) d->retryAt = TickCount() + kRetry;

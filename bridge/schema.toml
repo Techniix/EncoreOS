@@ -63,7 +63,7 @@ args = { disk = "text" }
 returns = { size_mb = "uint", model = "text", removable = "uint", systems = "array<text>", free_mb = "uint" }
 
 [services.disks.methods.pc]
-doc = "The PC's own disks for the Finder: mounts what is new, lets go of what is gone and serves the rest over AFP on 10.0.2.2 (guest); one line per volume: name TAB read-only(0/1) TAB removable(0/1). Empty when Show the PC's disks (disks-pc) is off"
+doc = "The PC's own disks for the Finder: mounts what is new, lets go of what is gone and serves the rest over AFP on 10.0.2.2 (guest); one line per volume: name TAB read-only(0/1) TAB removable(0/1) TAB kind (p in the PC, u USB stick or card, n network share, h Linux Home). Empty when Show the PC's disks (disks-pc) is off"
 args = {}
 returns = { volumes = "array<text>" }
 

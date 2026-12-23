@@ -38,7 +38,7 @@ int eb_disks_list(eb_conn *c, void (*disks_each)(void *user, const char *item), 
 /* One disk: size in MB, model, whether it is removable, the systems found on its partitions (Windows, Linux, EncoreOS, Mac) so the installer can protect them, and the largest unpartitioned space in MB (where EncoreOS can go next to them); read-only */
 int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, size_t model_size, uint32_t *removable, void (*systems_each)(void *user, const char *item), void *systems_user, uint32_t *free_mb);
 
-/* The PC's own disks for the Finder: mounts what is new, lets go of what is gone and serves the rest over AFP on 10.0.2.2 (guest); one line per volume: name TAB read-only(0/1) TAB removable(0/1). Empty when Show the PC's disks (disks-pc) is off */
+/* The PC's own disks for the Finder: mounts what is new, lets go of what is gone and serves the rest over AFP on 10.0.2.2 (guest); one line per volume: name TAB read-only(0/1) TAB removable(0/1) TAB kind (p in the PC, u USB stick or card, n network share, h Linux Home). Empty when Show the PC's disks (disks-pc) is off */
 int eb_disks_pc(eb_conn *c, void (*volumes_each)(void *user, const char *item), void *volumes_user);
 
 /* The person put away a removable PC disk's volume (dragged it to the Trash): the PC unmounts the disk and powers it down so it can be pulled out; refused for internal disks and for disks with other volumes still shown. Returns the disk let go */

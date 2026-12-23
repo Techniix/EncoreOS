@@ -17,4 +17,4 @@ add_application(EncoreOSDisks
 target_include_directories(EncoreOSDisks PRIVATE ${B} ${TC})
 set_target_properties(EncoreOSDisks PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
 target_compile_options(EncoreOSDisks PRIVATE -O2 -Wall -Wno-multichar -Wno-pointer-sign)
-target_link_libraries(EncoreOSDisks AppearanceLib ControlsLib SoundLib PowerMgrLib)
+target_link_libraries(EncoreOSDisks AppearanceLib ControlsLib SoundLib PowerMgrLib IconServicesLib)

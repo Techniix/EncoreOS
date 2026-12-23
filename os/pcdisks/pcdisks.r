@@ -10,6 +10,7 @@ resource 'vers' (1) {
 };
 
 #include "printer-icon.r"
+#include "volume-icons.r"
 
 /* background only: started by the Process Manager from the Extensions folder */
 resource 'SIZE' (-1) {

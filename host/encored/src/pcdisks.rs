@@ -47,6 +47,19 @@ pub struct Volume {
     pub removable: bool,
 }
 
+impl Volume {
+    /// What Mac OS shows it as (os/pcdisks/pcdisks.c): 'p' a disk in the
+    /// PC, 'u' a USB stick or card, 'n' a network share, 'h' Linux Home.
+    pub fn kind(&self) -> char {
+        match self {
+            v if v.dev.is_empty() => 'h',
+            v if v.dev.starts_with("//") => 'n',
+            v if v.removable => 'u',
+            _ => 'p',
+        }
+    }
+}
+
 /// udev's properties for a block device (/run/udev/data/bMAJ:MIN).
 fn udev_props(udev: &Path, sysfs_dev: &Path) -> BTreeMap<String, String> {
     let mut m = BTreeMap::new();
@@ -593,7 +606,7 @@ mod tests {
         fs::create_dir_all(d.join("linux-system")).unwrap();
         assert_eq!(linux_home(false, &d, &[]), None);
         let v = linux_home(true, &d, &[]).unwrap();
-        assert_eq!((v.name.as_str(), v.mountpoint.clone()), ("Linux Home", d.join("linux-home")));
+        assert_eq!((v.name.as_str(), v.mountpoint.clone(), v.kind()), ("Linux Home", d.join("linux-home"), 'h'));
         let hidden = d.join("linux-home/.hidden");
         assert!(fs::read_to_string(&hidden).unwrap().contains("Network Trash Folder\n"));
         // the person's own file stays, and a link is not written through
