@@ -1,48 +1,93 @@
 # EncoreOS
 
-EncoreOS turns a Mac OS 9 install disc you own into a bootable ISO for
-ordinary x86-64 PCs. The PC boots straight to the Platinum desktop and
-runs Apple's real Finder, System and applications.
+EncoreOS turns a Mac OS 9 install disc you own into a system that starts an
+ordinary x86-64 PC. The PC boots straight to the Platinum desktop and runs
+Apple's real Finder, System and applications, with Linux underneath
+looking after the hardware.
 
 It does this without re-implementing Mac OS. Apple's own PowerPC code from
-your disc is translated to x86-64 by a binary translator built on QEMU's
-TCG, inside a *paravirtual Mac*: one Linux process with no emulated Apple
-chips. Every device OS 9 sees is a small virtio device with a native
-Mac OS driver, backed by Linux (DRM/KMS with Mesa, libinput, PipeWire,
-files and networking). Native fast paths for hot Toolbox calls and
-GPU forwarding for OpenGL, RAVE, Glide and DrawSprocket come later, each
-checked against a real Mac OS 9 by a differential test suite.
+your disc is translated to x86-64 by `macrt`, a runtime built on QEMU's
+TCG, inside a *paravirtual Mac*: one Linux process whose disk, network,
+sound, keyboard and mouse are virtio devices with native Mac OS drivers.
+A daemon on the Linux side, `encored`, lets programs in Mac OS reach the
+PC's Wi-Fi, disks, printers, controllers and Linux applications.
 
-> Status: early. The disc pipeline and Finder dependency audit (M1) are
-> verified on a real Mac OS 9.2.2 disc, and the oracle VM (M2) boots that
-> disc under QEMU and runs EncoreOS's own Mac apps. The EncoreOS runtime
-> itself (M3) is not started. See [Roadmap](#roadmap) and the
-> [project tracker](docs/PROJECT.md).
+> **Status (December 2026): preview.** EncoreOS installs Mac OS 9.2.2 from
+> your disc, starts from a USB stick or the PC's disk, and can be used.
+> Previews are on the [Releases](https://github.com/Techniix/EncoreOS/releases)
+> page. It has run on very few real PCs so far (mainly one Acer Nitro 5
+> laptop); most features have been checked only in virtual machines.
+> Expect rough edges, and back up a PC before installing on its disk.
 
-Beyond Mac software, EncoreOS runs modern Linux programs from Flathub in
-real Platinum windows. It also ships its own Mac apps: Backstage, a
-hardware inspector; Repertoire, an app manager; and control panels for
-things Mac OS 9 never had, such as Wi-Fi, Bluetooth and HDR. See
-[docs/design/system-apps.md](docs/design/system-apps.md). Games get modern
-controllers through InputSprocket, flicker-free scaled display modes, and
-an SDL port for native apps: see
-[docs/design/games-and-input.md](docs/design/games-and-input.md).
-From power-on the PC behaves like a Mac: a startup chime, the Happy Mac,
-and the familiar startup key combinations for advanced options
-([docs/design/boot-experience.md](docs/design/boot-experience.md)).
+## Try it
+
+You need a PC (x86-64, BIOS or UEFI), a USB stick of 4 GB or more, which
+will be erased, and a disc image of your own Mac OS 9 install CD. Versions
+9.0.4 to 9.2.2 are meant to work; only an eMac 9.2.2 CD has been tested.
+
+1. Download the EncoreOS Media Creator for Windows, macOS or Linux from
+   the newest [preview](https://github.com/Techniix/EncoreOS/releases).
+2. Choose your disc image and the stick, and let it write and verify.
+3. Start the PC from the stick. EncoreOS runs Apple's installer from your
+   disc; click **Agree** on Apple's licence, and Mac OS starts when it is
+   done.
+
+A stick of 8 GB or more keeps Mac OS, your files and settings. *Install
+EncoreOS* puts the system on the PC's own disk. Each preview's notes list
+what is new and what is known not to work.
+
+## What works today
+
+- **Starting up:** BIOS and UEFI, a startup chime and Happy Mac, the
+  Mac's startup keys, a chooser that also lists the PC's other systems
+  (hold Option), installation to a disk, updates, and *Restore Points*
+  that take Macintosh HD back to how it was.
+- **Mac OS on the PC:** display at the monitor's own size, sound, wired
+  network, printing, clock, shut down and restart.
+- **Networks and disks:** a Wi-Fi control panel and Control Strip module,
+  the PC's own disks and USB sticks on the desktop, and SMB shares.
+- **The web:** a gateway that lets old browsers open HTTPS sites, and an
+  optional mode in which Chromium draws modern pages for them.
+- **Linux applications** in Platinum windows, installed from Flathub or
+  Debian inside Mac OS, with their own Finder icons, copy and paste, and
+  documents opened from the Finder.
+- **Programs and control panels of its own:** EncoreOS, Wi-Fi, Bluetooth,
+  Game Controllers, PC Monitor, Network Shares, Software Library, EncoreOS
+  Update and more.
+- **Games:** modern controllers through InputSprocket or as keyboard keys,
+  and optional 3D through an emulated ATI Radeon (the Quake III Arena demo
+  runs).
+- **Native x86-64 applications** that open real Mac OS windows, with an
+  [SDK](docs/native-sdk.md) for C and C++.
+
+**Not there yet:** sleep, Bluetooth, touchpads and most graphics and Wi-Fi
+cards still need testing on real PCs; the touchpad of the test laptop did
+not work with the last image tried on it. HDR, a terminal and a hardware
+inspector made for Mac OS, native replacements for slow Toolbox calls, and
+SDL are planned, not built. The [project tracker](docs/PROJECT.md) has the
+full list, item by item, with how each one was checked.
 
 ## Repository layout
 
-| Path | What lives there | Milestone |
-| --- | --- | --- |
-| `tools/` | Python package `encoreos`: disc readers, Mac file-format parsers, ISO pipeline, audit | M1 |
-| `probe/` | Retro68-built API probe app and the oracle-VM harness | M2 |
-| `macrt/` | The runtime: QEMU PowerPC TCG fork with a paravirtual machine | M3+ |
-| `guest/` | Native Mac OS drivers and shim libraries (virtio, sound, network, 3D) | M5+ |
-| `os/` | Buildroot configuration and the bootable ISO generator | M6 |
-| `docs/` | Design notes, clean-room rules | |
+| Path | What lives there |
+| --- | --- |
+| `macrt/` | The runtime: patches to QEMU and the paravirtual machine |
+| `guest/` | Mac OS side: drivers, firmware, Bridge library, web programs |
+| `host/` | Linux side: `encored`, the window server for Linux applications, the web gateway, native programs |
+| `bridge/` | Description of the calls between Mac OS and Linux; stubs are generated from it |
+| `os/` | The system image (Buildroot), EncoreOS's Mac programs and control panels, Setup, the Media Creator |
+| `iso/` | Boot loader, startup screens and the bootable image |
+| `sdk/`, `apps/` | SDK for native x86-64 applications, and Firmament, a game made with it |
+| `tools/` | Python package `encoreos`: disc readers, installer and updater logic, audit, test machines |
+| `probe/` | Programs that record how real Mac OS behaves, and their results |
+| `docs/`, `research/` | Design notes, clean-room rules, tracker, experiments |
 
-## What works today
+CI builds the system image, the Mac programs, the runtime and the Media
+Creator; see [docs/ci.md](docs/ci.md). One part of the build, the display
+extension and guest drivers, needs Apple's Universal Interfaces, which you
+supply yourself.
+
+## The `encoreos` tool
 
 The `encoreos` tool reads Apple disc images directly. It needs no root,
 loop mounts or kernel HFS drivers:
@@ -164,24 +209,27 @@ for the rules that keep the project's own code independent.
 
 ## Roadmap
 
-| Milestone | Gate |
-| --- | --- |
-| M0 Scaffolding | CI builds a Retro68 PEF app and runs it under QEMU `mac99` |
-| M1 Disc pipeline and static audit | Manifest of the System Folder and a ranked Finder import list from a real disc |
-| M2 Oracle VM and probe framework | 200+ probe cases run deterministically on Mac OS 9.2.2 under QEMU |
-| M3 Headless Finder boot in `macrt` | Finder desktop with no Apple chip models in the machine |
-| M4 Differential parity | No probe mismatches in the top 500 Finder imports |
-| M5 Linux front end | Finder on a real monitor with sound |
-| M6 Bare-metal ISO generator | `make iso ISO=<disc>` boots a PC to the desktop in under 30 s |
-| M7 Networking and 3D | Classilla browses; an OpenGL game runs accelerated |
-| M8 Native Toolbox overlay | Overlays pass their probes and speed up benchmark apps |
-| M9 Linux app integration | Firefox from Flathub runs in a Platinum window, with copy and paste to SimpleText |
-| M10 System apps and control panels | Join Wi-Fi, pair a Bluetooth controller and turn on HDR without leaving Mac OS |
-| M11 Native x86-64 apps | An x86-64 code fragment opens a Toolbox window |
-| M12 Games, controllers, SDL, media | An InputSprocket game played with a DualSense at native resolution |
+A milestone is reached when its gate has been checked, not when its parts
+exist. Work on several runs side by side.
 
-A performance track (direct-mapped guest memory, an OS 9-tuned JIT,
-AltiVec on SSE/AVX, API remoting) runs alongside, from M3 on.
+| Milestone | Gate | State |
+| --- | --- | --- |
+| M0 Scaffolding | CI builds a Retro68 PEF app and it runs under QEMU `mac99` | Reached |
+| M1 Disc pipeline and static audit | Manifest of the System Folder and a ranked Finder import list from a real disc | Reached |
+| M2 Oracle VM and probe framework | 200+ probe cases run deterministically on Mac OS 9.2.2 under QEMU | Reached |
+| M3 Finder boot in `macrt` | 9.0.4 and 9.2.2 reach the Finder with no Apple chip models in the machine | 9.2.2 runs; 9.0.4 not tried yet |
+| M4 Differential parity | No probe mismatches in the top 500 Finder imports | 655 probe cases match; Finder sessions to do |
+| M5 Linux front end | Finder on a real monitor with sound | Reached |
+| M6 Bootable system | A PC starts to the desktop in under 30 s | Works from stick and disk; speed gate open |
+| M7 Networking and 3D | Classilla browses; an OpenGL game runs accelerated | Mostly built; to check on real graphics cards |
+| M8 Native Toolbox overlay | Overlays pass their probes and speed up benchmark apps | Call mechanism only |
+| M9 Linux app integration | Firefox from Flathub runs in a Platinum window, with copy and paste to SimpleText | Mostly built; gate open |
+| M10 System apps and control panels | Join Wi-Fi, pair a Bluetooth controller and turn on HDR without leaving Mac OS | Wi-Fi and Bluetooth panels built; no HDR |
+| M11 Native x86-64 apps | An x86-64 program opens a Toolbox window | Reached |
+| M12 Games, controllers, SDL, media | An InputSprocket game played with a DualSense at native resolution | Controllers built; SDL and media to do |
+
+A performance track runs alongside. Faster floating point, AltiVec,
+branches and code-page handling are in; more than one processor is not.
 
 ## Thanks
 
