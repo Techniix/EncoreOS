@@ -441,9 +441,18 @@ static const uint32_t kTerrain[T_COUNT] = {
 };
 
 /* each biome bends the greens and sands its own way */
+static inline int is_wet(int terrain);
 static uint32_t biome_tint(uint32_t c, int terrain, int biome)
 {
+    int green = terrain == T_GRASS || terrain == T_FOREST;
     switch (biome) {
+    case B_BOREAL: return green ? mix(c, 0x40604c, 130) : c;
+    case B_AUTUMN: return terrain == T_FOREST ? mix(c, 0xb85a26, 170) : green ? mix(c, 0xb09040, 150) : c;
+    case B_BLOSSOM: return terrain == T_FOREST ? mix(c, 0xe89ab8, 170) : green ? mix(c, 0xa8d070, 110) : c;
+    case B_BADLANDS: return is_wet(terrain) ? c : mix(c, 0xb85c36, 170);
+    case B_FUNGAL: return is_wet(terrain) ? c : mix(c, 0x6e6a8e, 150);
+    case B_CRYSTAL: return is_wet(terrain) ? c : mix(c, 0x9ab8d8, 130);
+    case B_CORAL: return terrain == T_SHALLOW ? mix(c, 0x50e0d0, 110) : terrain == T_SAND ? mix(c, 0xf8dcc8, 130) : c;
     case B_DESERT: return terrain == T_GRASS || terrain == T_FOREST ? mix(c, 0xb8a860, 110) : c;
     case B_TUNDRA: return terrain == T_GRASS || terrain == T_FOREST || terrain == T_HILLS ? mix(c, 0xb8c8c0, 120) : c;
     case B_JUNGLE: return terrain == T_GRASS || terrain == T_FOREST ? mix(c, 0x10802a, 80) : c;
@@ -627,7 +636,7 @@ static void compute_light(const FwWorld *w, const FwView *v)
             }
         }
     /* campfires, close up */
-    if (v->zoom >= 16)
+    if (v->zoom >= 8)
         for (int j = 0; j < gGH; j++)
             for (int i = 0; i < gGW; i++) {
                 int tx = gGX + i, ty = gGY + j;
@@ -697,6 +706,10 @@ static uint32_t cliff_rock(int biome, int terrain)
     case B_TUNDRA: return 0x8a96a4;
     case B_CORRUPT: return 0x6a4a7a;
     case B_JUNGLE: return 0x6a4a30;
+    case B_BADLANDS: return 0xb85a38;
+    case B_FUNGAL: return 0x5e5478;
+    case B_CRYSTAL: return 0x7c90b0;
+    case B_BOREAL: return 0x6e685e;
     }
     return 0x8a6440;
 }
@@ -814,8 +827,30 @@ static uint32_t hd_grass(int biome, int tone)   /* tone 0 dark .. 3 light */
         { 0x416147, 0x5c8a44, 0x6e9a46, 0x82aa4e },   /* jungle */
         { 0x9a8a44, 0xb8a452, 0xc1b464, 0xccbe70 },   /* savanna */
         { 0x5a3a64, 0x6e4a78, 0x7a5684, 0x8a6494 },   /* corrupt */
+        { 0x4e6c50, 0x64845e, 0x6e8e64, 0x809c70 },   /* pine country */
+        { 0x8e7a3c, 0xaa9042, 0xb89a48, 0xc8a850 },   /* amber woods */
+        { 0x7ca250, 0x98bc5e, 0xa4c668, 0xb4d27a },   /* blossom vale */
+        { 0x9c5232, 0xb8683e, 0xc27648, 0xce8a58 },   /* badlands */
+        { 0x565674, 0x6a6686, 0x767092, 0x8680a2 },   /* mushroom deeps */
+        { 0x6e8498, 0x88a0b2, 0x96aebe, 0xaac2ce },   /* crystal heights */
+        { 0x76a65a, 0x96bc66, 0xa2c470, 0xb2ce80 },   /* coral shore */
     };
     return g[biome % B_COUNT][tone & 3];
+}
+
+/* the grass where countries meet: the colours of the four tiles round the
+   point, weighed by nearness along a wandering line */
+static const FwTile *hd_tile(const FwWorld *w, int ax, int ay);
+static uint32_t hd_meadow(const FwWorld *w, int wx, int wy, int tone)
+{
+    int bx = wx - 8, by = wy - 8, fx = bx & 15, fy = by & 15;
+    int b00 = hd_tile(w, bx, by)->biome, b10 = hd_tile(w, bx + 16, by)->biome, b01 = hd_tile(w, bx, by + 16)->biome,
+        b11 = hd_tile(w, bx + 16, by + 16)->biome;
+    if (b00 == b10 && b00 == b01 && b00 == b11)
+        return hd_grass(b00, tone);
+    /* steeper than a straight line, softer than a step */
+    fx = clampi((fx - 8) * 20 + 128, 0, 256), fy = clampi((fy - 8) * 20 + 128, 0, 256);
+    return mix(mix(hd_grass(b00, tone), hd_grass(b10, tone), fx), mix(hd_grass(b01, tone), hd_grass(b11, tone), fx), fy);
 }
 
 static int hd_is_water(int t) { return t == T_DEEP || t == T_SHALLOW; }
@@ -892,19 +927,34 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
     int X = ax * 16 + 8, Y = ay * 16 + 8;
     int wx = ax + (vnoise(ax * 12, ay * 12, 11) - 128) * 6 / 128;
     int wy = ay + (vnoise(ax * 12, ay * 12, 12) - 128) * 6 / 128;
+    /* on dry land the kinds of ground reach much further into each other,
+       and thin out into tufts and patches at the edge */
+    int gx = wx + (vnoise(ax * 26, ay * 26, 14) - 128) * 9 / 128, gy = wy + (vnoise(ax * 26, ay * 26, 18) - 128) * 9 / 128;
     const FwTile *t = hd_tile(w, ax, ay), *tw = hd_tile(w, wx, wy);
     uint32_t h = fh(ax, ay, 7), c;
     int patch = vnoise(ax * 10, ay * 10, 41), edge = 0, river = 0;
-    if (t->building || (t->flags & TF_ROAD) || t->terrain == T_FARM)
-        tw = t;
+    if (!hd_is_water(tw->terrain) && tw->terrain != T_LAVA) {
+        uint32_t q = fh(ax / 2, ay / 2, 71);
+        const FwTile *tg = hd_tile(w, gx + (int)(q & 7) - 3, gy + (int)(q >> 3 & 7) - 3);
+        if (!hd_is_water(tg->terrain) && tg->terrain != T_LAVA && tg->terrain != T_FARM) tw = tg;
+    }
+    if (t->terrain == T_FARM) tw = t;
+    if ((t->building || (t->flags & TF_ROAD)) && hd_is_water(tw->terrain) && !hd_is_water(t->terrain)) tw = t;
     *emit = 0;
     switch (tw->terrain) {
     case T_DEEP: case T_SHALLOW: {
         int hgt = height_at(X, Y), band, foam = 9;
         static const uint32_t water[5] = { 0x24608a, 0x2e7c9c, 0x3b96aa, 0x51a8aa, 0x6cbcb4 };
+        static const uint32_t warm[5] = { 0x24608a, 0x2e86a4, 0x34a8b8, 0x44c4c0, 0x74dccc };
         band = clampi((hgt - 40) / 12, 0, 4);
         if (((ax + ay) & 1) && ((hgt - 40) % 12) > 9) band = clampi(band + 1, 0, 4);   /* dithered edge */
-        c = water[band];
+        {
+            /* warm water where the reefs are, shading into the cold */
+            int qx = wx - 8, qy = wy - 8, ax4 = qx & 15, ay4 = qy & 15;
+            int k = (hd_tile(w, qx, qy)->biome == B_CORAL) * (16 - ax4) * (16 - ay4) + (hd_tile(w, qx + 16, qy)->biome == B_CORAL) * ax4 * (16 - ay4) +
+                    (hd_tile(w, qx, qy + 16)->biome == B_CORAL) * (16 - ax4) * ay4 + (hd_tile(w, qx + 16, qy + 16)->biome == B_CORAL) * ax4 * ay4;
+            c = k ? mix(water[band], warm[band], k * 200 / 256) : water[band];
+        }
         /* the shore: how near is land? */
         {
             int land = 0;
@@ -944,8 +994,11 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
     }
     case T_SAND:
         c = patch < 110 ? 0xdcc08c : 0xe4ce8c;
-        if (h % 23 == 0) c = 0xc8ae78;
-        else if (h % 29 == 0) c = 0xf0e0b0;
+        if (tw->biome == B_BADLANDS) c = patch < 110 ? 0xc8784a : 0xd48a58;
+        else if (tw->biome == B_CORAL) c = h % 61 == 0 ? 0xf08898 : patch < 110 ? 0xf0d8c0 : 0xf6e4cc;
+        else if (tw->biome == B_CRYSTAL) c = patch < 110 ? 0xc0ccd8 : 0xd0dce4;
+        if (h % 23 == 0) c = shade(c, -20);
+        else if (h % 29 == 0) c = shade(c, 14);
         if (t->biome == B_DESERT && ((ay + (int)(vnoise(ax * 8, ay * 8, 47) / 40)) % 7) == 0) c = 0xd4b884;   /* dunes */
         break;
     case T_SNOW: case T_ICE:
@@ -959,11 +1012,24 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
         c = soil ? 0x8a6a40 : (row & 1) ? 0xd8b24a : 0xc8a440;
         if (!soil && (h & 7) == 0) c = 0xe8c860;
         if (!soil && (h & 15) == 1) c = 0x9aa966;
-        if ((ax & 15) == 0 || (ax & 15) == 15) c = 0x7a5a36;
+        /* the crop: young, tall, or stubble, by the field's own time */
+        {
+            uint32_t fkey = hash2(ax >> 6, ay >> 6, 0xfa2);
+            if (!soil && fkey % 4 == 0) c = (row & 1) ? 0x8aa84a : 0x7a9a42;
+            else if (!soil && fkey % 4 == 1 && (h & 3) == 0) c = 0xe89a4a;
+        }
+        {
+            /* a balk only where the field ends */
+            int l = hd_tile(w, ax - 16, ay)->terrain == T_FARM, rr = hd_tile(w, ax + 16, ay)->terrain == T_FARM;
+            int u = hd_tile(w, ax, ay - 16)->terrain == T_FARM, d = hd_tile(w, ax, ay + 16)->terrain == T_FARM;
+            if ((!l && (ax & 15) < 1 + (int)(h & 1)) || (!rr && (ax & 15) > 14 - (int)(h & 1)) || (!u && (ay & 15) < 1) || (!d && (ay & 15) > 14)) c = 0x7a5a36;
+        }
         break;
     }
     case T_MOUNTAIN:
         c = patch < 100 ? 0x776c6b : patch < 170 ? 0x8b8b87 : 0x9a8e96;
+        if (tw->biome == B_BADLANDS) c = ((ay + (patch >> 5)) / 3) % 3 == 0 ? 0xa04e30 : patch < 128 ? 0xb8623c : 0xc87a50;
+        else if (tw->biome == B_CRYSTAL) { c = patch < 100 ? 0x6a84a4 : patch < 170 ? 0x7e9ab8 : 0x98b4cc; if (h % 173 == 0) c = 0xe0f8ff, *emit = 1; }
         if (h % 13 == 0) c = 0x605c4e;
         break;
     case T_ROCK:
@@ -975,7 +1041,7 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
         if (h % 211 == 0) { c = 0xff7020; *emit = 1; }
         break;
     case T_SWAMP:
-        c = hd_grass(B_JUNGLE, patch < 120 ? 1 : 2);
+        c = hd_grass(tw->biome == B_FUNGAL || tw->biome == B_BOREAL ? tw->biome : B_JUNGLE, patch < 120 ? 1 : 2);
         if (vnoise(ax * 14, ay * 14, 51) > 170) c = (h % 9 == 0) ? 0x88c8b6 : 0x4c887c;
         break;
     default: {
@@ -983,7 +1049,16 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
         int tone = patch < 90 ? 1 : patch < 175 ? 2 : 3;
         if (tw->terrain == T_FOREST) tone = patch < 128 ? 0 : 1;
         if (tw->terrain == T_HILLS && tone > 1) tone--;
-        c = hd_grass(tw->biome, tone);
+        c = hd_meadow(w, gx, gy, tone);
+        /* what lies on the ground of each country */
+        switch (tw->biome) {
+        case B_AUTUMN: if (h % (tw->terrain == T_FOREST ? 9u : 31u) == 0) c = (h >> 9) % 3 == 0 ? 0xc8502c : (h >> 9) % 3 == 1 ? 0xe09030 : 0xa8602c; break;
+        case B_BLOSSOM: if (h % (tw->terrain == T_FOREST ? 11u : 41u) == 0) c = (h >> 9) & 1 ? 0xf8c8dc : 0xf0a0c0; break;
+        case B_FUNGAL: if (h % 97 == 0) c = 0x70e0c8, *emit = 1; else if (h % 13 == 0) c = shade(c, -14); break;
+        case B_CRYSTAL: if (h % 157 == 0) c = 0xe8f8ff, *emit = 1; break;
+        case B_BADLANDS: if (((ay + (patch >> 4)) / 4) % 5 == 0) c = shade(c, -16); break;
+        case B_BOREAL: if (h % 17 == 0) c = 0x8a9a6a; break;
+        }
         /* tufts: one in some cells of 6x5, shaped like a small fan */
         {
             int cx = ax / 6, cy = ay / 5, rh = (int)fh(cx, cy, 61);
@@ -991,12 +1066,12 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
                 int tx0 = cx * 6 + 1 + (rh >> 2) % 4, ty0 = cy * 5 + 2 + (rh >> 5) % 3;
                 int dx = ax - tx0, dy = ay - ty0;
                 if ((dy == 0 && dx >= -1 && dx <= 1) || (dy == -1 && (dx == -1 || dx == 1)) || (dy == -2 && dx == 0 && (rh & 64)))
-                    c = dy < -1 || (dy == -1 && (rh & 128)) ? hd_grass(tw->biome, 3) : hd_grass(tw->biome, 0);
+                    c = dy < -1 || (dy == -1 && (rh & 128)) ? hd_meadow(w, gx, gy, 3) : hd_meadow(w, gx, gy, 0);
             } else if (rh % 37 == 1 && tw->terrain == T_GRASS) {
                 int fx = cx * 6 + 2 + (rh >> 3) % 3, fy = cy * 5 + 1 + (rh >> 7) % 3;
                 static const uint32_t fl[4] = { 0xf4ecdc, 0xf4d650, 0xe878a0, 0x96a0f0 };
                 if (ax == fx && ay == fy) c = fl[(rh >> 9) & 3];
-                else if (ax == fx && ay == fy + 1) c = hd_grass(tw->biome, 0);
+                else if (ax == fx && ay == fy + 1) c = hd_meadow(w, gx, gy, 0);
             }
         }
         if ((tw->flags & (TF_ORE | TF_GOLD | TF_STAR)) && h % 41 == 0)
@@ -1034,7 +1109,7 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
         if (hit && hit <= 2 + 5 * (dl > 1 ? 2 : 1)) {
             int depth = 2 + 5 * (dl > 1 ? 2 : 1);
             const FwTile *up = hd_tile(w, wx, wy - hit);
-            int desert = up->biome == B_DESERT || up->biome == B_SAVANNA, stone = up->terrain == T_MOUNTAIN;
+            int desert = up->biome == B_DESERT || up->biome == B_SAVANNA || up->biome == B_BADLANDS, stone = up->terrain == T_MOUNTAIN;
             static const uint32_t earth[5] = { 0x4f4434, 0x70513c, 0x7d5e47, 0x906f53, 0xa88466 };
             static const uint32_t sandst[5] = { 0x6a3e26, 0x9a5a36, 0xb46e44, 0xc8875a, 0xdca070 };
             static const uint32_t rock[5] = { 0x4a4448, 0x605c5e, 0x776c6b, 0x8b8b87, 0x9e9a96 };
@@ -1112,7 +1187,7 @@ static uint32_t build_colour(char k, uint32_t roof, uint32_t god, uint32_t frame
     return 0;
 }
 
-static const uint32_t kRoofs[5] = { 0xa8402c, 0xa8402c, 0x4a8a3a, 0x8a6a3a, 0x5a4a6a };
+static const uint32_t kRoofs[FW_RACES] = { 0xa8402c, 0xa8402c, 0x4a8a3a, 0x8a6a3a, 0x5a4a6a, 0x9a6a44, 0x7a8a4a, 0xe8f0f8, 0xe87a86 };
 
 typedef struct {
     const FwWorld *w;
@@ -1124,22 +1199,63 @@ typedef struct {
 
 static int fdiv(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
 
+/*
+ * The ground of a tile as art pixels, kept until something it is drawn
+ * from changes: the tiles two round it, and for moving water and lava the
+ * time, fifteen times a second. The light is put on when it is shown.
+ */
+typedef struct { uint64_t key; uint32_t col[256]; } GroundTile;     /* the top byte: gives off light */
+#define GT_W 256
+#define GT_H 160
+static GroundTile *gGround;       /* by place */
+static int gHdOn;
+
+static void ground_tile(const FwWorld *w, int tx, int ty, uint32_t frame)
+{
+    GroundTile *g = &gGround[(ty % GT_H) * GT_W + tx % GT_W];
+    uint64_t key = fw_mix(((uint64_t)tx << 32) ^ (uint64_t)ty ^ w->seed);
+    int moves = 0;
+    int8_t lv[(16 + 13 + 1) * 18];
+    for (int dy = -2; dy <= 2; dy++)
+        for (int dx = -2; dx <= 2; dx++) {
+            const FwTile *t = fw_ctile(w, clampi(tx + dx, 0, w->w - 1), clampi(ty + dy, 0, w->h - 1));
+            key = (key ^ ((uint64_t)t->terrain | (uint64_t)t->height << 8 | (uint64_t)t->biome << 16 | (uint64_t)t->flags << 24 |
+                          (uint64_t)(t->building != 0) << 32)) * 0x9e3779b97f4a7c15ull;
+            key ^= key >> 29;
+            if (dx * dx + dy * dy <= 2)
+                moves |= is_wet(t->terrain) || t->terrain == T_LAVA || (t->flags & TF_RIVER) ||
+                         ((t->terrain == T_SNOW || t->terrain == T_ICE) && gSky.day > 100);
+        }
+    if (moves) key ^= fw_mix((uint64_t)(frame / 4) + 1);
+    key |= 1;
+    if (g->key == key)
+        return;
+    g->key = key;
+    for (int y = 0; y < 30; y++)
+        for (int x = 0; x < 18; x++) lv[y * 18 + x] = (int8_t)hd_level(hd_height(tx * 16 + x - 1, ty * 16 + y - 12));
+    for (int y = 0; y < 16; y++)
+        for (int x = 0; x < 16; x++) {
+            int emit;
+            g->col[y * 16 + x] = hd_ground(w, tx * 16 + x, ty * 16 + y, frame, &emit, &lv[(y + 12) * 18 + x + 1], 18) & 0xffffff;
+            if (emit) g->col[y * 16 + x] |= 0x01000000;
+        }
+}
+
+/* every tile in view, some rows of them on each core */
+static void ground_rows(const Band *b, int part, int parts)
+{
+    const FwView *v = b->v;
+    int z = v->zoom, rows = v->h / z + 3;
+    for (int ty = v->cam_y - 1 + rows * part / parts; ty < v->cam_y - 1 + rows * (part + 1) / parts; ty++)
+        for (int tx = v->cam_x - 1; tx <= v->cam_x + v->w / z + 1; tx++)
+            if (fw_in(b->w, tx, ty)) ground_tile(b->w, tx, ty, b->frame);
+}
+
 static void draw_band_hd(const Band *b)
 {
     const FwWorld *w = b->w;
     const FwView *v = b->v;
     int z = v->zoom;
-    /* the terrace levels of the art pixels this band shows, and 12 rows
-       above it and one below, worked out once */
-    int ax0 = fdiv((b->ox + v->cam_x * z) * 16, z) - 1, ax1 = fdiv((v->w - 1 + b->ox + v->cam_x * z) * 16, z) + 1;
-    int ay0 = fdiv((b->y0 + b->oy + v->cam_y * z) * 16, z) - 12, ay1 = fdiv((b->y1 - 1 + b->oy + v->cam_y * z) * 16, z) + 1;
-    int stride = ax1 - ax0 + 1;
-    int8_t *lv = malloc((size_t)stride * (size_t)(ay1 - ay0 + 1));
-    gHdWorld = w;
-    if (lv)
-        for (int ay = ay0; ay <= ay1; ay++)
-            for (int ax = ax0; ax <= ax1; ax++)
-                lv[(ay - ay0) * stride + (ax - ax0)] = (int8_t)hd_level(hd_height(ax, ay));
     for (int sy = b->y0; sy < b->y1; sy++) {
         uint32_t *row = b->px + (size_t)(v->y + sy) * (size_t)b->stride + v->x;
         int wy = sy + b->oy + v->cam_y * z, ay = fdiv(wy * 16, z), last_ax = INT32_MIN;
@@ -1157,7 +1273,10 @@ static void draw_band_hd(const Band *b)
             } else {
                 int emit, L[3];
                 const FwTile *t = fw_ctile(w, tx, ty);
-                c = hd_ground(w, ax, ay, b->frame, &emit, lv ? &lv[(ay - ay0) * stride + (ax - ax0)] : NULL, stride);
+                const GroundTile *g = &gGround[(ty % GT_H) * GT_W + tx % GT_W];
+                c = g->col[(ay & 15) * 16 + (ax & 15)];
+                emit = (int)(c >> 24);
+                c &= 0xffffff;
                 if (!emit) {
                     light_at(ax * 16 + 8, ay * 16 + 8, L);
                     c = litc(c, L);
@@ -1180,7 +1299,6 @@ static void draw_band_hd(const Band *b)
             row[sx] = last = c;
         }
     }
-    free(lv);
 }
 
 static void draw_band(const Band *b)
@@ -1188,7 +1306,7 @@ static void draw_band(const Band *b)
     const FwWorld *w = b->w;
     const FwView *v = b->v;
     int z = v->zoom, objects = z >= 6;
-    if (z >= 16) {
+    if (gHdOn) {
         draw_band_hd(b);
         return;
     }
@@ -1263,7 +1381,7 @@ static void draw_band(const Band *b)
                         uint32_t roof = 0xa8402c, gc = 0xffd040;
                         if (t->village) {
                             const FwVillage *vl = &w->vil[t->village - 1];
-                            roof = kRoofs[vl->race < 5 ? vl->race : 0];
+                            roof = kRoofs[vl->race < FW_RACES ? vl->race : 0];
                             if (vl->patron) gc = fw_god_colour[(vl->patron - 1) % FW_MAX_GODS];
                         }
                         c = build_colour(k, roof, gc, b->frame + (uint32_t)(tx * 3));
@@ -1331,6 +1449,14 @@ static void draw_band(const Band *b)
             row[sx] = c;
         }
     }
+}
+
+static int gParts;
+static void *ground_main(void *arg)
+{
+    const Band *b = arg;
+    ground_rows(b, b->y0, gParts);
+    return NULL;
 }
 
 static void *band_main(void *arg)
@@ -1423,6 +1549,8 @@ static uint8_t gTreeOk[B_COUNT][8][2], gBurntOk[8], gPeakOk[8][2];
 
 /* small things about towns and the wild, decided by place: campfires,
    wells, haystacks, bushes, rocks and flowers */
+static int iabs2(int v) { return v < 0 ? -v : v; }
+int under_building(const FwWorld *w, int x, int y);      /* life.c */
 static int decor_at(const FwWorld *w, int tx, int ty)
 {
     const FwTile *t = fw_ctile(w, tx, ty);
@@ -1431,11 +1559,12 @@ static int decor_at(const FwWorld *w, int tx, int ty)
         return DE_NONE;
     if (t->village) {
         const FwVillage *V = &w->vil[t->village - 1];
-        if (tx == V->cx + 1 && ty == V->cy + 1) return DE_WELL;
-        if (t->terrain == T_FARM) return h % 7 == 0 ? DE_HAY : DE_NONE;
-        if (h % 37 == 0) return DE_CAMPFIRE;
-        if (h % 23 == 1) return DE_BARREL;
-        if (h % 41 == 2) return DE_TENT;
+        /* the fire on the square, where the town meets */
+        if (tx == V->cx && ty == V->cy + 2) return DE_CAMPFIRE;
+        if (iabs2(tx - V->cx) <= 2 && ty >= V->cy && ty <= V->cy + 2) return DE_NONE;
+        if (t->terrain == T_FARM) return h % 11 == 0 && !under_building(w, tx, ty) ? DE_HAY : DE_NONE;
+        if (h % 29 == 1 && !under_building(w, tx, ty)) return DE_BARREL;
+        if (h % 23 == 2 && !under_building(w, tx, ty)) return DE_BUSH;
         return DE_NONE;
     }
     if (t->terrain == T_GRASS || t->terrain == T_HILLS) {
@@ -1454,9 +1583,11 @@ static void add_spr(const FwSprite *sp, int x, int y, int idx)
     gObj[gNObj - 1].spr = sp;
 }
 
-static const char *const kBiomeNames[B_COUNT] = { "temperate", "desert", "tundra", "jungle", "savanna", "corrupt" };
+static const char *const kBiomeNames[B_COUNT] = { "temperate", "desert", "tundra", "jungle", "savanna", "corrupt",
+                                                "boreal", "autumn", "blossom", "badlands", "fungal", "crystal", "coral" };
 
 static uint32_t gFrameNow;
+static int gZoomNow = 16;
 
 /* a sheet sprite into a stamp, its special colours resolved: the
    kingdom's colour, the god's glow, windows by day or night */
@@ -1512,13 +1643,54 @@ static void sprite_stamp_ctx(Stamp *s, const FwSprite *sp, const SpriteCtx *k)
         }
 }
 
+/* a stamp made smaller, num/16 of its size: each new pixel the mean of what
+   it covers, so the same art serves every zoom */
+static void stamp_shrink(Stamp *s, int num)
+{
+    static Stamp t;
+    int x0 = s->x0, y0 = s->y0, x1 = s->x1, y1 = s->y1;
+    if (num >= 16 || x1 < 0)
+        return;
+    t = *s;
+    art_clear(s);
+    for (int y = fdiv((y0 - t.fy) * num, 16) - 1; y <= fdiv((y1 - t.fy) * num, 16) + 1; y++)
+        for (int x = fdiv((x0 - t.fx) * num, 16) - 1; x <= fdiv((x1 - t.fx) * num, 16) + 1; x++) {
+            int sx0 = fdiv(x * 16, num) + t.fx, sx1 = fdiv((x + 1) * 16 - 1, num) + t.fx;
+            int sy0 = fdiv(y * 16, num) + t.fy, sy1 = fdiv((y + 1) * 16 - 1, num) + t.fy;
+            int n = 0, all = 0, rr = 0, gg = 0, bb = 0, em = 0, dx = x + s->fx, dy = y + s->fy;
+            for (int j = sy0; j <= sy1; j++)
+                for (int i = sx0; i <= sx1; i++) {
+                    all++;
+                    if (i < 0 || j < 0 || i >= ST_W || j >= ST_H || !t.a[j][i])
+                        continue;
+                    n++, rr += (int)(t.col[j][i] >> 16 & 255), gg += (int)(t.col[j][i] >> 8 & 255), bb += (int)(t.col[j][i] & 255), em += t.emit[j][i];
+                }
+            if (n * 2 < all || dx < 0 || dy < 0 || dx >= ST_W || dy >= ST_H)
+                continue;
+            s->col[dy][dx] = rgb(rr / n, gg / n, bb / n);
+            s->a[dy][dx] = 255;
+            s->emit[dy][dx] = em * 2 > n;
+            if (dx < s->x0) s->x0 = dx;
+            if (dy < s->y0) s->y0 = dy;
+            if (dx > s->x1) s->x1 = dx;
+            if (dy > s->y1) s->y1 = dy;
+        }
+}
+
 /* sprites without special colours are converted once */
 static const Stamp *sprite_cached(const FwSprite *sp)
 {
-    static const FwSprite *keys[256];
-    static Stamp *vals[256];
-    unsigned k = (unsigned)(((uintptr_t)sp >> 4) * 2654435761u) & 255;
-    for (int n = 0; n < 256; n++, k = (k + 1) & 255) {
+    static const FwSprite *keys[1024];
+    static Stamp *vals[1024];
+    static int zoom;
+    unsigned k = (unsigned)(((uintptr_t)sp >> 4) * 2654435761u) & 1023;
+    int num = gZoomNow < 16 ? gZoomNow : 16;
+    if (num != zoom) {
+        /* they are kept in the size they are shown */
+        for (int n = 0; n < 1024; n++) free(vals[n]), vals[n] = NULL, keys[n] = NULL;
+        zoom = num;
+    }
+    for (int n = 0; n < 1024; n++, k = (k + 1) & 1023) {
         if (keys[k] == sp)
             return vals[k];
         if (!keys[k]) {
@@ -1527,6 +1699,7 @@ static const Stamp *sprite_cached(const FwSprite *sp)
                 return NULL;
             st->x1 = -1;
             sprite_stamp(st, sp, 0xc03030, 0xffd040, 0, 0);
+            stamp_shrink(st, num);
             keys[k] = sp;
             vals[k] = st;
             return st;
@@ -1536,17 +1709,16 @@ static const Stamp *sprite_cached(const FwSprite *sp)
 }
 
 /* a person from the sheets: people, outfit by station and craft, a step of the walk */
-static int person_sprite(const FwWorld *w, const FwCreature *k, uint32_t frame, int night, Stamp *st)
+static int person_sprite(const FwWorld *w, const FwCreature *k, int f, uint32_t frame, int night, Stamp *st)
 {
-    static const char *const peoples[5] = { "folk", "folk", "sylvan", "stout", "grim" };
+    static const char *const peoples[FW_RACES] = { "folk", "folk", "sylvan", "stout", "grim", "orc", "ogre", "sky", "mer" };
     static const char *const jobs[JOB_COUNT] = { "plain", "farmer", "woodcutter", "miner", "builder", "smith", "priest",
                                                  "soldier", "trader", "fisher", "hunter", "scholar" };
     static const char *const weapons[WP_COUNT] = { "spear", "club", "spear", "axe", "sword", "bow", "sword", "hammer" };
     char nm[48], outfit[24];
     const FwSprite *sp;
     SpriteCtx cx;
-    int moving = k->tx != k->x || k->ty != k->y, f = moving ? 1 + ((k->step >> 1) & 1) : 0;
-    const FwVillage *home = k->village ? &w->vil[k->village - 1] : NULL;
+    const FwVillage *home = k->village && w ? &w->vil[k->village - 1] : NULL;
     if (k->age < 6) snprintf(outfit, sizeof outfit, "child");
     else if (k->flags & CF_RULER) snprintf(outfit, sizeof outfit, "ruler");
     else if (k->flags & (CF_CAPTAIN | CF_CHIEF)) snprintf(outfit, sizeof outfit, "captain");
@@ -1556,11 +1728,14 @@ static int person_sprite(const FwWorld *w, const FwCreature *k, uint32_t frame, 
     else if (k->job == JOB_SOLDIER)
         snprintf(outfit, sizeof outfit, "%s_%s", k->armor ? "guard" : "soldier", weapons[FW_WEAPON_TYPE(k->weapon) % WP_COUNT]);
     else snprintf(outfit, sizeof outfit, "%s", jobs[k->job % JOB_COUNT]);
-    snprintf(nm, sizeof nm, "person_%s_%s%d", peoples[k->kind % 5], outfit, f);
-    if (!(sp = fw_sprite(nm)))
-        return 0;
+    snprintf(nm, sizeof nm, "person_%s_%s%d", peoples[k->kind % FW_RACES], outfit, f);
+    if (!(sp = fw_sprite(nm))) {
+        /* children have no work */
+        snprintf(nm, sizeof nm, "person_%s_%s0", peoples[k->kind % FW_RACES], outfit);
+        if (!(sp = fw_sprite(nm))) return 0;
+    }
     memset(&cx, 0, sizeof cx);
-    cx.team = art_race_cloth[k->kind % 5];
+    cx.team = art_race_cloth[k->kind % FW_RACES];
     cx.god = 0xfff0a0;
     if (home && home->kingdom) cx.team = (uint32_t)(w->kin[home->kingdom - 1].r << 16 | w->kin[home->kingdom - 1].g << 8 | w->kin[home->kingdom - 1].b);
     if (home && home->patron) cx.god = fw_god_colour[(home->patron - 1) % FW_MAX_GODS];
@@ -1575,7 +1750,7 @@ static int person_sprite(const FwWorld *w, const FwCreature *k, uint32_t frame, 
 }
 
 /* an animal, monster or great one from the sheets */
-static int creature_sprite(const FwCreature *k, uint32_t frame, int night, Stamp *st)
+static int creature_sprite(const FwCreature *k, int f, uint32_t frame, int night, Stamp *st)
 {
     static const char *const names[K_COUNT] = {
         [K_SHEEP] = "sheep", [K_DEER] = "deer", [K_WOLF] = "wolf", [K_BEAR] = "bear", [K_RABBIT] = "rabbit",
@@ -1585,14 +1760,14 @@ static int creature_sprite(const FwCreature *k, uint32_t frame, int night, Stamp
         [K_TROLL] = "troll", [K_GOLEM] = "golem", [K_WRAITH] = "wraith", [K_SLIME] = "slime", [K_TREANT] = "treant",
         [K_HARPY] = "harpy", [K_SANDWORM] = "sandworm", [K_SERPENT] = "serpent", [K_DRAGON] = "dragon",
         [K_VISITOR] = "visitor", [K_TITAN] = "titan", [K_PHOENIX] = "phoenix", [K_FORSAKEN] = "forsaken",
-        [K_CARAVAN] = "caravan",
+        [K_CARAVAN] = "caravan", [K_HORSE] = "horse", [K_GOAT] = "goat", [K_ELK] = "elk", [K_LIZARD] = "lizard",
+        [K_TURTLE] = "turtle", [K_SNAIL] = "snail", [K_SQUIRREL] = "squirrel",
     };
     char nm[40];
     const FwSprite *sp;
-    int moving = k->tx != k->x || k->ty != k->y, f;
     if (k->kind >= K_COUNT || !names[k->kind])
         return 0;
-    f = FW_FLIES(k->kind) ? (int)((frame / 6 + k->id) & 1) : moving ? (k->step >> 1) & 1 : 0;
+    if (FW_FLIES(k->kind)) f = (int)((frame / 6 + k->id) & 1);
     snprintf(nm, sizeof nm, "creature_%s%d", names[k->kind], f);
     if (!(sp = fw_sprite(nm)))
         return 0;
@@ -1604,11 +1779,16 @@ static const char *building_sprite(int b, int race)
 {
     static const char *const names[BL_COUNT] = { NULL, "hut", "house", "hall", "tower", "ruin", "tumor", "shrine", "temple",
                                                  "cathedral", "granary", "mine", "lumber", "smithy", "barracks", "market",
-                                                 "dock", "library", "wall" };
+                                                 "dock", "library", "wall", "mill0", "barn", "well", "tavern", "fishery", "healer",
+                                                 "monument" };
     /* the other peoples' own homes */
-    static const char *const homes[3][3] = { { "hut_sylvan", "house_sylvan", "hall_sylvan" }, { "hut_stout", "house_stout", "hall_stout" },
-                                             { "hut_grim", "house_grim", "hall_grim" } };
-    if (b >= BL_HUT && b <= BL_HALL && race >= K_SYLVAN && race <= K_GRIM) return homes[race - K_SYLVAN][b - BL_HUT];
+    static const char *const homes[7][3] = { { "hut_sylvan", "house_sylvan", "hall_sylvan" }, { "hut_stout", "house_stout", "hall_stout" },
+                                             { "hut_grim", "house_grim", "hall_grim" }, { "hut_orc", "house_orc", "hall_orc" },
+                                             { "hut_ogre", "house_ogre", "hall_ogre" }, { "hut_sky", "house_sky", "hall_sky" },
+                                             { "hut_mer", "house_mer", "hall_mer" } };
+    static const char *const sails[4] = { "mill0", "mill1", "mill2", "mill3" };
+    if (b == BL_MILL) return sails[gFrameNow / 6 % 4];
+    if (b >= BL_HUT && b <= BL_HALL && race >= K_SYLVAN && race <= K_MER) return homes[race - K_SYLVAN][b - BL_HUT];
     return b > 0 && b < BL_COUNT ? names[b] : NULL;
 }
 
@@ -1632,6 +1812,7 @@ static void collect_hd(const FwWorld *w, const FwView *v, int ox, int oy)
             }
             switch (t->terrain) {
             case T_FOREST: {
+                if (t->village && under_building(w, tx, ty)) break;
                 const char *bn = kBiomeNames[t->biome % B_COUNT];
                 char nm[32];
                 snprintf(nm, sizeof nm, "tree_%s", bn);
@@ -1643,7 +1824,9 @@ static void collect_hd(const FwWorld *w, const FwView *v, int ox, int oy)
                 break;
             }
             case T_MOUNTAIN:
-                if (((tx + 2 * ty) % 3 == 0 && h % 2 == 0) || h % 5 == 0)
+                if (t->biome == B_BADLANDS) {
+                    if (h % 4 == 0) add_spr(fw_spritef("tree_badlands", (int)(h >> 8 & 3)), sx + ((int)(h % 5) - 2) * z / 16, sy + z / 4, id);
+                } else if (((tx + 2 * ty) % 3 == 0 && h % 2 == 0) || h % 5 == 0)
                     add_spr(fw_spritef(t->height > 200 || t->biome == B_TUNDRA || h % 3 == 0 ? "mountain" : "hill_peak",
                                        (int)(h % 3)), sx + ((int)(h % 5) - 2) * z / 16, sy + z / 4, id);
                 break;
@@ -1651,17 +1834,35 @@ static void collect_hd(const FwWorld *w, const FwView *v, int ox, int oy)
                 if (h % 3 == 0) add_spr(fw_spritef("burnt", (int)(h % 3)), sx, sy, id);
                 break;
             case T_SAND:
-                if (t->biome == B_DESERT && h % 23 == 0) add_spr(fw_spritef("tree_desert", (int)(h % 6)), sx, sy, id);
+                if (t->biome == B_BADLANDS && h % 17 == 0) add_spr(fw_spritef("tree_badlands", (int)(h >> 8) % 6), sx, sy, id);
+                else if (t->biome == B_CORAL && h % 21 == 0) add_spr(fw_spritef("tree_coral", (int)(h >> 8) % 6), sx, sy, id);
+                else if (t->biome == B_DESERT && h % 23 == 0) add_spr(fw_spritef("tree_desert", (int)(h % 6)), sx, sy, id);
                 else if (t->biome == B_DESERT && h % 31 == 1) add_spr(fw_sprite("cactus"), sx, sy, id);
                 break;
+            case T_SHALLOW:
+                if (t->biome == B_CORAL && h % 5 == 0) add_spr(fw_spritef("reef", (int)(h >> 8 & 3)), sx + ((int)(h >> 11 & 7) - 3) * z / 16, sy - z / 4, id);
+                break;
             case T_SWAMP:
+                if (h % 5 == 1) add_spr(fw_spritef("lily", (int)(h >> 8 & 3)), sx, sy - z / 3, id);
                 if (h % 3 == 0) add_spr(fw_sprite("reeds"), sx + ((int)(h % 5) - 2) * z / 16, sy, id);
                 break;
             case T_GRASS: case T_HILLS:
-                if ((t->biome == B_SAVANNA && h % 19 == 0) || (t->biome != B_DESERT && h % 47 == 0))
-                    add_spr(fw_spritef(t->biome == B_SAVANNA ? "tree_savanna" : t->biome == B_TUNDRA ? "tree_tundra" :
-                                       t->biome == B_JUNGLE ? "tree_jungle" : t->biome == B_CORRUPT ? "tree_corrupt" : "tree_temperate",
-                                       (int)(h % 6)), sx, sy, id);
+            {
+                static const uint8_t often[B_COUNT] = { 47, 0, 61, 29, 19, 53, 31, 27, 23, 17, 21, 15, 23 };
+                char nm[32];
+                if (!often[t->biome % B_COUNT] || (t->village && under_building(w, tx, ty)))
+                    break;
+                if (h % often[t->biome % B_COUNT] == 0) {
+                    snprintf(nm, sizeof nm, "tree_%s", kBiomeNames[t->biome % B_COUNT]);
+                    add_spr(fw_spritef(nm, (int)(h >> 8) % 6), sx, sy, id);
+                } else if (t->biome == B_FUNGAL && h % 9 == 1) {
+                    add_spr(fw_spritef("toadstool", (int)(h >> 8 & 3)), sx + ((int)(h >> 11 & 7) - 3) * z / 16, sy - z / 4, id);
+                } else if (t->biome == B_CRYSTAL && h % 13 == 1) {
+                    add_spr(fw_spritef("shard", (int)(h >> 8 & 3)), sx + ((int)(h >> 11 & 7) - 3) * z / 16, sy - z / 4, id);
+                } else if ((t->biome == B_TEMPERATE || t->biome == B_BLOSSOM || t->biome == B_AUTUMN) && h % 29 == 1) {
+                    add_spr(fw_spritef("flowers", (int)(h >> 8 & 3)), sx + ((int)(h >> 11 & 7) - 3) * z / 16, sy - z / 4, id);
+                }
+            }
                 break;
             }
             switch (decor_at(w, tx, ty)) {
@@ -1676,6 +1877,314 @@ static void collect_hd(const FwWorld *w, const FwView *v, int ox, int oy)
         }
 }
 
+/* ------------------------------------------------------- how things move */
+
+/*
+ * The rules move a creature a tile at a time. What is seen travels evenly
+ * after it, and hops: the shadow slides over the ground while the body
+ * leaves it. Each kind has a gait of its own. All of this belongs to the
+ * picture; the rules know nothing of it, and it needs no network.
+ */
+typedef struct {
+    uint32_t id;
+    float x, y, speed, phase;    /* tiles, tiles a second, 0 to 1 through a hop */
+    float since;                 /* seconds it has stood */
+    float drop;                  /* seconds since it was set down from above, or -1 */
+    uint32_t frame;              /* last frame it was moved in */
+    uint8_t right, moving, wet;
+} Mover;
+
+typedef struct { float beat, high; uint8_t waddle; } Gait;    /* seconds a hop; art pixels high */
+static const Gait kGait[K_COUNT] = {
+    [K_FOLK] = { 0.36f, 6, 0 }, [K_SYLVAN] = { 0.48f, 5, 0 }, [K_STOUT] = { 0.30f, 3, 1 }, [K_GRIM] = { 0.23f, 6, 0 },
+    [K_ORC] = { 0.40f, 8, 0 }, [K_OGRE] = { 0.78f, 3, 1 }, [K_SKY] = { 0.70f, 14, 0 }, [K_MER] = { 0.42f, 3, 1 },
+    [K_SHEEP] = { 0.38f, 3, 0 }, [K_DEER] = { 0.46f, 8, 0 }, [K_WOLF] = { 0.32f, 4, 0 }, [K_BEAR] = { 0.56f, 2, 1 },
+    [K_RABBIT] = { 0.34f, 8, 0 }, [K_FOX] = { 0.28f, 4, 0 }, [K_BOAR] = { 0.32f, 3, 0 }, [K_COW] = { 0.56f, 2, 0 },
+    [K_CHICKEN] = { 0.20f, 2, 0 }, [K_CAMEL] = { 0.62f, 3, 1 }, [K_PENGUIN] = { 0.30f, 2, 1 }, [K_MONKEY] = { 0.30f, 7, 0 },
+    [K_CRAB] = { 0.16f, 1, 0 }, [K_FROG] = { 0.55f, 11, 0 }, [K_HORSE] = { 0.34f, 6, 0 }, [K_GOAT] = { 0.34f, 8, 0 },
+    [K_ELK] = { 0.52f, 5, 0 }, [K_LIZARD] = { 0.14f, 1, 0 }, [K_SQUIRREL] = { 0.22f, 6, 0 },
+    [K_SKELETON] = { 0.34f, 4, 0 }, [K_ZOMBIE] = { 0.70f, 1, 1 }, [K_DEMON] = { 0.42f, 7, 0 }, [K_RIME] = { 0.60f, 3, 1 },
+    [K_TROLL] = { 0.66f, 4, 1 }, [K_GOLEM] = { 0.90f, 3, 1 }, [K_SLIME] = { 0.62f, 9, 0 }, [K_TREANT] = { 0.95f, 3, 1 },
+    [K_TITAN] = { 0.85f, 4, 1 }, [K_FORSAKEN] = { 0.6f, 5, 0 }, [K_CARAVAN] = { 0.4f, 1, 0 },
+};
+
+#define MOVERS 65536
+static Mover gMover[MOVERS];
+static double gMoveAt;
+static float gStep;               /* seconds since the frame before */
+static uint32_t gNewest;          /* the youngest creature seen so far */
+static double wall(void);
+
+static uint8_t water_at(const FwWorld *w, float x, float y)
+{
+    int tx = clampi((int)x, 0, w->w - 1), ty = clampi((int)y, 0, w->h - 1);
+    return (uint8_t)is_wet(fw_ctile(w, tx, ty)->terrain);
+}
+
+static const FwWorld *gMoveW;
+
+static void move_all(const FwWorld *w, uint32_t frame)
+{
+    double t = wall();
+    (void)frame;
+    gStep = gMoveAt > 0 && t > gMoveAt ? (float)(t - gMoveAt) : 0;
+    if (gStep > 0.2f) gStep = 0.2f;
+    gMoveAt = t;
+    if (gMoveW != w || gNewest > w->next_id) gNewest = w->next_id;      /* another world */
+    gMoveW = w;
+}
+
+/* where a creature is seen, brought up to this frame */
+static const Mover *move_of(const FwCreature *k)
+{
+    const FwWorld *w = gMoveW;
+    Mover *m = &gMover[k->id & (MOVERS - 1)];
+    const Gait *G = &kGait[k->kind < K_COUNT ? k->kind : 0];
+    uint32_t h = hash2((int)k->id, 0, 0x51);
+    /* a little apart from each other, so a crowd is not a column */
+    float person = FW_IS_PERSON(k->kind) ? 1.0f : 0.6f;
+    float tx = (float)k->x + 0.5f + ((float)(h & 255) - 128) / 360.0f * person, ty = (float)k->y + 0.5f + ((float)(h >> 8 & 255) - 128) / 460.0f * person;
+    float dx, dy, d, want;
+    if (m->id == k->id && m->frame == gFrameNow)
+        return m;
+    dx = tx - m->x, dy = ty - m->y, d = sqrtf(dx * dx + dy * dy);
+    if (m->id != k->id || gFrameNow - m->frame > 90 || d > 9) {
+        memset(m, 0, sizeof *m);
+        m->id = k->id;
+        m->x = tx, m->y = ty;
+        m->right = k->dir;
+        /* set down by a hand from above, unless born here */
+        m->drop = k->id >= gNewest && k->age > 0 && !FW_IS_THING(k->kind) ? 0 : -1;
+        if (k->id >= gNewest && !k->village && FW_IS_ANIMAL(k->kind)) m->drop = 0;
+        m->frame = gFrameNow;
+        m->wet = water_at(w, m->x, m->y);
+        return m;
+    }
+    m->frame = gFrameNow;
+    if (m->drop >= 0) {
+        m->drop += gStep;
+        if (m->drop > 0.6f) m->drop = -1;
+    }
+    if (d > 0.04f) {
+        /* an even pace, quicker only when left behind */
+        float step;
+        want = 1.1f + d * 1.9f;
+        m->speed += (want - m->speed) * (gStep * 5 > 1 ? 1 : gStep * 5);
+        step = m->speed * gStep;
+        if (step > d) step = d;
+        m->x += dx / d * step, m->y += dy / d * step;
+        if (fabsf(dx) > 0.06f) m->right = dx > 0;
+        m->moving = 1;
+        m->since = 0;
+    } else {
+        m->moving = 0;
+        m->speed *= 0.8f;
+        m->since += gStep;
+    }
+    /* a hop that has begun is finished */
+    if (G->beat > 0 && (m->moving || m->phase > 0)) {
+        m->phase += gStep / G->beat;
+        if (m->phase >= 1) {
+            m->phase = m->moving ? m->phase - 1 : 0;
+            /* the heavy raise dust where they land */
+            if ((k->kind == K_OGRE || k->kind == K_TROLL || k->kind == K_GOLEM || k->kind == K_TITAN || k->kind == K_BEAR) && !m->wet)
+                burst(PT_DUST, m->x, m->y + 0.4f, 3, 0.03f, 0.04f, 18, 0xb8a888);
+            if (m->phase > 1) m->phase = 0;
+        }
+    }
+    m->wet = water_at(w, m->x, m->y);
+    return m;
+}
+
+typedef struct { int frame, lift, sunk, right; } Pose;
+static Pose gPose;
+static int gFlip;
+
+static int at_place(const FwCreature *k) { return k->x == k->tx && k->y == k->ty; }
+
+static Pose pose_of(const FwWorld *w, const FwCreature *k, const Mover *m, uint32_t frame)
+{
+    const Gait *G = &kGait[k->kind < K_COUNT ? k->kind : 0];
+    uint32_t h = hash2((int)k->id, 3, 0x9a1);
+    float p = m->phase, up = 4 * p * (1 - p);
+    double t = gMoveAt + (double)(h & 1023) / 100.0;
+    Pose r = { 0, 0, 0, m->right };
+    int person = FW_IS_PERSON(k->kind);
+    if (m->wet && !FW_FLIES(k->kind) && k->kind != K_SKY && k->kind != K_BOAT && k->kind != K_SKIFF && !FW_SWIMS(k->kind)) {
+        /* up to the chest, bobbing */
+        r.sunk = k->kind == K_MER ? 5 + (int)(tri((int)(t * 220)) > 128) : 4;
+        r.frame = person ? (m->moving ? (int)(t * 3) & 1 : 0) : (int)(t * 3) & 1;
+        return r;
+    }
+    if (p > 0) {
+        r.lift = (int)(up * G->high + 0.5f);
+        r.frame = person ? (p > 0.12f && p < 0.86f ? 1 : 2) : p > 0.1f && p < 0.6f;
+    } else if (person && k->task == TASK_WORK && at_place(k)) {
+        /* at its work, in its own rhythm; the lazier pause between strokes */
+        float beat = k->kind == K_STOUT ? 0.7f : k->kind == K_OGRE ? 1.5f : k->kind == K_GRIM ? 0.45f : 0.95f;
+        float q = (float)fmod(t / beat, 1.0);
+        int rests = (int)(t / 4) % 5 == 4 && k->kind != K_STOUT;
+        if (k->job == JOB_FARMER || k->job == JOB_WOODCUTTER || k->job == JOB_MINER || k->job == JOB_BUILDER || k->job == JOB_SMITH)
+            r.frame = rests ? 0 : q < 0.55f ? 3 : 4;
+    } else if (person && k->task == TASK_SOCIAL && at_place(k)) {
+        /* talk and high spirits: a hop now and then, each people its own way */
+        float q = (float)fmod(t / (k->kind == K_ORC ? 1.1 : k->kind == K_GRIM ? 0.7 : 2.3), 1.0);
+        if (q < 0.22f && k->kind != K_OGRE) {
+            r.lift = (int)(4 * (q / 0.22f) * (1 - q / 0.22f) * (k->kind == K_ORC ? 6 : 3));
+            r.frame = 1;
+        }
+        r.right = (int)(t / 3.1) & 1;
+    } else if (person || FW_IS_ANIMAL(k->kind)) {
+        /* standing: a look the other way now and then */
+        if (m->since > 1.2f && (int)(t / 1.7) % 4 == 0) r.right = !r.right;
+        /* grazing animals dip their heads */
+        if (!person && m->since > 0.6f && (int)(t / 0.8) % 5 == 1) r.frame = 1;
+    }
+    if (k->kind == K_SNAIL || k->kind == K_TURTLE) r.frame = m->moving ? (int)(t * 1.5) & 1 : 0;
+    if (k->task == TASK_WORK && k->job == JOB_FISHER && person)
+        for (int d = 0; d < 2; d++) {
+            int nx = k->x + (d ? 1 : -1);
+            if (fw_in(w, nx, k->y) && is_wet(fw_ctile(w, nx, k->y)->terrain)) r.right = d;
+        }
+    if (m->drop >= 0) {
+        float q = m->drop / 0.26f;
+        if (q < 1) r.lift = (int)(56 * (1 - q * q)), r.frame = person ? 1 : 0;
+        else if (q < 1.5f) r.frame = person ? 2 : 0;
+    }
+    (void)frame;
+    return r;
+}
+
+/* below the water line it is not seen */
+static void stamp_sink(Stamp *s, int rows)
+{
+    int cut = s->fy - rows;
+    for (int y = cut; y <= s->y1 && y < ST_H; y++)
+        if (y >= 0)
+            for (int x = s->x0; x <= s->x1; x++) s->a[y][x] = 0;
+    /* a ring of light where it breaks the surface */
+    if (cut > 0 && cut < ST_H)
+        for (int x = s->x0; x <= s->x1; x++)
+            if (s->a[cut - 1][x]) s->col[cut - 1][x] = 0xcfeef0, s->a[cut - 1][x] = 200;
+    if (s->y1 >= cut) s->y1 = cut - 1;
+}
+
+/* small pictures, seven by seven, over people's heads */
+enum { EM_NOTE, EM_HEART, EM_FIST, EM_MUG, EM_SICK, EM_FOOD, EM_BANG, EM_STAR, EM_FISH, EM_SUN, EM_COUNT };
+static const char *const kEmote[EM_COUNT][7] = {
+    { "...kk..", "...kkk.", "...k.k.", "...k...", ".kkk...", ".kkk...", "......." }, { ".rr.rr.", "rrrrrrr", "rrrrrrr", ".rrrrr.", "..rrr..", "...r...", "......." },
+    { "..ooo..", ".ooooo.", ".ooooo.", ".oooo..", "..oo...", "..oo...", "......." }, { "wwwww..", "yyyyyk.", "yyyyy.k", "yyyyyk.", "yyyyy..", ".yyy...", "......." },
+    { ".ggggg.", "gkggkgg", "ggggggg", "ggkkkgg", ".ggggg.", "..ggg..", "......." }, { "...oo..", "..oooo.", "..oooo.", "..ooo..", ".ww....", "ww.....", "......." },
+    { "..rrr..", "..rrr..", "..rrr..", "...r...", ".......", "..rrr..", "..rrr.." }, { "...y...", "...y...", "yyyyyyy", ".yyyyy.", "..yyy..", ".yy.yy.", "......." },
+    { ".......", "b..bbb.", "bbbbbkb", "bbbbbbb", "b..bbb.", ".......", "......." }, { "...y...", ".y.y.y.", "..yyy..", "yyyyyyy", "..yyy..", ".y.y.y.", "...y..." },
+};
+
+static void draw_emote(const Canvas *c, int x, int y, int which, int u)
+{
+    int s = 11 * u, x0 = x - s / 2, y0 = y - s - 3 * u;
+    for (int yy = 0; yy < s; yy++)
+        for (int xx = 0; xx < s; xx++) {
+            int a = xx / u, b = yy / u, corner = (a == 0 || a == 10) && (b == 0 || b == 10), rim = a == 0 || b == 0 || a == 10 || b == 10;
+            if (!corner) blend(c, x0 + xx, y0 + yy, rim ? 0x4a4038 : 0xf8f4ea, 235);
+        }
+    for (int k = 0; k < 2 * u; k++) fill(c, x - u + k / 2, y0 + s + k, 2 * u - k, 1, 0x4a4038);
+    for (int b = 0; b < 7; b++)
+        for (int a = 0; a < 7; a++) {
+            uint32_t col;
+            switch (kEmote[which][b][a]) {
+            case 'k': col = 0x2a2430; break;
+            case 'r': col = 0xd83a44; break;
+            case 'o': col = 0xc07a40; break;
+            case 'y': col = 0xeab02a; break;
+            case 'w': col = 0xd8d0c0; break;
+            case 'g': col = 0x6ab050; break;
+            case 'b': col = 0x4a8ad0; break;
+            default: continue;
+            }
+            fill(c, x0 + (a + 2) * u, y0 + (b + 2) * u, u, u, col);
+        }
+}
+
+/* what someone carries, the line they fish with, and what is on their mind */
+static void draw_doings(const FwWorld *w, const Canvas *c, const FwCreature *k, int x, int y, int top, int z, uint32_t frame)
+{
+    const FwVillage *V = k->village ? &w->vil[k->village - 1] : NULL;
+    double t = gMoveAt + (double)(k->id % 977) * 0.37;
+    int u = z / 16 < 1 ? 1 : z / 16, em = -1;
+    uint32_t turn;
+    if (gPose.sunk && z >= 12) {
+        /* rings spreading round a swimmer */
+        int r = (int)(t * 6) % 9 * u;
+        for (int a = 0; a < 24; a++)
+            blend(c, x + (int)(cosf((float)a * 0.262f) * (float)(r + 4 * u)), y - 3 * u + (int)(sinf((float)a * 0.262f) * (float)(r + 4 * u) * 0.4f), 0xe0f4f4, 120 - r * 12 / u);
+    }
+    if (!FW_IS_PERSON(k->kind))
+        return;
+    if (move_of(k)->drop > 0.24f) {
+        /* where they came down */
+        int r = (int)((move_of(k)->drop - 0.24f) * 70) * u + 4 * u;
+        for (int a = 0; a < 48; a++)
+            for (int q = 0; q < 2 * u; q++)
+                blend(c, x + (int)(cosf((float)a * 0.131f) * (float)(r + q)), y + (int)(sinf((float)a * 0.131f) * (float)(r + q) * 0.45f), 0xffffff, 230 - r * 5 / u);
+    }
+    if (z < 12)
+        return;
+    if (k->task == TASK_HAUL && !gPose.sunk) {
+        /* a load over the shoulder, by its trade */
+        uint32_t a = 0xc8a878, b = 0x9a7a50;
+        int wd = 7, ht = 5;
+        switch (k->job) {
+        case JOB_WOODCUTTER: a = 0xa8744a, b = 0x6e4a2c, wd = 12, ht = 3; break;
+        case JOB_MINER: a = 0xa8a49c, b = 0x6e6a64, wd = 6, ht = 5; break;
+        case JOB_FISHER: a = 0x90b8d8, b = 0x5a80a0, wd = 8, ht = 3; break;
+        case JOB_HUNTER: a = 0xa86a48, b = 0x70402a, wd = 9, ht = 4; break;
+        case JOB_SMITH: a = 0xc0c8d0, b = 0x80888e, wd = 8, ht = 2; break;
+        case JOB_FARMER: a = 0xe0bc58, b = 0xa88434, wd = 8, ht = 5; break;
+        }
+        fill(c, x - (wd / 2 + 1) * u, top - (ht - 1) * u, (wd + 2) * u, (ht + 1) * u, 0x2a1e14);
+        fill(c, x - wd / 2 * u, top - (ht - 1) * u + u / 2, wd * u, ht * u - u / 2, b);
+        fill(c, x - wd / 2 * u, top - (ht - 1) * u + u / 2, wd * u, ht * u / 2, a);
+    }
+    if (k->task == TASK_WORK && k->job == JOB_FISHER && at_place(k)) {
+        for (int d = 0; d < 4; d++) {
+            int nx = k->x + (d == 1) - (d == 0), ny = k->y + (d == 2) - (d == 3);
+            if (!fw_in(w, nx, ny) || !is_wet(fw_ctile(w, nx, ny)->terrain))
+                continue;
+            {
+                int hx = x + (gFlip ? -9 : 9) * u, hy = top + 3 * u, bob = (int)(t * 2) & 1;
+                int bx = x + (nx - k->x) * z * 5 / 4 + (d > 1 ? (gFlip ? -6 : 6) * u : 0), by = y + (ny - k->y) * z - z / 4 + bob * u;
+                line(c, hx, hy, bx, by, 0xe8eef0, 170, 0);
+                fill(c, bx - u, by - u, 2 * u, u, 0xe04030);
+                fill(c, bx - u, by, 2 * u, u, 0xf8f4ea);
+                if ((int)(t * 0.7) % 9 == 0) em = EM_FISH;
+            }
+            break;
+        }
+    }
+    /* strokes throw chips */
+    if (gPose.frame == 4 && (frame + k->id) % 24 == 0 && gNP < MAX_PARTICLES - 100) {
+        uint32_t col = k->job == JOB_WOODCUTTER ? 0xc89a60 : k->job == JOB_MINER ? 0xc8c4bc : k->job == JOB_SMITH ? 0xffc050 : 0xa08050;
+        const Mover *m = move_of(k);
+        burst(k->job == JOB_SMITH ? PT_SPARK : PT_DUST, m->x + (gFlip ? -0.5f : 0.5f), m->y + 0.2f, 3, 0.04f, 0.12f, 16, col);
+    }
+    /* thoughts: seldom, and not all at once */
+    turn = hash2((int)k->id, (int)(t / 2.5), 0xe307);
+    if (em < 0 && fmod(t, 2.5) < 1.9) {
+        if (k->strain) em = turn % 11 == 0 ? EM_SICK : -1;
+        else if (k->hurt > 0 || k->task == TASK_ARMY) em = turn % 11 == 0 ? EM_BANG : -1;
+        else if (k->task == TASK_SOCIAL && at_place(k) && turn % 6 == 0) {
+            static const uint8_t talk[FW_RACES][4] = {
+                { EM_NOTE, EM_HEART, EM_MUG, EM_STAR }, { EM_MUG, EM_HEART, EM_NOTE, EM_SUN }, { EM_NOTE, EM_NOTE, EM_STAR, EM_HEART },
+                { EM_MUG, EM_MUG, EM_MUG, EM_NOTE }, { EM_FIST, EM_BANG, EM_STAR, EM_FOOD }, { EM_FIST, EM_FIST, EM_FOOD, EM_MUG },
+                { EM_FOOD, EM_FOOD, EM_FOOD, EM_HEART }, { EM_NOTE, EM_SUN, EM_SUN, EM_STAR }, { EM_NOTE, EM_FISH, EM_NOTE, EM_HEART } };
+            em = talk[k->kind % FW_RACES][turn >> 8 & 3];
+        } else if (V && V->res[RES_FOOD] < 10 && turn % 14 == 0) em = EM_FOOD;
+        else if (k->task == TASK_PLAY && turn % 13 == 0) em = EM_STAR;
+        else if (k->mood > 80 && turn % 60 == 0) em = EM_SUN;
+    }
+    if (em >= 0) draw_emote(c, x, top - 2 * u, em, z >= 32 ? u * 3 / 4 < 1 ? 1 : u * 3 / 4 : 1);
+}
+
 static void collect(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy)
 {
     int z = v->zoom;
@@ -1683,18 +2192,26 @@ static void collect(const FwWorld *w, const FwView *v, const Canvas *c, int ox, 
     for (int i = 0; i < w->ncr; i++) {
         const FwCreature *k = &w->cr[i];
         int sx, sy;
-        uint32_t h;
         if (!k->kind || k->x < 0)
             continue;
-        to_screen(v, k->x + 0.5f, k->y + 0.5f, ox, oy, &sx, &sy);
+        /* indoors, asleep */
+        if (k->task == TASK_SLEEP && k->x == k->tx && k->y == k->ty && FW_IS_PERSON(k->kind) && fw_ctile(w, k->x, k->y)->building)
+            continue;
+        if (z >= 4 && !FW_IS_THING(k->kind)) {
+            float fx = k->x + 0.5f, fy = k->y + 0.5f;
+            if (k->x >= v->cam_x - 12 && k->y >= v->cam_y - 12 && k->x <= v->cam_x + v->w / z + 12 && k->y <= v->cam_y + v->h / z + 16) {
+                const Mover *m = move_of(k);
+                fx = m->x, fy = m->y;
+            }
+            to_screen(v, fx, fy, ox, oy, &sx, &sy);
+        } else if (z >= 4 && (k->kind == K_SKIFF || k->kind == K_BOAT || k->kind == K_CARAVAN)) {
+            const Mover *m = move_of(k);
+            to_screen(v, m->x, m->y, ox, oy, &sx, &sy);
+        } else {
+            to_screen(v, k->x + 0.5f, k->y + 0.5f, ox, oy, &sx, &sy);
+        }
         if (sx < c->x0 - 80 || sy < c->y0 - 40 || sx > c->x1 + 80 || sy > c->y1 + 200)
             continue;
-        /* a little apart from each other, so a crowd is not a column */
-        h = hash2((int)k->id, 0, 0x51);
-        if (z >= 4 && FW_IS_PERSON(k->kind)) {
-            sx += ((int)(h & 255) - 128) * z / 700;
-            sy += ((int)(h >> 8 & 255) - 128) * z / 900;
-        }
         add_obj(OB_CREATURE, sx, sy + z / 2, i, 0);
     }
     for (int i = 0; i < FW_MAX_WARDS; i++) {
@@ -1732,48 +2249,13 @@ static void collect(const FwWorld *w, const FwView *v, const Canvas *c, int ox, 
     }
     if (z < 6)
         return;
-    if (z >= 16 && fw_sheets_init()) {
+    if (fw_sheets_init()) {
         collect_hd(w, v, ox, oy);
         return;
     }
-    for (int ty = v->cam_y - 1; ty <= v->cam_y + v->h / z + 5; ty++)
-        for (int tx = v->cam_x - 3; tx <= v->cam_x + v->w / z + 3; tx++) {
-            const FwTile *t;
-            uint32_t h;
-            int sx, sy;
-            if (!fw_in(w, tx, ty))
-                continue;
-            t = fw_ctile(w, tx, ty);
-            sx = v->x + (tx - v->cam_x) * z + z / 2 - ox;
-            sy = v->y + (ty - v->cam_y) * z + z - 1 - oy;
-            h = hash2(tx, ty, 0x7ee);
-            if (t->building) {
-                add_obj(OB_BUILDING, sx, sy, tx | ty << 16, t->building);
-                continue;
-            }
-            switch (t->terrain) {
-            case T_FOREST:
-                add_obj(OB_TREE, sx + (int)(h % 5) * z / 8 - z / 4, sy - (int)(h >> 4 & 3) * z / 8, tx | ty << 16, 0);
-                if (t->biome == B_JUNGLE && (h & 64))
-                    add_obj(OB_TREE, sx - z / 3, sy - z / 2, (tx | ty << 16) ^ 0x5a5a, 0);
-                break;
-            case T_GRASS: case T_HILLS:
-                if ((t->biome == B_SAVANNA && h % 31 == 0) || (t->biome != B_DESERT && t->biome != B_SAVANNA && h % 41 == 0))
-                    add_obj(OB_TREE, sx + (int)(h % 5) * z / 8 - z / 4, sy, tx | ty << 16, 0);
-                break;
-            case T_SAND:
-                if (t->biome == B_DESERT && h % 61 == 0) add_obj(OB_TREE, sx, sy, tx | ty << 16, 0);
-                break;
-            case T_ASH:
-                if (h % 3 == 0) add_obj(OB_TREE, sx, sy, tx | ty << 16, 1);
-                break;
-            case T_MOUNTAIN:
-                if (h % 2) add_obj(OB_PEAK, sx + (int)(h % 3) - 1, sy + z / 3, tx | ty << 16, 0);
-                break;
-            }
-        }
 }
 
+static uint32_t kingdom_colour(const FwKingdom *K);
 static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy, uint32_t frame)
 {
     int z = v->zoom, ub = z / 6 < 1 ? 1 : z / 6, night = 256 - gSky.day;
@@ -1784,6 +2266,8 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
         gSerial = 0;
     }
     gFrameNow = frame;
+    gZoomNow = z;
+    move_all(w, frame);
     collect(w, v, c, ox, oy);
     qsort(gObj, (size_t)gNObj, sizeof *gObj, obj_cmp);
     for (int n = 0; n < gNObj; n++) {
@@ -1810,7 +2294,12 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
             pv_ward(w, v, c, o->idx, o->x, o->y, L, frame);
             continue;
         }
-        light_at(tx * 256 + 128, ty * 256 + 128, L);
+        if (k && z >= 4 && k->kind != K_TORNADO && k->kind != K_METEOR && k->kind != K_SUNFALL) {
+            const Mover *m = move_of(k);
+            light_at((int)(m->x * 256), (int)(m->y * 256), L);
+        } else {
+            light_at(tx * 256 + 128, ty * 256 + 128, L);
+        }
         switch (o->type) {
         case OB_SPRITE:
             s = sprite_cached(o->spr);
@@ -1847,7 +2336,7 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
             uint32_t roof = kRoofs[0], gc = 0xffd040, flag = 0xc03030;
             if (t->village) {
                 const FwVillage *vl = &w->vil[t->village - 1];
-                roof = kRoofs[vl->race < 5 ? vl->race : 0];
+                roof = kRoofs[vl->race < FW_RACES ? vl->race : 0];
                 if (vl->patron) gc = fw_god_colour[(vl->patron - 1) % FW_MAX_GODS];
                 if (vl->kingdom) {
                     const FwKingdom *K = &w->kin[vl->kingdom - 1];
@@ -1856,10 +2345,11 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
                 }
             }
             {
-                const char *nm = z >= 16 ? building_sprite(o->var, t->village ? w->vil[t->village - 1].race : 0) : NULL;
+                const char *nm = 1 ? building_sprite(o->var, t->village ? w->vil[t->village - 1].race : 0) : NULL;
                 const FwSprite *sp = nm ? fw_sprite(nm) : NULL;
                 if (sp) {
                     sprite_stamp(&gSt, sp, flag, gc, night, frame + (uint32_t)(tx * 7 + ty * 3));
+                    stamp_shrink(&gSt, z);
                     u = z / 16 < 1 ? 1 : z / 16;
                 } else {
                     art_building(&gSt, o->var, roof, gc, flag, frame + (uint32_t)(tx * 7 + ty * 3), night);
@@ -1909,60 +2399,61 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
                 fill(c, sx - sz / 2, sy - z / 2 - sz / 2, sz + (z > 2), sz + (z > 2), litc(col, L));
                 continue;
             }
-            if (FW_IS_PERSON(k->kind) && z >= 16 && person_sprite(w, k, frame, night, &gSt)) {
-                u = z / 16;
-            } else if (FW_IS_PERSON(k->kind)) {
-                ArtLook look = { art_race_cloth[k->kind], sh_dark(art_race_cloth[k->kind]), 0 };
-                if (k->village) {
-                    const FwVillage *vl = &w->vil[k->village - 1];
-                    if (vl->kingdom) {
-                        const FwKingdom *K = &w->kin[vl->kingdom - 1];
-                        look.cloth = (uint32_t)(K->r << 16 | K->g << 8 | K->b);
-                        look.cloth2 = (uint32_t)(K->r2 << 16 | K->g2 << 8 | K->b2);
-                    }
-                    if (vl->patron) look.god = fw_god_colour[(vl->patron - 1) % FW_MAX_GODS];
+            {
+                const Mover *m = move_of(k);
+                Pose p = pose_of(w, k, m, frame);
+                int got;
+                u = z / 16 < 1 ? 1 : z / 16;
+                if (k->kind == K_BOAT || k->kind == K_SKIFF) {
+                    uint32_t team = 0xc03030;
+                    int kg = k->kind == K_SKIFF && k->village ? w->vil[k->village - 1].kingdom : k->kingdom;
+                    const FwSprite *sp;
+                    if (kg && kg <= FW_MAX_KINGDOMS && w->kin[kg - 1].alive) team = kingdom_colour(&w->kin[kg - 1]);
+                    sp = fw_spritef(k->kind == K_BOAT ? "boat" : k->task == TASK_WORK ? "skiff_fish" : "skiff", (int)(frame / 14 + k->id) & 1);
+                    if (!sp) continue;
+                    sprite_stamp(&gSt, sp, team, 0, night, frame);
+                    got = 1;
+                    lift = -(tri((int)frame * 9 + (int)k->id * 50) / 128);
+                } else if (FW_IS_PERSON(k->kind)) {
+                    got = person_sprite(w, k, p.frame, frame, night, &gSt);
+                } else {
+                    got = creature_sprite(k, p.frame, frame, night, &gSt);
                 }
-                art_person(&gSt, k, &look, frame, z >= 12);
-                u = z >= 16 ? z / 16 : z >= 12 ? z / 12 : 1;
-            } else if (k->kind == K_BOAT && z >= 16 && fw_spritef("boat", 0)) {
-                uint32_t team = 0xc03030;
-                if (k->kingdom && k->kingdom <= FW_MAX_KINGDOMS && w->kin[k->kingdom - 1].alive) {
-                    const FwKingdom *K = &w->kin[k->kingdom - 1];
-                    team = (uint32_t)(K->r << 16 | K->g << 8 | K->b);
-                }
-                sprite_stamp(&gSt, fw_spritef("boat", (int)(frame / 12 + k->id) & 1), team, 0, night, frame);
-                u = z / 16;
-                lift = -(tri((int)frame * 20 + (int)k->id * 50) / 128);
-            } else if (z >= 16 && creature_sprite(k, frame, night, &gSt)) {
-                u = z / 16;
-                if (k->kind == K_TITAN || (k->traits & TR_GIANT)) u *= 2;
-                if (FW_FLIES(k->kind)) lift = 4 + tri((int)frame * 16 + (int)k->id * 40) / 64;
+                if (!got)
+                    continue;
+                if (p.sunk) stamp_sink(&gSt, p.sunk);
+                stamp_shrink(&gSt, z);
+                if (k->kind != K_BOAT && k->kind != K_SKIFF) lift = p.lift * (z < 16 ? z : 16) / 16;
+                if (k->kind == K_TITAN || ((k->traits & TR_GIANT) && !FW_IS_PERSON(k->kind))) u *= 2;
+                else if ((k->traits & TR_GIANT) && u >= 2) u += u / 2;
+                if (FW_FLIES(k->kind)) lift = (4 + tri((int)frame * 16 + (int)k->id * 40) / 64) * (z < 16 ? z : 16) / 16 + 1;
                 if (k->kind == K_WRAITH) alpha = 170;
                 if (k->kind == K_FISH || k->kind == K_SERPENT || k->kind == K_SANDWORM) alpha = 210;
-            } else {
-                art_creature(&gSt, k, frame);
-                u = z >= 12 ? z / 12 : 1;
-                if (k->kind == K_DRAGON || k->kind == K_TROLL || k->kind == K_TREANT || (k->traits & TR_GIANT)) u *= 2;
-                if (k->kind == K_TITAN) u *= 3;
-                if (FW_FLIES(k->kind)) lift = 4 + tri((int)frame * 16 + (int)k->id * 40) / 64;
-                if (k->kind == K_BOAT) lift = -(tri((int)frame * 20 + (int)k->id * 50) / 128);
-                if (k->kind == K_WRAITH) alpha = 170;
-                if (k->kind == K_FISH || k->kind == K_SERPENT || k->kind == K_SANDWORM) alpha = 210;
+                gFlip = !p.right;
+                gPose = p;
             }
-            flip = !k->dir;
-            if (k->strain) tint = 0x70c040, tint_t = 90;
+            flip = gFlip;
+            if (k->strain) tint = 0x70c040, tint_t = 60;
             if (k->traits & TR_MAD) tint = FW_IS_ANIMAL(k->kind) ? 0x1c0c28 : 0xb040c0, tint_t = FW_IS_ANIMAL(k->kind) ? 170 : 70;
             if (k->flags & CF_DEAD) tint = 0xb8dcff, tint_t = 170, alpha = 150 + tri((int)frame * 4) / 6;   /* the honoured dead */
             if (k->id == w->pan.giant) u *= 3, tint = 0x5a7a40, tint_t = 60;                          /* moss on its shoulders */
-            flash = k->hurt > 3;
+            flash = k->hurt > 4 && !k->strain;       /* a blow, not a fever */
             break;
         }
         }
         if (s->x1 < 0)
             continue;
-        if (o->type != OB_CREATURE || (k->kind != K_FISH && k->kind != K_SERPENT))
+        /* the ground under a hop: the shadow stays, the body leaves it */
+        if (o->type == OB_CREATURE && !gPose.sunk && k->kind != K_FISH && k->kind != K_SERPENT && k->kind != K_BOAT && k->kind != K_SKIFF) {
+            int half = clampi((s->x1 - s->x0 + 1) * u * 3 / 8, 1, 40), hh = half / 3 + 1;
+            for (int yy = -hh; yy <= hh; yy++)
+                for (int xx = -half; xx <= half; xx++)
+                    if (xx * xx * hh * hh + yy * yy * half * half <= half * half * hh * hh) blend(c, o->x + xx, o->y + yy, 0x101408, 84);
+        }
+        if (o->type != OB_CREATURE || (k->kind != K_FISH && k->kind != K_SERPENT && !gPose.sunk))
             cast(c, v, s, o->x, o->y, u, flip, lift > 0 ? lift : 0);
         blit(c, s, o->x, o->y - lift * u, u, flip, L, tint, tint_t, flash, alpha);
+        if (k && z >= 8 && !FW_IS_THING(k->kind)) draw_doings(w, c, k, o->x, o->y, o->y - lift * u - (s->fy - s->y0) * u, z, frame);
         if (k && z >= 4) {
             int top = o->y - lift * u - (s->fy - s->y0) * u;
             if (k->flags & CF_PROPHET)
@@ -2184,6 +2675,20 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
     fwr_colours(w);
     compute_sky(w, v);
     compute_light(w, v);
+    gHdOn = v->zoom >= 8 && v->w / v->zoom < GT_W - 4 && v->h / v->zoom < GT_H - 4;
+    if (gHdOn && !gGround) gGround = calloc((size_t)GT_W * GT_H, sizeof *gGround);
+    gHdOn = gHdOn && gGround;
+    if (gHdOn) {
+        gHdWorld = w;
+        gParts = k;
+        for (int i = 0; i < k; i++) {
+            bands[i] = (Band){ w, v, px, stride, i, 0, ox, oy, frame };
+            started[i] = i < k - 1 && pthread_create(&th[i], NULL, ground_main, &bands[i]) == 0;
+            if (!started[i]) ground_main(&bands[i]);
+        }
+        for (int i = 0; i < k - 1; i++)
+            if (started[i]) pthread_join(th[i], NULL);
+    }
     /* the land, in bands on every core */
     for (int i = 0; i < k; i++) {
         bands[i] = (Band){ w, v, px, stride, v->h * i / k, v->h * (i + 1) / k, ox, oy, frame };
@@ -2253,6 +2758,20 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
 }
 
 /* ------------------------------------------------------------------ icons */
+
+/* a sprite fitted into a square */
+static void icon_sprite(const Canvas *c, const FwSprite *sp, int x, int y, int size, const int *L)
+{
+    static Stamp st;
+    int big, ht;
+    (void)L;
+    sprite_stamp(&st, sp, 0xc83c32, 0xffd040, 0, 0);
+    if (st.x1 < 0) return;
+    big = st.x1 - st.x0 + 1 > st.y1 - st.y0 + 1 ? st.x1 - st.x0 + 1 : st.y1 - st.y0 + 1;
+    if (big > size) stamp_shrink(&st, size * 16 / big);
+    ht = st.y1 - st.y0 + 1;
+    blit(c, &st, x + size / 2 - (st.x0 + st.x1 + 1) / 2 + st.fx, y + size / 2 + ht / 2 - (st.y1 - st.fy), 1, 0, NULL, 0, 0, 0, 255);
+}
 
 /* 12x12 icons, drawn at 2x. Letters are colours (see icon_colour). */
 static const char *const kIcons[P_COUNT][12] = {
@@ -2370,23 +2889,39 @@ static uint32_t icon_colour(char k)
 void fw_draw_icon(uint32_t *px, int stride, int x, int y, int power)
 {
     Canvas c = { px, stride, x, y, x + 24, y + 24 };
-    int kind = power >= P_FOLK && power <= P_FROG ? K_FOLK + (power - P_FOLK) :
+    int kind = power >= P_FOLK && power <= P_SQUIRREL ? K_FOLK + (power - P_FOLK) :
                power >= P_SKELETON && power <= P_PHOENIX ? K_SKELETON + (power - P_SKELETON) : 0;
     if (power < 0 || power >= P_COUNT)
         return;
-    if (power >= P_SEED_TEMPERATE && power <= P_SEED_CORRUPT) {
+    if (power >= P_SEED_TEMPERATE && power <= P_SEED_CORAL) {
         /* a seed: a disc of the biome's land, with a sprout */
-        static const uint32_t bc[6] = { 0x5fae47, 0xe6c870, 0xd8e8f0, 0x1f8a3a, 0xc8b050, 0x7a3a8a };
-        disc(&c, x + 12, y + 14, 9, bc[power - P_SEED_TEMPERATE], 255, 0);
-        fill(&c, x + 11, y + 4, 2, 9, 0x2a6a2a);
-        fill(&c, x + 13, y + 6, 4, 2, 0x50b040);
-        fill(&c, x + 7, y + 8, 4, 2, 0x50b040);
+        int b = power - P_SEED_TEMPERATE;
+        char nm[32];
+        const FwSprite *sp;
+        disc(&c, x + 12, y + 17, 9, hd_grass(b, 0), 255, 0);
+        disc(&c, x + 12, y + 16, 8, hd_grass(b, 2), 255, 0);
+        snprintf(nm, sizeof nm, "tree_%s", kBiomeNames[b % B_COUNT]);
+        sp = fw_spritef(nm, 0);
+        if (sp) icon_sprite(&c, sp, x, y, 24, NULL);
         return;
     }
     if (kind) {
         static Stamp st;
         FwCreature cr;
         int u, wd, ht;
+        if (fw_sheets_init()) {
+            /* the same art as on the map */
+            memset(&cr, 0, sizeof cr);
+            cr.kind = (uint8_t)kind, cr.age = 20, cr.dir = 1, cr.id = 7;
+            if (FW_IS_PERSON(kind) ? person_sprite(NULL, &cr, 0, 0, 0, &st) : creature_sprite(&cr, 0, 0, 0, &st)) {
+                int big = st.x1 - st.x0 + 1 > st.y1 - st.y0 + 1 ? st.x1 - st.x0 + 1 : st.y1 - st.y0 + 1;
+                if (big > 24) stamp_shrink(&st, 24 * 16 / big);
+                wd = st.x1 - st.x0 + 1, ht = st.y1 - st.y0 + 1;
+                blit(&c, &st, x + 12 - (st.x0 + st.x1 + 1) / 2 + st.fx, y + 12 + ht / 2 - (st.y1 - st.fy), 1, 0, NULL, 0, 0, 0, 255);
+                (void)wd;
+                return;
+            }
+        }
         memset(&cr, 0, sizeof cr);
         cr.kind = (uint8_t)kind;
         cr.age = 20;
@@ -2444,13 +2979,13 @@ int fw_tab_of(int p)
 {
     if (p >= PP_FIRST) return TAB_PANTHEON;
     if (p == P_INSPECT || p >= P_MAGNET) return TAB_DIVINE;
-    if (p <= P_SEED_CORRUPT) return TAB_LAND;
+    if (p <= P_SEED_CORAL) return TAB_LAND;
     if (p == P_PLAGUE || (p >= P_BLESS && p <= P_DISCORD)) return TAB_LIFE;
     if (p <= P_SUNFALL) return TAB_WEATHER;
     if (p == P_WOLF || p == P_BEAR || p == P_FOX || p == P_BOAR || p == P_CRAB || p == P_FISH || p == P_EAGLE ||
-        p == P_FROG)
+        p == P_SQUIRREL)
         return TAB_WILDS;
-    if (p <= P_FROG) return TAB_CREATURES;
+    if (p <= P_SQUIRREL) return TAB_CREATURES;
     return TAB_MONSTERS;
 }
 
@@ -2482,9 +3017,10 @@ static void button_rect(int i, int *x, int *y)
     *y = GRID_Y + (i / 4) * (FW_BUTTON + 2);
 }
 
+static int gRows = 4;            /* rows of powers in the tab that is shown */
 static int brushes_y(void)
 {
-    return GRID_Y + 4 * (FW_BUTTON + 2) + 4;    /* room for 16 powers */
+    return GRID_Y + gRows * (FW_BUTTON + 2) + 4;
 }
 
 static void brush_rect(int b, int *x, int *y)
@@ -2527,6 +3063,10 @@ void bar(const Canvas *c, int x, int y, int w, int h, int val, int max, uint32_t
 void fw_render_toolbar(const FwWorld *w, const FwView *v, const FwPalette *pal, uint32_t *px, int stride,
                        int height, uint32_t frame)
 {
+    {
+        int list[P_COUNT], n = pal->tab == TAB_PANTHEON ? 16 : tab_powers(pal->tab, list);
+        gRows = n > 16 ? (n + 3) / 4 : 4;
+    }
     Canvas c = { px, stride, 0, 0, FW_TOOLBAR_W, height };
     int list[P_COUNT], n, god = v->god % FW_MAX_GODS;
     const FwGod *g = &w->god[god];
@@ -2642,6 +3182,10 @@ void fw_render_toolbar(const FwWorld *w, const FwView *v, const FwPalette *pal, 
 
 int fw_toolbar_hit(const FwWorld *w, int god, const FwPalette *pal, int height, int x, int y, int *power, int *brush, int *tab)
 {
+    {
+        int list[P_COUNT], n = pal->tab == TAB_PANTHEON ? 16 : tab_powers(pal->tab, list);
+        gRows = n > 16 ? (n + 3) / 4 : 4;
+    }
     int list[P_COUNT], n = pal->tab == TAB_PANTHEON ? pv_tab(w, god, pal->deity, list) : tab_powers(pal->tab, list);
     (void)height;
     for (int t = 0; t < TAB_COUNT; t++) {
@@ -3085,21 +3629,25 @@ void fw_render_inspect(const FwWorld *w, const FwSelection *s, int following, ui
         }
         if (V->kingdom) banner(&c, 12, 12, 22, 15, &w->kin[V->kingdom - 1], frame);
         text_bold(&c, 42, 13, V->name, 0x000000);
-        snprintf(v, sizeof v, "%u %s in %u homes%s", V->pop, fw_race_plural[V->race < 5 ? V->race : 0], V->houses,
+        snprintf(v, sizeof v, "%u %s in %u homes%s", V->pop, fw_race_plural[V->race < FW_RACES ? V->race : 0], V->houses,
                  V->capital ? ", a capital" : "");
         text_c(&c, 42, 25, v, 0x303030);
         /* its buildings, drawn */
         well(&c, 10, 38, FW_INSPECT_W - 20, 54, 0x88b060);
-        by = 86;
+        by = 63;
         for (int b = BL_HUT; b < BL_COUNT; b++) {
-            uint32_t roof = kRoofs[V->race < 5 ? V->race : 0], gc = V->patron ? fw_god_colour[(V->patron - 1) % FW_MAX_GODS] : 0xffd040;
+            uint32_t gc = V->patron ? fw_god_colour[(V->patron - 1) % FW_MAX_GODS] : 0xffd040;
             uint32_t flag = V->kingdom ? kingdom_colour(&w->kin[V->kingdom - 1]) : 0xc03030;
-            if (b == BL_RUIN || b == BL_TUMOR || !(V->buildings & (1u << b)))
+            const char *nm;
+            const FwSprite *sp;
+            if (b == BL_RUIN || b == BL_TUMOR || b == BL_WALL || !(V->buildings & (1u << b)) || !(nm = building_sprite(b, V->race)) || !(sp = fw_sprite(nm)))
                 continue;
-            art_building(&st, b, roof, gc, flag, frame, 0);
-            if (bx + (st.x1 - st.x0) + 2 > FW_INSPECT_W - 14) break;
-            blit(&c, &st, bx + (st.fx - st.x0) + 2, by, 1 + (st.y1 - st.y0 < 13), 0, NULL, 0, 0, 0, 255);
-            bx += (st.x1 - st.x0 + 3) * (1 + (st.y1 - st.y0 < 13));
+            sprite_stamp(&st, sp, flag, gc, 0, frame);
+            stamp_shrink(&st, 9);
+            if (bx + (st.x1 - st.x0) + 2 > FW_INSPECT_W - 14) bx = 14, by += 24;
+            if (by > 90) break;
+            blit(&c, &st, bx + (st.fx - st.x0) + 2, by, 1, 0, NULL, 0, 0, 0, 255);
+            bx += st.x1 - st.x0 + 3;
         }
         y = 100;
         for (int r = 0; r < RES_COUNT; r++) {
@@ -3131,6 +3679,11 @@ void fw_render_inspect(const FwWorld *w, const FwSelection *s, int following, ui
         }
         if (V->kingdom) y += row_text(&c, 12, y, "Kingdom", w->kin[V->kingdom - 1].name, 0);
         if (V->prayer) y += row_text(&c, 12, y, "Prays for", fw_prayer_names[V->prayer], 0x806000);
+        if (s->index >= 0 && s->index < FW_SAINTS && w->pan.saint[s->index].domain && w->pan.saint[s->index].domain < ST_COUNT) {
+            snprintf(v, sizeof v, "%s, %s", w->pan.saint[s->index].name, fw_saint_names[w->pan.saint[s->index].domain]);
+            y += row_text(&c, 12, y, "Saint", v, 0x806000);
+        }
+        if (y < FW_INSPECT_H - 60) text_wrap(&c, 12, y + 4, FW_INSPECT_W - 24, fw_races[V->race % FW_RACES].ways, 0x505050);
     } else if (s->kind == SEL_KINGDOM && s->index >= 0 && s->index < FW_MAX_KINGDOMS) {
         const FwKingdom *K = &w->kin[s->index];
         int wars = 0;
@@ -3142,7 +3695,7 @@ void fw_render_inspect(const FwWorld *w, const FwSelection *s, int following, ui
         well(&c, 10, 10, 64, 46, 0x303030);
         banner(&c, 16, 14, 52, 36, K, frame);
         text_bold(&c, 84, 14, K->name, 0x000000);
-        snprintf(v, sizeof v, "The %s, %u people in %u towns", fw_race_plural[K->race < 5 ? K->race : 0], K->pop, K->villages);
+        snprintf(v, sizeof v, "The %s, %u people in %u towns", fw_race_plural[K->race < FW_RACES ? K->race : 0], K->pop, K->villages);
         text_wrap(&c, 84, 28, FW_INSPECT_W - 96, v, 0x303030);
         y = 66;
         if (K->king) {

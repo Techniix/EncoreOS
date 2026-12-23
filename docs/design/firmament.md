@@ -284,3 +284,30 @@ Sounds; a floating palette window; player names and colours on
 commands, chat, LAN game discovery, the host pausing everyone, joining
 again after leaving; the magnet and Titan shown more clearly; more
 balance passes from playing; per-person detail in Inspect windows.
+
+### The lively world (2026-12-23)
+
+| People | Home | Ways | Day | First people of |
+| --- | --- | --- | --- | --- |
+| Folk | plains, woods | good at everything, best at farming | up early, bed after dusk | Solenne |
+| Sylvans | woods | woodland, long lives, few births | little sleep, song in the evening | Ysolde |
+| Stoutkin | hills | miners; work until it is done | long shifts, then the tavern together | Brannoc |
+| Grimlings | sand, swamp, grass | many and quick; dash and stop | sleep through the noon | Ombrine |
+| Orcs | dry and open land | strong, poor farmers; a won fight is a prayer | short hard work, wrestling between | Kazmar |
+| Ogres | heights, cold land | few and huge; eat for two and a half | naps, long suppers | Pim |
+| Skyborn | heights | fly over anything; fragile, few | mornings of work, afternoons on the wind | Vorr |
+| Merfolk | shores | swim; homes in the shallows, fish above all | song to the tide at dusk | Maren |
+
+Old friends and old rivals (`fw_race_like`) weigh on wars and alliances:
+Sylvans and Orcs, Stoutkin and Grimlings, Ogres and Skyborn do not get on.
+
+A townsperson's day (`day_of_life`): to work, at work, carrying what was
+made to where it is kept, rest, company in the evening, sleep at home.
+Children play. The rules move everyone a tile at a time; the picture lets
+them travel evenly and hop, each kind with a gait of its own, and needs no
+network for it.
+
+Buildings have the room their picture takes (`kRoom`), so none stands on
+another; public buildings come once to a town, a second well and tavern
+to a large one in another quarter; fields lie together; towns keep 21
+tiles apart, so there is country between them.

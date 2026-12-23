@@ -36,6 +36,7 @@ uint16_t gSick[FW_MAX_VILLAGES], gBlessed[FW_MAX_VILLAGES], gThreat[FW_MAX_VILLA
 uint16_t gOccupier[FW_MAX_VILLAGES], gSoldiers[FW_MAX_VILLAGES];
 uint8_t gWell[FW_MAX_VILLAGES];
 uint16_t gJobs[FW_MAX_VILLAGES][JOB_COUNT];
+static uint8_t gSkiffs[FW_MAX_VILLAGES];
 uint8_t gContact[FW_MAX_KINGDOMS][FW_MAX_KINGDOMS];
 
 enum { TE_HOUSES, TE_FARMS, TE_FERTILE, TE_FOREST, TE_STONE, TE_ORE, TE_GOLD, TE_BURNING, TE_SHORE, TE_TILES,
@@ -94,13 +95,14 @@ static int new_language(FwWorld *w, int race, int parent)
 
 int new_culture(FwWorld *w, int race, int parent, int origin)
 {
-    static const uint8_t lean[5] = { 0, CT_BUILDERS | CT_MERCANTILE, CT_PIOUS | CT_SCHOLARLY,
-                                     CT_BUILDERS | CT_MARTIAL, CT_MARTIAL | CT_NOMADIC };
+    static const uint8_t lean[FW_RACES] = { 0, CT_BUILDERS | CT_MERCANTILE, CT_PIOUS | CT_SCHOLARLY,
+                                     CT_BUILDERS | CT_MARTIAL, CT_MARTIAL | CT_NOMADIC, CT_MARTIAL | CT_NOMADIC,
+                                     CT_BUILDERS | CT_XENOPHOBIC, CT_SCHOLARLY | CT_PIOUS, CT_SEAFARING | CT_MERCANTILE };
     for (int k = 0; k < FW_MAX_CULTURES; k++)
         if (!w->cul[k].alive) {
             FwCulture *C = &w->cul[k];
             uint32_t r = fw_rand(w, (uint32_t)k, (uint32_t)origin, 0x1c);
-            static const char *const end[5] = { "", "ish", "ian", "ic", "ar" };
+            static const char *const end[FW_RACES] = { "", "ish", "ian", "ic", "ar", "ai", "um", "ea", "ani" };
             char word[16];
             memset(C, 0, sizeof *C);
             C->alive = 1;
@@ -119,13 +121,13 @@ int new_culture(FwWorld *w, int race, int parent, int origin)
                 C->language = (uint8_t)((r >> 8) % 2 ? new_language(w, race, P->language) : P->language);
             } else {
                 int a = 1 << (r % FW_CULTURE_TENETS);
-                C->tenets = (uint8_t)(((r >> 4) % 3 ? (lean[race < 5 ? race : 0] & -(lean[race < 5 ? race : 0])) : 0) | a);
+                C->tenets = (uint8_t)(((r >> 4) % 3 ? (lean[race < FW_RACES ? race : 0] & -(lean[race < FW_RACES ? race : 0])) : 0) | a);
                 if (!(C->tenets & (C->tenets - 1)))
                     C->tenets |= (uint8_t)(1 << ((r >> 8) % FW_CULTURE_TENETS));
                 C->language = (uint8_t)new_language(w, race, 0);
             }
             fw_word(w, C->language, race, r >> 12, 2, word, sizeof word);
-            snprintf(C->name, sizeof C->name, "%s%s", word, end[race < 5 ? race : 0]);
+            snprintf(C->name, sizeof C->name, "%s%s", word, end[race < FW_RACES ? race : 0]);
             chronicle(w, EV_CULTURE, race, k + 1, parent, 0, 0, 0);
             return k + 1;
         }
@@ -347,8 +349,9 @@ int new_kingdom(FwWorld *w, int race, uint32_t king)
         if (!w->kin[k].alive) {
             FwKingdom *K = &w->kin[k];
             uint32_t r = fw_rand(w, (uint32_t)k, (uint32_t)race, 3);
-            static const uint8_t base[5][3] = {
+            static const uint8_t base[FW_RACES][3] = {
                 { 0, 0, 0 }, { 200, 50, 45 }, { 50, 160, 80 }, { 200, 150, 40 }, { 130, 70, 190 },
+                { 150, 40, 30 }, { 100, 110, 125 }, { 110, 190, 230 }, { 30, 160, 160 },
             };
             const FwCreature *founder = king ? fw_find(w, king) : NULL;
             memset(K, 0, sizeof *K);
@@ -385,7 +388,7 @@ int found_village(FwWorld *w, FwCreature *c)
         return 0;
     for (int v = 0; v < FW_MAX_VILLAGES; v++) {
         const FwVillage *o = &w->vil[v];
-        if (o->alive && dist(o->cx, o->cy, c->x, c->y) < 14)
+        if (o->alive && dist(o->cx, o->cy, c->x, c->y) < 21)     /* country between towns */
             return 0;
     }
     if (kingdom && !w->kin[kingdom - 1].alive)
@@ -436,6 +439,11 @@ int found_village(FwWorld *w, FwCreature *c)
             c->kingdom = 0;
             V->pop = 1;
             fw_tile(w, c->x, c->y)->building = BL_HUT;
+            /* the square is cleared first */
+            for (int dy = -2; dy <= 3; dy++)
+                for (int dx = -2; dx <= 2; dx++)
+                    if (fw_in(w, c->x + dx, c->y + dy) && fw_ctile(w, c->x + dx, c->y + dy)->terrain == T_FOREST)
+                        fw_tile(w, c->x + dx, c->y + dy)->terrain = T_GRASS;
             for (int i = 0; i < w->ncr; i++) {
                 FwCreature *o = &w->cr[i];
                 if (o->kind == c->kind && !o->village && o->x >= 0 && !(o->flags & CF_OUTLAW) &&
@@ -469,9 +477,11 @@ static void road_step(FwWorld *w, int x0, int y0, int x1, int y1)
         t = fw_tile(w, x0, y0);
         if (is_water(t->terrain) || t->terrain == T_LAVA || t->terrain == T_MOUNTAIN)
             return;                       /* roads stop at water and peaks */
-        if (!(t->flags & TF_ROAD)) {
+        if (t->building && !(t->flags & TF_ROAD)) {
+            /* a road goes round behind a house rather than through it: this tile stays unpaved */
+        } else if (!(t->flags & TF_ROAD)) {
             t->flags |= TF_ROAD;
-            if (t->terrain == T_FOREST) t->terrain = T_GRASS;
+            if (t->terrain == T_FOREST || t->terrain == T_FARM) t->terrain = T_GRASS;
             return;
         }
         if (x0 == x1 && y0 == y1)
@@ -656,7 +666,7 @@ void work_target(const FwWorld *w, const FwCreature *c, uint32_t r, int *tx, int
             return;
         }
     }
-    for (int k = 0; k < 8; k++) {
+    for (int k = 0; k < 40; k++) {
         uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k * 977);
         int x = V->cx + (int)(q % (uint32_t)(2 * rad + 1)) - rad, y = V->cy + (int)((q >> 10) % (uint32_t)(2 * rad + 1)) - rad;
         const FwTile *t;
@@ -669,8 +679,9 @@ void work_target(const FwWorld *w, const FwCreature *c, uint32_t r, int *tx, int
         case JOB_WOODCUTTER: ok = t->terrain == T_FOREST || t->building == BL_LUMBER; break;
         case JOB_MINER: ok = t->building == BL_MINE || t->terrain == T_HILLS || t->terrain == T_MOUNTAIN ||
                              (t->flags & (TF_ORE | TF_GOLD)); break;
-        case JOB_BUILDER: ok = t->building == BL_HUT || t->building == BL_HOUSE || t->building == BL_RUIN; break;
+        case JOB_BUILDER: ok = t->building && t->building != BL_WALL && t->building != BL_TUMOR; break;
         case JOB_SMITH: ok = t->building == BL_SMITHY; break;
+        case JOB_NONE: ok = t->building == BL_WELL || t->building == BL_MILL || t->building == BL_BARN || t->building == BL_HEALER; break;
         case JOB_PRIEST: ok = t->building >= BL_SHRINE && t->building <= BL_CATHEDRAL; break;
         case JOB_FISHER: ok = t->terrain == T_SHALLOW || t->building == BL_DOCK; break;
         case JOB_SCHOLAR: ok = t->building == BL_LIBRARY; break;
@@ -679,6 +690,8 @@ void work_target(const FwWorld *w, const FwCreature *c, uint32_t r, int *tx, int
         default: ok = 1;
         }
         if (ok && fw_walkable(w, x, y, c->kind)) {
+            /* before a building, not in it */
+            if (t->building && fw_walkable(w, x, y + 1, c->kind) && !fw_ctile(w, x, y + 1)->building) y++, x += (int)((q >> 20) % 3) - 1;
             *tx = x;
             *ty = y;
             return;
@@ -714,7 +727,7 @@ static void wanted_jobs(const FwWorld *w, int v, int want[JOB_COUNT])
     want[JOB_SMITH] = gHas[v][BL_SMITHY] ? 1 + adults / 25 : 0;
     want[JOB_MINER] = gHas[v][BL_MINE] ? 1 + adults / 10 : (g[TE_STONE] > 2 ? adults / 20 : 0);
     want[JOB_WOODCUTTER] = g[TE_FOREST] ? 1 + adults / (gHas[v][BL_LUMBER] ? 7 : 10) : 0;
-    want[JOB_FISHER] = gHas[v][BL_DOCK] ? 1 + adults * (culture_has(w, V->culture, CT_SEAFARING) ? 15 : 8) / 100 :
+    want[JOB_FISHER] = V->race == K_MER ? adults * 45 / 100 : gHas[v][BL_DOCK] ? 1 + adults * (culture_has(w, V->culture, CT_SEAFARING) ? 15 : 8) / 100 :
                        (g[TE_SHORE] ? adults / 25 : 0);
     want[JOB_TRADER] = gHas[v][BL_MARKET] ? 1 + adults * (culture_has(w, V->culture, CT_MERCANTILE) ? 10 : 5) / 100 : 0;
     want[JOB_HUNTER] = V->res[RES_FOOD] < 300 ? adults / 15 : 0;
@@ -761,34 +774,6 @@ static void assign_jobs(FwWorld *w, int v)
     }
 }
 
-/* a free tile of the town for a building: near the centre, of a kind of ground */
-static FwTile *free_tile(FwWorld *w, int v, uint32_t r, int rad, int (*ok)(const FwWorld *, int, int), int *ox, int *oy)
-{
-    const FwVillage *V = &w->vil[v];
-    for (int k = 0; k < 12; k++) {
-        uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k * 131);
-        int x = V->cx + (int)(q % (uint32_t)(2 * rad + 1)) - rad, y = V->cy + (int)((q >> 8) % (uint32_t)(2 * rad + 1)) - rad;
-        FwTile *t;
-        if (!fw_in(w, x, y))
-            continue;
-        t = fw_tile(w, x, y);
-        if (t->village != v + 1 || t->building || t->fire || (t->flags & TF_ROAD) || (x == V->cx && y == V->cy))
-            continue;
-        if (ok(w, x, y)) {
-            if (ox) *ox = x;
-            if (oy) *oy = y;
-            return t;
-        }
-    }
-    return NULL;
-}
-
-static int ground_ok(const FwWorld *w, int x, int y)
-{
-    int t = fw_ctile(w, x, y)->terrain;
-    return t == T_GRASS || t == T_SAND || t == T_HILLS || t == T_FARM || t == T_SWAMP;
-}
-
 static int rock_ok(const FwWorld *w, int x, int y)
 {
     int t = fw_ctile(w, x, y)->terrain;
@@ -797,7 +782,7 @@ static int rock_ok(const FwWorld *w, int x, int y)
 
 static int shore_ok(const FwWorld *w, int x, int y)
 {
-    if (!ground_ok(w, x, y))
+    if (is_water(fw_ctile(w, x, y)->terrain))
         return 0;
     for (int d = 0; d < 4; d++) {
         int nx = x + (d == 0) - (d == 1), ny = y + (d == 2) - (d == 3);
@@ -809,7 +794,7 @@ static int shore_ok(const FwWorld *w, int x, int y)
 
 static int forest_edge_ok(const FwWorld *w, int x, int y)
 {
-    if (!ground_ok(w, x, y))
+    if (is_water(fw_ctile(w, x, y)->terrain))
         return 0;
     for (int d = 0; d < 4; d++) {
         int nx = x + (d == 0) - (d == 1), ny = y + (d == 2) - (d == 3);
@@ -829,68 +814,94 @@ static int pay(FwVillage *V, int wood, int stone, int gold)
     return 1;
 }
 
-/* one building a turn, the most needed first */
+/* one building a turn, the most needed first: each public building once,
+   and again only when the town has grown, in another quarter (life.c) */
 static int build(FwWorld *w, int v, uint32_t r)
 {
     FwVillage *V = &w->vil[v];
     const uint16_t *g = gTerr[v];
-    int rad = 4 + V->houses / 3, war = V->kingdom && w->war_ticks[V->kingdom - 1], x = 0, y = 0;
-    FwTile *t;
-    if (rad > 12) rad = 12;
+    const uint8_t *has = gHas[v];
+    int war = V->kingdom && w->war_ticks[V->kingdom - 1], x = 0, y = 0;
+    static const struct { uint8_t b, pop, wood, stone, gold; } works[] = {
+        { BL_WELL, 6, 4, 6, 0 },       { BL_LUMBER, 10, 25, 0, 0 },    { BL_DOCK, 10, 30, 0, 0 },     { BL_MINE, 12, 30, 0, 0 },
+        { BL_GRANARY, 14, 40, 10, 0 }, { BL_BARN, 16, 40, 0, 0 },      { BL_MILL, 20, 45, 20, 0 },    { BL_SMITHY, 20, 30, 30, 0 },
+        { BL_FISHERY, 20, 35, 10, 0 }, { BL_TAVERN, 24, 45, 15, 5 },   { BL_BARRACKS, 25, 40, 50, 0 }, { BL_HEALER, 28, 30, 20, 10 },
+        { BL_MARKET, 30, 40, 30, 10 }, { BL_LIBRARY, 35, 30, 60, 20 }, { BL_MONUMENT, 40, 0, 90, 30 },
+        /* a second quarter's */
+        { BL_WELL, 45, 4, 12, 0 },     { BL_TAVERN, 70, 60, 30, 20 },
+    };
     /* worship: a shrine for a devout town, a temple for a creed's town, a cathedral for its heart */
-    if (V->patron && V->faith >= 50 && !V->temple && (t = free_tile(w, v, r, 3, ground_ok, &x, &y)) && pay(V, 0, 20, 0)) {
-        t->building = BL_SHRINE;
+    if (V->patron && V->faith >= 50 && !V->temple && site(w, v, r, BL_TEMPLE, NULL, &x, &y) && pay(V, 0, 20, 0)) {
+        raise_building(w, x, y, BL_SHRINE);
         V->temple = BL_SHRINE;
         chronicle(w, EV_SHRINE, V->patron - 1, v + 1, 0, x, y, 0);
         return 1;
     }
-    if (V->temple == BL_SHRINE && V->creed && V->pop >= 20 && V->faith >= 40 && pay(V, 20, 80, 20)) {
-        V->temple = BL_TEMPLE;
-        chronicle(w, EV_TEMPLE, V->patron ? V->patron - 1 : 0, v + 1, BL_TEMPLE, V->cx, V->cy, 0);
-        return 2;                     /* the shrine's tile is rebuilt below */
+    if ((V->temple == BL_SHRINE && V->creed && V->pop >= 20 && V->faith >= 40) ||
+        (V->temple == BL_TEMPLE && V->creed && (w->creed[V->creed - 1].holy == v + 1 || w->creed[V->creed - 1].towns >= 6) &&
+         V->pop >= 35 && w->creed[V->creed - 1].temples < 64)) {
+        int next = V->temple + 1, big = next == BL_CATHEDRAL;
+        for (int dy = -13; dy <= 13; dy++)
+            for (int dx = -13; dx <= 13; dx++) {
+                FwTile *t;
+                if (!fw_in(w, V->cx + dx, V->cy + dy))
+                    continue;
+                t = fw_tile(w, V->cx + dx, V->cy + dy);
+                if (t->village != v + 1 || t->building != V->temple)
+                    continue;
+                /* where the smaller one stood, or if that has become too tight, elsewhere */
+                x = V->cx + dx, y = V->cy + dy;
+                if (!site_free(w, x, y, next)) {
+                    if (!site(w, v, r, next, NULL, &x, &y)) goto works;
+                }
+                if (!pay(V, big ? 60 : 20, big ? 200 : 80, big ? 80 : 20)) goto works;
+                t->building = BL_NONE;
+                raise_building(w, x, y, next);
+                V->temple = (uint8_t)next;
+                chronicle(w, EV_TEMPLE, V->patron ? V->patron - 1 : 0, v + 1, next, x, y, 0);
+                return 1;
+            }
     }
-    if (V->temple == BL_TEMPLE && V->creed &&
-        (w->creed[V->creed - 1].holy == v + 1 || w->creed[V->creed - 1].towns >= 6) && V->pop >= 35 &&
-        w->creed[V->creed - 1].temples < 64 && pay(V, 60, 200, 80)) {
-        V->temple = BL_CATHEDRAL;
-        chronicle(w, EV_TEMPLE, V->patron ? V->patron - 1 : 0, v + 1, BL_CATHEDRAL, V->cx, V->cy, 0);
-        return 2;
+works:
+    for (size_t k = 0; k < sizeof works / sizeof works[0]; k++) {
+        int b = works[k].b, second = k >= sizeof works / sizeof works[0] - 2;
+        int (*ok)(const FwWorld *, int, int) = NULL;
+        if (has[b] > second || V->pop * 90 < works[k].pop * fw_races[V->race % FW_RACES].most)
+            continue;
+        switch (b) {
+        case BL_LUMBER: if (g[TE_FOREST] < 8) continue; ok = forest_edge_ok; break;
+        case BL_MINE: if (g[TE_STONE] < 3 || V->race == K_MER) continue; ok = rock_ok; break;
+        case BL_DOCK: if (!g[TE_SHORE]) continue; ok = shore_ok; break;
+        case BL_FISHERY: if (!has[BL_DOCK] && V->race != K_MER) continue; break;
+        case BL_BARN: case BL_MILL: if (g[TE_FARMS] < 6) continue; break;
+        case BL_SMITHY: if (V->res[RES_IRON] < 5) continue; break;
+        case BL_BARRACKS: if (!war && V->raided >= 600 && !culture_has(w, V->culture, CT_MARTIAL)) continue; break;
+        case BL_LIBRARY: if (!culture_has(w, V->culture, CT_SCHOLARLY) && V->temple < BL_TEMPLE) continue; break;
+        }
+        if (V->res[RES_WOOD] < works[k].wood || V->res[RES_STONE] < works[k].stone || V->res[RES_GOLD] < works[k].gold)
+            continue;
+        if (!site(w, v, r + (uint32_t)k, b, ok, &x, &y))
+            continue;
+        pay(V, works[k].wood, works[k].stone, works[k].gold);
+        raise_building(w, x, y, b);
+        return 1;
     }
-    /* the town's works */
-    if (!gHas[v][BL_GRANARY] && V->pop >= 15 && (t = free_tile(w, v, r, rad, ground_ok, NULL, NULL)) && pay(V, 40, 10, 0))
-        return t->building = BL_GRANARY, 1;
-    if (!gHas[v][BL_LUMBER] && g[TE_FOREST] >= 8 && V->pop >= 10 && (t = free_tile(w, v, r, rad, forest_edge_ok, NULL, NULL)) &&
-        pay(V, 25, 0, 0))
-        return t->building = BL_LUMBER, 1;
-    if (!gHas[v][BL_MINE] && g[TE_STONE] >= 3 && V->pop >= 12 && (t = free_tile(w, v, r, rad, rock_ok, NULL, NULL)) &&
-        pay(V, 30, 0, 0))
-        return t->building = BL_MINE, 1;
-    if (!gHas[v][BL_DOCK] && g[TE_SHORE] && V->pop >= 12 && (t = free_tile(w, v, r, rad, shore_ok, NULL, NULL)) &&
-        pay(V, 40, 0, 0))
-        return t->building = BL_DOCK, 1;
-    if (!gHas[v][BL_SMITHY] && V->pop >= 20 && V->res[RES_IRON] >= 5 && (t = free_tile(w, v, r, rad, ground_ok, NULL, NULL)) &&
-        pay(V, 30, 30, 0))
-        return t->building = BL_SMITHY, 1;
-    if (!gHas[v][BL_BARRACKS] && (war || V->raided < 600 || culture_has(w, V->culture, CT_MARTIAL)) && V->pop >= 25 &&
-        (t = free_tile(w, v, r, rad, ground_ok, NULL, NULL)) && pay(V, 40, 50, 0))
-        return t->building = BL_BARRACKS, 1;
-    if (!gHas[v][BL_MARKET] && V->pop >= 30 && (t = free_tile(w, v, r, rad, ground_ok, NULL, NULL)) && pay(V, 40, 30, 10))
-        return t->building = BL_MARKET, 1;
-    if (!gHas[v][BL_LIBRARY] && V->pop >= 35 && (culture_has(w, V->culture, CT_SCHOLARLY) || V->temple >= BL_TEMPLE) &&
-        (t = free_tile(w, v, r, rad, ground_ok, NULL, NULL)) && pay(V, 30, 60, 20))
-        return t->building = BL_LIBRARY, 1;
-    if (V->kingdom && war && gHas[v][BL_TOWER] < 2 + V->houses / 12 && V->res[RES_STONE] >= 30 && (r >> 12) % 4 == 0 &&
-        (t = free_tile(w, v, r >> 3, rad, ground_ok, NULL, NULL)) && pay(V, 0, 30, 0))
-        return t->building = BL_TOWER, 1;
-    /* walls: a builders' or threatened town rings itself, leaving gates for its roads */
-    if (V->pop >= 30 && (culture_has(w, V->culture, CT_BUILDERS) || V->raided < 800 || war) && V->res[RES_STONE] >= 60) {
+    /* watch towers on different sides, in a war */
+    if (war && has[BL_TOWER] < 2 + V->houses / 14 && V->res[RES_STONE] >= 30 && (r >> 12) % 4 == 0 &&
+        site(w, v, r >> 3, BL_TOWER, NULL, &x, &y) && pay(V, 0, 30, 0)) {
+        raise_building(w, x, y, BL_TOWER);
+        return 1;
+    }
+    /* walls: one ring at the edge of a large town's land, with gates for its roads */
+    if (V->pop >= 40 && V->houses >= 20 && (culture_has(w, V->culture, CT_BUILDERS) || V->raided < 800 || war) && V->res[RES_STONE] >= 60) {
         for (int k = 0; k < 6; k++) {
             uint32_t q = (uint32_t)fw_mix(r + 900 + (uint32_t)k);
-            int a = (int)(q % 64), wr = rad + 1;
-            int wx = V->cx + (a < 16 ? a - 8 : a < 32 ? 8 : a < 48 ? 40 - a : -8) * wr / 8;
-            int wy = V->cy + (a < 16 ? -8 : a < 32 ? a - 24 : a < 48 ? 8 : 56 - a) * wr / 8;
+            int a = (int)(q % 96), wr = 12;
+            int wx = V->cx + (a < 24 ? a - 12 : a < 48 ? wr : a < 72 ? 60 - a : -wr);
+            int wy = V->cy + (a < 24 ? -wr : a < 48 ? a - 36 : a < 72 ? wr : 84 - a);
             if (fw_in(w, wx, wy) && fw_ctile(w, wx, wy)->village == v + 1 && !fw_ctile(w, wx, wy)->building &&
-                !(fw_ctile(w, wx, wy)->flags & TF_ROAD) && ground_ok(w, wx, wy) && pay(V, 0, 6, 0)) {
+                !(fw_ctile(w, wx, wy)->flags & TF_ROAD) && iabs(wx - V->cx) > 1 && iabs(wy - V->cy) > 1 && ground_for(w, wx, wy, V->race) &&
+                !is_water(fw_ctile(w, wx, wy)->terrain) && site_free(w, wx, wy, BL_WALL) && pay(V, 0, 6, 0)) {
                 fw_tile(w, wx, wy)->building = BL_WALL;
                 return 1;
             }
@@ -914,6 +925,9 @@ void villages(FwWorld *w)
     memset(gTerr, 0, sizeof gTerr);
     memset(gHas, 0, sizeof gHas);
     memset(gContact, 0, sizeof gContact);
+    memset(gSkiffs, 0, sizeof gSkiffs);
+    for (int i = 0; i < w->ncr; i++)
+        if (w->cr[i].kind == K_SKIFF && w->cr[i].village) gSkiffs[w->cr[i].village - 1]++;
     for (int y = 0; y < w->h; y++)
         for (int x = 0; x < w->w; x++) {
             const FwTile *t = fw_ctile(w, x, y);
@@ -987,10 +1001,14 @@ void villages(FwWorld *w)
             int farm = J[JOB_FARMER] < g[TE_FARMS] ? J[JOB_FARMER] : g[TE_FARMS];
             int boost = w->era == ERA_WONDERS ? 2 : 1, frost = w->era == ERA_FROST;
             /* farms feed most; fishers, foragers (the idle and the young) and wild land the rest */
-            V->res[RES_FOOD] += 3 + farm * (frost ? 3 : 4) + (J[JOB_FARMER] - farm) * 2 + g[TE_FERTILE] / 20 +
-                                J[JOB_FISHER] * (gHas[v][BL_DOCK] ? 4 : 3) + J[JOB_NONE] / 2;
-            V->res[RES_WOOD] += g[TE_FOREST] ? (J[JOB_WOODCUTTER] * (gHas[v][BL_LUMBER] ? 3 : 2) + 1) * boost : 1;
-            if (g[TE_STONE]) V->res[RES_STONE] += (J[JOB_MINER] * (gHas[v][BL_MINE] ? 2 : 1) + 1) * boost;
+            const FwRace *R = &fw_races[V->race % FW_RACES];
+            int field = (farm * (frost ? 3 : 4) + (J[JOB_FARMER] - farm) * 2) * R->farm / 100;
+            field += field * (gHas[v][BL_MILL] ? 25 : 0) / 100 + (gHas[v][BL_BARN] ? 3 : 0);
+            V->res[RES_FOOD] += 3 + field + g[TE_FERTILE] / 20 +
+                                J[JOB_FISHER] * (gHas[v][BL_DOCK] || V->race == K_MER ? 4 : 3) * R->fish / 100 *
+                                    (gHas[v][BL_FISHERY] ? 5 : 4) / 4 + J[JOB_NONE] / 2;
+            V->res[RES_WOOD] += g[TE_FOREST] ? (J[JOB_WOODCUTTER] * (gHas[v][BL_LUMBER] ? 3 : 2) * R->wood / 100 + 1) * boost : 1;
+            if (g[TE_STONE]) V->res[RES_STONE] += (J[JOB_MINER] * (gHas[v][BL_MINE] ? 2 : 1) * R->mine / 100 + 1) * boost;
             else V->res[RES_STONE] += (J[JOB_BUILDER] + J[JOB_MINER] + 2) / 2;   /* fieldstone, gathered */
             if (g[TE_ORE]) V->res[RES_IRON] += J[JOB_MINER] * (gHas[v][BL_MINE] ? 2 : 1) / 2 + (gHas[v][BL_MINE] ? 1 : 0);
             V->res[RES_GOLD] += g[TE_GOLD] * (J[JOB_MINER] ? 2 : 0) + J[JOB_TRADER] * (gHas[v][BL_MARKET] ? 2 : 1) +
@@ -1009,8 +1027,8 @@ void villages(FwWorld *w)
             /* priests keep the faith */
             if (V->patron && J[JOB_PRIEST])
                 V->faith = (uint8_t)clampi(V->faith + 1 + (J[JOB_PRIEST] > 2), 0, 100);
-            eat = V->pop / 2;
-            if (V->creed && (w->creed[V->creed - 1].doctrines & DO_ASCETIC)) eat = V->pop / 3;
+            eat = V->pop * R->eat / 200;
+            if (V->creed && (w->creed[V->creed - 1].doctrines & DO_ASCETIC)) eat = V->pop * R->eat / 300;
             V->res[RES_FOOD] -= eat;
             cap = gHas[v][BL_GRANARY] ? 1600 : 600;
             if (V->res[RES_FOOD] > cap) V->res[RES_FOOD] = cap;
@@ -1021,9 +1039,25 @@ void villages(FwWorld *w)
         /* homes: huts first, then houses, a hall for a town */
         cap = V->houses * 3 + 2;
         built = 0;
+        if (V->race == K_OGRE) cap = V->houses * 3 / 2 + 3;      /* a house holds fewer of them */
+        if (V->pop + 4 > cap && V->res[RES_WOOD] >= 4) {
+            int x, y;
+            if (site(w, v, r, BL_HUT, NULL, &x, &y)) {
+                raise_building(w, x, y, BL_HUT);
+                V->res[RES_WOOD] -= 4;
+                built = 1;
+            }
+        } else if (g[TE_FARMS] * 2 < V->pop * fw_races[V->race % FW_RACES].farm / 100 + 2) {
+            FwTile *t = field_site(w, v, r);
+            if (t) {
+                t->terrain = T_FARM;
+                g[TE_FARMS]++;
+                built = 1;
+            }
+        }
         for (int k = 0; k < 6 && !built; k++) {
             uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k);
-            int rad = 4 + V->houses / 3;
+            int rad = 5 + V->houses / 3;
             int x = V->cx + (int)(q % (uint32_t)(2 * rad + 1)) - rad, y = V->cy + (int)((q >> 8) % (uint32_t)(2 * rad + 1)) - rad;
             FwTile *t;
             if (!fw_in(w, x, y))
@@ -1031,54 +1065,34 @@ void villages(FwWorld *w)
             t = fw_tile(w, x, y);
             if (t->village != v + 1 || t->fire)
                 continue;
-            if (t->building == BL_HUT && V->res[RES_WOOD] >= 15 && V->pop > 6) {
-                t->building = BL_HOUSE;
+            if (t->building == BL_HUT && V->res[RES_WOOD] >= 15 && V->pop > 6 && site_free(w, x, y, BL_HOUSE)) {
+                raise_building(w, x, y, BL_HOUSE);
                 V->res[RES_WOOD] -= 15;
                 built = 1;
             } else if (t->building == BL_RUIN && V->res[RES_WOOD] >= 5) {
-                t->building = BL_HUT;
+                /* built up again, or cleared away */
+                t->building = BL_NONE;
+                if (ground_for(w, x, y, V->race) && !(t->flags & TF_ROAD) && site_free(w, x, y, BL_HUT)) raise_building(w, x, y, BL_HUT);
                 V->res[RES_WOOD] -= 5;
                 built = 1;
-            } else if ((t->terrain == T_GRASS || t->terrain == T_SAND || t->terrain == T_HILLS) && !t->building &&
-                       !(t->flags & TF_ROAD)) {
-                if (V->pop + 4 > cap && V->res[RES_WOOD] >= 4) {
-                    t->building = BL_HUT;
-                    V->res[RES_WOOD] -= 4;
-                    built = 1;
-                } else if (g[TE_FARMS] * 2 < V->pop + 2 && t->terrain == T_GRASS) {
-                    t->terrain = T_FARM;
-                    g[TE_FARMS]++;
-                    built = 1;
-                }
             }
         }
         if (V->pop >= 25 && V->res[RES_STONE] >= 40) {
             FwTile *t = fw_tile(w, V->cx, V->cy);
-            if (t->building != BL_HALL) {
-                t->building = BL_HALL;
+            if (t->building != BL_HALL && site_free(w, V->cx, V->cy, BL_HALL)) {
+                raise_building(w, V->cx, V->cy, BL_HALL);
                 V->res[RES_STONE] -= 40;
             }
         }
         /* builders put up the town's works; more builders, more often */
         if ((r >> 10) % 8 < 2 + (unsigned)J[JOB_BUILDER] + (w->era == ERA_WONDERS ? 2 : 0)) {
             int b = build(w, v, r >> 3);
-            if (b == 2) {
-                /* a temple or cathedral rises where the shrine or temple stood */
-                for (int dy = -4; dy <= 4; dy++)
-                    for (int dx = -4; dx <= 4; dx++) {
-                        int x = V->cx + dx, y = V->cy + dy;
-                        if (fw_in(w, x, y) && fw_ctile(w, x, y)->village == v + 1 &&
-                            (fw_ctile(w, x, y)->building == BL_SHRINE || fw_ctile(w, x, y)->building == BL_TEMPLE)) {
-                            fw_tile(w, x, y)->building = V->temple;
-                            dx = dy = 99;
-                        }
-                    }
-            }
             if (b)
                 fx(w, FX_BUILD, V->cx, V->cy, 1, 0, 0);
         }
         /* a child: traits from two parents, with the odd new one */
-        if (fw_law(w, LAW_GROWTH) && V->res[RES_FOOD] > 30 && V->pop < cap && V->pop < 90 && (r >> 16) % 3 == 0) {
+        if (fw_law(w, LAW_GROWTH) && V->res[RES_FOOD] > 30 && V->pop < cap && V->pop < fw_races[V->race % FW_RACES].most &&
+            (r >> 16) % fw_races[V->race % FW_RACES].births == 0) {
             FwCreature *c = spawn(w, V->race, V->cx, V->cy);
             if (c) {
                 const FwCreature *pa = gNSeen[v] >= 1 ? &w->cr[gSeen[v][0]] : NULL;
@@ -1094,15 +1108,22 @@ void villages(FwWorld *w)
                 V->res[RES_FOOD] -= 25;
             }
         }
+        town_life(w, v, r, gSkiffs[v], gHas[v]);
         /* settlers leave a crowded town; by sea from the coast */
-        if (V->pop >= (culture_has(w, V->culture, CT_NOMADIC) ? 12 : 16) && (r >> 20) % 12 == 0 && gNSeen[v] >= 3) {
+        if (V->pop * 90 >= (culture_has(w, V->culture, CT_NOMADIC) ? 12 : 16) * fw_races[V->race % FW_RACES].most && (r >> 20) % 12 == 0 && gNSeen[v] >= 3) {
             int reach = culture_has(w, V->culture, CT_NOMADIC) ? 45 : 30;
             int tx = clampi(V->cx + (int)((r >> 4) % (uint32_t)(2 * reach + 1)) - reach, 0, w->w - 1);
             int ty = clampi(V->cy + (int)((r >> 12) % (uint32_t)(2 * reach + 1)) - reach, 0, w->h - 1);
+            /* somewhere they would like, if they know of it */
+            for (int k = 0; k < 16 && (!home_land(w, tx, ty, V->race) || fw_ctile(w, tx, ty)->village); k++) {
+                uint32_t q = (uint32_t)fw_mix(r + 70 + (uint32_t)k);
+                tx = clampi(V->cx + (int)(q % (uint32_t)(2 * reach + 1)) - reach, 0, w->w - 1);
+                ty = clampi(V->cy + (int)((q >> 12) % (uint32_t)(2 * reach + 1)) - reach, 0, w->h - 1);
+            }
             if (fw_walkable(w, tx, ty, V->race) && !fw_ctile(w, tx, ty)->village) {
                 for (int s = 0; s < 3 && s < gNSeen[v]; s++) {
                     FwCreature *c = &w->cr[gSeen[v][s]];
-                    if (c->kind && c->task == TASK_WANDER && !(c->flags & (CF_RULER | CF_PROPHET))) {
+                    if (c->kind && AT_LEISURE(c->task) && !(c->flags & (CF_RULER | CF_PROPHET))) {
                         c->task = TASK_FOUND;
                         c->tx = (int16_t)tx;
                         c->ty = (int16_t)ty;
@@ -1185,7 +1206,7 @@ void villages(FwWorld *w)
             }
             for (int s = 0; best >= 0 && s < gNSeen[v]; s++) {
                 FwCreature *c = &w->cr[gSeen[v][s]];
-                if (c->job == JOB_PRIEST && c->task == TASK_WANDER) {
+                if (c->job == JOB_PRIEST && AT_LEISURE(c->task)) {
                     c->task = TASK_MISSION;
                     c->flags |= CF_MISSION;
                     c->creed = V->creed;
@@ -1259,8 +1280,7 @@ void villages(FwWorld *w)
         int rad;
         if (!V->alive)
             continue;
-        rad = 4 + V->houses / 3;
-        if (rad > 13) rad = 13;
+        rad = clampi(6 + V->houses / 3, 6, 13);
         for (int dy = -rad; dy <= rad; dy++)
             for (int dx = -rad; dx <= rad; dx++) {
                 int x = V->cx + dx, y = V->cy + dy;
@@ -1268,7 +1288,7 @@ void villages(FwWorld *w)
                 if (!fw_in(w, x, y) || dx * dx + dy * dy > rad * rad)
                     continue;
                 t = fw_tile(w, x, y);
-                if (!t->village && !is_water(t->terrain))
+                if (!t->village && (!is_water(t->terrain) || (V->race == K_MER && t->terrain == T_SHALLOW)))
                     t->village = (uint16_t)(v + 1);
                 /* holy ground round a temple */
                 if (V->temple >= BL_TEMPLE && dx * dx + dy * dy <= 9)
@@ -1408,7 +1428,7 @@ void kingdoms(FwWorld *w)
                 continue;
             q = (uint32_t)fw_mix(r + (uint32_t)j * 77);
             if (w->rel[k][j] == 0) {
-                int chance = (K->race != J->race ? 12 : 4) + (king && (king->traits & TR_GREEDY) ? 10 : 0) -
+                int chance = (K->race != J->race ? 12 : 4) - 5 * fw_race_like[K->race % FW_RACES][J->race % FW_RACES] + (king && (king->traits & TR_GREEDY) ? 10 : 0) -
                              (king && (king->traits & TR_PEACEFUL) ? 8 : 0) +
                              (culture_has(w, K->culture, CT_MARTIAL) ? 6 : 0) +
                              (culture_has(w, K->culture, CT_XENOPHOBIC) && K->race != J->race ? 10 : 0) +

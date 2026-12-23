@@ -38,6 +38,8 @@ enum { RO_PERSON, RO_GRAZER, RO_PREDATOR, RO_NEUTRAL, RO_MONSTER, RO_GUARDIAN, R
 static const struct { uint16_t hp; uint8_t dmg, pace, sight, role; } kKind[K_COUNT] = {
     [K_FOLK] = { 100, 11, 10, 6, RO_PERSON },    [K_SYLVAN] = { 90, 10, 11, 7, RO_PERSON },
     [K_STOUT] = { 130, 14, 8, 5, RO_PERSON },    [K_GRIM] = { 120, 15, 10, 6, RO_PERSON },
+    [K_ORC] = { 150, 17, 10, 7, RO_PERSON },     [K_OGRE] = { 340, 30, 6, 5, RO_PERSON },
+    [K_SKY] = { 70, 10, 13, 11, RO_PERSON },     [K_MER] = { 100, 11, 10, 7, RO_PERSON },
     [K_SHEEP] = { 40, 0, 5, 3, RO_GRAZER },      [K_DEER] = { 50, 0, 8, 4, RO_GRAZER },
     [K_WOLF] = { 70, 12, 10, 7, RO_PREDATOR },   [K_BEAR] = { 140, 20, 7, 5, RO_PREDATOR },
     [K_RABBIT] = { 15, 0, 12, 3, RO_GRAZER },    [K_FOX] = { 40, 8, 11, 6, RO_PREDATOR },
@@ -46,6 +48,10 @@ static const struct { uint16_t hp; uint8_t dmg, pace, sight, role; } kKind[K_COU
     [K_PENGUIN] = { 30, 2, 5, 3, RO_GRAZER },    [K_MONKEY] = { 40, 5, 12, 5, RO_NEUTRAL },
     [K_CRAB] = { 30, 6, 5, 3, RO_NEUTRAL },      [K_FISH] = { 10, 0, 10, 3, RO_GRAZER },
     [K_EAGLE] = { 40, 10, 14, 10, RO_PREDATOR }, [K_FROG] = { 8, 0, 8, 2, RO_GRAZER },
+    [K_HORSE] = { 90, 3, 14, 6, RO_GRAZER },     [K_GOAT] = { 45, 4, 8, 4, RO_GRAZER },
+    [K_ELK] = { 90, 6, 7, 5, RO_GRAZER },        [K_LIZARD] = { 20, 2, 9, 3, RO_GRAZER },
+    [K_TURTLE] = { 60, 0, 2, 2, RO_GRAZER },     [K_SNAIL] = { 40, 0, 1, 2, RO_GRAZER },
+    [K_SQUIRREL] = { 8, 0, 13, 3, RO_GRAZER },
     [K_SKELETON] = { 80, 12, 8, 8, RO_MONSTER }, [K_ZOMBIE] = { 90, 10, 6, 8, RO_MONSTER },
     [K_DEMON] = { 160, 18, 9, 9, RO_MONSTER },   [K_RIME] = { 180, 16, 6, 7, RO_MONSTER },
     [K_TROLL] = { 260, 24, 6, 6, RO_MONSTER },   [K_GOLEM] = { 400, 30, 4, 5, RO_GUARDIAN },
@@ -57,7 +63,7 @@ static const struct { uint16_t hp; uint8_t dmg, pace, sight, role; } kKind[K_COU
     [K_FORSAKEN] = { 1500, 50, 10, 16, RO_MONSTER },
     [K_BOAT] = { 120, 0, 12, 0, RO_THING },      [K_TORNADO] = { 1, 0, 16, 0, RO_THING },
     [K_METEOR] = { 1, 0, 0, 0, RO_THING },       [K_SUNFALL] = { 1, 0, 0, 0, RO_THING },
-    [K_CARAVAN] = { 60, 0, 8, 0, RO_THING },
+    [K_CARAVAN] = { 60, 0, 8, 0, RO_THING },     [K_SKIFF] = { 60, 0, 8, 0, RO_THING },
 };
 
 /* where a kind likes to be (wandering leans that way; 0 anywhere) */
@@ -69,10 +75,19 @@ static int habitat_ok(int kind, const FwTile *t)
     case K_MONKEY: return t->biome == B_JUNGLE || t->terrain == T_FOREST;
     case K_CRAB: return t->terrain == T_SAND || t->terrain == T_SHALLOW;
     case K_FROG: case K_SLIME: return t->terrain == T_SWAMP || t->wet || t->terrain == T_GRASS;
-    case K_BOAR: case K_DEER: case K_BEAR: case K_FOX: case K_TREANT: return t->terrain == T_FOREST;
+    case K_BEAR: return !t->village && (t->terrain == T_FOREST || t->terrain == T_HILLS);
+    case K_BOAR: case K_DEER: case K_FOX: case K_TREANT: return t->terrain == T_FOREST;
     case K_SHEEP: case K_COW: case K_RABBIT: case K_CHICKEN: return t->terrain == T_GRASS || t->terrain == T_FARM;
     case K_TROLL: case K_GOLEM: case K_HARPY: case K_EAGLE: return t->terrain == T_HILLS || t->terrain == T_MOUNTAIN;
     case K_SERPENT: return t->terrain == T_DEEP;
+    case K_WOLF: return !t->village && (t->terrain == T_FOREST || t->terrain == T_HILLS || t->biome == B_BOREAL || t->biome == B_TUNDRA);
+    case K_HORSE: return t->terrain == T_GRASS && (t->biome == B_SAVANNA || t->biome == B_TEMPERATE || t->biome == B_BLOSSOM);
+    case K_GOAT: return t->terrain == T_HILLS || t->biome == B_BADLANDS || t->biome == B_CRYSTAL;
+    case K_ELK: return t->biome == B_BOREAL || t->biome == B_TUNDRA;
+    case K_LIZARD: return t->biome == B_BADLANDS || t->biome == B_DESERT;
+    case K_TURTLE: return t->terrain == T_SAND || t->terrain == T_SHALLOW;
+    case K_SNAIL: return t->biome == B_FUNGAL || t->terrain == T_SWAMP;
+    case K_SQUIRREL: return t->terrain == T_FOREST;
     }
     return 1;
 }
@@ -81,9 +96,9 @@ static int habitat_ok(int kind, const FwTile *t)
 static int prey_of(int hunter, int prey)
 {
     switch (hunter) {
-    case K_WOLF: return prey == K_SHEEP || prey == K_DEER || prey == K_RABBIT || prey == K_CHICKEN || prey == K_COW;
+    case K_WOLF: return prey == K_SHEEP || prey == K_DEER || prey == K_RABBIT || prey == K_CHICKEN || prey == K_COW || prey == K_ELK || prey == K_GOAT;
     case K_BEAR: return prey == K_DEER || prey == K_BOAR || prey == K_FISH || prey == K_SHEEP;
-    case K_FOX: return prey == K_RABBIT || prey == K_CHICKEN || prey == K_FROG;
+    case K_FOX: return prey == K_RABBIT || prey == K_CHICKEN || prey == K_FROG || prey == K_SQUIRREL || prey == K_LIZARD;
     case K_EAGLE: return prey == K_RABBIT || prey == K_FISH || prey == K_CHICKEN || prey == K_FROG;
     case K_SERPENT: return prey == K_FISH;
     }
@@ -94,7 +109,7 @@ static int prey_of(int hunter, int prey)
 static int prey_count(int hunter, const int *nkind)
 {
     int n = 0;
-    for (int k = K_SHEEP; k <= K_FROG; k++)
+    for (int k = K_SHEEP; k <= K_SQUIRREL; k++)
         if (prey_of(hunter, k)) n += k == K_FISH ? nkind[k] / 4 : nkind[k];
     return n;
 }
@@ -131,7 +146,8 @@ int fw_family_of(int p)
     switch (p) {
     case P_RAISE: case P_LOWER: case P_WATER: case P_SAND: case P_FOREST: case P_VOLCANO: case P_EARTHQUAKE:
     case P_SEED_TEMPERATE: case P_SEED_DESERT: case P_SEED_TUNDRA: case P_SEED_JUNGLE: case P_SEED_SAVANNA:
-    case P_SEED_CORRUPT:
+    case P_SEED_CORRUPT: case P_SEED_BOREAL: case P_SEED_AUTUMN: case P_SEED_BLOSSOM: case P_SEED_BADLANDS:
+    case P_SEED_FUNGAL: case P_SEED_CRYSTAL: case P_SEED_CORAL:
         return FAM_EARTH;
     case P_RAIN: case P_ACID_RAIN: case P_LIGHTNING: case P_TORNADO:
         return FAM_STORM;
@@ -149,20 +165,27 @@ int fw_family_of(int p)
 }
 
 /* Folk love life and rain; Sylvans the storm and the wild; Stoutkin the
-   earth and the forge; Grimlings fire and the host, and they admire wrath */
-const int8_t fw_affinity[5][FAM_COUNT] = {
+   earth and the forge; Grimlings fire and the host, and they admire wrath;
+   Orcs the storm and a fight; Ogres the hills they come from, and healing
+   hardly touches them; Skyborn anything that comes from above; Merfolk
+   rain, tide and life, and not the shaking of the ground */
+const int8_t fw_affinity[FW_RACES][FAM_COUNT] = {
     /*            EARTH STORM FIRE SKY PLAGUE LIFE HOST */
     /* none   */ { 0, 0, 0, 0, 0, 0, 0 },
     /* Folk   */ { 1, 1, -1, 0, -1, 2, 1 },
     /* Sylvan */ { 1, 2, -1, -1, -1, 1, 1 },
     /* Stout  */ { 2, -1, 1, 1, -1, 0, 0 },
     /* Grim   */ { 0, 0, 2, 1, 1, -1, 2 },
+    /* Orc    */ { 1, 2, 1, 0, -1, -1, 2 },
+    /* Ogre   */ { 2, 0, 0, 1, 0, -1, 1 },
+    /* Sky    */ { -1, 2, -1, 2, -1, 1, 0 },
+    /* Mer    */ { -1, 2, -1, 0, -1, 2, 0 },
 };
 
 /* in halves: -1 -> 1/2, 0 -> 1, 1 -> 3/2, 2 -> 2 */
 int leaning(int race, int fam)
 {
-    if (race < 1 || race > 4 || fam < 0 || fam >= FAM_COUNT)
+    if (race < 1 || race >= FW_RACES || fam < 0 || fam >= FAM_COUNT)
         return 2;
     return fw_affinity[race][fam] + 2 < 1 ? 1 : fw_affinity[race][fam] + 2;
 }
@@ -184,7 +207,7 @@ const uint16_t fw_cooldown[P_COUNT] = {
     [P_HEAL] = 60, [P_BOUNTY] = 300, [P_BLESS] = 60,
     [P_SKELETON] = 150, [P_ZOMBIE] = 300, [P_DEMON] = 300, [P_RIME] = 300, [P_WOLF] = 100, [P_BEAR] = 100,
     [P_DRAGON] = 2000, [P_VISITOR] = 2000, [P_TITAN] = 4000, [P_MAGNET] = 100,
-    [P_FOLK] = 200, [P_SYLVAN] = 200, [P_STOUT] = 200, [P_GRIM] = 200,
+    [P_FOLK] = 200, [P_SYLVAN] = 200, [P_STOUT] = 200, [P_GRIM] = 200, [P_ORC] = 200, [P_OGRE] = 200, [P_SKY] = 200, [P_MER] = 200,
 };
 
 int fw_god_of_player(const FwWorld *w, int player)
@@ -425,13 +448,13 @@ int fw_walkable(const FwWorld *w, int x, int y, int kind)
     const FwTile *t;
     if (!fw_in(w, x, y))
         return 0;
-    if (FW_FLIES(kind) || kind == K_TITAN)
+    if (FW_FLIES(kind) || kind == K_TITAN || kind == K_SKY)
         return 1;
     t = fw_ctile(w, x, y);
-    if (kind == K_BOAT || FW_SWIMS(kind))
+    if (kind == K_BOAT || kind == K_SKIFF || FW_SWIMS(kind))
         return is_water(t->terrain);
     if (is_water(t->terrain))
-        return kind == K_RIME || (kind == K_PENGUIN && t->terrain == T_SHALLOW) ||
+        return kind == K_RIME || kind == K_MER || (kind == K_TURTLE && t->terrain == T_SHALLOW) || (kind == K_PENGUIN && t->terrain == T_SHALLOW) ||
                (kind == K_CRAB && t->terrain == T_SHALLOW);
     if (t->terrain == T_LAVA)
         return kind == K_DEMON || kind == K_GOLEM;
@@ -440,7 +463,7 @@ int fw_walkable(const FwWorld *w, int x, int y, int kind)
     if (kind == K_SANDWORM)
         return t->terrain == T_SAND || t->biome == B_DESERT;
     if (t->terrain == T_MOUNTAIN || t->terrain == T_SNOW)
-        return kind == K_STOUT || kind == K_RIME || kind == K_SKELETON || kind == K_DEMON || kind == K_TROLL ||
+        return kind == K_STOUT || kind == K_OGRE || kind == K_GOAT || kind == K_RIME || kind == K_SKELETON || kind == K_DEMON || kind == K_TROLL ||
                kind == K_GOLEM || kind == K_PENGUIN || kind == K_BOAR;
     return 1;
 }
@@ -596,6 +619,13 @@ int kingdom_of(const FwWorld *w, const FwCreature *c)
     return c->kingdom;
 }
 
+/* this tick's count of each kind; what each cell of the grid holds that a
+   townsperson could mind, and the kingdoms whose people are in it */
+static int gKinds[K_COUNT];
+enum { CM_BEAST = 1, CM_FREE = 2, CM_GAME = 4 };
+static uint8_t gCellMind[GW * GH];
+static uint64_t gCellKin[GW * GH], gAtWar[FW_MAX_KINGDOMS];
+
 int enemies(const FwWorld *w, const FwCreature *a, const FwCreature *b)
 {
     int ka = a->kind, kb = b->kind, ra, rb;
@@ -631,7 +661,7 @@ int enemies(const FwWorld *w, const FwCreature *a, const FwCreature *b)
             return 1;
         /* hunters hunt, but leave the wild enough to breed */
         if (a->job == JOB_HUNTER && (rb == RO_GRAZER || kb == K_BOAR) && kb != K_COW && kb != K_CHICKEN &&
-            kb != K_FISH && gGrazers > 150 + w->w * w->h / 1500)
+            kb != K_FISH && gGrazers > 150 + w->w * w->h / 260 && gKinds[kb] > 10 + w->w * w->h / 9000)
             return 1;
         if (FW_IS_PERSON(kb)) {
             int x, y;
@@ -815,7 +845,8 @@ static void tile_power(FwWorld *w, FwTile *t, int d2, int r, int power, int god)
         }
         break;
     case P_SEED_TEMPERATE: case P_SEED_DESERT: case P_SEED_TUNDRA: case P_SEED_JUNGLE:
-    case P_SEED_SAVANNA: case P_SEED_CORRUPT:
+    case P_SEED_SAVANNA: case P_SEED_CORRUPT: case P_SEED_BOREAL: case P_SEED_AUTUMN: case P_SEED_BLOSSOM:
+    case P_SEED_BADLANDS: case P_SEED_FUNGAL: case P_SEED_CRYSTAL: case P_SEED_CORAL:
         t->biome = (uint8_t)(power - P_SEED_TEMPERATE);
         if (t->biome == B_DESERT && t->terrain == T_GRASS) t->terrain = T_SAND;
         if (t->biome != B_DESERT && t->terrain == T_SAND && t->height >= 97) t->terrain = T_GRASS;
@@ -1176,7 +1207,8 @@ void apply_command(FwWorld *w, const FwCommand *c)
             spawn(w, K_DEMON, c->x, c->y);                 /* Hellmouth */
         break;
     case P_SEED_TEMPERATE: case P_SEED_DESERT: case P_SEED_TUNDRA: case P_SEED_JUNGLE: case P_SEED_SAVANNA:
-    case P_SEED_CORRUPT:
+    case P_SEED_CORRUPT: case P_SEED_BOREAL: case P_SEED_AUTUMN: case P_SEED_BLOSSOM: case P_SEED_BADLANDS:
+    case P_SEED_FUNGAL: case P_SEED_CRYSTAL: case P_SEED_CORAL:
         brush(w, c->x, c->y, r, c->power, god, tile_power);
         break;
     case P_RAIN: case P_ACID_RAIN: {
@@ -1296,7 +1328,7 @@ void apply_command(FwWorld *w, const FwCommand *c)
         break;
     default: {
         /* the powers that make creatures follow the kinds' order */
-        int k = c->power >= P_FOLK && c->power <= P_FROG ? K_FOLK + (c->power - P_FOLK) :
+        int k = c->power >= P_FOLK && c->power <= P_SQUIRREL ? K_FOLK + (c->power - P_FOLK) :
                 c->power >= P_SKELETON && c->power <= P_PHOENIX ? K_SKELETON + (c->power - P_SKELETON) : 0;
         int n = k >= K_DRAGON ? 1 : (1 + (c->brush & 3) * 2) * (EVO(god, FAM_HOST, 2, 0) ? 2 : 1);   /* Legions */
         int clan = 0;
@@ -1438,7 +1470,7 @@ static void land_rows(FwWorld *w, int y0, int y1, void *ctx)
                 goto done;
             switch (n.terrain) {
             case T_ASH:
-                if (r % (o->wet ? 150u : 700u) == 0) n.terrain = n.biome == B_DESERT ? T_SAND : T_GRASS;
+                if (r % (o->wet ? 60u : 260u) == 0) n.terrain = n.biome == B_DESERT ? T_SAND : T_GRASS;
                 break;
             case T_LAVA:
                 if (r % 900 == 0) n.terrain = T_ROCK;
@@ -1451,7 +1483,7 @@ static void land_rows(FwWorld *w, int y0, int y1, void *ctx)
                 break;
             case T_GRASS:
                 if (!n.building && !n.acid && r % 2000 < (o->wet ? 6u : n.biome == B_JUNGLE ? 4u : 1u) &&
-                    n.biome != B_DESERT && n.biome != B_SAVANNA) {
+                    n.biome != B_DESERT && n.biome != B_SAVANNA && n.biome != B_BADLANDS) {
                     int f = 0;
                     for (int dy = -1; dy <= 1; dy++)
                         for (int dx = -1; dx <= 1; dx++)
@@ -1494,8 +1526,14 @@ int nearest_enemy(const FwWorld *w, const FwCreature *c, int range)
     int gw = (w->w + CELL - 1) / CELL, gh = (w->h + CELL - 1) / CELL;
     int cx0 = clampi((c->x - range) / CELL, 0, gw - 1), cx1 = clampi((c->x + range) / CELL, 0, gw - 1);
     int cy0 = clampi((c->y - range) / CELL, 0, gh - 1), cy1 = clampi((c->y + range) / CELL, 0, gh - 1);
+    /* a townsperson at peace need not look at every neighbour */
+    int k = FW_IS_PERSON(c->kind) && !(c->traits & TR_MAD) && !(c->flags & CF_OUTLAW) ? kingdom_of(w, c) : 0;
+    uint64_t war = k ? gAtWar[k - 1] : 0;
+    int mind = CM_BEAST | CM_FREE | (c->job == JOB_HUNTER ? CM_GAME : 0);
     for (int gy = cy0; gy <= cy1; gy++)
-        for (int gx = cx0; gx <= cx1; gx++)
+        for (int gx = cx0; gx <= cx1; gx++) {
+            if (k && !(gCellMind[gy * GW + gx] & mind) && !(gCellKin[gy * GW + gx] & war))
+                continue;
             for (int i = gHead[gy * GW + gx]; i >= 0; i = gNextC[i]) {
                 const FwCreature *o = &w->cr[i];
                 int d = iabs(o->x - c->x) + iabs(o->y - c->y);
@@ -1505,15 +1543,37 @@ int nearest_enemy(const FwWorld *w, const FwCreature *c, int range)
                     bd = d;
                 }
             }
+        }
     return best;
 }
 
 int good_home(const FwWorld *w, const FwCreature *c)
 {
     const FwTile *t = fw_ctile(w, c->x, c->y);
-    if (t->village || t->building || t->terrain == T_ROCK || t->terrain == T_ASH || t->biome == B_CORRUPT)
+    return !t->village && !t->building && home_land(w, c->x, c->y, c->kind);
+}
+
+/* land a people would settle */
+int home_land(const FwWorld *w, int x, int y, int race)
+{
+    const FwTile *t;
+    if (!fw_in(w, x, y))
         return 0;
-    switch (c->kind) {
+    t = fw_ctile(w, x, y);
+    if (t->terrain == T_ROCK || t->terrain == T_ASH || t->terrain == T_LAVA || is_water(t->terrain) || t->biome == B_CORRUPT)
+        return 0;
+    switch (race) {
+    case K_ORC: return t->terrain == T_GRASS || t->terrain == T_SAND || t->terrain == T_HILLS;
+    case K_OGRE: return t->terrain == T_HILLS || t->terrain == T_SNOW || (t->terrain == T_GRASS && (t->height > 130 || t->biome == B_TUNDRA || t->biome == B_BOREAL));
+    case K_SKY: return t->terrain == T_HILLS || t->terrain == T_SNOW || (t->terrain == T_GRASS && t->height > 140);
+    case K_MER:
+        /* where the water comes up to the doorstep */
+        for (int d = 1; d <= 3; d++)
+            for (int k = 0; k < 4; k++) {
+                int nx = x + (k == 0 ? d : k == 1 ? -d : 0), ny = y + (k == 2 ? d : k == 3 ? -d : 0);
+                if (fw_in(w, nx, ny) && fw_ctile(w, nx, ny)->terrain == T_SHALLOW) return t->terrain == T_SAND || t->terrain == T_GRASS || t->terrain == T_SWAMP;
+            }
+        return 0;
     case K_STOUT: return t->terrain == T_HILLS || t->terrain == T_GRASS;
     case K_SYLVAN: return t->terrain == T_FOREST || t->terrain == T_GRASS;
     case K_GRIM: return t->terrain == T_GRASS || t->terrain == T_SAND || t->terrain == T_SWAMP;
@@ -1670,12 +1730,12 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
                 }
             } else {
                 const FwVillage *v = &w->vil[c->village - 1];
-                if (iabs(c->x - v->cx) + iabs(c->y - v->cy) > 12)
-                    tx = v->cx, ty = v->cy;
-                else if (c->job && (r >> 4) % 5 == 0)
-                    work_target(w, c, r, &tx, &ty);
-                else if (!c->job && (r >> 4) % 6 == 0)
-                    tx = v->cx + (int)((r >> 12) % 15) - 7, ty = v->cy + (int)((r >> 20) % 15) - 7;
+                (void)v;
+                if (!day_of_life(w, c, r, &in->task, &tx, &ty)) {
+                    in->tx = (int16_t)tx;
+                    in->ty = (int16_t)ty;
+                    continue;            /* it stays where it is and does what it does */
+                }
             }
             goto walk;
         }
@@ -1705,9 +1765,22 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
         in->tx = (int16_t)clampi(tx, 0, w->w - 1);
         in->ty = (int16_t)clampi(ty, 0, w->h - 1);
         pace = kKind[c->kind].pace + ((c->traits & TR_FAST) ? 3 : 0);
+        if (FW_IS_PERSON(c->kind)) {
+            const FwRace *R = &fw_races[c->kind];
+            pace = pace * R->vigour / 100;
+            if (c->kind == K_MER && is_water(fw_ctile(w, c->x, c->y)->terrain)) pace = 13;
+            /* Grimlings scurry: a dash, a stop, a look about */
+            if (c->kind == K_GRIM) pace = ((w->tick >> 3) + c->id) % 3 ? 15 : 1;
+            if (c->task == TASK_PLAY) pace = 13;
+            if (c->task == TASK_SOCIAL || c->task == TASK_WANDER) pace = pace * 3 / 4;    /* no hurry */
+        } else if (kKind[c->kind].role == RO_GRAZER && !c->hurt) {
+            /* herds graze a while, then all walk on together */
+            uint32_t bout = (uint32_t)fw_mix(((uint64_t)(w->tick / 60) << 20) ^ ((uint64_t)c->kind << 12) ^ (uint64_t)((c->x / 12) * 97 + c->y / 12));
+            if (c->kind != K_FISH && bout % 5 < 3) pace = 0;
+        }
         if (fw_ctile(w, c->x, c->y)->flags & TF_ROAD)
             pace += 3;
-        if ((int)(r >> 28) < pace) {
+        if ((in->tx != c->x || in->ty != c->y) && (int)(r >> 28) < pace) {
             in->act = ACT_MOVE;
             in->dx = (int8_t)sgn(in->tx - c->x);
             in->dy = (int8_t)sgn(in->ty - c->y);
@@ -1817,6 +1890,9 @@ static void things(FwWorld *w, FwCreature *c)
             c->kind = K_NONE;
         break;
     }
+    case K_SKIFF:
+        skiff_step(w, c, r);
+        break;
     case K_CARAVAN: {
         /* a trader's cart on the road to another town; outlaws rob it */
         int nx = c->x + sgn(c->tx - c->x), ny = c->y + sgn(c->ty - c->y);
@@ -1954,6 +2030,8 @@ static void sickness(FwWorld *w, FwCreature *c, int i)
     FwStrain *S = &w->strain[c->strain - 1];
     int s = c->strain, reach = (S->genes & G_AIRBORNE) ? 2 : 1;
     uint32_t r = fw_rand(w, c->id, (uint32_t)s, 17);
+    /* a fever nobody sent runs its course: it weakens as the seasons pass */
+    int bite = S->god ? S->infect : S->infect * clampi(256 - (int)((w->tick - S->born) / 16), 24, 256) / 256;
     (void)i;
     if (S->genes & G_FEVER)
         c->traits |= TR_MAD;
@@ -1984,11 +2062,17 @@ static void sickness(FwWorld *w, FwCreature *c, int i)
                 if (o == c || !o->kind || o->strain || iabs(o->x - c->x) > reach || iabs(o->y - c->y) > reach)
                     continue;
                 q = fw_rand(w, o->id, c->id, 18);
-                if (q % 1024 >= S->infect)
+                if ((int)(q % 1024) >= bite)
+                    continue;
+                /* whoever has been through one is harder for the next to take */
+                if ((o->traits & TR_IMMUNE) && !S->god && (q >> 25) % 4)
+                    continue;
+                /* people live close together now: a chat or a night under one roof is not a fever each time */
+                if (FW_IS_PERSON(o->kind) && (q >> 22) % ((o->task == TASK_SLEEP || o->task == TASK_SOCIAL) ? 5 : 2))
                     continue;
                 if (immune_to(w, o, s)) {
                     /* immunity presses it to change */
-                    if ((q >> 12) % 256 == 0 && w->strain[s - 1].alive) {
+                    if ((q >> 10) % 2048 == 0 && w->strain[s - 1].alive && strains_alive(w) < 12) {
                         int child = new_strain(w, s, -1, (uint32_t)fw_mix(q));
                         if (child) {
                             w->strain[child - 1].shift = 1;
@@ -1999,7 +2083,7 @@ static void sickness(FwWorld *w, FwCreature *c, int i)
                     continue;
                 }
                 /* now and then a copy goes wrong: a new strain */
-                if ((q >> 12) % 600 == 0 && strains_alive(w) < 12) {
+                if ((q >> 10) % 2400 == 0 && strains_alive(w) < 12) {
                     int child = new_strain(w, s, -1, (uint32_t)fw_mix(q));
                     if (child) {
                         /* the chronicle keeps the changes that matter */
@@ -2073,6 +2157,13 @@ void fw_tick(FwWorld *w, int threads)
     compact(w);
     for (int i = 0; i < GW * GH; i++)
         gHead[i] = -1;
+    memset(gCellMind, 0, sizeof gCellMind);
+    memset(gCellKin, 0, sizeof gCellKin);
+    for (int k = 0; k < FW_MAX_KINGDOMS; k++) {
+        gAtWar[k] = 0;
+        for (int j = 0; j < FW_MAX_KINGDOMS; j++)
+            if (w->rel[k][j] == 1) gAtWar[k] |= 1ull << j;
+    }
     memset(nkind, 0, sizeof nkind);
     for (int i = w->ncr - 1; i >= 0; i--) {
         const FwCreature *c = &w->cr[i];
@@ -2083,11 +2174,19 @@ void fw_tick(FwWorld *w, int threads)
         gNextC[i] = gHead[g];
         gHead[g] = i;
         nkind[c->kind]++;
+        if (FW_IS_PERSON(c->kind)) {
+            int k = kingdom_of(w, c);
+            if (!k || (c->flags & CF_OUTLAW)) gCellMind[g] |= CM_FREE;
+            else gCellKin[g] |= 1ull << (k - 1);
+        } else {
+            gCellMind[g] |= kKind[c->kind].role == RO_GRAZER || kKind[c->kind].role == RO_NEUTRAL ? CM_GAME : CM_BEAST;
+        }
         nsheep += kKind[c->kind].role == RO_GRAZER && c->kind != K_FISH;
         nfish += c->kind == K_FISH;
         nmon += FW_IS_MONSTER(c->kind) && !FW_IS_GREAT(c->kind);
     }
     gGrazers = nsheep;
+    memcpy(gKinds, nkind, sizeof gKinds);
     parallel(w, w->ncr, threads, think, NULL);
 
     /* 5. carry it out, in creature order (those born now act next tick) */
@@ -2192,6 +2291,12 @@ void fw_tick(FwWorld *w, int threads)
                 int was = o->kind;
                 hurt(w, o, dmg);
                 if (!o->kind) {
+                    /* a won fight is an Orc's prayer */
+                    if (c->kind == K_ORC && c->village && w->vil[c->village - 1].patron && (FW_IS_PERSON(was) || FW_IS_MONSTER(was))) {
+                        FwVillage *O = &w->vil[c->village - 1];
+                        if (O->faith < 100) O->faith++;
+                        w->god[O->patron - 1].grace += 1;
+                    }
                     if (c->kind == K_FORSAKEN && c->carry_kind && FW_IS_PERSON(was)) {
                         FwGod *G = &w->god[(c->carry_kind - 1) % FW_MAX_GODS];
                         G->grace = G->grace > 4 ? G->grace - 4 : 0;   /* each of its faithful slain costs it */
@@ -2349,9 +2454,9 @@ void fw_tick(FwWorld *w, int threads)
             prophet_preach(w, c);
         /* years and old age */
         if ((w->tick + c->id) % 100 == 0) {
-            int life = FW_IS_PERSON(c->kind) ? (c->kind == K_SYLVAN ? 160 : c->kind == K_STOUT ? 120 : 90) :
-                       FW_IS_ANIMAL(c->kind) ? (c->kind == K_BEAR || c->kind == K_CAMEL ? 80 :
-                                                c->kind == K_RABBIT || c->kind == K_CHICKEN || c->kind == K_FROG ||
+            int life = FW_IS_PERSON(c->kind) ? (c->kind == K_SYLVAN ? 160 : c->kind == K_STOUT || c->kind == K_OGRE ? 120 : 90) :
+                       FW_IS_ANIMAL(c->kind) ? (c->kind == K_BEAR || c->kind == K_CAMEL ? 80 : c->kind == K_TURTLE ? 150 :
+                                                c->kind == K_RABBIT || c->kind == K_CHICKEN || c->kind == K_FROG || c->kind == K_SQUIRREL || c->kind == K_LIZARD ||
                                                 c->kind == K_FISH ? 25 : 55) : 400;
             if (c->traits & TR_LUCKY) life += 20;
             c->age++;
@@ -2367,7 +2472,7 @@ void fw_tick(FwWorld *w, int threads)
                 if (nfish < w->w * w->h / 600 && fw_rand(w, c->id, 3, 8) % 3 == 0 && spawn(w, K_FISH, c->x, c->y))
                     nfish++;
             } else if ((kKind[c->kind].role == RO_GRAZER || kKind[c->kind].role == RO_NEUTRAL) &&
-                       (is_green(t->terrain) || habitat_ok(c->kind, t)) && nsheep < 150 + w->w * w->h / 400 &&
+                       (is_green(t->terrain) || habitat_ok(c->kind, t)) && nsheep < 250 + w->w * w->h / 70 &&
                        nkind[c->kind] < 20 + w->w * w->h / 3000 &&
                        fw_rand(w, c->id, 3, 8) % (c->kind == K_RABBIT ? 3 : kKind[c->kind].role == RO_NEUTRAL ? 10 : 6) == 0) {
                 if (spawn(w, c->kind, c->x, c->y))
@@ -2378,7 +2483,8 @@ void fw_tick(FwWorld *w, int threads)
                 spawn(w, c->kind, c->x, c->y);
             } else if (kKind[c->kind].role == RO_PREDATOR) {
                 if (c->food > 8) c->food = (uint8_t)(c->food - 8);
-                else if (fw_rand(w, c->id, 4, 9) % 5 == 0) kill(w, c);
+                else if (fw_rand(w, c->id, 4, 9) % 3) c->food = (uint8_t)(c->food + 24);     /* small game, never seen */
+                else if (fw_rand(w, c->id, 5, 9) % 3 == 0) kill(w, c);
             }
         }
     }
@@ -2394,6 +2500,21 @@ void fw_tick(FwWorld *w, int threads)
             if (fw_law(w, LAW_MONSTERS) && t->biome == B_CORRUPT && (t->building == BL_TUMOR || r % 50 == 0) &&
                 !is_water(t->terrain))
                 spawn(w, (r >> 8) % 3 ? K_DEMON : K_SKELETON, x, y);
+        }
+        /* an animal grown rare wanders in from beyond, where it likes to live */
+        if (fw_law(w, LAW_ANIMALS)) {
+            uint32_t r = fw_rand(w, 1, 3, 0x59);
+            int kind = K_SHEEP + (int)(r % (K_SQUIRREL - K_SHEEP + 1));
+            if (nkind[kind] < 5 + w->w * w->h / (kKind[kind].role == RO_PREDATOR ? 16000 : 5000))
+                for (int k = 0; k < 40; k++) {
+                    uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k * 101);
+                    int x = (int)(q % (uint32_t)w->w), y = (int)((q >> 14) % (uint32_t)w->h);
+                    const FwTile *t = fw_ctile(w, x, y);
+                    if (t->village || !habitat_ok(kind, t) || !fw_walkable(w, x, y, kind))
+                        continue;
+                    for (int n = 0; n < (kind == K_BEAR || kind == K_EAGLE || kind == K_TURTLE ? 1 : 3); n++) spawn(w, kind, x, y);
+                    break;
+                }
         }
         /* the wild breeds its own monsters, rarely, each in its place */
         if (fw_law(w, LAW_MONSTERS) && nmon < w->w * w->h / 3000) {

@@ -23,6 +23,7 @@ import nature  # noqa: E402
 import people  # noqa: E402
 import creatures  # noqa: E402
 import pantheon  # noqa: E402
+import living  # noqa: E402
 import fonts  # noqa: E402
 
 ART = os.path.dirname(HERE)
@@ -32,7 +33,7 @@ def main():
     lines = ["# Firmament sprite sheets: name sheet x y w h foot_x foot_y",
              "# (drawn by art/tools/make_sheets.py; 16 pixels make one tile)"]
     for mod, name, width in ((buildings, "buildings", 320), (nature, "nature", 256), (people, "people", 512),
-                             (creatures, "creatures", 512), (pantheon, "pantheon", 512), (fonts, "font", 512)):
+                             (creatures, "creatures", 512), (pantheon, "pantheon", 512), (living, "living", 512), (fonts, "font", 512)):
         s = Sheet(name, width)
         mod.draw(s)
         s.write(os.path.join(ART, name + ".png"), lines)

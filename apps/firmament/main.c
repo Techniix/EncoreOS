@@ -355,7 +355,7 @@ static void draw_kingdoms(void)
                 strncat(wars, gW->kin[j].name, sizeof wars - strlen(wars) - 1);
                 n++;
             }
-        snprintf(line, sizeof line, "%s (%s): %u people, %u towns%s", K->name, fw_race_plural[K->race < 5 ? K->race : 0],
+        snprintf(line, sizeof line, "%s (%s): %u people, %u towns%s", K->name, fw_race_plural[K->race < FW_RACES ? K->race : 0],
                  K->pop, K->villages, wars);
         pstr(s, line);
         MoveTo(34, (short)(y + 13));

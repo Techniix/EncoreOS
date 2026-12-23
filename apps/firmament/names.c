@@ -12,15 +12,17 @@
 const int fw_sizes[SZ_COUNT][2] = { { 256, 160 }, { 384, 240 }, { 576, 360 }, { 1024, 640 } };
 
 const char *const fw_kind_names[K_COUNT] = {
-    "nothing", "Folk", "Sylvan", "Stoutkin", "Grimling",
+    "nothing", "Folk", "Sylvan", "Stoutkin", "Grimling", "Orc", "Ogre", "Skyborn", "Merfolk",
     "sheep", "deer", "wolf", "bear", "rabbit", "fox", "boar", "cow", "chicken", "camel", "penguin", "monkey",
-    "crab", "fish", "eagle", "frog",
+    "crab", "fish", "eagle", "frog", "horse", "goat", "elk", "lizard", "turtle", "snail", "squirrel",
     "skeleton", "zombie", "demon", "Rimewalker", "troll", "golem", "wraith", "slime", "treant", "harpy",
     "sandworm", "sea serpent",
     "dragon", "Star Visitor", "Titan", "phoenix", "Forsaken",
-    "boat", "tornado", "meteor", "Sunfall", "caravan",
+    "boat", "tornado", "meteor", "Sunfall", "caravan", "fishing boat",
 };
-const char *const fw_race_plural[5] = { "", "Folk", "Sylvans", "Stoutkin", "Grimlings" };
+const char *const fw_race_plural[FW_RACES] = { "", "Folk", "Sylvans", "Stoutkin", "Grimlings", "Orcs", "Ogres", "Skyborn", "Merfolk" };
+const char *const fw_biome_names[B_COUNT] = { "temperate", "desert", "tundra", "jungle", "savanna", "corrupted", "pine country", "amber woods",
+                                              "blossom vale", "badlands", "mushroom deeps", "crystal heights", "coral shore" };
 
 const char *const fw_trait_names[TR_COUNT] = {
     "strong", "fast", "wise", "brave", "greedy", "peaceful", "tough", "lucky", "giant",
@@ -31,12 +33,13 @@ const char *const fw_power_names[P_COUNT] = {
     "Inspect",
     "Raise Land", "Lower Land", "Flatten Land", "Water", "Sand", "Forest", "Lava", "Volcano", "Earthquake",
     "Temperate Seeds", "Desert Seeds", "Tundra Seeds", "Jungle Seeds", "Savanna Seeds", "Corruption",
+    "Pine Seeds", "Amber Seeds", "Blossom Seeds", "Red Earth", "Spores", "Crystal Seeds", "Coral Seeds",
     "Rain", "Acid Rain", "Fire", "Lightning", "Tornado", "Meteor", "Sunfall", "Plague",
     "Blessing", "Curse", "Madness", "Healing Light", "Harvest Bounty", "Anoint a Prophet", "Beacon",
     "Inspire", "Sow Discord",
-    "Folk", "Sylvans", "Stoutkin", "Grimlings", "Sheep", "Deer", "Wolves", "Bears",
+    "Folk", "Sylvans", "Stoutkin", "Grimlings", "Orcs", "Ogres", "Skyborn", "Merfolk", "Sheep", "Deer", "Wolves", "Bears",
     "Rabbits", "Foxes", "Boars", "Cows", "Chickens", "Camels", "Penguins", "Monkeys", "Crabs", "Fish",
-    "Eagles", "Frogs",
+    "Eagles", "Frogs", "Horses", "Goats", "Elk", "Lizards", "Turtles", "Snails", "Squirrels",
     "Skeletons", "Zombies", "Demons", "Rimewalkers", "Trolls", "Golems", "Wraiths", "Slimes", "Treants",
     "Harpies", "Sandworm", "Sea Serpent", "Dragon", "Star Visitors", "Titan", "Phoenix",
     "Divine Magnet", "Erase", "The Reckoning",
@@ -65,6 +68,13 @@ const char *const fw_power_help[P_COUNT] = {
     [P_SEED_JUNGLE] = "Make the land jungle: deep green, monkeys, swamps.",
     [P_SEED_SAVANNA] = "Make the land savanna: golden grass and acacias.",
     [P_SEED_CORRUPT] = "Corrupt the land. Tumours grow; monsters follow.",
+    [P_SEED_BOREAL] = "Pines, moss and cold water: elk and wolves.",
+    [P_SEED_AUTUMN] = "Woods in red and gold: squirrels and foxes.",
+    [P_SEED_BLOSSOM] = "Flowering vales. People are happier near them.",
+    [P_SEED_BADLANDS] = "Red rock in bands, with metal in it.",
+    [P_SEED_FUNGAL] = "Mushrooms as high as trees, and what lives under them.",
+    [P_SEED_CRYSTAL] = "The stone grows and glows. Scholars come to look.",
+    [P_SEED_CORAL] = "Warm sand, palms, and reefs in the shallows: many fish.",
     [P_RAIN] = "Rain: puts out fires, waters the fields, answers droughts.",
     [P_ACID_RAIN] = "Burning rain that sickens the land and those under it.",
     [P_FIRE] = "Set fire. It spreads through forests and towns.",
@@ -81,6 +91,14 @@ const char *const fw_power_help[P_COUNT] = {
     [P_SYLVAN] = "Place the Sylvan: long lived, at home in forests.",
     [P_STOUT] = "Place the Stoutkin: miners and smiths of the hills.",
     [P_GRIM] = "Place the Grimlings: fierce, warlike, many.",
+    [P_ORC] = "Place the Orcs: strong and proud, poor farmers. They love a storm and a won battle.",
+    [P_OGRE] = "Place the Ogres: few, slow and enormous. They eat for three and carry for ten.",
+    [P_SKY] = "Place the Skyborn: winged, light and few, at home on the heights.",
+    [P_MER] = "Place the Merfolk: at home in the shallows, slow on land. Set them by the sea.",
+    [P_HORSE] = "They run in herds over open country.", [P_GOAT] = "They climb where nothing else goes.",
+    [P_ELK] = "For cold woods.", [P_LIZARD] = "They lie in the sun until something moves.",
+    [P_TURTLE] = "In no hurry, on sand or in shallow water.", [P_SNAIL] = "As big as a dog. Slower.",
+    [P_SQUIRREL] = "Quick, red, and never where you looked.",
     [P_MAGNET] = "Pick up creatures and put them down somewhere else.",
     [P_ERASE] = "Remove creatures where you paint.",
     [P_DRAGON] = "A dragon: it flies, burns and hoards.",
@@ -92,6 +110,7 @@ const char *const fw_power_help[P_COUNT] = {
 const char *const fw_building_names[BL_COUNT] = {
     "", "a hut", "a house", "a great hall", "a tower", "ruins", "a tumour", "a shrine", "a temple", "a cathedral",
     "a granary", "a mine", "a lumber camp", "a smithy", "barracks", "a market", "a dock", "a library", "a wall",
+    "a windmill", "a barn", "a well", "a tavern", "a smokehouse", "a healer's house", "a monument",
 };
 const char *const fw_job_names[JOB_COUNT] = {
     "", "farmer", "woodcutter", "miner", "builder", "smith", "priest", "soldier", "trader", "fisher", "hunter", "scholar",
@@ -239,7 +258,7 @@ const char *fw_god_name(int god)
 
 /* each people's pool of syllables; a language picks twelve of its people's
    forty-eight, and a dialect swaps a few */
-static const char *const kPool[5][FW_SYLLABLE_POOL] = {
+static const char *const kPool[FW_RACES][FW_SYLLABLE_POOL] = {
     { "a", "e", "i", "o", "u", "an", "en", "or", "el", "ar", "is", "ul", "ed", "om", "ir", "us",
       "ka", "lo", "mi", "ne", "ra", "si", "ta", "vo", "ba", "de", "fu", "ga", "ho", "ji", "ku", "le",
       "ma", "no", "pe", "qu", "ri", "so", "tu", "ve", "wa", "xe", "ya", "zo", "al", "em", "in", "on" },
@@ -259,6 +278,22 @@ static const char *const kPool[5][FW_SYLLABLE_POOL] = {
     { "gra", "zug", "mog", "kra", "ruk", "gor", "snag", "urk", "bash", "drok", "lug", "nar", "skra", "tuk", "vor", "zag",
       "ak", "bog", "dag", "fug", "ghaz", "grub", "hruk", "jag", "krug", "mak", "nog", "ogg", "rak", "shag", "thrag", "uzg",
       "vug", "wak", "yag", "zog", "blug", "dregg", "gash", "hurg", "krak", "lurg", "murk", "nurg", "rot", "skul", "trog", "gul" },
+    /* Orcs: from the chest */
+    { "ar", "gash", "hor", "kur", "mar", "tar", "vol", "dur", "gan", "ro", "sha", "thok", "ur", "var", "zor", "bra",
+      "dra", "kar", "ghor", "lak", "mur", "nag", "org", "rukh", "sar", "tor", "ukh", "vash", "yar", "gul", "hak", "jor",
+      "kesh", "lor", "mok", "neth", "osh", "rag", "sul", "tash", "uth", "wor", "zan", "bol", "dakh", "grom", "khar", "rend" },
+    /* Ogres: few sounds, said twice */
+    { "bo", "ba", "bub", "dum", "dob", "gog", "gum", "gob", "hum", "hob", "lum", "lob", "mog", "mum", "mub", "nob",
+      "og", "om", "olo", "pum", "pog", "rum", "rob", "tum", "tog", "ub", "ug", "um", "wom", "wub", "bog", "bom",
+      "du", "dugg", "gub", "ho", "lug", "mo", "mugg", "nog", "ob", "pob", "rugg", "thum", "tub", "umba", "wog", "zub" },
+    /* Skyborn: high, with air in them */
+    { "ai", "ke", "ri", "shi", "wi", "ya", "ze", "phi", "si", "ti", "hi", "iri", "aia", "kiri", "swee", "whi",
+      "ae", "cir", "el", "eya", "fae", "hae", "ila", "ki", "lii", "nai", "oui", "pii", "qui", "rii", "sia", "tsi",
+      "uia", "vi", "wai", "xi", "yri", "zeph", "alae", "cie", "ei", "fli", "isk", "kae", "lys", "ni", "seri", "tee" },
+    /* Merfolk: round, like something said under water */
+    { "blu", "olo", "mua", "loa", "nalu", "ula", "wa", "moa", "lulu", "oro", "nui", "ama", "kai", "lua", "mele", "noa",
+      "ohe", "pua", "sho", "ulu", "wel", "alo", "bay", "coro", "dula", "ebb", "fal", "glo", "hoo", "ino", "jua", "kelo",
+      "lagu", "maru", "nemo", "ola", "pelu", "rolo", "sola", "tua", "undu", "vola", "wave", "yolu", "zula", "aqua", "delu", "meri" },
 };
 
 void fw_word(const FwWorld *w, int language, int race, uint32_t r, int syllables, char *out, int cap)
@@ -266,7 +301,7 @@ void fw_word(const FwWorld *w, int language, int race, uint32_t r, int syllables
     char buf[48] = "";
     const FwLanguage *L = language > 0 && language <= FW_MAX_LANGUAGES && w->lang[language - 1].alive ? &w->lang[language - 1] : NULL;
     if (L) race = L->race;
-    if (race < 0 || race > 4)
+    if (race < 0 || race >= FW_RACES)
         race = 0;
     for (int i = 0; i < syllables; i++) {
         int s = L ? L->syl[r % FW_LANG_SYLLABLES] : (int)(r % FW_SYLLABLE_POOL);
@@ -301,13 +336,14 @@ void fw_creature_name(const FwWorld *w, const FwCreature *c, char *out, int cap)
 /* names for towns and kingdoms */
 void fw_place_name(const FwWorld *w, uint32_t r, int race, int language, char *out, int cap)
 {
-    static const char *const end[5][4] = {
+    static const char *const end[FW_RACES][4] = {
         { "", "", "", "" }, { "ton", "ford", "by", "wick" }, { "dell", "wood", "glade", "mere" },
         { "hold", "deep", "forge", "helm" }, { "gash", "pit", "mok", "skull" },
+        { "gar", "tusk", "horde", "dun" }, { "bog", "maw", "hill", "rock" }, { "aerie", "spire", "wing", "cloud" }, { "reef", "lagoon", "tide", "shoal" },
     };
     char base[24];
     fw_word(w, language, race, r, 1 + (int)(r % 2), base, sizeof base);
-    snprintf(out, (size_t)cap, "%s%s", base, end[race > 0 && race < 5 ? race : 1][(r >> 8) % 4]);
+    snprintf(out, (size_t)cap, "%s%s", base, end[race > 0 && race < FW_RACES ? race : 1][(r >> 8) % 4]);
 }
 
 void fw_creed_name(const FwWorld *w, uint32_t r, int god, int language, char *out, int cap)

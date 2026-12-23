@@ -58,7 +58,7 @@ def broadleaf(seed, leaf=0x6e9a3a, big=False, fruit=False):
     W, H = (30, 34) if big else (24, 28)
     c = Canvas(W, H)
     cx = W // 2
-    trunk(c, cx - 1, H - 9, H - 2, 3)
+    trunk(c, cx - 1, H - 13, H - 2, 3)
     tones = ramp(leaf, 5)
     r = 7 if big else 5.5
     top = H - 9 - r * 1.6

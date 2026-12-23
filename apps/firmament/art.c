@@ -108,9 +108,9 @@ void art_outline(Stamp *s, uint32_t colour)
     s->x0 = x0, s->y0 = y0, s->x1 = x1, s->y1 = y1;
 }
 
-const uint32_t art_race_cloth[5] = { 0x909090, 0xc83c32, 0x3caa50, 0xc8962a, 0x8246be };
-static const uint32_t kSkin[5] = { 0xe0b090, 0xf0c8a0, 0xf4dcc0, 0xdca880, 0x84aa5a };
-static const uint32_t kHair[5] = { 0x5a3a20, 0x6a4020, 0xe8d070, 0xa04020, 0x1c1c20 };
+const uint32_t art_race_cloth[FW_RACES] = { 0x909090, 0xc83c32, 0x3caa50, 0xc8962a, 0x8246be, 0x962818, 0x64707e, 0x6ebee6, 0x1ea0a0 };
+static const uint32_t kSkin[FW_RACES] = { 0xe0b090, 0xf0c8a0, 0xeef0d0, 0xdca47c, 0x7ebe46, 0x86904e, 0xa8a0aa, 0xd6e2f6, 0x5cc4be };
+static const uint32_t kHair[FW_RACES] = { 0x5a3a20, 0x6a4020, 0xe8dc8c, 0xb04820, 0x1c1c20, 0x281c1a, 0x3c3232, 0xfafafa, 0x287882 };
 
 uint32_t art_material(int mat)
 {
@@ -213,7 +213,7 @@ static void tool(Stamp *s, int job, int hx, int hy, uint32_t frame)
 
 void art_person(Stamp *s, const FwCreature *c, const ArtLook *look, uint32_t frame, int detail)
 {
-    int race = c->kind >= K_FOLK && c->kind <= K_GRIM ? c->kind : 1;
+    int race = c->kind >= K_FOLK && c->kind <= K_MER ? c->kind : 1;
     int child = c->age < 6, stout = race == K_STOUT;
     int walk = (c->step >> 1) & 1;
     int moving = c->tx != c->x || c->ty != c->y;
@@ -818,10 +818,10 @@ void art_peak(Stamp *s, uint32_t seed, int snow)
 
 void art_person_colours(const FwCreature *c, uint32_t *skin_out, uint32_t *hair_out)
 {
-    int race = c->kind >= K_FOLK && c->kind <= K_GRIM ? c->kind : 1;
+    int race = c->kind >= K_FOLK && c->kind <= K_MER ? c->kind : 1;
     uint32_t h = hashu(c->id * 2654435761u + 17), skin = kSkin[race], hair = kHair[race];
-    skin = mixc(skin, (h & 1) ? 0xffffff : 0x6a4030, (int)(h >> 8 & 31));
-    if (race != K_SYLVAN && race != K_GRIM) hair = mixc(hair, (h >> 4) & 1 ? 0x1a1410 : 0xb07a3a, (int)(h >> 12 & 127));
+    skin = mixc(skin, (h & 1) ? 0xffffff : 0x6a4030, (int)(h >> 8 & (race == K_FOLK ? 95 : 31)));
+    if (race == K_FOLK || race == K_STOUT) hair = mixc(hair, (h >> 4) & 1 ? 0x1a1410 : 0xb07a3a, (int)(h >> 12 & 127));
     if (c->age >= 45) hair = mixc(hair, 0xe8e8e8, clampi((c->age - 40) * 8, 0, 230));
     *skin_out = skin;
     *hair_out = hair;
@@ -831,11 +831,11 @@ void art_person_colours(const FwCreature *c, uint32_t *skin_out, uint32_t *hair_
    age, hair, beard, eyes, its kingdom's colours, its station */
 void art_portrait(uint32_t *px, const FwCreature *c, const ArtLook *look, uint32_t frame)
 {
-    int race = c->kind >= K_FOLK && c->kind <= K_GRIM ? c->kind : 1;
+    int race = c->kind >= K_FOLK && c->kind <= K_MER ? c->kind : 1;
     uint32_t h = hashu(c->id * 2654435761u + 17);
     uint32_t skin = kSkin[race], hair = kHair[race], cloth = look->cloth;
     int old = c->age >= 45, child = c->age < 6, bearded, longhair, blink = (frame + (h & 63)) % 90 < 3;
-    uint32_t eye = race == K_GRIM ? 0xd02010 : race == K_SYLVAN ? 0x3a9a6a : (h >> 3) % 3 == 0 ? 0x3a6ab0 : 0x5a3a20;
+    uint32_t eye = race == K_GRIM ? 0xd8b020 : race == K_ORC ? 0xc04020 : race == K_MER ? 0x102030 : race == K_SYLVAN ? 0x3a9a6a : (h >> 3) % 3 == 0 ? 0x3a6ab0 : 0x5a3a20;
     /* skin and hair vary within a people */
     art_person_colours(c, &skin, &hair);
     bearded = !child && (race == K_STOUT || (race == K_FOLK && (h >> 16) % 3 == 0) || (race == K_GRIM && (h >> 16) % 4 == 0));
@@ -887,7 +887,7 @@ void art_portrait(uint32_t *px, const FwCreature *c, const ArtLook *look, uint32
     for (int y = 20; y < 25; y++)
         for (int x = 14; x <= 18; x++) PX(x, y, sh(skin, x > 16 ? 80 : 92));
     {
-        int top = 6 + child * 3, bot = 22, cx = 16, rw = child ? 5 : race == K_STOUT ? 7 : 6;
+        int top = 6 + child * 3, bot = 22, cx = 16, rw = child ? 5 : race == K_STOUT || race == K_OGRE ? 7 : 6;
         for (int y = top; y <= bot; y++) {
             int dy = y - (top + bot) / 2, half = rw - (dy * dy * rw) / ((bot - top) * (bot - top) / 2 + 1);
             if (y > bot - 3) half -= (y - (bot - 3));
@@ -932,6 +932,18 @@ void art_portrait(uint32_t *px, const FwCreature *c, const ArtLook *look, uint32
                 PX(cx - 3, ey + 4, sh(skin, 85)); PX(cx + 3, ey + 4, sh(skin, 80));
             }
             if (race == K_GRIM) { PX(cx - 2, ey + 6, 0xf0f0e0); PX(cx + 2, ey + 6, 0xf0f0e0); PX(cx - 2, ey + 5, 0xf0f0e0); PX(cx + 2, ey + 5, 0xf0f0e0); }
+            if (race == K_ORC || race == K_OGRE) {
+                for (int d = -3; d <= 3; d += 6)
+                    for (int y = ey + 3; y <= ey + 6; y++) PX(cx + d, y, 0xf4eede);
+                for (int x = cx - 5; x <= cx + 5; x++) if (x != cx) PX(x, ey - 2, sh(skin, 72));      /* a heavy brow */
+            }
+            if (race == K_SKY)
+                for (int k = 0; k < 6; k++) { PX(cx - 5 + k, top - 1 - k / 2, 0xffffff); PX(cx + k, top - 2 - k / 2, 0x90b8ea); PX(cx + 5 + k / 2, top + k, 0xe8f0fc); }
+            if (race == K_MER) {
+                for (int k = 0; k < 6; k++) { PX(cx - 3 + k, top - 1 - (k > 1 && k < 5) * 2, 0x6ae0cc); PX(cx - 3 + k, top - 2 - (k > 1 && k < 5) * 2, 0x3aa8a8); }
+                for (int d = 0; d < 4; d++) { PX(cx - rw - 1 - d / 2, ey - 1 + d, 0x6ae0cc); PX(cx + rw + 1 + d / 2, ey - 1 + d, 0x6ae0cc); }
+                PX(cx - 3, ey + 3, 0xa0f0e0); PX(cx + 3, ey + 4, 0xa0f0e0);
+            }
             if (c->strain) { PX(cx - 4, ey + 3, 0x80b040); PX(cx + 3, ey + 2, 0x80b040); }
             if (c->kills > 3) { PX(cx + 3, ey - 1, 0xa04030); PX(cx + 4, ey, 0xa04030); PX(cx + 3, ey + 1, 0xa04030); }   /* a scar */
             /* a beard */
@@ -946,7 +958,7 @@ void art_portrait(uint32_t *px, const FwCreature *c, const ArtLook *look, uint32
                     }
         }
         /* hair on top */
-        if (!(old && (h >> 20) % 3 == 0 && race != K_SYLVAN))
+        if (race != K_OGRE && race != K_MER && race != K_SKY && !(old && (h >> 20) % 3 == 0 && race != K_SYLVAN))
             for (int y = top - 1; y < top + 4; y++)
                 for (int x = cx - rw - 1; x <= cx + rw + 1; x++) {
                     int dy = y - top;

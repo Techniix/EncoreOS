@@ -27,12 +27,12 @@ const FwDeity fw_deities[D_COUNT] = {
         "Silver Nets", "Towns of hers near water never want for fish.",
         "The Tide Comes In", "A great wave: fires out, monsters and hostile soldiers beaten and thrown back, the ground left wet.",
         "She was the sea before the sea had shores, and she is patient with those who drink.",
-        FAM_STORM, K_FOLK, 40, 120, 200 },
+        FAM_STORM, K_MER, 40, 120, 200 },
     [D_VORR] = { "Vorr", "the Storm",
         "Watchful Sky", "Lightning finds monsters that come near his towns.",
         "Thunderhead", "A dark cloud settles where he points and strikes whatever is hostile below. Pointing again moves it.",
         "He does not mean to be loud. The sky is simply not big enough for him.",
-        FAM_STORM, K_SYLVAN, 110, 90, 190 },
+        FAM_STORM, K_SKY, 110, 90, 190 },
     [D_BRANNOC] = { "Brannoc", "the Stone",
         "Good Foundations", "Ruins in his towns are built up again, and there is always stone.",
         "Raise the Ramparts", "A ring of standing wall rises around the place, and what it guards mends.",
@@ -47,7 +47,7 @@ const FwDeity fw_deities[D_COUNT] = {
         "Gift of the Forge", "His towns make weapons and armour of their own, and fire does not take their houses.",
         "Heart of the Forge", "Everyone faithful nearby is armed and armoured in steel, and a golem rises to stand with them.",
         "He gave the peoples fire to see what they would do. He is still watching.",
-        FAM_FIRE, K_GRIM, 215, 95, 30 },
+        FAM_FIRE, K_ORC, 215, 95, 30 },
     [D_OMBRINE] = { "Ombrine", "the Shade",
         "Hidden by Night", "After dark, half of all monsters pass her faithful without seeing them.",
         "Long Shadow", "Monsters caught in it turn on one another; those who worship another god lose heart.",
@@ -62,7 +62,7 @@ const FwDeity fw_deities[D_COUNT] = {
         "Found Things", "Now and then one of his towns finds gold, a bumper crop or a hero in the family.",
         "The Turn of a Coin", "Something happens. It is usually good. He will not say what it was going to be.",
         "He was here before the others arrived and has not mentioned it.",
-        FAM_SKY, 0, 30, 150, 135 },
+        FAM_SKY, K_OGRE, 30, 150, 135 },
     [D_ALL] = { "The Pantheon", "all of them at once",
         "Every Gift", "All eight gifts.",
         "Every Signature", "All eight signature powers, chosen from the list.",
@@ -269,7 +269,7 @@ int fw_may_ward(const FwWorld *w, int god, int kind, int x, int y)
         const FwVillage *V = &w->vil[v];
         near = V->alive && V->patron && fw_pact(w, V->patron - 1, god) && dist2(V->cx, V->cy, x, y) <= 14;
     }
-    if (!near)
+    if (!near || !site_free(w, x, y, BL_SHRINE))
         return WW_PLACE;
     return w->god[god].grace < ward_cost(w, god, kind) ? WW_GRACE : WW_OK;
 }
@@ -2067,16 +2067,25 @@ static int beside_start(const FwWorld *w, int x, int y)
 static int settle(FwWorld *w, uint32_t salt, int race, int god, int people)
 {
     int bx = -1, by = -1, bs = 0, clan, v = 0;
-    for (int k = 0; k < 500; k++) {
+    for (int k = 0; k < 3000; k++) {
         uint32_t r = (uint32_t)fw_mix(w->seed ^ ((uint64_t)salt << 32) ^ (uint64_t)k ^ 0x5e771e);
         int x = (int)(r % (uint32_t)w->w), y = (int)((r >> 14) % (uint32_t)w->h), s = beside_start(w, x, y), near = 60;
-        if (s < 90)
+        if (k > 700 && bx >= 0)
+            break;
+        if (s < (race == K_MER ? 50 : 90))
             continue;
         for (int i = 0; i < FW_MAX_VILLAGES; i++)
             if (w->vil[i].alive && dist2(w->vil[i].cx, w->vil[i].cy, x, y) < near) near = dist2(w->vil[i].cx, w->vil[i].cy, x, y);
         if (near < 16)
             continue;
         s += near * 4;
+        /* and of the kind they like: some will have nothing else */
+        {
+            int like = 0;
+            for (int d = 0; d < 9; d++) like += home_land(w, x + (d % 3 - 1) * 2, y + (d / 3 - 1) * 2, race);
+            if (race == K_MER && !home_land(w, x, y, race)) continue;
+            s += like * 12;
+        }
         if (s > bs) bs = s, bx = x, by = y;
     }
     if (bx < 0)
@@ -2119,7 +2128,7 @@ static void join(FwWorld *w, int g, int d)
     P->next_task = w->tick + 100;
     w->god[g].grace += LIMITED(w) ? 90 : 0;
     if (LIMITED(w)) {
-        int race = fw_deities[d].people ? fw_deities[d].people : 1 + (int)(fw_mix(w->seed + (uint64_t)g) % 4);
+        int race = fw_deities[d].people ? fw_deities[d].people : 1 + (int)(fw_mix(w->seed + (uint64_t)g) % 8);
         settle(w, 100 + (uint32_t)g * 2, race, g, 14);
         settle(w, 101 + (uint32_t)g * 2, race, g, 10);
     }

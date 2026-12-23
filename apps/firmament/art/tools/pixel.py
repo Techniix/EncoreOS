@@ -80,6 +80,7 @@ class Canvas:
         return None
 
     def solid(self, x, y):
+        x, y = int(x), int(y)
         return 0 <= x < self.w and 0 <= y < self.h and self.a[y, x, 3] > 0
 
     def rect(self, x0, y0, x1, y1, c):

@@ -53,14 +53,26 @@ enum {
 };
 
 /* what kind of land a place is: colours, plants and who thrives there */
-enum { B_TEMPERATE, B_DESERT, B_TUNDRA, B_JUNGLE, B_SAVANNA, B_CORRUPT, B_COUNT };
+enum { B_TEMPERATE, B_DESERT, B_TUNDRA, B_JUNGLE, B_SAVANNA, B_CORRUPT,
+       /* since version 4 */
+       B_BOREAL,      /* pines and cold bogs, under the tundra */
+       B_AUTUMN,      /* amber woods that never quite lose their leaves */
+       B_BLOSSOM,     /* flowering vales */
+       B_BADLANDS,    /* red rock in bands */
+       B_FUNGAL,      /* mushrooms as high as trees */
+       B_CRYSTAL,     /* heights where the stone glows */
+       B_CORAL,       /* warm shores, palms and reefs */
+       B_COUNT };
+extern const char *const fw_biome_names[B_COUNT];
 
 /* buildings: homes, then a town's works, then places of worship */
 enum {
     BL_NONE, BL_HUT, BL_HOUSE, BL_HALL, BL_TOWER, BL_RUIN, BL_TUMOR,
     BL_SHRINE, BL_TEMPLE, BL_CATHEDRAL,
     BL_GRANARY, BL_MINE, BL_LUMBER, BL_SMITHY, BL_BARRACKS, BL_MARKET, BL_DOCK, BL_LIBRARY,
-    BL_WALL, BL_COUNT
+    BL_WALL,
+    /* since version 4 */
+    BL_MILL, BL_BARN, BL_WELL, BL_TAVERN, BL_FISHERY, BL_HEALER, BL_MONUMENT, BL_COUNT
 };
 extern const char *const fw_building_names[BL_COUNT];
 
@@ -76,17 +88,19 @@ extern const char *const fw_building_names[BL_COUNT];
 /* creature kinds, by group (the FW_IS_ macros rely on the order) */
 enum {
     K_NONE,
-    K_FOLK, K_SYLVAN, K_STOUT, K_GRIM,                                  /* the four peoples */
+    K_FOLK, K_SYLVAN, K_STOUT, K_GRIM, K_ORC, K_OGRE, K_SKY, K_MER,      /* the eight peoples */
     K_SHEEP, K_DEER, K_WOLF, K_BEAR, K_RABBIT, K_FOX, K_BOAR, K_COW,     /* animals */
     K_CHICKEN, K_CAMEL, K_PENGUIN, K_MONKEY, K_CRAB, K_FISH, K_EAGLE, K_FROG,
+    K_HORSE, K_GOAT, K_ELK, K_LIZARD, K_TURTLE, K_SNAIL, K_SQUIRREL,
     K_SKELETON, K_ZOMBIE, K_DEMON, K_RIME, K_TROLL, K_GOLEM, K_WRAITH,    /* monsters */
     K_SLIME, K_TREANT, K_HARPY, K_SANDWORM, K_SERPENT,
     K_DRAGON, K_VISITOR, K_TITAN, K_PHOENIX, K_FORSAKEN,                /* great ones */
-    K_BOAT, K_TORNADO, K_METEOR, K_SUNFALL, K_CARAVAN,                  /* things that move */
+    K_BOAT, K_TORNADO, K_METEOR, K_SUNFALL, K_CARAVAN, K_SKIFF,         /* things that move */
     K_COUNT
 };
-#define FW_IS_PERSON(k) ((k) >= K_FOLK && (k) <= K_GRIM)
-#define FW_IS_ANIMAL(k) ((k) >= K_SHEEP && (k) <= K_FROG)
+#define FW_IS_PERSON(k) ((k) >= K_FOLK && (k) <= K_MER)
+#define FW_RACES 9            /* the kinds of people, and 0 */
+#define FW_IS_ANIMAL(k) ((k) >= K_SHEEP && (k) <= K_SQUIRREL)
 #define FW_IS_MONSTER(k) ((k) >= K_SKELETON && (k) <= K_FORSAKEN)
 #define FW_IS_GREAT(k) ((k) >= K_DRAGON && (k) <= K_FORSAKEN)
 #define FW_IS_THING(k) ((k) >= K_BOAT)
@@ -123,6 +137,14 @@ extern const char *const fw_job_names[JOB_COUNT];
 #define CF_CHIEF     0x40    /* leads a band of outlaws */
 #define CF_DEAD      0x80    /* one of the honoured dead, here for a night */
 
+/* the tasks a creature can be on */
+enum { TASK_WANDER, TASK_FOUND, TASK_HOME, TASK_WORK, TASK_MISSION, TASK_ARMY, TASK_RAID, TASK_GATHER,
+       /* a townsperson's day (life.c) */
+       TASK_GO, TASK_HAUL, TASK_SOCIAL, TASK_SLEEP, TASK_PLAY, TASK_REST };
+/* free to be sent somewhere */
+#define AT_LEISURE(t) ((t) == TASK_WANDER || (t) == TASK_WORK || (t) >= TASK_GO)
+
+
 /* a town's stores */
 enum { RES_FOOD, RES_WOOD, RES_STONE, RES_IRON, RES_GOLD, RES_WEAPONS, RES_ARMOR, RES_COUNT };
 extern const char *const fw_resource_names[RES_COUNT];
@@ -143,13 +165,15 @@ enum {
     P_RAISE, P_LOWER, P_FLATTEN, P_WATER, P_SAND, P_FOREST, P_LAVA, P_VOLCANO, P_EARTHQUAKE,
     /* biomes */
     P_SEED_TEMPERATE, P_SEED_DESERT, P_SEED_TUNDRA, P_SEED_JUNGLE, P_SEED_SAVANNA, P_SEED_CORRUPT,
+    P_SEED_BOREAL, P_SEED_AUTUMN, P_SEED_BLOSSOM, P_SEED_BADLANDS, P_SEED_FUNGAL, P_SEED_CRYSTAL, P_SEED_CORAL,
     /* weather and wrath */
     P_RAIN, P_ACID_RAIN, P_FIRE, P_LIGHTNING, P_TORNADO, P_METEOR, P_SUNFALL, P_PLAGUE,
     /* fate */
     P_BLESS, P_CURSE, P_MADNESS, P_HEAL, P_BOUNTY, P_ANOINT, P_BEACON, P_INSPIRE, P_DISCORD,
     /* life */
-    P_FOLK, P_SYLVAN, P_STOUT, P_GRIM, P_SHEEP, P_DEER, P_WOLF, P_BEAR,
+    P_FOLK, P_SYLVAN, P_STOUT, P_GRIM, P_ORC, P_OGRE, P_SKY, P_MER, P_SHEEP, P_DEER, P_WOLF, P_BEAR,
     P_RABBIT, P_FOX, P_BOAR, P_COW, P_CHICKEN, P_CAMEL, P_PENGUIN, P_MONKEY, P_CRAB, P_FISH, P_EAGLE, P_FROG,
+    P_HORSE, P_GOAT, P_ELK, P_LIZARD, P_TURTLE, P_SNAIL, P_SQUIRREL,
     P_SKELETON, P_ZOMBIE, P_DEMON, P_RIME, P_TROLL, P_GOLEM, P_WRAITH, P_SLIME, P_TREANT, P_HARPY,
     P_SANDWORM, P_SERPENT, P_DRAGON, P_VISITOR, P_TITAN, P_PHOENIX,
     /* hands */
@@ -201,7 +225,7 @@ int fw_family_of(int power);
 
 /* the peoples' leanings: how each people takes to each family of powers,
    -1 (it frightens them) to 2 (they love it); [race][family] */
-extern const int8_t fw_affinity[5][FAM_COUNT];
+extern const int8_t fw_affinity[FW_RACES][FAM_COUNT];
 
 /*
  * How a game is played (chosen with the world, the same for every player):
@@ -605,7 +629,20 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap);
 const char *fw_god_name(int god);
 
 extern const char *const fw_kind_names[K_COUNT];
-extern const char *const fw_race_plural[5];
+extern const char *const fw_race_plural[FW_RACES];
+/* what a people is like: percentages of what is usual, and its day */
+typedef struct {
+    uint8_t eat, farm, wood, mine, fish;
+    uint8_t births;                  /* one chance in this many a turn */
+    uint8_t most;                    /* people in a town at the most */
+    uint8_t vigour;                  /* pace on land, in percent of its kind's */
+    uint8_t diligence, company, play;    /* how long it works, how much it likes company, how restless it is (0-9) */
+    int16_t sleep, wake;             /* ticks of the day; the Grimlings' night is noon */
+    const char *ways;                /* for the Inspector */
+} FwRace;
+extern const FwRace fw_races[FW_RACES];
+/* how two peoples get on: -2 old rivals to 2 old friends */
+extern const int8_t fw_race_like[FW_RACES][FW_RACES];
 
 static inline uint64_t fw_mix(uint64_t a)
 {

@@ -57,7 +57,7 @@ void art_portrait(uint32_t *px, const FwCreature *c, const ArtLook *look, uint32
 void art_person_colours(const FwCreature *c, uint32_t *skin, uint32_t *hair);
 
 /* the people's colours */
-extern const uint32_t art_race_cloth[5];
+extern const uint32_t art_race_cloth[FW_RACES];
 uint32_t art_material(int mat);
 
 #endif

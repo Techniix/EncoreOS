@@ -17,8 +17,17 @@ static inline int is_water(int t) { return t == T_DEEP || t == T_SHALLOW; }
 static inline int is_green(int t) { return t == T_GRASS || t == T_FOREST || t == T_FARM || t == T_SWAMP; }
 static inline int has_building(const FwVillage *v, int b) { return (v->buildings >> b) & 1; }
 
-/* the tasks a creature can be on */
-enum { TASK_WANDER, TASK_FOUND, TASK_HOME, TASK_WORK, TASK_MISSION, TASK_ARMY, TASK_RAID, TASK_GATHER };
+/* life.c: town planning, and what people do all day */
+int home_land(const FwWorld *w, int x, int y, int race);                 /* sim.c */
+int ground_for(const FwWorld *w, int x, int y, int race);
+int site_free(const FwWorld *w, int x, int y, int building);             /* nothing overlaps it */
+int under_building(const FwWorld *w, int x, int y);                      /* a roof or a wall covers the tile */
+FwTile *site(FwWorld *w, int v, uint32_t r, int building, int (*ok)(const FwWorld *, int, int), int *ox, int *oy);
+void raise_building(FwWorld *w, int x, int y, int building);
+FwTile *field_site(FwWorld *w, int v, uint32_t r);
+int day_of_life(const FwWorld *w, const FwCreature *c, uint32_t r, uint8_t *task, int *tx, int *ty);   /* 0: stands */
+void skiff_step(FwWorld *w, FwCreature *c, uint32_t r);
+void town_life(FwWorld *w, int v, uint32_t r, int skiffs, const uint8_t *has);
 
 /* world.c */
 int fw_terrain_for(int h);

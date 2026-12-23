@@ -143,7 +143,7 @@ static void alliances(FwWorld *w)
             q = fw_rand(w, (uint32_t)a, (uint32_t)b, 0x41);
             want = (common_enemy(w, a, b) ? 20 : 0) + (A->creed && A->creed == B->creed ? 12 : 0) +
                    (root_culture(w, A->culture) && root_culture(w, A->culture) == root_culture(w, B->culture) ? 8 : 0) +
-                   (A->race == B->race ? 3 : 0) - (A->alliance && B->alliance ? 15 : 0);
+                   (A->race == B->race ? 3 : 0) + fw_race_like[A->race][B->race] * 5 - (A->alliance && B->alliance ? 15 : 0);
             if ((int)(q % 600) >= want)
                 continue;
             if (A->alliance && !B->alliance && pact_members(w, A->alliance - 1) < 6)
@@ -739,7 +739,7 @@ static void outlaws(FwWorld *w)
         for (int tries = 0; tries < 30; tries++) {
             uint32_t q = (uint32_t)fw_mix(r + (uint32_t)tries);
             int x = (int)(q % (uint32_t)w->w), y = (int)((q >> 16) % (uint32_t)w->h);
-            int race = K_FOLK + (int)((q >> 8) % 4), near = 0;
+            int race = K_FOLK + (int)((q >> 8) % 6), near = 0;
             FwCreature *chief;
             if (!fw_walkable(w, x, y, race) || fw_ctile(w, x, y)->village)
                 continue;

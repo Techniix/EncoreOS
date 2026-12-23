@@ -70,38 +70,57 @@ void fw_generate(FwWorld *w, uint64_t seed, int size)
                      noise(seed + 2, x, y, k / 4) * 3 + noise(seed + 3, x, y, 8) * 2) / 20;
             int dx = (x - W / 2) * 256 / (W / 2), dy = (y - H / 2) * 256 / (H / 2);
             int d2 = (dx * dx + dy * dy) / 256;
-            int temp, wetness;
+            int temp, wetness, odd, jx, jy;
             h = h + 22 - d2 * 110 / 256;
             h = clampi(h, 0, 255);
             t->height = (uint8_t)h;
             t->terrain = (uint8_t)fw_terrain_for(h);
             /* biomes: cold at the poles, dry and wet bands */
-            temp = 256 - iabs256((y - H / 2) * 512 / H) + noise(seed + 7, x, y, k / 2) / 2 - 64;
-            wetness = noise(seed + 8, x, y, k / 2);
-            if (temp < 70)
+            /* the borders wander, and neighbours reach into each other */
+            jx = clampi(x + (noise(seed + 10, x, y, 9) - 128) / 16 + (noise(seed + 11, x, y, 4) - 128) / 48, 0, W - 1);
+            jy = clampi(y + (noise(seed + 12, x, y, 9) - 128) / 16 + (noise(seed + 13, x, y, 4) - 128) / 48, 0, H - 1);
+            temp = 256 - iabs256((jy - H / 2) * 512 / H) + noise(seed + 7, jx, jy, k / 2) / 2 - 64;
+            wetness = noise(seed + 8, jx, jy, k / 2);
+            odd = noise(seed + 14, jx, jy, k / 2);          /* where the rarer countries lie */
+            if (temp < 62)
                 t->biome = B_TUNDRA;
-            else if (temp > 200 && wetness < 110)
-                t->biome = B_DESERT;
-            else if (temp > 190 && wetness > 160)
+            else if (temp < 112)
+                t->biome = B_BOREAL;
+            else if (temp > 185 && wetness < 112)
+                t->biome = odd > 142 ? B_BADLANDS : B_DESERT;
+            else if (temp > 185 && wetness > 158)
                 t->biome = B_JUNGLE;
-            else if (wetness < 90)
+            else if (wetness < 88)
                 t->biome = B_SAVANNA;
+            else if (wetness > 172 && odd > 132)
+                t->biome = B_FUNGAL;
+            else if (odd > 168)
+                t->biome = B_AUTUMN;
+            else if (odd < 84)
+                t->biome = B_BLOSSOM;
             else
                 t->biome = B_TEMPERATE;
+            /* what the height makes of it: glowing stone above, reefs below */
+            if (h >= 158 && odd > 118 && odd < 158 && temp > 62)
+                t->biome = B_CRYSTAL;
+            if (h >= 74 && h < 101 && temp > 165 && noise(seed + 15, jx, jy, k / 3) > 118)
+                t->biome = B_CORAL;
             if (t->terrain == T_GRASS) {
                 int f = noise(seed + 9, x, y, 24);
                 if (t->biome == B_DESERT)
                     t->terrain = f > 200 ? T_GRASS : T_SAND;
-                else if ((t->biome == B_JUNGLE && f > 110) || (t->biome != B_SAVANNA && f > 150) || f > 200)
+                else if (t->biome == B_BADLANDS)
+                    t->terrain = f > 214 ? T_FOREST : f < 70 ? T_SAND : T_GRASS;
+                else if ((t->biome == B_JUNGLE && f > 110) || (t->biome == B_BOREAL && f > 118) || (t->biome == B_AUTUMN && f > 122) || (t->biome == B_FUNGAL && f > 128) || (t->biome != B_SAVANNA && f > 150) || f > 200)
                     t->terrain = T_FOREST;
-                else if (t->biome == B_JUNGLE && wetness > 200 && h < 110)
+                else if (((t->biome == B_JUNGLE || t->biome == B_FUNGAL) && wetness > 190 && h < 112) || (t->biome == B_BOREAL && wetness > 185 && h < 108))
                     t->terrain = T_SWAMP;
             }
             if (t->biome == B_TUNDRA && t->terrain == T_SHALLOW && temp < 40)
                 t->terrain = T_ICE;
             if ((t->terrain == T_HILLS || t->terrain == T_MOUNTAIN)) {
                 uint32_t r = (uint32_t)fw_mix(seed ^ ((uint64_t)x << 24) ^ (uint64_t)y ^ 0x0ae);
-                if (r % 23 == 0) t->flags |= TF_ORE;
+                if (r % 23 == 0 || (t->biome == B_BADLANDS && r % 11 == 0)) t->flags |= TF_ORE;
                 if (r % 151 == 0) t->flags |= TF_GOLD;
             }
         }
@@ -166,13 +185,23 @@ void fw_generate(FwWorld *w, uint64_t seed, int size)
         int kind;
         /* each place its own creatures */
         if (t->terrain == T_DEEP || t->terrain == T_SHALLOW)
-            kind = q < 10 ? K_FISH : 0;
+            kind = t->biome == B_CORAL && q > 9 && t->terrain == T_SHALLOW ? K_TURTLE : q < 10 ? K_FISH : 0;
         else if (t->terrain == T_SAND && t->biome != B_DESERT)
-            kind = q < 6 ? K_CRAB : 0;
+            kind = q < 5 ? K_CRAB : q < 7 ? K_TURTLE : 0;
         else if (t->biome == B_DESERT)
-            kind = q < 5 ? K_CAMEL : q < 7 ? K_FOX : 0;
+            kind = q < 5 ? K_CAMEL : q < 7 ? K_FOX : q < 8 ? K_LIZARD : 0;
+        else if (t->biome == B_BADLANDS)
+            kind = q < 4 ? K_LIZARD : q < 8 ? K_GOAT : q < 9 ? K_FOX : 0;
+        else if (t->biome == B_BOREAL)
+            kind = q < 5 ? K_ELK : q < 7 ? K_WOLF : q < 8 ? K_BEAR : t->terrain == T_FOREST ? K_SQUIRREL : 0;
+        else if (t->biome == B_FUNGAL)
+            kind = q < 5 ? K_SNAIL : q < 8 ? K_FROG : 0;
+        else if (t->biome == B_CRYSTAL)
+            kind = q < 5 ? K_GOAT : q < 7 ? K_EAGLE : 0;
+        else if (t->biome == B_AUTUMN && t->terrain == T_FOREST)
+            kind = q < 5 ? K_SQUIRREL : q < 7 ? K_FOX : q < 9 ? K_DEER : K_BOAR;
         else if (t->biome == B_TUNDRA)
-            kind = q < 5 ? K_PENGUIN : q < 8 ? K_WOLF : 0;
+            kind = q < 5 ? K_PENGUIN : q < 7 ? K_WOLF : q < 9 ? K_ELK : 0;
         else if (t->biome == B_JUNGLE)
             kind = q < 5 ? K_MONKEY : q < 7 ? K_FROG : q < 9 ? K_BOAR : 0;
         else if (t->terrain == T_SWAMP)
@@ -182,7 +211,7 @@ void fw_generate(FwWorld *w, uint64_t seed, int size)
         else if (t->terrain == T_HILLS || t->terrain == T_MOUNTAIN)
             kind = q < 4 ? K_EAGLE : q < 6 ? K_BOAR : 0;
         else
-            kind = q < 4 ? K_SHEEP : q < 7 ? K_RABBIT : q < 8 ? K_WOLF : q < 10 ? K_COW : K_CHICKEN;
+            kind = q < 2 && t->biome != B_AUTUMN ? K_HORSE : q < 4 ? K_SHEEP : q < 7 ? K_RABBIT : q < 8 ? K_WOLF : q < 10 ? K_COW : K_CHICKEN;
         if (kind && fw_walkable(w, x, y, kind) && w->ncr < FW_MAX_CREATURES) {
             FwCreature *c = &w->cr[w->ncr++];
             memset(c, 0, sizeof *c);
@@ -205,7 +234,6 @@ void fw_describe(const FwWorld *w, int x, int y, char *out, int cap)
         "deep sea", "shallow water", "sand", "grassland", "forest", "hills", "mountains",
         "snow", "lava", "rock", "ash", "farmland", "ice", "swamp",
     };
-    static const char *const bn[B_COUNT] = { "", " (desert)", " (tundra)", " (jungle)", " (savanna)", " (corrupted)" };
     const FwTile *t;
     int n;
     if (!fw_in(w, x, y)) {
@@ -213,7 +241,7 @@ void fw_describe(const FwWorld *w, int x, int y, char *out, int cap)
         return;
     }
     t = fw_ctile(w, x, y);
-    n = snprintf(out, (size_t)cap, "%s%s%s%s%s%s%s", tn[t->terrain], bn[t->biome], t->building ? ", " : "",
+    n = snprintf(out, (size_t)cap, "%s%s%s%s%s%s%s%s%s", tn[t->terrain], t->biome ? " (" : "", t->biome ? fw_biome_names[t->biome % B_COUNT] : "", t->biome ? ")" : "", t->building ? ", " : "",
                  fw_building_names[t->building < BL_COUNT ? t->building : 0],
                  t->flags & TF_GOLD ? ", gold" : t->flags & TF_ORE ? ", ore" : "",
                  t->flags & TF_ROAD ? ", a road" : t->flags & TF_RIVER ? ", a river" : "", t->fire ? ", burning" : "");
@@ -284,7 +312,7 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
     switch (e->type) {
     case EV_KINGDOM:
         snprintf(out, (size_t)cap, "%sThe kingdom of %s rises among the %s.", year, ka ? ka->name : "?",
-                 fw_race_plural[e->a8 < 5 ? e->a8 : 0]);
+                 fw_race_plural[e->a8 < FW_RACES ? e->a8 : 0]);
         break;
     case EV_VILLAGE:
         snprintf(out, (size_t)cap, "%s%s is founded.", year, va ? va->name : "A village");
@@ -379,7 +407,7 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
             snprintf(out, (size_t)cap, "%sThe %s ways grow out of the %s.", year, cul(w, e->a), cul(w, e->b));
         else
             snprintf(out, (size_t)cap, "%sThe %s ways take shape among the %s.", year, cul(w, e->a),
-                     fw_race_plural[e->a8 < 5 ? e->a8 : 0]);
+                     fw_race_plural[e->a8 < FW_RACES ? e->a8 : 0]);
         break;
     case EV_LANGUAGE:
         snprintf(out, (size_t)cap, "%s%s, a new tongue, grows out of %s.", year,
@@ -671,6 +699,15 @@ size_t fw_save(const FwWorld *w, uint8_t *out, size_t cap)
     return n;
 }
 
+/* a world of version 3 had four peoples, thirteen kinds of animal fewer to
+   tell apart, and 72 powers: its creatures are renumbered, its gods read in
+   the size they had */
+#define V3_POWERS 72
+static uint8_t kind_from3(uint8_t k)
+{
+    return k < 5 ? k : (uint8_t)(k < 21 ? k + 4 : k + 11);
+}
+
 int fw_load(FwWorld *w, const uint8_t *in, size_t len)
 {
     static FwWorld t;                 /* checked whole before it replaces w */
@@ -699,7 +736,16 @@ int fw_load(FwWorld *w, const uint8_t *in, size_t len)
     GET(t.cr, sizeof(FwCreature) * (size_t)t.ncr);
     if (t.version == 3) {
         /* a world from before the pantheon: it gets an empty one */
-        GET((uint8_t *)&t + TAIL_START, offsetof(FwWorld, pan) - TAIL_START);
+        size_t god3 = offsetof(FwGod, ready) + 2 * V3_POWERS * sizeof(uint32_t);
+        GET((uint8_t *)&t + TAIL_START, offsetof(FwWorld, god) - TAIL_START);
+        for (int g = 0; g < FW_MAX_GODS; g++) {
+            uint8_t raw[offsetof(FwGod, ready) + 2 * V3_POWERS * sizeof(uint32_t)];
+            GET(raw, god3);
+            memcpy(&t.god[g], raw, offsetof(FwGod, ready));
+        }
+        GET((uint8_t *)&t + offsetof(FwWorld, strain), offsetof(FwWorld, pan) - offsetof(FwWorld, strain));
+        for (int i = 0; i < t.ncr; i++)
+            t.cr[i].kind = kind_from3(t.cr[i].kind);
         t.version = FW_VERSION;
         t.pan.start = t.tick;
     } else {

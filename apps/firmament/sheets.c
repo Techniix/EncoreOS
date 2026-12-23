@@ -143,7 +143,7 @@ int fw_sheets_init(void)
 }
 
 /* names to sprites: an open-addressed table, built once */
-#define HASH_SLOTS 4096
+#define HASH_SLOTS 8192
 static int gHash[HASH_SLOTS];          /* index + 1 */
 
 static unsigned hash_of(const char *s)

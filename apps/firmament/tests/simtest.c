@@ -45,11 +45,11 @@ static void cmd(FwWorld *w, uint32_t t, int player, int op, int p, int x, int y,
 
 static void script(FwWorld *w)
 {
-    static const int peoples[] = { P_FOLK, P_SYLVAN, P_STOUT, P_GRIM };
+    static const int peoples[] = { P_FOLK, P_SYLVAN, P_STOUT, P_GRIM, P_ORC, P_OGRE, P_SKY, P_MER };
     int x, y;
     for (int i = 0; i < 16; i++) {
         land(w, i, &x, &y);
-        cmd(w, 1 + (uint32_t)i, i & 1, C_POWER, peoples[i % 4], x, y, 2);
+        cmd(w, 1 + (uint32_t)i, i & 1, C_POWER, peoples[i % 8], x, y, 2);
     }
     land(w, 3, &x, &y);
     cmd(w, 400, 1, C_POWER, P_FIRE, x, y, 2);

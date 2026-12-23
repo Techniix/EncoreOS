@@ -7,6 +7,7 @@
  *
  * SPDX-License-Identifier: MIT
  */
+#include "../art.h"
 #include "../pages.h"
 
 #include <stdio.h>
@@ -56,7 +57,7 @@ int main(int argc, char **argv)
 {
     const char *dir = argc > 1 ? argv[1] : ".";
     int ticks = argc > 2 ? atoi(argv[2]) : 3000, W = 960, H = 640, x, y, fx = 0, fy = 0;
-    static const int peoples[] = { P_FOLK, P_SYLVAN, P_STOUT, P_GRIM };
+    static const int peoples[] = { P_FOLK, P_SYLVAN, P_STOUT, P_GRIM, P_ORC, P_OGRE, P_SKY, P_MER };
     uint32_t *px = calloc((size_t)W * H, 4);
     FwView v;
     FwPalette pal = { TAB_LAND, P_RAISE, 1, -1, 0 };
@@ -64,7 +65,7 @@ int main(int argc, char **argv)
     w.almighty = 1;
     for (int i = 0; i < 12; i++)
         if (land(i, &x, &y))
-            cmd(1 + i, 0, C_POWER, peoples[i % 4], x, y, 2);
+            cmd(1 + i, 0, C_POWER, peoples[i % 8], x, y, 2);
     for (int f = 0; f < FAM_COUNT; f++)
         cmd(5, 0, C_EVOLVE, f, 1, f & 1, 0);
     for (int t = 0; t < ticks; t++) {
@@ -145,6 +146,21 @@ int main(int argc, char **argv)
     pal.power = P_PLAGUE;
     fw_render_toolbar(&w, &v, &pal, px, W, H, 10);
     save(dir, "map-zoom2", px, W, H, W);
+    /* the faces of the eight peoples */
+    {
+        static uint32_t f[32 * 32];
+        for (int k = 0; k < 24; k++) {
+            FwCreature cr;
+            ArtLook look = { art_race_cloth[k % 8 + 1], 0x404040, 0 };
+            memset(&cr, 0, sizeof cr);
+            cr.kind = (uint8_t)(K_FOLK + k % 8), cr.age = 20 + k, cr.id = 100 + k * 7, cr.mood = 70;
+            memset(f, 0, sizeof f);
+            art_portrait(f, &cr, &look, 0);
+            for (int y = 0; y < 96; y++)
+                for (int x = 0; x < 96; x++) px[(k / 8 * 100 + y) * W + k % 8 * 100 + x] = f[y / 3 * 32 + x / 3];
+        }
+        save(dir, "faces", px, 800, 300, W);
+    }
     for (int o = OV_KINGDOMS; o < OV_COUNT; o++) {
         char name[32];
         v.overlay = o;
