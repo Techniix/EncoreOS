@@ -814,8 +814,101 @@ static Boolean MacPath(const FSSpec *f, char *utf8, size_t cap)
     return true;
 }
 
-/* The volume "Linux Home", 0 when it is not on the desktop */
-static short LinuxHome(void)
+/* The contents (data fork) of one file into another that is there */
+static OSErr CopyData(FSSpec *src, FSSpec *dst)
+{
+    short from, to;
+    Handle buf;
+    OSErr e;
+    if ((e = FSpOpenDF(src, fsRdPerm, &from)) != noErr) return e;
+    if ((e = FSpOpenDF(dst, fsWrPerm, &to)) == noErr) {
+        if (!(buf = NewHandle(65536))) e = memFullErr;
+        while (e == noErr) {
+            long got = 65536;
+            HLock(buf);
+            e = FSRead(from, &got, *buf);
+            if ((e == noErr || e == eofErr) && got) {
+                OSErr w = FSWrite(to, &got, *buf);
+                if (w != noErr) e = w;
+            }
+        }
+        if (e == eofErr) e = noErr;
+        if (buf) DisposeHandle(buf);
+        FSClose(to);
+    }
+    FSClose(from);
+    return e;
+}
+
+/* Copies and their originals, so that what a Linux app saves in the copy
+   comes to the original. Kept in "Linux Document Copies" (Preferences), as
+   people close and open documents over days. */
+#define kMaxCopies 64
+typedef struct {
+    Str31 volume;               /* the original's disk; "" for a free entry */
+    long parID;
+    Str63 name;
+    unsigned long mod;          /* when it was changed last, as we know it */
+    Str63 copy;                 /* the copy's name in Documents on Linux Home */
+    unsigned long copyMod, copySize;
+    unsigned long seen;         /* a change seen once: brought back when it has
+                                   stayed the same till the next look */
+} CopyRec;
+static CopyRec gCopies[kMaxCopies];
+static Boolean gCopiesRead;
+
+static OSErr CopiesFile(FSSpec *f)
+{
+    short vRef;
+    long dir;
+    OSErr e = FindFolder(kOnSystemDisk, kPreferencesFolderType, kCreateFolder, &vRef, &dir);
+    return e ? e : FSMakeFSSpec(vRef, dir, "\pLinux Document Copies", f);
+}
+
+static void ReadCopies(void)
+{
+    FSSpec f;
+    short ref;
+    long n = sizeof gCopies;
+    if (gCopiesRead) return;
+    gCopiesRead = true;
+    if (CopiesFile(&f) != noErr || FSpOpenDF(&f, fsRdPerm, &ref) != noErr) return;
+    FSRead(ref, &n, gCopies);
+    if (n % (long)sizeof gCopies[0]) memset(gCopies, 0, sizeof gCopies);     /* another version's */
+    FSClose(ref);
+}
+
+static void WriteCopies(void)
+{
+    FSSpec f;
+    short ref;
+    long n = sizeof gCopies;
+    OSErr e = CopiesFile(&f);
+    if (e == fnfErr) e = FSpCreate(&f, 'EnLW', 'pref', smSystemScript);
+    if (e != noErr || FSpOpenDF(&f, fsRdWrPerm, &ref) != noErr) return;
+    FSWrite(ref, &n, gCopies);
+    SetEOF(ref, n);
+    FSClose(ref);
+}
+
+/* A file's last change and sizes; false when it is not there */
+static Boolean FileState(const FSSpec *f, unsigned long *mod, unsigned long *size, unsigned long *rsrc)
+{
+    CInfoPBRec pb;
+    Str63 name;
+    memcpy(name, f->name, f->name[0] + 1);
+    memset(&pb, 0, sizeof pb);
+    pb.hFileInfo.ioNamePtr = name;
+    pb.hFileInfo.ioVRefNum = f->vRefNum;
+    pb.hFileInfo.ioDirID = f->parID;
+    if (PBGetCatInfoSync(&pb) != noErr || (pb.hFileInfo.ioFlAttrib & 0x10)) return false;
+    *mod = pb.hFileInfo.ioFlMdDat;
+    *size = (unsigned long)pb.hFileInfo.ioFlLgLen;
+    if (rsrc) *rsrc = (unsigned long)pb.hFileInfo.ioFlRLgLen;
+    return true;
+}
+
+static short VolumeNamed(ConstStr255Param want)
 {
     short i;
     HParamBlockRec pb;
@@ -826,30 +919,195 @@ static short LinuxHome(void)
         pb.volumeParam.ioNamePtr = name;
         pb.volumeParam.ioVolIndex = i;
         if (PBHGetVInfoSync(&pb) != noErr) return 0;
-        if (EqualString(name, "\pLinux Home", true, true)) return pb.volumeParam.ioVRefNum;
+        if (EqualString(name, want, true, true)) return pb.volumeParam.ioVRefNum;
     }
+}
+
+static Boolean VolumeName(short vRef, Str63 name)
+{
+    HParamBlockRec pb;
+    memset(&pb, 0, sizeof pb);
+    name[0] = 0;
+    pb.volumeParam.ioNamePtr = name;
+    pb.volumeParam.ioVRefNum = vRef;
+    return PBHGetVInfoSync(&pb) == noErr && name[0] <= 31;
+}
+
+/* Documents on Linux Home, made when it is not there */
+static OSErr CopiesFolder(short *vRef, long *dir)
+{
+    static Str63 kDocs = "\pDocuments";
+    CInfoPBRec pb;
+    FSSpec spec;
+    OSErr e;
+    if (!(*vRef = VolumeNamed("\pLinux Home"))) return nsvErr;
+    memset(&pb, 0, sizeof pb);
+    pb.dirInfo.ioNamePtr = kDocs;
+    pb.dirInfo.ioVRefNum = *vRef;
+    pb.dirInfo.ioDrDirID = 2;
+    if (PBGetCatInfoSync(&pb) == noErr) {
+        *dir = pb.dirInfo.ioDrDirID;
+        return noErr;
+    }
+    if ((e = FSMakeFSSpec(*vRef, 2, kDocs, &spec)) != fnfErr && e != noErr) return e;
+    return FSpDirCreate(&spec, smSystemScript, dir);
+}
+
+/* The entry of a document that was copied before, or NULL */
+static CopyRec *CopyOf(const FSSpec *f)
+{
+    Str63 vol;
+    int i;
+    ReadCopies();
+    if (!VolumeName(f->vRefNum, vol)) return NULL;
+    for (i = 0; i < kMaxCopies; i++)
+        if (gCopies[i].volume[0] && gCopies[i].parID == f->parID && EqualString(gCopies[i].volume, vol, true, true) &&
+            EqualString(gCopies[i].name, f->name, false, true))
+            return &gCopies[i];
+    return NULL;
+}
+
+/* The copy made before, when both are as they were left: opened again
+   instead of making another */
+static Boolean SameCopy(const FSSpec *f, FSSpec *copy)
+{
+    CopyRec *c = CopyOf(f);
+    unsigned long mod, size;
+    long dir;
+    short vRef;
+    return c && FileState(f, &mod, &size, NULL) && mod == c->mod && CopiesFolder(&vRef, &dir) == noErr &&
+           FSMakeFSSpec(vRef, dir, c->copy, copy) == noErr && FileState(copy, &mod, &size, NULL);
+}
+
+static void Remember(const FSSpec *f, const FSSpec *copy)
+{
+    CopyRec *c = CopyOf(f);
+    unsigned long mod, size, rsrc, cmod, csize;
+    Str63 vol;
+    int i;
+    if (!FileState(f, &mod, &size, &rsrc) || !FileState(copy, &cmod, &csize, NULL) || !VolumeName(f->vRefNum, vol))
+        return;
+    if (rsrc) {                 /* see BringBack */
+        if (c) { c->volume[0] = 0; WriteCopies(); }
+        return;
+    }
+    for (i = 0; !c && i < kMaxCopies; i++)
+        if (!gCopies[i].volume[0]) c = &gCopies[i];
+    if (!c) {                   /* the one that has rested longest goes */
+        c = &gCopies[0];
+        for (i = 1; i < kMaxCopies; i++)
+            if (gCopies[i].copyMod < c->copyMod) c = &gCopies[i];
+    }
+    memset(c, 0, sizeof *c);
+    memcpy(c->volume, vol, vol[0] + 1);
+    memcpy(c->name, f->name, f->name[0] + 1);
+    memcpy(c->copy, copy->name, copy->name[0] + 1);
+    c->parID = f->parID;
+    c->mod = mod;
+    c->copyMod = cmod;
+    c->copySize = csize;
+    WriteCopies();
+}
+
+/* The copy was saved: its contents into the original. Written beside it
+   first and exchanged with it when all is there, so that the original is
+   whole at any moment and stays the same file (its aliases hold). Only for
+   originals without a resource fork: what is in one (styles, pictures)
+   belongs to the old contents. */
+static OSErr BringBack(CopyRec *c, FSSpec *orig, FSSpec *copy)
+{
+    FSSpec tmp;
+    FInfo fi;
+    OSErr e;
+    unsigned long size;
+    if ((e = FSpGetFInfo(orig, &fi)) != noErr) return e;
+    e = FSMakeFSSpec(orig->vRefNum, orig->parID, "\pLinux Copy (temporary)", &tmp);
+    if (e == noErr) e = FSpDelete(&tmp);
+    if (e != noErr && e != fnfErr) return e;
+    if ((e = FSpCreate(&tmp, fi.fdCreator, fi.fdType, smSystemScript)) != noErr) return e;
+    if ((e = CopyData(copy, &tmp)) == noErr) e = FSpExchangeFiles(orig, &tmp);
+    FSpDelete(&tmp);
+    if (e == noErr) {
+        FlushVol(NULL, orig->vRefNum);
+        FileState(orig, &c->mod, &size, NULL);
+    }
+    return e;
+}
+
+static void Notice(const char *mac);
+
+/* Every few seconds, one entry at a time: a look at a file on Linux Home
+   goes over the network. */
+static void WatchCopies(void)
+{
+    static unsigned long next;
+    static int at;
+    static short vRef;
+    static long dir;
+    CopyRec *c;
+    FSSpec orig, copy;
+    unsigned long mod, size, omod, osize, rsrc;
+    short v;
+    int i;
+    char msg[200];
+    OSErr e;
+    if (TickCount() < next) return;
+    next = TickCount() + 40;
+    ReadCopies();
+    for (i = 0; i < kMaxCopies && !gCopies[at].volume[0]; i++) at = (at + 1) % kMaxCopies;
+    c = &gCopies[at];
+    at = (at + 1) % kMaxCopies;
+    if (!c->volume[0]) { next = TickCount() + 300; return; }
+    if ((!vRef || VolumeNamed("\pLinux Home") != vRef) && CopiesFolder(&vRef, &dir) != noErr) {
+        vRef = 0;
+        next = TickCount() + 600;               /* not on the desktop at the moment */
+        return;
+    }
+    if (FSMakeFSSpec(vRef, dir, c->copy, &copy) != noErr || !FileState(&copy, &mod, &size, NULL)) {
+        /* an app may be putting a new version in its place: gone twice is gone */
+        if (c->seen == 1) { c->volume[0] = 0; WriteCopies(); }
+        else c->seen = 1;
+        return;
+    }
+    if (mod == c->copyMod && size == c->copySize) { c->seen = 0; return; }
+    if (c->seen != mod + size) { c->seen = mod + size; return; }                /* still being written? */
+    c->seen = 0;
+    if (!(v = VolumeNamed(c->volume))) return;  /* its disk is not here now */
+    if (FSMakeFSSpec(v, c->parID, c->name, &orig) != noErr ||
+        !FileState(&orig, &omod, &osize, &rsrc)) {
+        c->volume[0] = 0;                       /* the original is gone: the copy is the document now */
+        WriteCopies();
+        return;
+    }
+    if (omod != c->mod || rsrc) {
+        snprintf(msg, sizeof msg, "\322%.*s\323 was changed in Mac OS and in a Linux application. "
+                 "The Linux version is in Documents on Linux Home.", c->name[0], (char *)c->name + 1);
+        Notice(msg);
+        c->volume[0] = 0;
+    } else if ((e = BringBack(c, &orig, &copy)) == noErr) {
+        c->copyMod = mod;
+        c->copySize = size;
+    } else if (e != opWrErr && e != fBsyErr) {  /* open in a Mac program: later */
+        snprintf(msg, sizeof msg, "What a Linux application saved could not be put into \322%.*s\323 (error %d). "
+                 "It is in Documents on Linux Home.", c->name[0], (char *)c->name + 1, e);
+        Notice(msg);
+        c->copyMod = mod;
+        c->copySize = size;
+    }
+    WriteCopies();
 }
 
 /* A copy of the document's contents in Documents on Linux Home; the spec
    becomes the copy's */
 static OSErr CopyOver(FSSpec *f)
 {
-    static Str63 kDocs = "\pDocuments";
-    short home = LinuxHome(), from, to, n;
-    CInfoPBRec pb;
+    short home, n;
     FSSpec spec;
     FInfo fi;
     long dir;
     OSErr e;
-    Handle buf;
-    if (!home) return nsvErr;
-    memset(&pb, 0, sizeof pb);
-    pb.dirInfo.ioNamePtr = kDocs;
-    pb.dirInfo.ioVRefNum = home;
-    pb.dirInfo.ioDrDirID = 2;
-    if (PBGetCatInfoSync(&pb) == noErr) dir = pb.dirInfo.ioDrDirID;
-    else if ((e = FSMakeFSSpec(home, 2, kDocs, &spec)) != fnfErr && e != noErr) return e;
-    else if ((e = FSpDirCreate(&spec, smSystemScript, &dir)) != noErr) return e;
+    if (SameCopy(f, &spec)) { *f = spec; return noErr; }
+    if ((e = CopiesFolder(&home, &dir)) != noErr) return e;
     for (n = 1; ; n++) {                        /* "Letter", "2 Letter", ...: the ending stays */
         Str63 name;
         if (n == 1) memcpy(name, f->name, f->name[0] + 1);
@@ -865,27 +1123,34 @@ static OSErr CopyOver(FSSpec *f)
         if (e == fnfErr) break;
         if (e != noErr || n > 99) return e ? e : dupFNErr;
     }
-    if ((e = FSpGetFInfo(f, &fi)) != noErr || (e = FSpOpenDF(f, fsRdPerm, &from)) != noErr) return e;
-    if ((e = FSpCreate(&spec, fi.fdCreator, fi.fdType, smSystemScript)) == noErr &&
-        (e = FSpOpenDF(&spec, fsWrPerm, &to)) == noErr) {
-        if (!(buf = NewHandle(65536))) e = memFullErr;
-        while (e == noErr) {
-            long got = 65536;
-            HLock(buf);
-            e = FSRead(from, &got, *buf);
-            if ((e == noErr || e == eofErr) && got) {
-                OSErr w = FSWrite(to, &got, *buf);
-                if (w != noErr) e = w;
-            }
-        }
-        if (e == eofErr) e = noErr;
-        if (buf) DisposeHandle(buf);
-        FSClose(to);
-        if (e != noErr) FSpDelete(&spec);
+    if ((e = FSpGetFInfo(f, &fi)) != noErr) return e;
+    if ((e = FSpCreate(&spec, fi.fdCreator, fi.fdType, smSystemScript)) != noErr) return e;
+    if ((e = CopyData(f, &spec)) != noErr) {
+        FSpDelete(&spec);
+        return e;
     }
-    FSClose(from);
-    if (e == noErr) *f = spec;
-    return e;
+    Remember(f, &spec);
+    *f = spec;
+    return noErr;
+}
+
+/* Whether these are open as copies already, or have a resource fork */
+static Boolean AllCopied(void)
+{
+    FSSpec copy;
+    short i;
+    for (i = 0; i < gDocCount; i++)
+        if (!SameCopy(&gDocs[i], &copy)) return false;
+    return gDocCount > 0;
+}
+
+static Boolean AnyResources(void)
+{
+    unsigned long mod, size, rsrc;
+    short i;
+    for (i = 0; i < gDocCount; i++)
+        if (FileState(&gDocs[i], &mod, &size, &rsrc) && rsrc) return true;
+    return false;
 }
 
 static void OpenDocs(void)
@@ -916,15 +1181,20 @@ static void OpenDocs(void)
             else
                 snprintf(msg, sizeof msg, "Linux applications cannot see the disk that these documents are on. Open copies?");
             wm_pstr(a, msg);
-            wm_pstr(b, "The copy goes into Documents on Linux Home, and what you change is changed there.");
+            wm_pstr(b, AnyResources()
+                    ? "The copy goes into Documents on Linux Home, and what you change is changed there."
+                    : "The copy goes into Documents on Linux Home. When you save it there, the original is changed, too.");
             memset(&p, 0, sizeof p);
             p.movable = true;
             p.defaultText = "\pOpen Copy";
             p.cancelText = (StringPtr)-1L;                /* the system's Cancel */
             p.defaultButton = kAlertStdAlertOKButton;
             p.cancelButton = kAlertStdAlertCancelButton;
-            SelfToFront();
-            StandardAlert(kAlertNoteAlert, a, b, &p, &hit);
+            hit = kAlertStdAlertOKButton;
+            if (!AllCopied()) {                 /* asked before, for these */
+                SelfToFront();
+                StandardAlert(kAlertNoteAlert, a, b, &p, &hit);
+            }
             if (hit != kAlertStdAlertOKButton) break;
             copied = true;
             for (i = n = 0; i < gDocCount; i++) {
@@ -1386,12 +1656,11 @@ static NMRec gNm;
 static Str255 gNmText;
 static Boolean gNmUp;
 
-static void InstallNotice(const char *utf8)
+/* A notice over whatever is in front (Mac OS Roman) */
+static void Notice(const char *mac)
 {
-    char mac[256];
-    size_t n;
-    wc_utf8_to_mac(utf8, mac, sizeof mac);
-    n = strlen(mac);
+    size_t n = strlen(mac);
+    if (n > 255) n = 255;
     if (gNmUp) NMRemove(&gNm);
     gNmText[0] = (unsigned char)n;
     memcpy(gNmText + 1, mac, n);
@@ -1400,6 +1669,13 @@ static void InstallNotice(const char *utf8)
     gNm.nmStr = gNmText;
     gNm.nmResp = (ProcPtr)-1;
     gNmUp = NMInstall(&gNm) == noErr;
+}
+
+static void InstallNotice(const char *utf8)
+{
+    char mac[256];
+    wc_utf8_to_mac(utf8, mac, sizeof mac);
+    Notice(mac);
 }
 
 /* --- the Applications menu: installed Linux apps -------------------------- */
@@ -2758,6 +3034,7 @@ int main(void)
         if (gDropText) DropText();
         PutBackSeen();
         WatchStubs();
+        WatchCopies();
         if (gForced && gFocused) AskForced();
         AskRoot();
         TakeLinuxClip();

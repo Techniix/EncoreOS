@@ -81,6 +81,7 @@ extern pascal OSErr GetIconRefFromFile(const FSSpec *file, EnIconRef *ref, short
 extern pascal OSErr RegisterIconRefFromIconFamily(OSType creator, OSType iconType, Handle family, EnIconRef *ref);
 extern pascal OSErr OverrideIconRef(EnIconRef old, EnIconRef with);
 extern pascal OSErr ReleaseIconRef(EnIconRef ref);
+extern pascal OSErr IconRefToIconFamily(EnIconRef ref, UInt32 which, Handle *family);
 
 static wm_bridge gBridge;
 static char gIhdState[24];      /* Infinite HD's last state, to notice changes */
@@ -106,34 +107,63 @@ static Boolean StillMounted(short vRefNum)
     return PBHGetVInfoSync(&pb) == noErr;
 }
 
-/* Mac OS shows the file server's icon, one bit deep, for a volume of its:
-   ours instead, by kind (os/icons/make_icons.py). Nothing is written to
-   the disk. A few seconds after the mount: the Finder asks for the icon
-   anew when it meets the volume, which ends an override made before. */
-static void Dress(const Disk *d)
+static EnIconRef VolumeIcon(const Disk *d)
 {
-    static const char kKinds[] = "phun";
-    static EnIconRef refs[4];
-    const char *k = strchr(kKinds, d->kind);
-    int i = k && *k ? (int)(k - kKinds) : 0;
     FSSpec root;
-    EnIconRef old;
+    EnIconRef ref;
     short label;
     Str255 name;
-    if (!refs[i]) {
-        Handle h = GetResource('icns', (short)(400 + i));
-        if (!h || RegisterIconRefFromIconFamily('EnDk', 'vol0' + i, h, &refs[i]) != noErr) {
-            refs[i] = NULL;
-            return;
-        }
-    }
     wm_pstr(name, d->name);
     root.vRefNum = d->vRefNum;
     root.parID = 1;                             /* fsRtParID */
     memcpy(root.name, name, name[0] + 1);
-    if (GetIconRefFromFile(&root, &old, &label) != noErr) return;
-    OverrideIconRef(old, refs[i]);
+    return GetIconRefFromFile(&root, &ref, &label) == noErr ? ref : NULL;
+}
+
+/* Mac OS shows the file server's icon, one bit deep, for a volume of its:
+   ours instead, by kind (os/icons/make_icons.py). Nothing is written to
+   the disk. A few seconds after the mount: the Finder asks for the icon
+   anew when it meets the volume, which ends an override made before. */
+static EnIconRef gIcons[4];
+
+static int KindOf(const Disk *d)
+{
+    static const char kKinds[] = "phun";
+    const char *k = strchr(kKinds, d->kind);
+    return k && *k ? (int)(k - kKinds) : 0;
+}
+
+static void Dress(const Disk *d)
+{
+    int i = KindOf(d);
+    EnIconRef old;
+    if (!gIcons[i]) {
+        Handle h = GetResource('icns', (short)(400 + i));
+        if (!h || RegisterIconRefFromIconFamily('EnDk', 'vol0' + i, h, &gIcons[i]) != noErr) {
+            gIcons[i] = NULL;
+            return;
+        }
+    }
+    if (!(old = VolumeIcon(d))) return;
+    OverrideIconRef(old, gIcons[i]);
     ReleaseIconRef(old);
+}
+
+/* Whether the volume still has our icon. The Finder has the server's come
+   again when Mac OS made or removed something on it, for the same
+   reference, so the pictures are compared: large, one bit. */
+static Boolean Dressed(const Disk *d)
+{
+    EnIconRef ours = gIcons[KindOf(d)], now;
+    Handle a = NULL, b = NULL;
+    Boolean same = true;                /* when in doubt, leave it */
+    if (!ours || !(now = VolumeIcon(d))) return true;
+    if (IconRefToIconFamily(ours, 1, &a) == noErr && IconRefToIconFamily(now, 1, &b) == noErr && a && b)
+        same = GetHandleSize(a) == GetHandleSize(b) && !memcmp(*a, *b, (size_t)GetHandleSize(a));
+    if (a) DisposeHandle(a);
+    if (b) DisposeHandle(b);
+    ReleaseIconRef(now);
+    return same;
 }
 
 /* The Finder has drawn the volume by now, with the server's icon, and
@@ -266,6 +296,7 @@ static void Check(void)
                lets go of it and powers it down */
             if (d->removable) EjectDisk(d);
         }
+        if (!d->dressAt && d->vRefNum && !Dressed(d)) d->dressAt = 1;
         if (d->dressAt && d->vRefNum && TickCount() >= d->dressAt) {
             d->dressAt = 0;
             Dress(d);
