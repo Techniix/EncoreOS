@@ -75,6 +75,13 @@ def points() -> list[dict]:
 
 def pieces(fd: int):
     """(start, end) of what was written in a file."""
+    # Space that is reserved but was never written counts as data as long as
+    # it is in memory from being read (Disk First Aid, a search): forget it
+    try:
+        os.fsync(fd)
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+    except OSError:
+        pass                                # then the copy is only larger
     size, at = os.fstat(fd).st_size, 0
     while at < size:
         try:

@@ -128,3 +128,20 @@ def test_at_start(data):
         rs.ask("back", "20200101-000000")
     with pytest.raises(rs.RestoreError, match="no such"):
         rs.remove("../macos")
+
+
+def test_reserved_space_that_was_read_is_not_copied(tmp_path):
+    disk = tmp_path / "disk"
+    fd = os.open(disk, os.O_RDWR | os.O_CREAT)
+    try:
+        os.posix_fallocate(fd, 0, 8 << 20)
+    except OSError:
+        pytest.skip("this file system reserves no space")
+    os.pwrite(fd, b"x" * 4096, 1 << 20)
+    os.fsync(fd)
+    if rs.written(str(disk)) > 1 << 20:
+        pytest.skip("this file system does not tell reserved space from written")
+    for at in range(0, 8 << 20, 1 << 20):
+        os.pread(fd, 1 << 20, at)
+    os.close(fd)
+    assert rs.written(str(disk)) == 4096
