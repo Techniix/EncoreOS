@@ -224,6 +224,41 @@ only in the renderer, fed by the effects each tick reports, so they
 never touch the rules. `tests/rendertest.c` draws a world to image files
 to look at the art without EncoreOS.
 
+## Version 1.0: Pantheon
+
+*Owner decision, 2026-12-23: finish this version as a game of its own, an
+homage to what inspired the modern Firmament (Techniix/Firmament, 3D and
+huge, with RTS and tower defence) without being the same; more appeal and
+features, a slightly better look rather than high definition, and
+multiplayer that holds somebody's interest for a few hours.*
+
+**The path.** The modern version is about watching a huge world and
+commanding in it. This one is about *being a god among gods*, in a match
+of an evening: you choose who you are, want something at every moment,
+meet others who want it too, and it ends with a story to tell. No towers,
+no orders to armies: gods act on mortals, never as one.
+
+What is there already (faith, prayers, evolution, plots, eras, plagues,
+lockstep) stays; each part below gives it a reason.
+
+| Part | What it adds to an evening |
+| --- | --- |
+| **Eight gods** | A gift that is always on, one signature power, a leaning towards a people: a different way to play each time |
+| **Computer gods** | Rivals and partners in three strengths; they use the same commands as players, so every machine works them out alike and nothing more is sent |
+| **Tasks** | Three at a time from a deck fitted to the world ("End the plague in Dunton", "Have a town of ours outlive an eruption"): something to do in every minute, and Glory for it |
+| **World events** | Every few minutes something falls, wanders or wakes that all gods want or fear, announced to all: the reason to meet |
+| **Matches** | A length, standings, a last act that makes the end tense, and a closing page with awards (the kindest, the most feared, the greatest liar) |
+| **Between gods** | Pacts, gifts, betrayal with a price; signs on the map and chat |
+| **The Long Night** | Co-op: ages get worse, and the pantheon wins by keeping enough faithful alive through the last |
+
+**Glory** decides matches: from tasks, events, answered prayers, wonders
+and faithful towns, so that one way of playing does not beat all others.
+In Ascension, holding 60 % of the towns still wins at once.
+
+Order of work: gods, tasks, events, Glory and matches in the rules, with
+computer gods, tested without a screen by letting them play whole matches;
+then lobby and what players do together; then first steps, look and sound.
+
 ## Next
 
 **0.4, a high-definition look** (owner decision, 2026-12-20): the owner's
