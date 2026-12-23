@@ -120,7 +120,11 @@ jobs:
           ls -la out
       - name: Publish the pre-release
         run: |
-          tag="preview-$(date -u +%Y%m%d)-${GITHUB_SHA:0:7}"
+          # Date, time and the image's commit: installed systems compare the
+          # commit with their own (tools/encoreos/update.py), and those from
+          # before 2026-12-23 take the first of GitHub's list, which is
+          # ordered by name
+          tag="preview-$(date -u +%Y%m%d-%H%M)-${IMG_SHA:0:7}"
           cat > notes.md <<EOF
           A preview of EncoreOS to try on a PC. Hardly tested on real PCs yet: reports welcome.
 
@@ -132,7 +136,12 @@ jobs:
           3. Boot the PC from the stick (on most laptops F12 gives a boot menu).
           4. EncoreOS makes the Mac's hard disk, starts Apple's installer from your disc and runs it for you: click **Agree** on Apple's licence. When it finishes, Mac OS starts.
 
+          **If you installed an earlier preview on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
+
           **New since preview-20261222-2cedb94 (please use this one instead)**
+          - EncoreOS Update works on an installed PC: the new system is tried once, kept when Mac OS runs, and otherwise the old one comes back by itself.
+          - A slow PC no longer reports that Mac OS is not installed when its disk needs longer than 10 seconds to appear.
+          - Large Linux windows such as Firefox open at a useful size, and the Linux system comes with fonts.
           - Linux apps have sound; they were silent before. The PC's sound starts at full volume instead of 40 %, and Mac OS's volume and mute keys work for Linux apps, too.
           - *PC Network*, a new control panel: DHCP or fixed addresses and name servers for the PC's wired and Wi-Fi connections, and WireGuard VPNs from their configuration file.
           - Wi-Fi: company and school networks that need a user name; a saved network whose password has changed asks for the new one.
