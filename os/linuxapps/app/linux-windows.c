@@ -221,16 +221,32 @@ static void AddCopy(Handle h, ResType t, short id, const char *name)
     AddResource(h, t, id, n);
 }
 
-/* The icon in "Applications (Linux)" for a desktop ID, whatever the
-   person renamed it to. */
+/* The desktop ID an app's icon carries: is it this one? */
+static Boolean IsStubFor(FSSpec *spec, const char *id)
+{
+    Handle h;
+    Boolean yes = false;
+    short res = FSpOpenResFile(spec, fsRdPerm);
+    if (res == -1) return false;
+    if ((h = Get1Resource('STR ', 128)) && **(unsigned char **)h == strlen(id) &&
+        !memcmp(*h + 1, id, strlen(id)))
+        yes = true;
+    CloseResFile(res);
+    UseResFile(gOwnRes);
+    return yes;
+}
+
+/* The icon for a desktop ID, whatever the person renamed it to: in
+   "Applications (Linux)", or wherever it was moved on the startup disk,
+   which the Desktop database knows (every program with the creator
+   'EnLA'). */
 static Boolean FindStub(short vRef, long dir, const char *id, FSSpec *out)
 {
     CInfoPBRec pb;
+    DTPBRec dt;
     Str63 name;
-    short idx, res;
-    Boolean found = false;
-    for (idx = 1; !found; idx++) {
-        Handle h;
+    short idx;
+    for (idx = 1; ; idx++) {
         memset(&pb, 0, sizeof pb);
         name[0] = 0;
         pb.hFileInfo.ioNamePtr = name;
@@ -241,14 +257,24 @@ static Boolean FindStub(short vRef, long dir, const char *id, FSSpec *out)
         if ((pb.hFileInfo.ioFlAttrib & 0x10) || pb.hFileInfo.ioFlFndrInfo.fdCreator != 'EnLA' ||
             FSMakeFSSpec(vRef, dir, name, out) != noErr)
             continue;
-        if ((res = FSpOpenResFile(out, fsRdPerm)) == -1) continue;
-        if ((h = Get1Resource('STR ', 128)) && **(unsigned char **)h == strlen(id) &&
-            !memcmp(*h + 1, id, strlen(id)))
-            found = true;
-        CloseResFile(res);
-        UseResFile(gOwnRes);
+        if (IsStubFor(out, id)) return true;
     }
-    return found;
+    memset(&dt, 0, sizeof dt);
+    dt.ioVRefNum = vRef;
+    if (PBDTGetPath(&dt) != noErr) return false;
+    for (idx = 1; idx < 500; idx++) {
+        FInfo fi;
+        name[0] = 0;
+        dt.ioNamePtr = name;
+        dt.ioIndex = idx;
+        dt.ioFileCreator = 'EnLA';
+        if (PBDTGetAPPLSync(&dt) != noErr) break;
+        if (dt.ioAPPLParID == dir || FSMakeFSSpec(vRef, dt.ioAPPLParID, name, out) != noErr ||
+            FSpGetFInfo(out, &fi) != noErr || fi.fdCreator != 'EnLA')
+            continue;                           /* seen above, or no longer there */
+        if (IsStubFor(out, id)) return true;
+    }
+    return false;
 }
 
 /* How icons look now ("classic-linux-icons", "linux-badge"): kept in each
