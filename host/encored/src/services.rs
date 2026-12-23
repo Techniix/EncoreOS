@@ -28,7 +28,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
-    ("linux", 1, &["poll", "send", "allow", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
+    ("linux", 1, &["poll", "send", "open", "allow", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
     ("install", 1, &["disks", "plan", "schedule", "cancel"]),
@@ -547,6 +547,29 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             let (state, percent, message, app) = crate::linuxwin::job_status();
             reply_ok(&id, map(vec![("state", text(&state)), ("percent", Value::Integer(percent.into())),
                                    ("message", text(&message)), ("app", text(&app))]))
+        }
+        "linux.open" => {
+            let app = get(args, "app").and_then(|v| v.as_text()).unwrap_or("");
+            let Some(Value::Array(items)) = get(args, "files") else {
+                return reply_err(&id, "bad-args", "files must be an array");
+            };
+            let on = st.settings.get("disks-pc").map(String::as_str) != Some("0");
+            let home = st.settings.get("disks-home").map(String::as_str) != Some("0");
+            let vols = crate::pcdisks::refresh(&st.sysfs, on, home, &st.dir);
+            let mut files = Vec::new();
+            for i in items {
+                match crate::documents::find(&vols, i.as_text().unwrap_or("")) {
+                    Ok(p) => files.push(p),
+                    Err(code) => return reply_err(&id, code, i.as_text().unwrap_or("")),
+                }
+            }
+            let Some(line) = crate::documents::command(app, &files) else {
+                return reply_err(&id, "bad-args", "not an application");
+            };
+            match st.linux.write(&[line]) {
+                Ok(_) => reply_ok(&id, map(vec![("opened", Value::Integer((files.len() as u64).into()))])),
+                Err((code, message)) => reply_err(&id, &code, &message),
+            }
         }
         "linux.send" => {
             let Some(Value::Array(items)) = get(args, "lines") else {

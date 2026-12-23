@@ -172,7 +172,21 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		c->name[n] = 0;
 		if (!n || c->name[0] == '.')
 			return false;
-		break;
+		while (*p == ' ')
+			p++;
+		if (!*p)
+			break;
+		/* documents: absolute paths, percent-encoded */
+		c->files = p;
+		for (bool start = true; *p; p++) {
+			if (start && *p != '/')
+				return false;
+			start = *p == ' ';
+			if (*p != ' ' && ((unsigned char)*p < ' ' || *p == 127 ||
+					(*p == '%' && (!p[1] || !p[2]))))
+				return false;
+		}
+		return true;
 	}
 	case WS_KEYMAP: {
 		/* "keymap fr" or "keymap ch:fr": the keyboard layout Linux

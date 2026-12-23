@@ -277,9 +277,11 @@ static Boolean FindStub(short vRef, long dir, const char *id, FSSpec *out)
     return false;
 }
 
-/* How icons look now ("classic-linux-icons", "linux-badge"): kept in each
-   app's 'STR ' 129, so that a change is found whenever it was made. */
-static char gLook[3];
+/* How icons look now ("classic-linux-icons", "linux-badge") and what they
+   are made of (kStubMake): kept in each app's 'STR ' 129, so that a change
+   is found whenever it was made. */
+#define kStubMake '4'
+static char gLook[4];
 
 static void LookSetting(void *user, const char *key, const char *value)
 {
@@ -292,6 +294,7 @@ static void ReadLook(void)
 {
     eb_conn *c = wm_conn(&gBridge);
     strcpy(gLook, "11");
+    gLook[2] = kStubMake;
     if (!c || wm_done(&gBridge, eb_prefs_get(c, LookSetting, NULL)) != EB_OK) gLook[0] = 0;  /* leave them */
 }
 
@@ -314,6 +317,45 @@ static void PutInfo(void)
     }
 }
 
+static void PutBytes(const void *p, long n, ResType t, short id)
+{
+    Handle h = Get1Resource(t, id);
+    if (h) { RemoveResource(h); DisposeHandle(h); }
+    if (PtrToHand((Ptr)p, &h, n) != noErr) return;
+    AddResource(h, t, id, "\p");
+}
+
+/* The bundle: every kind of document may be dropped on the icon ('****').
+   And its memory: the copy of our own 'SIZE' asks for ours. */
+static void PutBundle(size_t len)
+{
+    size_t at, size;
+    static const unsigned char sig[] = { 0 };
+    static const unsigned char appl[] = { 'A', 'P', 'P', 'L', 0, 0, 0 };
+    static const unsigned char any[] = { '*', '*', '*', '*', 0, 0, 0 };
+    static const unsigned char bndl[] = {
+        'E', 'n', 'L', 'A', 0, 0, 0, 1,                 /* signature, two types of resources */
+        'I', 'C', 'N', '#', 0, 0, 0, 0, 0, 128,         /* the Finder wants an icon in it */
+        'F', 'R', 'E', 'F', 0, 1, 0, 0, 0, 128, 0, 1, 0, 129
+    };
+    Handle h;
+    PutBytes(sig, sizeof sig, 'EnLA', 0);
+    PutBytes(appl, sizeof appl, 'FREF', 128);
+    PutBytes(any, sizeof any, 'FREF', 129);
+    PutBytes(bndl, sizeof bndl, 'BNDL', 128);
+    for (at = 8; at + 8 <= len; at += size) {
+        size = la_get(gIcns + at + 4, 4);
+        if (size < 8 || at + size > len) break;
+        if (!memcmp(gIcns + at, "ICN#", 4) && size == 264) PutBytes(gIcns + at + 8, 256, 'ICN#', 128);
+    }
+    if ((h = Get1Resource('SIZE', -1)) && GetHandleSize(h) >= 10) {
+        long want = 512L * 1024, least = 384L * 1024;
+        memcpy(*h + 2, &want, 4);
+        memcpy(*h + 6, &least, 4);
+        ChangedResource(h);
+    }
+}
+
 /* The app's icon into the stub's open resource file, with its look */
 static Boolean PutIcon(const char *id)
 {
@@ -333,9 +375,10 @@ static Boolean PutIcon(const char *id)
     }
     AddResource(h, 'icns', -16455, "\p");
     PutInfo();
-    if (gLook[0] && (look = NewHandle(3))) {
-        (*look)[0] = 2;
-        memcpy(*look + 1, gLook, 2);
+    PutBundle(len);
+    if (gLook[0] && (look = NewHandle(4))) {
+        (*look)[0] = 3;
+        memcpy(*look + 1, gLook, 3);
         AddResource(look, 'STR ', 129, "\plook");
     }
     return true;
@@ -345,7 +388,7 @@ static void SetIconFlag(FSSpec *spec)
 {
     FInfo fi;
     if (FSpGetFInfo(spec, &fi) != noErr) return;
-    fi.fdFlags |= 0x0400;                     /* kHasCustomIcon */
+    fi.fdFlags |= 0x2400;                     /* kHasBundle, kHasCustomIcon */
     FSpSetFInfo(spec, &fi);
 }
 
@@ -369,6 +412,55 @@ static void TellFinder(FSSpec *spec)
     DisposeHandle((Handle)alias);
 }
 
+/* The Finder learns what may be dropped on our icons (their bundle) from a
+   file it has not seen before. New icons are such files; on a disk that has
+   icons from before, the first of them is replaced by a new one with its
+   name, label and place. (Clearing kHasBeenInited of the old one is not
+   enough, 9.2.2.) The Finder finds a new file a place of its own, so it is
+   put where the old one was as soon as that is done. */
+static struct { Boolean on, told; FSSpec spec; Point at; unsigned short label; unsigned long since; } gSeen;
+
+static Boolean FromBefore(FSSpec *spec)
+{
+    short res = FSpOpenResFile(spec, fsRdPerm);
+    Handle h;
+    Boolean old;
+    if (res == -1) return false;
+    h = Get1Resource('STR ', 129);
+    old = !h || GetHandleSize(h) != 4 || (*h)[3] != kStubMake;
+    CloseResFile(res);
+    UseResFile(gOwnRes);
+    return old;
+}
+
+static Boolean MakeRoomForNew(FSSpec *spec)
+{
+    FInfo fi;
+    if (gSeen.told || !gLook[0] || !FromBefore(spec) || FSpGetFInfo(spec, &fi) != noErr) return false;
+    gSeen.told = true;
+    if (FSpDelete(spec) != noErr) return false;       /* running, say */
+    gSeen.on = true;
+    gSeen.spec = *spec;
+    gSeen.at = fi.fdLocation;
+    gSeen.label = fi.fdFlags & 0x000E;
+    gSeen.since = TickCount();
+    return true;
+}
+
+static void PutBackSeen(void)
+{
+    FInfo fi;
+    if (!gSeen.on) return;
+    if (FSpGetFInfo(&gSeen.spec, &fi) != noErr || TickCount() - gSeen.since > 60 * 60) gSeen.on = false;
+    else if (fi.fdFlags & 0x0100) {
+        gSeen.on = false;
+        fi.fdLocation = gSeen.at;
+        fi.fdFlags |= gSeen.label;
+        FSpSetFInfo(&gSeen.spec, &fi);
+        TellFinder(&gSeen.spec);
+    }
+}
+
 /* An icon made while the settings were others is made again. */
 static void RefreshIcon(FSSpec *spec, const char *id)
 {
@@ -377,7 +469,7 @@ static void RefreshIcon(FSSpec *spec, const char *id)
     Boolean done = false;
     if (!gLook[0] || (res = FSpOpenResFile(spec, fsRdPerm)) == -1) return;
     h = Get1Resource('STR ', 129);
-    if (h && GetHandleSize(h) == 3 && !memcmp(*h + 1, gLook, 2)) done = true;
+    if (h && GetHandleSize(h) == 4 && !memcmp(*h + 1, gLook, 3)) done = true;
     CloseResFile(res);
     if (!done && (res = FSpOpenResFile(spec, fsRdWrPerm)) != -1) {
         UseResFile(res);
@@ -398,7 +490,7 @@ static void WriteStub(const char *id, const unsigned char *menuName)
     FSSpec spec;
     Str63 name;
     Handle code, h;
-    Boolean icon;
+    Boolean icon, fresh = false;
     int i, n = menuName[0] > 31 ? 31 : menuName[0];
     if (StubFolder(&vRef, &dir) != noErr) return;
     name[0] = (unsigned char)n;
@@ -407,7 +499,9 @@ static void WriteStub(const char *id, const unsigned char *menuName)
         /* there already (perhaps renamed): its code brought up to date (a newer Linux
            Windows carries a newer stub), its name, icon and place kept */
         FInfo old;
-        if (FSpGetFInfo(&spec, &old) == noErr && old.fdCreator == 'EnLA' && (code = OwnResource('STUB', 128))) {
+        if (FSpGetFInfo(&spec, &old) != noErr || old.fdCreator != 'EnLA') return;
+        fresh = MakeRoomForNew(&spec);
+        if (!fresh && (code = OwnResource('STUB', 128))) {
             long want = GetHandleSize(code), have = 0;
             Boolean same = false;
             if (FSpOpenDF(&spec, fsRdWrPerm, &ref) == noErr) {
@@ -433,7 +527,7 @@ static void WriteStub(const char *id, const unsigned char *menuName)
             DisposeHandle(code);
             RefreshIcon(&spec, id);
         }
-        return;
+        if (!fresh) return;
     }
     if (!(code = OwnResource('STUB', 128))) return;
     if (FSpCreate(&spec, 'EnLA', 'APPL', smSystemScript) != noErr) { DisposeHandle(code); return; }
@@ -589,6 +683,193 @@ static pascal OSErr LaunchEvent(const AppleEvent *e, AppleEvent *r, long refcon)
 }
 
 static void SelfToFront(void);
+static void LaunchAlert(const char *msg, const char *why);
+
+/* --- documents dropped on an app's icon ------------------------------------ */
+
+/* 'docs': noted here and opened from the event loop, which may have to ask */
+#define kMaxDocs 32
+static char gDocsFor[128];
+static FSSpec gDocs[kMaxDocs];
+static short gDocCount;
+
+static pascal OSErr DocsEvent(const AppleEvent *e, AppleEvent *r, long refcon)
+{
+    AEDescList list;
+    long n = 0, i;
+    DescType t;
+    AEKeyword k;
+    Size got = 0;
+    (void)r; (void)refcon;
+    if (gDocCount) return errAEEventNotHandled;
+    if (AEGetParamPtr((AppleEvent *)e, keyDirectObject, typeChar, &t, gDocsFor, sizeof gDocsFor - 1, &got) != noErr ||
+        AEGetParamDesc((AppleEvent *)e, 'Docs', typeAEList, &list) != noErr)
+        return errAEDescNotFound;
+    gDocsFor[got < (Size)sizeof gDocsFor ? got : (Size)sizeof gDocsFor - 1] = 0;
+    AECountItems(&list, &n);
+    for (i = 1; i <= n && gDocCount < kMaxDocs; i++)
+        if (AEGetNthPtr(&list, i, typeFSS, &k, &t, &gDocs[gDocCount], sizeof(FSSpec), &got) == noErr) gDocCount++;
+    AEDisposeDesc(&list);
+    return noErr;
+}
+
+/* "VOLUME:FOLDER:NAME" in UTF-8 */
+static Boolean MacPath(const FSSpec *f, char *utf8, size_t cap)
+{
+    char path[1024];
+    size_t at = sizeof path - 1;
+    long dir = f->parID;
+    CInfoPBRec pb;
+    Str63 name;
+    path[at] = 0;
+    if (f->name[0] > at) return false;
+    at -= f->name[0];
+    memcpy(path + at, f->name + 1, f->name[0]);
+    while (dir != 1) {                          /* fsRtParID */
+        memset(&pb, 0, sizeof pb);
+        name[0] = 0;
+        pb.dirInfo.ioNamePtr = name;
+        pb.dirInfo.ioVRefNum = f->vRefNum;
+        pb.dirInfo.ioFDirIndex = -1;
+        pb.dirInfo.ioDrDirID = dir;
+        if (PBGetCatInfoSync(&pb) != noErr || (size_t)name[0] + 1 > at) return false;
+        path[--at] = ':';
+        at -= name[0];
+        memcpy(path + at, name + 1, name[0]);
+        dir = pb.dirInfo.ioDrParID;
+    }
+    wc_mac_to_utf8(path + at, sizeof path - 1 - at, utf8, cap);
+    return true;
+}
+
+/* The volume "Linux Home", 0 when it is not on the desktop */
+static short LinuxHome(void)
+{
+    short i;
+    HParamBlockRec pb;
+    Str63 name;
+    for (i = 1; ; i++) {
+        memset(&pb, 0, sizeof pb);
+        name[0] = 0;
+        pb.volumeParam.ioNamePtr = name;
+        pb.volumeParam.ioVolIndex = i;
+        if (PBHGetVInfoSync(&pb) != noErr) return 0;
+        if (EqualString(name, "\pLinux Home", true, true)) return pb.volumeParam.ioVRefNum;
+    }
+}
+
+/* A copy of the document's contents in Documents on Linux Home; the spec
+   becomes the copy's */
+static OSErr CopyOver(FSSpec *f)
+{
+    static Str63 kDocs = "\pDocuments";
+    short home = LinuxHome(), from, to, n;
+    CInfoPBRec pb;
+    FSSpec spec;
+    FInfo fi;
+    long dir;
+    OSErr e;
+    Handle buf;
+    if (!home) return nsvErr;
+    memset(&pb, 0, sizeof pb);
+    pb.dirInfo.ioNamePtr = kDocs;
+    pb.dirInfo.ioVRefNum = home;
+    pb.dirInfo.ioDrDirID = 2;
+    if (PBGetCatInfoSync(&pb) == noErr) dir = pb.dirInfo.ioDrDirID;
+    else if ((e = FSMakeFSSpec(home, 2, kDocs, &spec)) != fnfErr && e != noErr) return e;
+    else if ((e = FSpDirCreate(&spec, smSystemScript, &dir)) != noErr) return e;
+    for (n = 1; ; n++) {                        /* "Letter", "2 Letter", ...: the ending stays */
+        Str63 name;
+        if (n == 1) memcpy(name, f->name, f->name[0] + 1);
+        else {
+            char c[40];
+            int len = f->name[0] > 27 ? 27 : f->name[0];
+            snprintf(c, sizeof c, "%d ", n);
+            name[0] = (unsigned char)(strlen(c) + len);
+            memcpy(name + 1, c, strlen(c));
+            memcpy(name + 1 + strlen(c), f->name + 1 + f->name[0] - len, (size_t)len);
+        }
+        e = FSMakeFSSpec(home, dir, name, &spec);
+        if (e == fnfErr) break;
+        if (e != noErr || n > 99) return e ? e : dupFNErr;
+    }
+    if ((e = FSpGetFInfo(f, &fi)) != noErr || (e = FSpOpenDF(f, fsRdPerm, &from)) != noErr) return e;
+    if ((e = FSpCreate(&spec, fi.fdCreator, fi.fdType, smSystemScript)) == noErr &&
+        (e = FSpOpenDF(&spec, fsWrPerm, &to)) == noErr) {
+        if (!(buf = NewHandle(65536))) e = memFullErr;
+        while (e == noErr) {
+            long got = 65536;
+            HLock(buf);
+            e = FSRead(from, &got, *buf);
+            if ((e == noErr || e == eofErr) && got) {
+                OSErr w = FSWrite(to, &got, *buf);
+                if (w != noErr) e = w;
+            }
+        }
+        if (e == eofErr) e = noErr;
+        if (buf) DisposeHandle(buf);
+        FSClose(to);
+        if (e != noErr) FSpDelete(&spec);
+    }
+    FSClose(from);
+    if (e == noErr) *f = spec;
+    return e;
+}
+
+static void OpenDocs(void)
+{
+    static char paths[kMaxDocs][768];
+    const char *list[kMaxDocs];
+    short i, n = 0;
+    Boolean copied = false;
+    uint32_t opened;
+    eb_conn *c;
+    int r;
+    for (i = 0; i < gDocCount; i++)
+        if (MacPath(&gDocs[i], paths[n], sizeof paths[n])) list[n] = paths[n], n++;
+    while (n) {
+        if (!(c = wm_conn(&gBridge))) break;
+        r = wm_done(&gBridge, eb_linux_open(c, gDocsFor, list, n, &opened));
+        if (r != EB_ERR_HOST) break;
+        if (!strcmp(c->error, "not-on-pc") && !copied) {
+            Str255 a, b;
+            char mac[64], msg[256];
+            AlertStdAlertParamRec p;
+            short hit;
+            snprintf(mac, sizeof mac, "%.*s", gDocs[0].name[0], (char *)gDocs[0].name + 1);
+            if (gDocCount == 1)
+                snprintf(msg, sizeof msg, "Linux applications cannot see the disk that \322%s\323 is on. Open a copy?", mac);
+            else
+                snprintf(msg, sizeof msg, "Linux applications cannot see the disk that these documents are on. Open copies?");
+            wm_pstr(a, msg);
+            wm_pstr(b, "The copy goes into Documents on Linux Home, and what you change is changed there.");
+            memset(&p, 0, sizeof p);
+            p.movable = true;
+            p.defaultText = "\pOpen Copy";
+            p.cancelText = (StringPtr)-1L;                /* the system's Cancel */
+            p.defaultButton = kAlertStdAlertOKButton;
+            p.cancelButton = kAlertStdAlertCancelButton;
+            SelfToFront();
+            StandardAlert(kAlertNoteAlert, a, b, &p, &hit);
+            if (hit != kAlertStdAlertOKButton) break;
+            copied = true;
+            for (i = n = 0; i < gDocCount; i++) {
+                OSErr e = CopyOver(&gDocs[i]);
+                if (e != noErr) {
+                    snprintf(msg, sizeof msg, "The document could not be copied to Linux Home (error %d).", e);
+                    LaunchAlert(e == nsvErr ? "The document could not be copied, because Linux Home is not on the desktop." : msg, "");
+                    continue;
+                }
+                if (MacPath(&gDocs[i], paths[n], sizeof paths[n])) list[n] = paths[n], n++;
+            }
+            continue;
+        }
+        LaunchAlert("The document could not be opened.",
+                    !strcmp(c->error, "not-found") ? "It was not found on the PC." : "Linux applications are not running.");
+        break;
+    }
+    gDocCount = 0;
+}
 
 /* Whether window x belongs to the app with this desktop ID: its app_id or
    class is the ID itself (Flatpak apps), or the ID's last part
@@ -2041,6 +2322,7 @@ int main(void)
     DrawMenuBar();
     AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, NewAEEventHandlerUPP(QuitEvent), 0, false);
     AEInstallEventHandler('EnLW', 'lnch', NewAEEventHandlerUPP(LaunchEvent), 0, false);
+    AEInstallEventHandler('EnLW', 'docs', NewAEEventHandlerUPP(DocsEvent), 0, false);
     AEInstallEventHandler('EnLW', 'runs', NewAEEventHandlerUPP(RunsEvent), 0, false);
     AEInstallEventHandler('EnLW', 'frnt', NewAEEventHandlerUPP(FrontEvent), 0, false);
     AEInstallEventHandler('EnLW', 'quit', NewAEEventHandlerUPP(AppQuitEvent), 0, false);
@@ -2076,6 +2358,8 @@ int main(void)
             gAlert[0] = 0;
             LaunchAlert(msg, "It may have been removed. Choose it again from the Applications menu after reinstalling it.");
         }
+        if (gDocCount) OpenDocs();
+        PutBackSeen();
         AskRoot();
         TakeLinuxClip();
         FollowKeyboard();

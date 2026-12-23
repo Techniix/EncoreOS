@@ -2357,6 +2357,42 @@ int eb_linux_allow(eb_conn *c, uint32_t id, uint32_t yes, uint32_t *open)
     return EB_OK;
 }
 
+struct eb_linux_open_args {
+    const char *app;
+    const char *const *files;
+    int files_count;
+};
+static CborError eb_linux_open_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_open_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "app");
+    e |= cbor_encode_text_stringz(m, a->app);
+    e |= cbor_encode_text_stringz(m, "files");
+    {
+        CborEncoder s;
+        e |= cbor_encoder_create_array(m, &s, (size_t)a->files_count);
+        for (int i = 0; i < a->files_count; i++) e |= cbor_encode_text_stringz(&s, a->files[i]);
+        e |= cbor_encoder_close_container(m, &s);
+    }
+    return e;
+}
+int eb_linux_open(eb_conn *c, const char *app, const char *const *files, int files_count, uint32_t *opened)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_open_args a = { app, files, files_count };
+    int r = eb_call(c, "linux.open", eb_linux_open_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "opened", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (opened) *opened = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
 struct eb_linux_send_args {
     const char *const *lines;
     int lines_count;

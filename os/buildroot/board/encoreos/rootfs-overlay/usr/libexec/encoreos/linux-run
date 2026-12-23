@@ -46,6 +46,7 @@ lang=C.UTF-8
 set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bind /sys /sys \
     --tmpfs /tmp --ro-bind /etc/resolv.conf /etc/resolv.conf --bind "$HOMEDIR" /home/linux \
     --tmpfs /run --dir /run/lock --dir "/run/user/$uid" $root \
+    $( [ -d /run/encoreos-pc ] && echo "--bind /run/encoreos-pc /media" ) \
     $( [ -S /run/encoreos-linux/wayland-0 ] && echo "--bind /run/encoreos-linux/wayland-0 /run/user/$uid/wayland-0" ) \
     $( [ -S /run/pipewire/pipewire-0 ] && echo "--bind /run/pipewire/pipewire-0 /run/user/$uid/pipewire-0" ) \
     $( [ -S /run/pulse/native ] && echo "--dir /run/user/$uid/pulse --bind /run/pulse/native /run/user/$uid/pulse/native" ) \

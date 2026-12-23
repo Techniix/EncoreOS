@@ -318,6 +318,11 @@ impl LinuxWin {
         if lines.iter().any(|l| l.is_empty() || l.len() > 1000 || l.chars().any(|c| c.is_control())) {
             return Err(("bad-args".into(), "each command must be one line of text".into()));
         }
+        self.write(lines)
+    }
+
+    /// Command lines made here, which may be longer.
+    pub fn write(&self, lines: &[String]) -> Result<u64, (String, String)> {
         if !self.ensure() {
             return Err(("down".into(), "Linux applications are not running.".into()));
         }

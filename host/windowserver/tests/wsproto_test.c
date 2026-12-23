@@ -27,6 +27,12 @@ int main(void) {
 	CHECK(ws_parse("leave", &c) && c.op == WS_LEAVE);
 	CHECK(ws_parse("key 30 1  ", &c));
 
+	CHECK(ws_parse("launch a.b /home/x/A%20b.txt /c", &c) && !strcmp(c.name, "a.b") &&
+		!strcmp(c.files, "/home/x/A%20b.txt /c"));
+	CHECK(ws_parse("launch a.b", &c) && !c.files);
+	CHECK(!ws_parse("launch a.b c.txt", &c));
+	CHECK(!ws_parse("launch a.b /c d", &c));
+	CHECK(!ws_parse("launch a.b /c%2", &c));
 	CHECK(ws_parse("launch org.codeberg.dnkl.foot", &c) && c.op == WS_LAUNCH &&
 		!strcmp(c.name, "org.codeberg.dnkl.foot"));
 	CHECK(!ws_parse("launch ../etc/passwd", &c));

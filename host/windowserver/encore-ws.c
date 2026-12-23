@@ -71,8 +71,9 @@
  *   axis DX DY                       scroll, in lines
  *   key CODE 0|1                     Linux key code (KEY_A = 30)
  *   leave                            pointer left all Linux windows
- *   launch DESKTOP-ID                start an installed app (its
- *                                    .desktop file's Exec=)
+ *   launch DESKTOP-ID [FILE ...]     start an installed app (its
+ *                                    .desktop file's Exec=), with
+ *                                    documents to open (absolute paths)
  *
  *   char CODE                        type this character (Unicode), which
  *                                    Mac OS composed (dead keys, Option)
@@ -1926,9 +1927,10 @@ static bool desktop_exec(const char *id, char *out, size_t cap, bool *in_sysroot
 }
 
 /* Splits an Exec= value into argv (desktop entry quoting: double quotes,
- * backslash escapes), dropping field codes (%f %U ...) since nothing is
- * opened yet; %% stays a percent sign. */
-static int split_exec(char *s, char **argv, int max) {
+ * backslash escapes). The field codes %f and %u become the first of the
+ * documents to open, %F and %U all of them; the others are dropped and %%
+ * stays a percent sign. */
+static int split_exec(char *s, char **argv, int max, char **files, int nfiles) {
 	int n = 0;
 	char *o = s;
 	while (*s && n < max - 1) {
@@ -1938,6 +1940,7 @@ static int split_exec(char *s, char **argv, int max) {
 			break;
 		char *start = o;
 		bool quoted = false;
+		int take = 0;
 		while (*s && (quoted || *s != ' ')) {
 			if (*s == '"') { quoted = !quoted; s++; continue; }
 			if (*s == '\\' && s[1]) { s++; *o++ = *s++; continue; }
@@ -1951,6 +1954,10 @@ static int split_exec(char *s, char **argv, int max) {
 			if (*s == '%' && s[1]) {
 				if (s[1] == '%')
 					*o++ = '%';
+				else if (s[1] == 'f' || s[1] == 'u')
+					take = nfiles > 0 ? 1 : 0;
+				else if (s[1] == 'F' || s[1] == 'U')
+					take = nfiles;
 				s += 2;
 				continue;
 			}
@@ -1961,6 +1968,8 @@ static int split_exec(char *s, char **argv, int max) {
 		*o++ = 0;
 		if (*start)
 			argv[n++] = start;
+		for (int i = 0; i < take && n < max - 1; i++)
+			argv[n++] = files[i];
 	}
 	argv[n] = NULL;
 	return n;
@@ -2009,14 +2018,78 @@ static int reap(int sig, void *data) {
 	return 0;
 }
 
-static void launch(struct server *s, const char *id) {
-	char exec[1024], *argv[64], *full[66];
+/* A document's path as the Linux system's apps see it. ENCORE_WS_SYSPATHS
+ * has what is where in there: "FROM=TO:FROM=TO". */
+static void inside_path(char *path, size_t cap) {
+	const char *m = getenv("ENCORE_WS_SYSPATHS");
+	while (m && *m) {
+		size_t n = strcspn(m, ":"), from = strcspn(m, "=:");
+		if (from < n && !strncmp(path, m, from) &&
+				(path[from] == '/' || !path[from])) {
+			char out[4096];
+			snprintf(out, sizeof out, "%.*s%s", (int)(n - from - 1),
+				m + from + 1, path + from);
+			snprintf(path, cap, "%s", out);
+			return;
+		}
+		m += n + (m[n] == ':');
+	}
+}
+
+#define MAX_DOCUMENTS 32
+
+/* Flatpak apps see little of the disk: this one gets the folder each
+ * document is in (its file alone in the home folder itself), as if it had
+ * been chosen in an Open dialog. */
+static int allow_flatpak(char **argv, int argc, int max, char **files,
+		int nfiles, char allow[][4200]) {
+	const char *base = argc > 1 ? strrchr(argv[0], '/') : NULL;
+	base = base ? base + 1 : argv[0];
+	if (argc < 3 || strcmp(base, "flatpak") || strcmp(argv[1], "run"))
+		return argc;
+	for (int i = 0; i < nfiles && argc < max - 1; i++) {
+		char dir[4096];
+		snprintf(dir, sizeof dir, "%s", files[i]);
+		char *slash = strrchr(dir, '/');
+		int depth = 0;
+		for (char *c = dir; c < slash; c++)
+			depth += *c == '/';
+		if (slash > dir && depth > 2)
+			*slash = 0;
+		snprintf(allow[i], sizeof allow[i], "--filesystem=%s", dir);
+		memmove(argv + 3, argv + 2, (argc - 1) * sizeof *argv);
+		argv[2] = allow[i];
+		argc++;
+	}
+	return argc;
+}
+
+static void launch(struct server *s, const char *id, const char *encoded) {
+	static char paths[MAX_DOCUMENTS][4096], allow[MAX_DOCUMENTS][4200];
+	char exec[1024], *argv[64 + 2 * MAX_DOCUMENTS], *full[66 + 2 * MAX_DOCUMENTS];
+	char *files[MAX_DOCUMENTS];
+	int nfiles = 0;
 	bool in_sys;
 	if (!desktop_exec(id, exec, sizeof exec, &in_sys)) {
 		emit(s, "failed %s not-installed", id);
 		return;
 	}
-	int argc = split_exec(exec, argv, 64);
+	while (encoded && *encoded && nfiles < MAX_DOCUMENTS) {
+		size_t n = strcspn(encoded, " ");
+		if (n && n < sizeof paths[0]) {
+			memcpy(paths[nfiles], encoded, n);
+			paths[nfiles][n] = 0;
+			ws_decode(paths[nfiles]);
+			if (in_sys)
+				inside_path(paths[nfiles], sizeof paths[0]);
+			files[nfiles] = paths[nfiles];
+			nfiles++;
+		}
+		encoded += n + (encoded[n] == ' ');
+	}
+	int max = (int)(sizeof argv / sizeof *argv);
+	int argc = split_exec(exec, argv, max, files, nfiles);
+	argc = allow_flatpak(argv, argc, max, files, nfiles, allow);
 	if (argc == 0) {
 		emit(s, "failed %s bad-entry", id);
 		return;
@@ -2248,7 +2321,7 @@ static void command(struct server *s, char *line) {
 		scroll(s, c.x, c.y);
 		break;
 	case WS_LAUNCH:
-		launch(s, c.name);
+		launch(s, c.name, c.files);
 		break;
 	case WS_CLIP:
 	case WS_STYLED:

@@ -16,6 +16,7 @@ mod boot;
 mod brightkeys;
 mod bridge;
 mod disks;
+mod documents;
 mod hardware;
 mod infinitehd;
 mod install;

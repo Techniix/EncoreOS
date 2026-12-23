@@ -11,6 +11,8 @@
  * stays as long as the app has windows, so the app is in the Application
  * menu and Command-Tab under its own name and icon:
  *
+ *   - documents dropped on it (or opened with it from the Finder) go to
+ *     Linux Windows ('docs'), which has the app open them;
  *   - chosen there (it comes to the front), it asks Linux Windows to bring
  *     the app's windows forward ('frnt'), which draws them;
  *   - Quit (its File menu, Command-Q, or Shut Down) asks the app to close
@@ -32,7 +34,10 @@ enum { kAppleMenu = 128, kFileMenu = 129 };
 static char gID[128];
 static Boolean gQuit;
 
-static OSErr Tell(AEEventID what, Boolean *answer)
+static Boolean gStarted;        /* the Finder's first event has come */
+
+/* docs: the documents of 'docs', else NULL */
+static OSErr Tell(AEEventID what, Boolean *answer, const AEDescList *docs)
 {
     AEAddressDesc lw;
     AppleEvent ev, reply;
@@ -41,6 +46,7 @@ static OSErr Tell(AEEventID what, Boolean *answer)
     if ((e = AECreateDesc(typeApplSignature, &sig, sizeof sig, &lw)) != noErr) return e;
     if ((e = AECreateAppleEvent('EnLW', what, &lw, kAutoGenerateReturnID, kAnyTransactionID, &ev)) == noErr) {
         AEPutParamPtr(&ev, keyDirectObject, typeChar, gID, (Size)strlen(gID));
+        if (docs) AEPutParamDesc(&ev, 'Docs', (AEDescList *)docs);
         reply.descriptorType = typeNull;
         reply.dataHandle = NULL;
         e = AESend(&ev, &reply, answer ? kAEWaitReply : kAENoReply, kAENormalPriority,
@@ -59,10 +65,24 @@ static OSErr Tell(AEEventID what, Boolean *answer)
     return e;
 }
 
+/* Opened from Linux Windows' own menu, the first send can fail (memFullErr
+   seen on 9.2.2) while Linux Windows is still busy launching this program:
+   a few tries, a moment apart */
+static void Send(AEEventID what, const AEDescList *docs)
+{
+    EventRecord ev;
+    short tries;
+    for (tries = 0; tries < 10; tries++) {
+        if (Tell(what, NULL, docs) == noErr) return;
+        WaitNextEvent(0, &ev, 15, NULL);
+    }
+    gQuit = true;                       /* Linux Windows is not running */
+}
+
 static pascal OSErr QuitEvent(const AppleEvent *e, AppleEvent *r, long refcon)
 {
     (void)e; (void)r; (void)refcon;
-    Tell('quit', NULL);
+    Tell('quit', NULL, NULL);
     gQuit = true;
     return noErr;
 }
@@ -70,6 +90,21 @@ static pascal OSErr QuitEvent(const AppleEvent *e, AppleEvent *r, long refcon)
 static pascal OSErr OpenAppEvent(const AppleEvent *e, AppleEvent *r, long refcon)
 {
     (void)e; (void)r; (void)refcon;
+    if (!gStarted) Send('lnch', NULL);
+    gStarted = true;
+    return noErr;
+}
+
+/* Documents to open; printing one opens it, as the app prints it itself */
+static pascal OSErr OpenDocsEvent(const AppleEvent *e, AppleEvent *r, long refcon)
+{
+    AEDescList docs;
+    OSErr err = AEGetParamDesc((AppleEvent *)e, keyDirectObject, typeAEList, &docs);
+    (void)r; (void)refcon;
+    if (err != noErr) return err;
+    Send('docs', &docs);
+    AEDisposeDesc(&docs);
+    gStarted = true;
     return noErr;
 }
 
@@ -103,25 +138,19 @@ int main(void)
     gID[**(unsigned char **)h] = 0;
     AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, NewAEEventHandlerUPP(QuitEvent), 0, false);
     AEInstallEventHandler(kCoreEventClass, kAEOpenApplication, NewAEEventHandlerUPP(OpenAppEvent), 0, false);
+    AEInstallEventHandler(kCoreEventClass, kAEOpenDocuments, NewAEEventHandlerUPP(OpenDocsEvent), 0, false);
+    AEInstallEventHandler(kCoreEventClass, kAEPrintDocuments, NewAEEventHandlerUPP(OpenDocsEvent), 0, false);
     Menus();
-    /* Opened from Linux Windows' own menu, the first send can fail
-       (memFullErr seen on 9.2.2) while Linux Windows is still busy
-       launching this program: a few tries, a moment apart */
-    {
-        short tries;
-        OSErr le = noErr;
-        for (tries = 0; tries < 10; tries++) {
-            if ((le = Tell('lnch', NULL)) == noErr) break;
-            WaitNextEvent(0, &ev, 15, NULL);
-        }
-        if (le != noErr) return 0;                /* Linux Windows is not running */
-    }
     start = TickCount();
     while (!gQuit) {
-        if (TickCount() >= nextAsk) {
+        if (!gStarted && TickCount() - start > 180) {   /* opened by something that sends no event */
+            gStarted = true;
+            Send('lnch', NULL);
+        }
+        if (gStarted && TickCount() >= nextAsk) {
             Boolean has = false;
             nextAsk = TickCount() + 60;
-            if (Tell('runs', &has) != noErr) break;          /* Linux Windows quit */
+            if (Tell('runs', &has, NULL) != noErr) break;          /* Linux Windows quit */
             if (has) seen = true;
             else if (seen || TickCount() - start > 30 * 60) break;   /* closed, or never came */
         }
@@ -135,13 +164,13 @@ int main(void)
                double-click on the icon again): the app's windows come
                forward, drawn by Linux Windows */
             if (((ev.message >> 24) & 0xFF) == suspendResumeMessage && (ev.message & resumeFlag))
-                Tell('frnt', NULL);
+                Tell('frnt', NULL, NULL);
             break;
         case mouseDown: {
             WindowPtr w;
             if (FindWindow(ev.where, &w) == inMenuBar) {
                 long m = MenuSelect(ev.where);
-                if ((m >> 16) == kFileMenu) { Tell('quit', NULL); gQuit = true; }
+                if ((m >> 16) == kFileMenu) { Tell('quit', NULL, NULL); gQuit = true; }
                 else if ((m >> 16) == kAppleMenu && (m & 0xFFFF) > 1) {
                     Str255 name;
                     GetMenuItemText(GetMenuHandle(kAppleMenu), (short)(m & 0xFFFF), name);
@@ -153,7 +182,7 @@ int main(void)
         }
         case keyDown:
             if ((ev.modifiers & cmdKey) && ((ev.message & charCodeMask) == 'q' || (ev.message & charCodeMask) == 'Q')) {
-                Tell('quit', NULL);
+                Tell('quit', NULL, NULL);
                 gQuit = true;
             }
             break;

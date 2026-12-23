@@ -428,17 +428,23 @@ fn linux_home(on: bool, state_dir: &Path, served: &[Volume]) -> Option<Volume> {
     Some(Volume { name, dev: String::new(), fs: "ext4".into(), mountpoint: home, readonly: false, removable: false })
 }
 
+/// Whether a program listens on this TCP port, from /proc/net/tcp. Asking
+/// by connecting would start a session in netatalk every few seconds.
+fn listens(table: &str, port: u16) -> bool {
+    table.lines().skip(1).any(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        f.len() > 3 && f[3] == "0A" && f[1].ends_with(&format!(":{port:04X}"))
+    })
+}
+
 /// Whether netatalk takes connections; it is given a moment, as it may
-/// have been told of a change just now. ENCORED_AFP: another address, for
-/// tests.
+/// have been told of a change just now.
 pub fn server_answers() -> bool {
-    let at = std::env::var("ENCORED_AFP").unwrap_or_else(|_| "127.0.0.1:548".into());
-    let Ok(at) = at.parse::<std::net::SocketAddr>() else { return false };
     (0..2).any(|i| {
         if i > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(50));
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        std::net::TcpStream::connect_timeout(&at, std::time::Duration::from_millis(200)).is_ok()
+        listens(&fs::read_to_string("/proc/net/tcp").unwrap_or_default(), 548)
     })
 }
 
@@ -609,6 +615,12 @@ mod tests {
         part(&r, "nvme1n1", "nvme1n1p1", "259:9", &[("ID_FS_TYPE", "ntfs")], None);
         let v = candidates(&r.join("sys"), &r.join("dev"), &r.join("udev"), "");
         assert_eq!(v.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["Windows", "Windows 2"]);
+    }
+
+    #[test]
+    fn a_listening_port_is_seen() {
+        let t = "  sl  local_address rem_address   st\n   0: 0100007F:0224 00000000:0000 0A 0:0\n   1: 0100007F:0050 0100007F:9C40 01 0:0\n";
+        assert!(listens(t, 548) && !listens(t, 80) && !listens("", 548));
     }
 
     #[test]

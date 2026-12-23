@@ -288,6 +288,9 @@ int eb_linux_clip_set(eb_conn *c, const char *text);
 /* The person's answer to an "ask ID COMMAND" event (a Linux command that wants to run as the Linux system's root): yes 1 or 0. open 0: nobody waits for it any more */
 int eb_linux_allow(eb_conn *c, uint32_t id, uint32_t yes, uint32_t *open);
 
+/* Start a Linux app with documents, named as Mac OS has them (VOLUME:FOLDER:NAME, at most 32). Errors: not-on-pc (a disk Linux apps cannot see), not-found; nothing is started then */
+int eb_linux_open(eb_conn *c, const char *app, const char *const *files, int files_count, uint32_t *opened);
+
 /* Commands for the window server, one per line (hello, screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch) */
 int eb_linux_send(eb_conn *c, const char *const *lines, int lines_count, uint32_t *sent);
 #define EB_BOOT_VERSION 1
