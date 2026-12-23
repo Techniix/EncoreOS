@@ -70,6 +70,8 @@ struct Inner {
     /// uses to tell a new copy from one it already took.
     clip: String,
     clip_serial: u64,
+    /// What a Linux app drags at the moment: a count, files, or text
+    drag: (u64, Vec<PathBuf>, String),
     /// How the latest text is styled, when it is (style.rs), and how the
     /// next text from Mac OS will be
     style: Option<crate::style::Styled>,
@@ -120,7 +122,7 @@ impl LinuxWin {
         let path = std::env::var_os("ENCORED_WS")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/run/encoreos/encore-ws.sock"));
-        LinuxWin { path, asks: Default::default(), inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), clip: String::new(), clip_serial: 0, style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) }
+        LinuxWin { path, asks: Default::default(), inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) }
     }
 
     /// Connects when not connected (at most every 2 s); a reader thread
@@ -163,6 +165,16 @@ impl LinuxWin {
                     None => (line, None),
                 };
                 let mut g = inner.lock().unwrap();
+                // So is what an app drags: "dragging N", linux.drag_get
+                let line = match line.strip_prefix("dragging ") {
+                    Some(what) => {
+                        g.drag.0 += 1;
+                        g.drag.1 = what.strip_prefix("files ").map(|f| f.split(' ').map(|p| PathBuf::from(decode(p))).collect()).unwrap_or_default();
+                        g.drag.2 = what.strip_prefix("text ").map(decode).unwrap_or_default();
+                        format!("dragging {}", g.drag.0)
+                    }
+                    None => line,
+                };
                 // The clipboard is kept here rather than queued: it can be
                 // 190 KB encoded, and only the newest copy matters. Mac OS
                 // hears "clip N" and fetches it with linux.clip_get.
@@ -224,6 +236,12 @@ impl LinuxWin {
     pub fn clip(&self) -> (String, u64) {
         let g = self.inner.lock().unwrap();
         (g.clip.clone(), g.clip_serial)
+    }
+
+    /// What is being dragged under this number; nothing when it is over.
+    pub fn dragged(&self, serial: u64) -> (Vec<PathBuf>, String) {
+        let g = self.inner.lock().unwrap();
+        if g.drag.0 == serial { (g.drag.1.clone(), g.drag.2.clone()) } else { Default::default() }
     }
 
     /// How that text is styled (nothing: plain text), and its serial number.
@@ -681,7 +699,7 @@ mod tests {
         let listener = UnixListener::bind(&sock).unwrap();
         let server = std::thread::spawn(move || {
             let (mut s, _) = listener.accept().unwrap();
-            s.write_all(b"hello 1\ncursor 1 text\nnew 1 toplevel\ncursor 1 wait\ntitle 1 Untitled%201\nclip H%C3%A9llo%0Aw%25rld\n").unwrap();
+            s.write_all(b"hello 1\ncursor 1 text\nnew 1 toplevel\ncursor 1 wait\ntitle 1 Untitled%201\ndragging files /a%20b /c\nclip H%C3%A9llo%0Aw%25rld\n").unwrap();
             let mut got = Vec::new();
             let mut buf = [0u8; 256];
             while !String::from_utf8_lossy(&got).contains("focus 1\n") {
@@ -691,14 +709,16 @@ mod tests {
             String::from_utf8_lossy(&got).to_string()
         });
         let lw = LinuxWin { path: sock.clone(), asks: Default::default(), inner: Arc::new(Mutex::new(Inner {
-            events: VecDeque::new(), clip: String::new(), clip_serial: 0, style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
+            events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
         let mut events = Vec::new();
         for _ in 0..50 {
             events.extend(lw.poll());
             if events.len() >= 4 { break; }
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(events, ["hello 1", "new 1 toplevel", "cursor 1 wait", "title 1 Untitled%201", "clip 1"]);
+        assert_eq!(events, ["hello 1", "new 1 toplevel", "cursor 1 wait", "title 1 Untitled%201", "dragging 1", "clip 1"]);
+        assert_eq!(lw.dragged(1), (vec!["/a b".into(), "/c".into()], String::new()));
+        assert_eq!(lw.dragged(2), (vec![], String::new()));
         assert_eq!(lw.clip(), ("Héllo\nw%rld".to_string(), 1));
         assert!(lw.send(&["focus 1\nclose 1".into()]).is_err());
         lw.set_clip("Mac text\r50%").unwrap();
@@ -760,7 +780,7 @@ mod tests {
     #[test]
     fn no_server_is_down() {
         let lw = LinuxWin { path: PathBuf::from("/nonexistent/ws.sock"), asks: Default::default(), inner: Arc::new(Mutex::new(Inner {
-            events: VecDeque::new(), clip: String::new(), clip_serial: 0, style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
+            events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
         assert_eq!(lw.poll(), ["down"]);
         assert_eq!(lw.send(&["focus 0".into()]).unwrap_err().0, "down");
     }

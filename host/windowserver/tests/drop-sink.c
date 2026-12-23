@@ -20,6 +20,12 @@ static void got(GtkWidget *w, GdkDragContext *c, gint x, gint y,
 static void give(GtkWidget *w, GdkDragContext *c, GtkSelectionData *d,
 		guint info, guint time, gpointer user) {
 	(void)w; (void)c; (void)info; (void)time; (void)user;
+	/* with a file, too, when asked to (drop-smoke.sh) */
+	if (g_getenv("DROP_SINK_FILE")) {
+		gchar *uris[] = { (gchar *)g_getenv("DROP_SINK_FILE"), NULL };
+		if (gtk_selection_data_set_uris(d, uris))
+			return;
+	}
 	gtk_selection_data_set_text(d, "strip", -1);
 }
 
@@ -39,6 +45,8 @@ int main(int argc, char **argv) {
 		if (i == 2) {
 			gtk_drag_source_set(e, GDK_BUTTON1_MASK, NULL, 0, GDK_ACTION_COPY);
 			gtk_drag_source_add_text_targets(e);
+			if (g_getenv("DROP_SINK_FILE"))
+				gtk_drag_source_add_uri_targets(e);
 			g_signal_connect(e, "drag-data-get", G_CALLBACK(give), NULL);
 			continue;
 		}

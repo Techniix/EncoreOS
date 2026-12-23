@@ -294,6 +294,9 @@ int eb_linux_open(eb_conn *c, const char *app, const char *const *files, int fil
 /* Drop files (named as for open) or, with none, text on a Linux app's window, at a place in its content in points. The window server answers with the event "refused ID" when nothing there takes them. Errors as for open */
 int eb_linux_drop(eb_conn *c, uint32_t window, uint32_t x, uint32_t y, const char *const *files, int files_count, const char *text, uint32_t *dropped);
 
+/* What a Linux app is dragging (the event "dragging N"): files as VOLUME:FOLDER:NAME with their full names (Mac OS may show a long one cut, with # and a number), or text */
+int eb_linux_drag_get(eb_conn *c, uint32_t serial, void (*files_each)(void *user, const char *item), void *files_user, char *text, size_t text_size);
+
 /* Commands for the window server, one per line (hello, screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch) */
 int eb_linux_send(eb_conn *c, const char *const *lines, int lines_count, uint32_t *sent);
 #define EB_BOOT_VERSION 1

@@ -28,7 +28,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
-    ("linux", 1, &["poll", "send", "open", "drop", "allow", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
+    ("linux", 1, &["poll", "send", "open", "drop", "drag_get", "allow", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
     ("install", 1, &["disks", "plan", "schedule", "cancel"]),
@@ -578,6 +578,14 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                     (if method == "linux.open" { "opened" } else { "dropped" }, Value::Integer((files.len() as u64).into()))])),
                 Err((code, message)) => reply_err(&id, &code, &message),
             }
+        }
+        "linux.drag_get" => {
+            let on = st.settings.get("disks-pc").map(String::as_str) != Some("0");
+            let home = st.settings.get("disks-home").map(String::as_str) != Some("0");
+            let (files, dragged) = st.linux.dragged(uint_arg(args, "serial"));
+            let vols = if files.is_empty() { Vec::new() } else { crate::pcdisks::refresh(&st.sysfs, on, home, &st.dir) };
+            let names = files.iter().filter_map(|f| crate::documents::mac_path(&vols, f));
+            reply_ok(&id, map(vec![("files", Value::Array(names.map(|n| text(&n)).collect())), ("text", text(&dragged))]))
         }
         "linux.send" => {
             let Some(Value::Array(items)) = get(args, "lines") else {

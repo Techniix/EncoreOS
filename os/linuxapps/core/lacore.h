@@ -19,6 +19,7 @@ typedef enum {
     LA_ASK,              /* a Linux command wants root: id = the question (linux.allow), text = the command */
     LA_APPS,             /* apps may have been installed or removed: list them again */
     LA_DIALOG,           /* toplevel id is a dialog of window parent */
+    LA_DRAGGING,         /* an app drags something: id = its serial (linux.drag_get) */
     LA_REFUSED           /* nothing in window id took what was dropped */
 } la_kind;
 

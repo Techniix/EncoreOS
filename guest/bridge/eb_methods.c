@@ -2438,6 +2438,44 @@ int eb_linux_drop(eb_conn *c, uint32_t window, uint32_t x, uint32_t y, const cha
     return EB_OK;
 }
 
+struct eb_linux_drag_get_args {
+    uint32_t serial;
+};
+static CborError eb_linux_drag_get_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_drag_get_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "serial");
+    e |= cbor_encode_uint(m, a->serial);
+    return e;
+}
+int eb_linux_drag_get(eb_conn *c, uint32_t serial, void (*files_each)(void *user, const char *item), void *files_user, char *text, size_t text_size)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_drag_get_args a = { serial };
+    int r = eb_call(c, "linux.drag_get", eb_linux_drag_get_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "files", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (files_each) files_each(files_user, k);
+        }
+    }
+    if (eb_map_find(&ok, "text", &v) == CborNoError) {
+        size_t l = text_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (text && cbor_value_copy_text_string(&v, text, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    return EB_OK;
+}
+
 struct eb_linux_send_args {
     const char *const *lines;
     int lines_count;

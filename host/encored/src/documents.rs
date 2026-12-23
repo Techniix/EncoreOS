@@ -65,6 +65,24 @@ pub fn find(vols: &[Volume], mac: &str) -> Result<PathBuf, &'static str> {
     if at == v.mountpoint { Err("bad-args") } else { Ok(at) }
 }
 
+/// The other way: "VOLUME:FOLDER:NAME" for a file on the PC, names in full;
+/// None when no volume of Mac OS's has it.
+pub fn mac_path(vols: &[Volume], file: &Path) -> Option<String> {
+    // the volume whose folder is nearest
+    let v = vols.iter().filter(|v| file.starts_with(&v.mountpoint)).max_by_key(|v| v.mountpoint.as_os_str().len())?;
+    let mut s = v.name.clone();
+    for c in file.strip_prefix(&v.mountpoint).ok()?.components() {
+        match c {
+            std::path::Component::Normal(n) => {
+                s.push(':');
+                s.push_str(&n.to_str()?.replace(':', "/"));
+            }
+            _ => return None,
+        }
+    }
+    (s.len() > v.name.len()).then_some(s)
+}
+
 /// The files as the window server's commands have them, a space before each.
 fn listed(files: &[PathBuf]) -> Option<String> {
     let mut s = String::new();
@@ -123,6 +141,9 @@ mod tests {
         std::fs::write(d.join("Sub dir/é.txt"), "x").unwrap();
         let v = [Volume { name: "Linux Home".into(), dev: String::new(), fs: "ext4".into(), mountpoint: d.clone(), readonly: false, removable: false }];
         assert_eq!(find(&v, "Linux Home:Sub dir:é.txt"), Ok(d.join("Sub dir/é.txt")));
+        assert_eq!(mac_path(&v, &d.join("Sub dir/a:b")).as_deref(), Some("Linux Home:Sub dir:a/b"));
+        assert_eq!(mac_path(&v, Path::new("/etc/passwd")), None);
+        assert_eq!(mac_path(&v, &d.join("../x")), None);
         assert_eq!(find(&v, "Macintosh HD:a"), Err("not-on-pc"));
         assert_eq!(find(&v, "Linux Home:nothing"), Err("not-found"));
         assert_eq!(find(&v, "Linux Home:..:etc"), Err("bad-args"));

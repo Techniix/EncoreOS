@@ -37,6 +37,7 @@ int main(void)
         for (i = 0; i < 256; i++) n += sprintf(line + n, "%03x", i);
         CHECK(la_parse_pointer(line, &p) == 0 && p.colours == 256 && p.mask[15] == 0xFFFF);
     }
+    CHECK(la_parse("dragging 4", &e) == LA_DRAGGING && e.id == 4);
     CHECK(la_parse("refused 9", &e) == LA_REFUSED && e.id == 9);
     CHECK(la_parse("cursor 3 text", &e) == LA_CURSOR && !strcmp(e.text, "text"));
     CHECK(la_parse("wants 3 maximise", &e) == LA_WANTS && !strcmp(e.text, "maximise"));

@@ -56,5 +56,32 @@ SCRIPT
     printf 'files uri file:///home/linux/A%%20b%%25.txt\nfiles uri file:///c\nwords text Hello there\nwords text strip\n' > "$OUT/want"
     diff "$OUT/want" "$OUT/$backend.sink" || { echo "drop-smoke: $backend"; cat "$OUT/events2.log" "$OUT/server.log" | tail -n 20; exit 1; }
     grep -q "^refused $id$" "$OUT/events2.log" || { echo "drop-smoke: $backend: not refused"; exit 1; }
+    # X11 apps' drags stay within Xwayland (wlroots 0.20)
+    [ $backend = x11 ] || grep -q "^dragging text strip$" "$OUT/events2.log" || { echo "drop-smoke: $backend: the text was not announced"; exit 1; }
     echo "encore-ws drop test passed ($backend)"
 done
+# files on their way out are named by the PC's paths
+XDG_RUNTIME_DIR=$(mktemp -d); export XDG_RUNTIME_DIR
+DROP_SINK_FILE=file:///home/linux/A%20b.txt ENCORE_WS_SYSPATHS=/mac/home=/home/linux \
+    "$BUILD/encore-ws" -c "$XDG_RUNTIME_DIR/ctl" -- "$OUT/sink" >/dev/null 2>&1 &
+S=$!
+sleep 2
+"$BUILD/ws-probe" "$XDG_RUNTIME_DIR/ctl" > "$OUT/events3.log" <<SCRIPT || true
+screen 1440 900
+sleep 1000
+place 1 20 40
+focus 1
+motion 1 200 260
+sleep 100
+button 272 1
+motion 1 230 240
+sleep 100
+motion 1 260 220
+wait dragging 3000
+motion 1 -500 220
+button 272 0
+sleep 200
+SCRIPT
+kill $S
+grep -q "^dragging files /mac/home/A%20b.txt$" "$OUT/events3.log" || { echo "drop-smoke: no file on the way out"; cat "$OUT/events3.log"; exit 1; }
+echo "encore-ws drag-out test passed"

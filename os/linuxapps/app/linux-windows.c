@@ -1392,6 +1392,7 @@ static void AskRoot(void)
 
 /* One event from the window server. */
 static int ShapeFor(const char *n);
+static unsigned gDragging;
 static void ApplyCursor(void);
 static Boolean AppPointer(const la_pointer *p, Point hot);
 
@@ -1482,6 +1483,9 @@ static void Event(void *user, const char *line)
             gShape = ShapeFor(e.text);
         }
         ApplyCursor();
+        break;
+    case LA_DRAGGING:
+        gDragging = e.id;
         break;
     case LA_REFUSED:
         SysBeep(10);
@@ -1739,6 +1743,14 @@ static void ApplyCursor(void)
     gShown = want;
 }
 
+/* The arrow, whatever the app shows: a drag of Mac OS's begins. */
+static void ApplyArrow(void)
+{
+    if (gShown == -1) ShowCursor();
+    SetThemeCursor(kThemeArrowCursor);
+    gShown = kThemeArrowCursor;
+}
+
 static void Motion(Point g)
 {
     WindowPtr w;
@@ -1755,16 +1767,166 @@ static void Motion(Point g)
     ApplyCursor();
 }
 
+/* --- dragging out of a Linux window ---------------------------------------- */
+
+static unsigned gDragging;      /* what an app drags at the moment, 0: nothing */
+
+typedef struct { DragRef drag; short items; RgnHandle rgn; Point at; } Outgoing;
+
+/* "VOLUME:FOLDER:NAME", full names, as the file Mac OS knows. A name that
+   is too long for Mac OS is the one entry that begins the same and has "#"
+   (netatalk's way of cutting it). */
+static Boolean SpecFor(const char *utf8, FSSpec *out)
+{
+    char mac[1024];
+    char *part, *next;
+    HParamBlockRec v;
+    Str255 name;
+    short vRef;
+    long dir = 2;
+    wc_utf8_to_mac(utf8, mac, sizeof mac);
+    if (!(next = strchr(mac, ':'))) return false;
+    *next++ = 0;
+    wm_pstr(name, mac);
+    name[++name[0]] = ':';
+    memset(&v, 0, sizeof v);
+    v.volumeParam.ioNamePtr = name;
+    v.volumeParam.ioVolIndex = -1;
+    if (PBHGetVInfoSync(&v) != noErr) return false;
+    vRef = v.volumeParam.ioVRefNum;
+    for (part = next; part; part = next) {
+        CInfoPBRec pb;
+        size_t n;
+        if ((next = strchr(part, ':'))) *next++ = 0;
+        n = strlen(part);
+        if (!n) return false;
+        memset(&pb, 0, sizeof pb);
+        pb.hFileInfo.ioNamePtr = name;
+        pb.hFileInfo.ioVRefNum = vRef;
+        if (n <= 31) {
+            wm_pstr(name, part);
+            pb.hFileInfo.ioDirID = dir;
+            if (PBGetCatInfoSync(&pb) != noErr) return false;
+        } else {
+            short idx, fits = 0, which = 0;
+            for (idx = 1; ; idx++) {
+                int hash;
+                name[0] = 0;
+                pb.hFileInfo.ioFDirIndex = idx;
+                pb.hFileInfo.ioDirID = dir;
+                if (PBGetCatInfoSync(&pb) != noErr) break;
+                for (hash = name[0]; hash > 0 && name[hash] != '#'; hash--) {}
+                if (hash > 1 && !memcmp(name + 1, part, (size_t)hash - 1)) fits++, which = idx;
+            }
+            if (fits != 1) return false;
+            pb.hFileInfo.ioFDirIndex = which;
+            pb.hFileInfo.ioDirID = dir;
+            if (PBGetCatInfoSync(&pb) != noErr) return false;
+        }
+        if (next) {
+            if (!(pb.hFileInfo.ioFlAttrib & 0x10)) return false;
+            dir = pb.dirInfo.ioDrDirID;
+        } else {
+            return FSMakeFSSpec(vRef, dir, name, out) == noErr;
+        }
+    }
+    return false;
+}
+
+/* An outline to drag: a file's icon and name, or a line of text */
+static void Outline(Outgoing *o, DragItemRef item, short w, short h)
+{
+    Rect r;
+    RgnHandle a = NewRgn(), b = NewRgn();
+    SetRect(&r, (short)(o->at.h - w / 2), (short)(o->at.v - h / 2 + 18 * (o->items - 1)),
+            (short)(o->at.h + w / 2), (short)(o->at.v + h / 2 + 18 * (o->items - 1)));
+    SetDragItemBounds(o->drag, item, &r);
+    if (a && b) {
+        RectRgn(a, &r);
+        CopyRgn(a, b);
+        InsetRgn(b, 1, 1);
+        DiffRgn(a, b, a);
+        UnionRgn(o->rgn, a, o->rgn);
+    }
+    if (a) DisposeRgn(a);
+    if (b) DisposeRgn(b);
+}
+
+static void DragFile(void *user, const char *path)
+{
+    Outgoing *o = (Outgoing *)user;
+    HFSFlavor f;
+    FInfo fi;
+    CInfoPBRec pb;
+    memset(&f, 0, sizeof f);
+    if (o->items >= kMaxDocs || !SpecFor(path, &f.fileSpec)) return;
+    memset(&pb, 0, sizeof pb);
+    pb.hFileInfo.ioNamePtr = f.fileSpec.name;
+    pb.hFileInfo.ioVRefNum = f.fileSpec.vRefNum;
+    pb.hFileInfo.ioDirID = f.fileSpec.parID;
+    if (PBGetCatInfoSync(&pb) == noErr && (pb.hFileInfo.ioFlAttrib & 0x10)) {
+        f.fileType = 'fold';
+        f.fileCreator = 'MACS';
+    } else if (FSpGetFInfo(&f.fileSpec, &fi) == noErr) {
+        f.fileType = fi.fdType;
+        f.fileCreator = fi.fdCreator;
+        f.fdFlags = fi.fdFlags;
+    }
+    if (AddDragItemFlavor(o->drag, (DragItemRef)(o->items + 1), flavorTypeHFS, &f, sizeof f, 0) != noErr) return;
+    o->items++;
+    Outline(o, (DragItemRef)o->items, 32, 32);
+}
+
+/* The pointer has left the Linux windows with something of an app's: from
+   here on it is a drag of Mac OS's. True when there was one; the button is
+   up again then. The event stays the click in our window: the Drag Manager
+   finds the sender by it (with the place outside it answered procNotFound,
+   and SimpleText crashed). */
+static Boolean DragOut(const EventRecord *ev)
+{
+    static char utf8[65536 + 1], mac[65536 + 1];
+    Outgoing o;
+    eb_conn *c;
+    unsigned serial = gDragging;
+    Boolean done = false;
+    gDragging = 0;
+    if (!gDrags || !(c = wm_conn(&gBridge)) || NewDrag(&o.drag) != noErr) return false;
+    o.items = 0;
+    o.at = ev->where;           /* the outline moves from there to the pointer */
+    o.rgn = NewRgn();
+    if (o.rgn && wm_done(&gBridge, eb_linux_drag_get(c, serial, DragFile, &o, utf8, sizeof utf8)) == EB_OK) {
+        if (!o.items && utf8[0]) {
+            size_t n = la_clip_to_mac(utf8, mac, sizeof mac);
+            if (AddDragItemFlavor(o.drag, 1, 'TEXT', mac, (Size)n, 0) == noErr) {
+                o.items = 1;
+                Outline(&o, 1, 80, 14);
+            }
+        }
+        if (o.items) {
+            ApplyArrow();
+            TrackDrag(o.drag, ev, o.rgn);
+            done = true;
+        }
+    }
+    if (o.rgn) DisposeRgn(o.rgn);
+    DisposeDrag(o.drag);
+    return done;
+}
+
 /* A click in a Linux window's content: pressed, followed while held (the
- * app sees drags), released. Control-click is the right button. */
+ * app sees drags), released. Control-click is the right button. What an app
+ * drags out of the Linux windows goes on as a drag of Mac OS's. */
 static void ContentClick(Win *x, const EventRecord *ev)
 {
     int btn = (ev->modifiers & controlKey) ? kBTN_RIGHT : kBTN_LEFT;
+    unsigned id = x->id;
+    unsigned long poll = 0;
     Point last = ev->where, now;
     Modifiers(ev->modifiers & ~controlKey);
     Motion(ev->where);
     Out("button %d 1", btn);
     Send();
+    gDragging = 0;
     while (StillDown()) {
         GetMouse(&now);
         SetPort(x->w);
@@ -1775,9 +1937,21 @@ static void ContentClick(Win *x, const EventRecord *ev)
             Send();
             last = now;
         }
+        if (gDragging) {
+            WindowPtr w;
+            if (FindWindow(now, &w) != inContent || !ForWindow(w)) {
+                if (DragOut(ev)) break;
+            }
+        } else if (TickCount() >= poll) {
+            /* has a drag begun? (and whatever else happens meanwhile) */
+            poll = TickCount() + 6;
+            PollEvents();
+            if (!(x = Find(id))) break;         /* the window is gone */
+        }
     }
     Out("button %d 0", btn);
     Send();
+    gDragging = 0;
 }
 
 /* Whether this program is the frontmost process. Asked rather than
@@ -2365,15 +2539,22 @@ static void FollowKeyboard(void)
     }
 }
 
+#define kMoreStack (192L * 1024)
+
 int main(void)
 {
     EventRecord ev;
     MenuHandle file, edit;
-    RgnHandle mouseRgn = NewRgn();
+    RgnHandle mouseRgn;
     unsigned long nextPoll = 0;
 
+    /* More stack: when something is dragged out of a Linux window, the Drag
+       Manager runs the receiving program's code on it. With the usual 32 KB
+       the Finder refused text, and SimpleText crashed in it (9.2.2). */
+    SetApplLimit((Ptr)GetApplLimit() - kMoreStack);
     MaxApplZone(); /* the whole partition as heap from the start: the
                       clipboard is loaded into it (Scrap Manager) */
+    mouseRgn = NewRgn();
     InitGraf(&qd.thePort);
     InitFonts();
     InitWindows();

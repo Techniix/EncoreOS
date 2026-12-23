@@ -52,6 +52,9 @@
  *   cursor ID image HX HY PIXELS     the app's own picture (wscursor.h)
  *   wants ID minimise|maximise|fullscreen|move|resize
  *   gone ID
+ *   dragging files PATH ...          an app's drag has begun, with these files
+ *   dragging text TEXT               or this text, for when it leaves the
+ *                                    Linux windows
  *   refused ID                       nothing there took what was dropped
  *   failed DESKTOP-ID REASON         a launch did not start
  *   clip TEXT                        a Linux app copied text
@@ -294,6 +297,11 @@ struct server {
 	/* a drag that an app started, in its own windows or to another's */
 	struct wlr_drag *app_drag;
 	struct wl_listener req_start_drag, app_drag_destroy;
+	int give_fd;                    /* what it carries, being read */
+	struct wl_event_source *give_src;
+	char *give_buf;
+	size_t give_len;
+	bool give_files;
 	struct wl_event_source *drag_timer;
 	unsigned drag_win;
 	double drag_x, drag_y;
@@ -2268,9 +2276,134 @@ static void scroll(struct server *s, double x, double y) {
 #define DROP_EVERY_MS 40
 #define DROP_TRIES 40
 
+/* The way back: a path of the Linux system's apps as the PC's. */
+static void outside_path(char *path, size_t cap) {
+	const char *m = getenv("ENCORE_WS_SYSPATHS");
+	while (m && *m) {
+		size_t n = strcspn(m, ":"), from = strcspn(m, "=:");
+		const char *to = m + from + 1;
+		size_t tl = from < n ? n - from - 1 : 0;
+		if (tl && !strncmp(path, to, tl) && (path[tl] == '/' || !path[tl])) {
+			char out[4096];
+			snprintf(out, sizeof out, "%.*s%s", (int)from, m, path + tl);
+			snprintf(path, cap, "%s", out);
+			return;
+		}
+		m += n + (m[n] == ':');
+	}
+}
+
+static void give_end(struct server *s) {
+	if (s->give_src)
+		wl_event_source_remove(s->give_src);
+	if (s->give_buf)
+		close(s->give_fd);
+	free(s->give_buf);
+	s->give_src = NULL;
+	s->give_buf = NULL;
+}
+
+/* All of it has come: tell the Mac side. */
+static void give(struct server *s) {
+	char *line = NULL;
+	size_t len = 0;
+	int files = 0;
+	FILE *f = open_memstream(&line, &len);
+	if (!f)
+		return;
+	s->give_buf[s->give_len] = 0;
+	fputs(s->give_files ? "dragging files" : "dragging text ", f);
+	if (s->give_files) {
+		/* text/uri-list: a line each, "#" for comments */
+		for (char *save = NULL, *u = strtok_r(s->give_buf, "\r\n", &save); u;
+				u = strtok_r(NULL, "\r\n", &save)) {
+			char path[4096], enc[3 * sizeof path];
+			if (strncmp(u, "file://", 7))
+				continue;
+			u = strchr(u + 7, '/');         /* a host name may be there */
+			if (!u || strlen(u) >= sizeof path)
+				continue;
+			strcpy(path, u);
+			ws_decode(path);
+			outside_path(path, sizeof path);
+			ws_encode(path, enc, sizeof enc);
+			fprintf(f, " %s", enc);
+			files++;
+		}
+	} else {
+		char *enc = malloc(3 * s->give_len + 1);
+		if (enc) {
+			ws_encode(s->give_buf, enc, 3 * s->give_len + 1);
+			fputs(enc, f);
+		}
+		free(enc);
+	}
+	fputc('\n', f);
+	fclose(f);
+	if (line && s->client_fd >= 0 && (files || (!s->give_files && s->give_len))) {
+		if (getenv("ENCORE_WS_TRACE"))
+			fwrite(line, 1, len, stderr);
+		write_line(s->client_fd, line, (int)len);
+	}
+	free(line);
+}
+
+static int on_give(int fd, uint32_t mask, void *data) {
+	struct server *s = data;
+	(void)mask;
+	for (;;) {
+		ssize_t n = read(fd, s->give_buf + s->give_len, WS_CLIP_MAX - s->give_len);
+		if (n < 0 && errno == EINTR)
+			continue;
+		if (n < 0 && errno == EAGAIN)
+			return 0;
+		if (n > 0) {
+			s->give_len += n;
+			continue;               /* full: the next read returns 0 */
+		}
+		if (n == 0)
+			give(s);
+		give_end(s);
+		return 0;
+	}
+}
+
+/* What an app drags is read as soon as the drag begins, so that Mac OS has
+ * it when the pointer leaves the Linux windows. */
+static void take(struct server *s, struct wlr_data_source *src) {
+	static const char *const types[] = { "text/uri-list",
+		"text/plain;charset=utf-8", "UTF8_STRING", "text/plain" };
+	int fds[2];
+	give_end(s);
+	for (size_t i = 0; i < sizeof types / sizeof types[0]; i++) {
+		char **t;
+		bool has = false;
+		wl_array_for_each(t, &src->mime_types)
+			has = has || !strcmp(*t, types[i]);
+		if (!has)
+			continue;
+		if (pipe2(fds, O_CLOEXEC) < 0)
+			return;
+		if (!(s->give_buf = malloc(WS_CLIP_MAX + 1))) {
+			close(fds[0]);
+			close(fds[1]);
+			return;
+		}
+		fcntl(fds[0], F_SETFL, O_NONBLOCK);
+		s->give_fd = fds[0];
+		s->give_len = 0;
+		s->give_files = i == 0;
+		s->give_src = wl_event_loop_add_fd(s->loop, fds[0],
+			WL_EVENT_READABLE, on_give, s);
+		wlr_data_source_send(src, types[i], fds[1]);    /* closes it */
+		return;
+	}
+}
+
 static void on_app_drag_destroy(struct wl_listener *l, void *data) {
 	(void)data;
 	struct server *s = wl_container_of(l, s, app_drag_destroy);
+	give_end(s);
 	wl_list_remove(&s->app_drag_destroy.link);
 	s->app_drag = NULL;
 }
@@ -2288,6 +2421,8 @@ static void on_start_drag(struct wl_listener *l, void *data) {
 	s->app_drag_destroy.notify = on_app_drag_destroy;
 	wl_signal_add(&e->drag->events.destroy, &s->app_drag_destroy);
 	wlr_seat_start_pointer_drag(s->seat, e->drag, e->serial);
+	if (e->drag->source)
+		take(s, e->drag->source);
 }
 
 /* An app's drag at a point of window w, where it began and which the Mac

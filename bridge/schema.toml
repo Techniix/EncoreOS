@@ -449,6 +449,10 @@ returns = { opened = "uint" }
 doc = "Drop files (named as for open) or, with none, text on a Linux app's window, at a place in its content in points. The window server answers with the event \"refused ID\" when nothing there takes them. Errors as for open"
 args = { window = "uint", x = "uint", y = "uint", files = "array<text>", text = "text" }
 returns = { dropped = "uint" }
+[services.linux.methods.drag_get]
+doc = "What a Linux app is dragging (the event \"dragging N\"): files as VOLUME:FOLDER:NAME with their full names (Mac OS may show a long one cut, with # and a number), or text"
+args = { serial = "uint" }
+returns = { files = "array<text>", text = "text" }
 [services.linux.methods.send]
 doc = "Commands for the window server, one per line (hello, screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch)"
 args = { lines = "array<text>" }
