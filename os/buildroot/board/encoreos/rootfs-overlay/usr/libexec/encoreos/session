@@ -214,6 +214,8 @@ disk_of() {
 }
 data_on_stick() {
     data_on_disk || return 1
+    # on an installed PC, too, both are on one disk; Setup leaves this there
+    [ ! -e /media/encoreos-boot/encoreos/installed ] || return 1
     src=$(awk -v d="$data" '$2 == d { s = $1 } END { print s }' /proc/mounts)
     boot=$(awk '$2 == "/media/encoreos-boot" { print $1; exit }' /proc/mounts)
     [ -n "$src" ] && [ -n "$boot" ] && [ "$(disk_of "$src")" = "$(disk_of "$boot")" ]

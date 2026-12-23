@@ -58,6 +58,14 @@ part of the work.
 
 *Updated 2026-12-23.*
 
+- **2026-12-23, evening: next preview needed.** preview-20261223-1648 says
+  that it has restore points, but on an installed PC they do nothing (see
+  M10, "took itself for a live system"). Publish the first image with the
+  fix once it has been tried: an installed disk, a restore point, going
+  back. New since 1648 as well: backups to a USB disk, disks found through
+  udev, several printers, Force Quit for Linux apps, dragging out of their
+  windows, copies brought back to the original.
+
 - **2026-12-23, afternoon: next to check on the image** (none of it has run
   there yet): restore points (progress box, first start after an update,
   "Earlier Macintosh HD..." in both choosers), Linux apps' pointers and the
@@ -1020,7 +1028,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] The image's own session with a Mac OS disk on ext4 (2026-12-23): first point saved with its box, then Mac OS starts
   - [ ] Restore points on an installed PC: first start after an update, the offer after repeated crashes
   - [x] Going back from the startup chooser (2026-12-23): "Earlier Macintosh HD..." (Option at start) lists the restore points before Mac OS starts, for when it does not start at all; the offer after repeated crashes shows the same list. The list, the session's part and both chooser scripts checked on their own
-  - [ ] "Earlier Macintosh HD..." on the image, from GRUB's chooser and from EncoreOS's own
+  - [x] "Earlier Macintosh HD..." on the image (2026-12-23): the image of 45aa005 installed by its own Setup, started from that disk with Option held, chosen in EncoreOS's own chooser: list, Go Back, the older disk in place, the newer one kept as a point
+  - [ ] "Earlier Macintosh HD..." chosen in GRUB's chooser (only its entry was read; in QEMU GRUB does not see the held key)
+  - [x] **Bug:** an installed EncoreOS took itself for a live system kept on a stick (2026-12-23; since 9ab9cba, 2026-12-20, so in preview-20261223-1648 and those before it): there, too, boot and data are on one disk. So restore points were never saved or used on an installed PC ("EncoreOS is running from its stick"), Macintosh HD could not grow, and a new one had at most 16 GB. The session looks for the mark Setup leaves on the boot partition now, as EncoreOS Update does. Missed because the earlier tests had the data on a disk of its own; the image test asks an installed system now
   - [x] Backups to a USB disk (2026-12-23, `tools/encoreos/backup.py`): Back Up... in Restore Points asks which of the PC's disks, Mac OS restarts, and the session saves Macintosh HD there, compressed and read back once. Backups on connected disks are in the list of restore points, and Go Back and Delete work on them, on another PC with EncoreOS too. Checked in the image of 1648 with the new parts and a FAT32 stick: saved, disk changed, gone back after the stick had been plugged in again under another device name: the same checksum, and the ROM file with it; a missing disk changes nothing. The Mac side checked on 9.2.2 with stand-ins
   - [ ] Backups: a disk that is really on a real PC; Setup offering one when it installs (until then: install, then Go Back in Restore Points)
   - [x] Restart from EncoreOS Update and Startup System did nothing (2026-12-23): the Finder takes its restart event only in its own class ('FNDR'). Restart checked from Restore Points, which shares the code; Shut Down and Restart in Startup System use the same event

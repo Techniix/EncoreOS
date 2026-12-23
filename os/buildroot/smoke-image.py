@@ -254,6 +254,11 @@ def check_updates(m, port):
     which = "grep -o encoreos.system=next /proc/cmdline || echo own"
     yield ("installed: its disk, no failed units",
            m.sh("grep -c ' /var/lib/encoreos ext4' /proc/mounts; systemctl --failed --no-legend --plain --no-pager", 60 * m.slow), "1\n")
+    # what restore points, growing the disk and Setup go by: it is not a live
+    # system kept on a stick, although boot and data are on one disk there, too
+    yield ("installed: known as installed",
+           m.sh("data=/var/lib/encoreos; eval \"$(sed -n '/^data_on_disk()/,/^}/p;/^disk_of()/,/^}/p;/^data_on_stick()/,/^}/p' "
+                "/usr/libexec/encoreos/session)\"; data_on_disk && ! data_on_stick && echo yes", 20 * m.slow), "yes\n")
     yield "update: fetched", m.sh(f"{update} install >/dev/null 2>&1; {state}", 200 * m.slow), "ready\n"
     restart(m)
     yield "update: tried", m.sh(which, 20 * m.slow), "encoreos.system=next\n"
