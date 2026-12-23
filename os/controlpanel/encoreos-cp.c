@@ -80,7 +80,7 @@ static struct Setting gSettings[] = {
     { kSecMacOS, kKindPopup, "mac-processor", "Processor:",
       "PowerPC G4 (with AltiVec);PowerPC G3", "g4;g3", 1, true, NULL },
     { kSecMacOS, kKindPopup, "mac-translation", "Translation:",
-      "Fastest;Most compatible (much slower)", "fast;compatible", 1, true, NULL },
+      "Fastest;Most compatible (slow)", "fast;compatible", 1, true, NULL },
     /* grown before Mac OS starts (the session runs mkhfs -g on the Mac OS
        Extended disk, never shrinking it); a size at or below the disk's
        own changes nothing; installed EncoreOS only */
