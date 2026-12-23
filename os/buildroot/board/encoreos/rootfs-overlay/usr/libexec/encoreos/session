@@ -385,10 +385,19 @@ start_linux_apps() {
         fi
         [ -f "$kv/EncoreOS-Platinum/EncoreOS-Platinum.svg" ] && qstyle=kvantum
     fi
+    # the pointer theme: apps that send their pointers as pictures (X11 and
+    # older ones) get Mac OS's own for the standard ones (encore-ws -T)
+    pointers=""
+    if [ -d "$lhome" ]; then
+        setpriv --reuid=linux --regid=linux --init-groups sh -c 'mkdir -p "$1/.local/share/icons" && encore-ws -T "$1/.local/share/icons/EncoreOS"' \
+            sh "$lhome" || log "the pointer theme could not be written"
+        [ -f "$lhome/.local/share/icons/EncoreOS/index.theme" ] && pointers=EncoreOS
+    fi
     want="ENCORE_WS_SCALE=$scale
 LANG=$lang${theme:+
 GTK_THEME=$theme}${qstyle:+
-QT_STYLE_OVERRIDE=$qstyle}"
+QT_STYLE_OVERRIDE=$qstyle}${pointers:+
+XCURSOR_THEME=$pointers}"
     if [ "$(cat /run/encoreos/linux-apps.env 2>/dev/null)" != "$want" ] ||
        ! systemctl -q is-active encoreos-linux-apps.service; then
         mkdir -p /run/encoreos

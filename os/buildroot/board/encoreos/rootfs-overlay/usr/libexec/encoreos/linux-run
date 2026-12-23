@@ -57,6 +57,7 @@ set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bin
     --setenv WAYLAND_DISPLAY wayland-0 --setenv LANG "$lang" \
     --unsetenv PIPEWIRE_RUNTIME_DIR --setenv PULSE_SINK encoreos_linux --setenv PIPEWIRE_NODE encoreos_linux \
     $( [ -n "${GTK_THEME:-}" ] && echo "--setenv GTK_THEME $GTK_THEME" ) \
+    $( [ -n "${XCURSOR_THEME:-}" ] && echo "--setenv XCURSOR_THEME $XCURSOR_THEME" ) \
     $( [ -n "${QT_STYLE_OVERRIDE:-}" ] && echo "--setenv QT_STYLE_OVERRIDE $QT_STYLE_OVERRIDE" ) \
     --setenv XDG_DATA_DIRS /var/lib/flatpak/exports/share:/usr/local/share:/usr/share \
     --setenv PATH /usr/local/bin:/usr/bin:/bin \

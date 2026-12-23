@@ -66,6 +66,11 @@ la_kind la_parse(const char *line, la_event *ev)
     } else if ((!strcmp(word, "cursor") || !strcmp(word, "wants")) &&
                sscanf(line, "%*s %u %200s", &ev->id, ev->text) == 2) {
         ev->kind = word[0] == 'c' ? LA_CURSOR : LA_WANTS;
+        if (word[0] == 'c' && !strcmp(ev->text, "image")) {
+            if (sscanf(line, "%*s %*u %*s %d %d", &ev->x, &ev->y) != 2 ||
+                ev->x < 0 || ev->x > 15 || ev->y < 0 || ev->y > 15) strcpy(ev->text, "default");
+            else ev->image = Rest(line, 5);
+        }
     } else if (!strcmp(word, "failed") && sscanf(line, "failed %200s", ev->text) == 1) {
         ev->kind = LA_FAILED;
     } else if (!strcmp(word, "gone") && sscanf(line, "gone %u", &ev->id) == 1) {
@@ -87,6 +92,41 @@ la_kind la_parse(const char *line, la_event *ev)
         strncpy(ev->text, line + 7, sizeof ev->text - 1);
     }
     return ev->kind;
+}
+
+static int Hex(char c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    return -1;
+}
+
+int la_parse_pointer(const char *s, la_pointer *p)
+{
+    int i, k;
+    memset(p, 0, sizeof *p);
+    p->colour[0][0] = p->colour[0][1] = p->colour[0][2] = 255;
+    p->colours = 1;
+    for (i = 0; i < 256; i++) {
+        unsigned char c[3];
+        unsigned short bit = (unsigned short)(0x8000 >> (i % 16));
+        if (*s == '.') { s++; continue; }
+        for (k = 0; k < 3; k++) {
+            int v = Hex(s[k]);
+            if (v < 0) return -1;
+            c[k] = (unsigned char)(v * 17);
+        }
+        s += 3;
+        p->mask[i / 16] |= bit;
+        if (c[0] * 3 + c[1] * 6 + c[2] < 1280) p->black[i / 16] |= bit;
+        for (k = 0; k < p->colours && memcmp(p->colour[k], c, 3); k++) {}
+        if (k == p->colours) {
+            if (k == 256) k = 1;        /* 256 different pixels and white: one too many for a table */
+            else { memcpy(p->colour[k], c, 3); p->colours++; }
+        }
+        p->pixel[i] = (unsigned char)k;
+    }
+    return *s ? -1 : 0;
 }
 
 /* Mac virtual key codes (Inside Macintosh: Text, US layout positions) to

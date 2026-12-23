@@ -90,7 +90,7 @@ done.
 
 **Cursor and pointer.** The Mac's arrow, I-beam, watch and resize
 cursors are used over Linux windows too (cursor-shape protocol → the
-matching Mac cursor; custom cursors converted), at the same size; pointer
+matching Mac cursor; custom cursors converted to colour cursors, at most 16 x 16 points, which is what Mac OS 9 has), at the same size; pointer
 speed is the Mac's Mouse control panel's.
 
 **Sounds.** Alert sounds from Linux apps play the Mac's chosen alert

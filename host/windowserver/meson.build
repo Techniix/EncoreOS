@@ -9,7 +9,7 @@ add_project_arguments('-DWLR_USE_UNSTABLE', '-Wno-unused-parameter',
 cc = meson.get_compiler('c')
 m = cc.find_library('m')
 
-proto = static_library('wsproto', 'wsproto.c', dependencies : m)
+proto = static_library('wsproto', 'wsproto.c', 'wscursor.c', dependencies : m)
 
 wlroots = dependency('wlroots-0.20', required : get_option('server'))
 if wlroots.found()
@@ -33,3 +33,5 @@ executable('ws-probe', 'tests/ws-probe.c', link_with : proto,
   dependencies : m)
 test('wsproto', executable('wsproto_test', 'tests/wsproto_test.c',
   link_with : proto))
+test('wscursor', executable('wscursor_test', 'tests/wscursor_test.c',
+  link_with : proto, dependencies : m), args : meson.current_build_dir() / 'cursor-theme')

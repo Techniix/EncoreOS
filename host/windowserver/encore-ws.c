@@ -48,7 +48,8 @@
  *   title ID TEXT                    app ID TEXT
  *   size ID WIDTH HEIGHT PXW PXH PATH
  *   frame ID SEQ X Y W H             damaged pixel rectangle
- *   cursor ID NAME                   a cursor-shape-v1 name, or "app"
+ *   cursor ID NAME                   a cursor-shape-v1 name, or "none"
+ *   cursor ID image HX HY PIXELS     the app's own picture (wscursor.h)
  *   wants ID minimise|maximise|fullscreen|move|resize
  *   gone ID
  *   failed DESKTOP-ID REASON         a launch did not start
@@ -147,6 +148,7 @@
 #include <wlr/xwayland.h>
 #endif
 
+#include "wscursor.h"
 #include "wsproto.h"
 
 /* Each window gets its own stretch of scene space so outputs never
@@ -274,6 +276,14 @@ struct server {
 	struct wl_listener new_toplevel, new_popup, new_deco, kb_key, kb_mods,
 		set_cursor, set_shape, req_set_sel, req_set_psel;
 	struct wlr_cursor_shape_manager_v1 *shapes;
+	/* the pointer picture of the app under the pointer */
+	struct wlr_surface *cursor_surface;
+	struct wl_listener cursor_commit, cursor_destroy;
+	struct wl_event_source *cursor_timer;
+	bool cursor_waiting;
+	int cursor_hx, cursor_hy;
+	uint32_t cursor_ms;             /* when the last one was sent */
+	char cursor_sent[WSC_MAX + 32]; /* that event */
 	struct wlr_xdg_decoration_manager_v1 *deco;
 };
 
@@ -1244,15 +1254,102 @@ static void on_kb_mods(struct wl_listener *l, void *data) {
 	wlr_seat_keyboard_notify_modifiers(s->seat, &s->kb.modifiers);
 }
 
+/* The pointer picture an app shows (X11 apps, games, older toolkits), as
+ * it is now. Animated ones change often; Mac OS gets at most 20 a second,
+ * the last one always. */
+#define CURSOR_EVERY_MS 50
+
+static void forget_cursor(struct server *s) {
+	if (!s->cursor_surface)
+		return;
+	wl_list_remove(&s->cursor_commit.link);
+	wl_list_remove(&s->cursor_destroy.link);
+	s->cursor_surface = NULL;
+}
+
+static void send_cursor(struct server *s, const char *what) {
+	char line[WSC_MAX + 32];
+	snprintf(line, sizeof line, "cursor %u %s", s->pointer_win->id, what);
+	if (!strcmp(line, s->cursor_sent))
+		return;
+	strcpy(s->cursor_sent, line);
+	s->cursor_ms = now_ms();
+	emit(s, "%s", line);
+}
+
+static void read_cursor(struct server *s) {
+	struct wlr_surface *f = s->cursor_surface;
+	if (!f || !s->pointer_win)
+		return;
+	struct wlr_texture *t = wlr_surface_get_texture(f);
+	/* no picture yet: its commit comes next */
+	if (!t || t->width > 1024 || t->height > 1024)
+		return;
+	uint32_t *px = malloc((size_t)t->width * t->height * 4);
+	if (!px)
+		return;
+	char what[WSC_MAX];
+	if (wlr_texture_read_pixels(t, &(struct wlr_texture_read_pixels_options){
+			.data = px, .format = DRM_FORMAT_ARGB8888,
+			.stride = t->width * 4 })) {
+		double scale = f->current.width > 0 ?
+			(double)t->width / f->current.width : 1;
+		wsc_describe(px, t->width, t->height, t->width, scale,
+			s->cursor_hx, s->cursor_hy, what);
+		send_cursor(s, what);
+	}
+	free(px);
+}
+
+static int on_cursor_timer(void *data) {
+	struct server *s = data;
+	s->cursor_waiting = false;
+	read_cursor(s);
+	return 0;
+}
+
+static void on_cursor_commit(struct wl_listener *l, void *data) {
+	(void)data;
+	struct server *s = wl_container_of(l, s, cursor_commit);
+	uint32_t ago = now_ms() - s->cursor_ms;
+	if (s->cursor_waiting)
+		return;
+	if (ago >= CURSOR_EVERY_MS) {
+		read_cursor(s);
+		return;
+	}
+	s->cursor_waiting = true;
+	wl_event_source_timer_update(s->cursor_timer, CURSOR_EVERY_MS - ago);
+}
+
+static void on_cursor_destroy(struct wl_listener *l, void *data) {
+	(void)data;
+	struct server *s = wl_container_of(l, s, cursor_destroy);
+	forget_cursor(s);
+}
+
 static void on_set_cursor(struct wl_listener *l, void *data) {
 	struct server *s = wl_container_of(l, s, set_cursor);
 	struct wlr_seat_pointer_request_set_cursor_event *e = data;
 	if (e->seat_client != s->seat->pointer_state.focused_client ||
 			!s->pointer_win)
 		return;
-	/* A cursor image of the app's own: the Mac side shows the arrow
-	 * unless the image is empty (hidden cursor, e.g. games, video). */
-	emit(s, "cursor %u %s", s->pointer_win->id, e->surface ? "app" : "none");
+	s->cursor_hx = e->hotspot_x;
+	s->cursor_hy = e->hotspot_y;
+	if (e->surface != s->cursor_surface) {
+		forget_cursor(s);
+		if (e->surface) {
+			s->cursor_surface = e->surface;
+			s->cursor_commit.notify = on_cursor_commit;
+			wl_signal_add(&e->surface->events.commit, &s->cursor_commit);
+			s->cursor_destroy.notify = on_cursor_destroy;
+			wl_signal_add(&e->surface->events.destroy, &s->cursor_destroy);
+		}
+	}
+	if (e->surface)
+		read_cursor(s);
+	else
+		send_cursor(s, "none");
 }
 
 static void on_set_shape(struct wl_listener *l, void *data) {
@@ -1260,8 +1357,8 @@ static void on_set_shape(struct wl_listener *l, void *data) {
 	struct wlr_cursor_shape_manager_v1_request_set_shape_event *e = data;
 	if (!s->pointer_win)
 		return;
-	emit(s, "cursor %u %s", s->pointer_win->id,
-		wlr_cursor_shape_v1_name(e->shape));
+	forget_cursor(s);
+	send_cursor(s, wlr_cursor_shape_v1_name(e->shape));
 }
 
 static void on_req_sel(struct wl_listener *l, void *data) {
@@ -2272,6 +2369,7 @@ static int on_listen(int fd, uint32_t mask, void *data) {
 		return 0;
 	drop_client(s); /* one Mac at a time; the newest wins */
 	s->client_fd = c;
+	s->cursor_sent[0] = 0;
 	s->client_src = wl_event_loop_add_fd(s->loop, c, WL_EVENT_READABLE,
 		on_client, s);
 	greet(s);
@@ -2507,6 +2605,7 @@ static void usage(void) {
 		"usage: encore-ws [-c control.sock] [-d display.sock] [-n native.sock]\n"
 		"                [-s scale]\n"
 		"                [-- command ...]\n"
+		"       encore-ws -T DIR   writes the pointer theme for Linux apps\n"
 		"Runs the EncoreOS window server; with a command, starts it with\n"
 		"WAYLAND_DISPLAY set.\n");
 }
@@ -2552,11 +2651,12 @@ int main(int argc, char **argv) {
 	s.nlisten_fd = -1;
 	for (int i = 0; i < (int)(sizeof s.native / sizeof s.native[0]); i++)
 		s.native[i].fd = -1;
-	while ((opt = getopt(argc, argv, "c:d:n:s:hv")) != -1) {
+	while ((opt = getopt(argc, argv, "c:d:n:s:T:hv")) != -1) {
 		switch (opt) {
 		case 'c': ctl = optarg; break;
 		case 'd': disp = optarg; break;
 		case 'n': nat = optarg; break;
+		case 'T': return wsc_write_theme(optarg) ? 0 : 1;
 		case 's': s.scale = strtof(optarg, NULL); break;
 		case 'v': wlr_log_init(WLR_DEBUG, NULL); break;
 		default: usage(); return opt == 'h' ? 0 : 2;
@@ -2627,6 +2727,7 @@ int main(int argc, char **argv) {
 	s.seat = wlr_seat_create(s.display, "seat0");
 	wlr_seat_set_capabilities(s.seat,
 		WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
+	s.cursor_timer = wl_event_loop_add_timer(s.loop, on_cursor_timer, &s);
 	s.set_cursor.notify = on_set_cursor;
 	wl_signal_add(&s.seat->events.request_set_cursor, &s.set_cursor);
 	s.set_sel.notify = on_set_sel;

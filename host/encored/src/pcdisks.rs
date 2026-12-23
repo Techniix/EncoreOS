@@ -428,6 +428,20 @@ fn linux_home(on: bool, state_dir: &Path, served: &[Volume]) -> Option<Volume> {
     Some(Volume { name, dev: String::new(), fs: "ext4".into(), mountpoint: home, readonly: false, removable: false })
 }
 
+/// Whether netatalk takes connections; it is given a moment, as it may
+/// have been told of a change just now. ENCORED_AFP: another address, for
+/// tests.
+pub fn server_answers() -> bool {
+    let at = std::env::var("ENCORED_AFP").unwrap_or_else(|_| "127.0.0.1:548".into());
+    let Ok(at) = at.parse::<std::net::SocketAddr>() else { return false };
+    (0..2).any(|i| {
+        if i > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        std::net::TcpStream::connect_timeout(&at, std::time::Duration::from_millis(200)).is_ok()
+    })
+}
+
 /// Brings mounts and the AFP server in line with the PC's disks (or with
 /// none, when "Show the PC's disks" is off), and returns what is served.
 pub fn refresh(sysfs: &Path, enabled: bool, home: bool, state_dir: &Path) -> Vec<Volume> {

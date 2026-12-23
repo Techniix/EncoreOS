@@ -44,7 +44,8 @@
    missing from Multiversal */
 pascal OSStatus SetThemeCursor(UInt32 inCursor);
 enum {
-    kThemeArrowCursor = 0, kThemeIBeamCursor = 4, kThemeCrossCursor = 5,
+    kThemeArrowCursor = 0, kThemeCopyArrowCursor = 1, kThemeAliasArrowCursor = 2,
+    kThemeContextualMenuArrowCursor = 3, kThemeIBeamCursor = 4, kThemeCrossCursor = 5,
     kThemePlusCursor = 6, kThemeWatchCursor = 7, kThemeClosedHandCursor = 8,
     kThemeOpenHandCursor = 9, kThemePointingHandCursor = 10,
     kThemeResizeLeftRightCursor = 17
@@ -98,6 +99,12 @@ static unsigned gMods;
 static unsigned gPointerWin;
 static int gShape = kThemeArrowCursor;   /* the app's cursor; -1 hidden */
 static int gShown = kThemeArrowCursor;   /* what is on screen */
+
+/* Pointers beside the Appearance Manager's: Linux ones Mac OS has none for
+ * (our own drawings, kOwnPointer and up), and the app's own picture. */
+enum { kOwnPointer = 100, kPictureA = 200, kPictureB = 201 };
+static la_pointer gPointer;
+static CCrsrHandle gPicture;
 static short gStagger;
 static MenuHandle gApps;
 static char gAppIds[kMaxApps][96];
@@ -896,6 +903,7 @@ static void AskRoot(void)
 /* One event from the window server. */
 static int ShapeFor(const char *n);
 static void ApplyCursor(void);
+static Boolean AppPointer(const la_pointer *p, Point hot);
 
 static void Event(void *user, const char *line)
 {
@@ -973,7 +981,16 @@ static void Event(void *user, const char *line)
     }
     case LA_CURSOR:
         /* for the window under the pointer (the event names it) */
-        gShape = ShapeFor(e.text);
+        if (e.image) {
+            /* A and B take turns, so that a new picture is a new shape */
+            Point hot;
+            hot.h = (short)e.x;
+            hot.v = (short)e.y;
+            if (la_parse_pointer(e.image, &gPointer) || !AppPointer(&gPointer, hot)) gShape = kThemeArrowCursor;
+            else gShape = gShape == kPictureA ? kPictureB : kPictureA;
+        } else {
+            gShape = ShapeFor(e.text);
+        }
         ApplyCursor();
         break;
     case LA_CLIP:
@@ -1089,9 +1106,102 @@ static void Modifiers(unsigned mods)
 /* The pointer over a Linux window's content, as Mac OS sees it: only
  * where that window is frontmost at the point (FindWindow), so a Mac
  * window or menu on top keeps the pointer to itself. */
+/* Drawings for Linux pointers Mac OS has no like of: 16 x 16, one bit a
+ * pixel, and the hot spot. The white edge is worked out (Own). */
+static const struct { unsigned short row[16]; Point hot; } kOwn[] = {
+    { { 0x0000, 0x0100, 0x0380, 0x07C0, 0x0FE0, 0x0100, 0x0100, 0x0100,
+        0x0100, 0x0100, 0x0FE0, 0x07C0, 0x0380, 0x0100, 0x0000, 0x0000 }, { 7, 7 } },  /* up and down */
+    { { 0x0000, 0x0000, 0x3F00, 0x3E00, 0x3C00, 0x3E00, 0x3700, 0x2380,
+        0x01C4, 0x00EC, 0x007C, 0x003C, 0x007C, 0x00FC, 0x0000, 0x0000 }, { 7, 7 } },  /* the two diagonals */
+    { { 0x0000, 0x0000, 0x00FC, 0x007C, 0x003C, 0x007C, 0x00EC, 0x01C4,
+        0x2380, 0x3700, 0x3E00, 0x3C00, 0x3E00, 0x3F00, 0x0000, 0x0000 }, { 7, 8 } },
+    { { 0x0000, 0x07C0, 0x1830, 0x2038, 0x2048, 0x4084, 0x4104, 0x4204,
+        0x4404, 0x4804, 0x3008, 0x3008, 0x1830, 0x07C0, 0x0000, 0x0000 }, { 7, 7 } },  /* not here */
+    { { 0x0000, 0x0F00, 0x30C0, 0x2040, 0x4420, 0x4420, 0x5F20, 0x4420,
+        0x2440, 0x30C0, 0x0FC0, 0x0070, 0x0038, 0x001C, 0x000C, 0x0000 }, { 6, 5 } },  /* zoom in */
+    { { 0x0000, 0x0F00, 0x30C0, 0x2040, 0x4020, 0x4020, 0x5F20, 0x4020,
+        0x2040, 0x30C0, 0x0FC0, 0x0070, 0x0038, 0x001C, 0x000C, 0x0000 }, { 6, 5 } },  /* zoom out */
+};
+
+static void Own(int i)
+{
+    Cursor c;
+    int y;
+    for (y = 0; y < 16; y++) {
+        unsigned short r = kOwn[i].row[y], near = r;
+        if (y > 0) near |= kOwn[i].row[y - 1];
+        if (y < 15) near |= kOwn[i].row[y + 1];
+        c.data[y] = (short)r;
+        c.mask[y] = (short)(near | near << 1 | near >> 1);
+    }
+    c.hotSpot = kOwn[i].hot;
+    SetCursor(&c);
+}
+
+/* The app's own picture as a colour cursor (Inside Macintosh: Imaging With
+ * QuickDraw, CCrsr), one byte a pixel with a colour table of its own.
+ * Built once and changed in place: a new crsrID and crsrXValid 0 have
+ * QuickDraw look at it again. */
+static Boolean AppPointer(const la_pointer *p, Point hot)
+{
+    CCrsrPtr c;
+    PixMapPtr m;
+    CTabPtr t;
+    long seed, id;
+    int i;
+    if (!gPicture) {
+        CCrsrHandle h = (CCrsrHandle)NewHandleClear(sizeof(CCrsr));
+        Handle map = NewHandleClear(sizeof(PixMap)), data = NewHandleClear(256);
+        Handle x = NewHandleClear(2);
+        Handle tab = NewHandleClear((long)(sizeof(ColorTable) + 255 * sizeof(ColorSpec)));
+        if (!h || !map || !data || !x || !tab) {
+            if (h) DisposeHandle((Handle)h);
+            if (map) DisposeHandle(map);
+            if (data) DisposeHandle(data);
+            if (x) DisposeHandle(x);
+            if (tab) DisposeHandle(tab);
+            return false;
+        }
+        (**h).crsrType = (short)0x8001;
+        (**h).crsrMap = (PixMapHandle)map;
+        (**h).crsrData = data;
+        (**h).crsrXData = x;
+        m = *(PixMapHandle)map;
+        m->rowBytes = (short)(0x8000 | 16);
+        SetRect(&m->bounds, 0, 0, 16, 16);
+        m->hRes = m->vRes = 72L << 16;
+        m->pixelSize = 8;
+        m->cmpCount = 1;
+        m->cmpSize = 8;
+        m->pmTable = (CTabHandle)tab;
+        gPicture = h;
+    }
+    seed = GetCTSeed();                 /* these may move memory */
+    id = GetCTSeed();
+    c = *gPicture;
+    for (i = 0; i < 16; i++) {
+        c->crsr1Data[i] = (short)p->black[i];
+        c->crsrMask[i] = (short)p->mask[i];
+    }
+    c->crsrHotSpot = hot;
+    c->crsrXValid = 0;
+    c->crsrID = id;
+    BlockMoveData(p->pixel, *c->crsrData, 256);
+    t = *(**c->crsrMap).pmTable;
+    t->ctSeed = seed;
+    t->ctSize = (short)(p->colours - 1);
+    for (i = 0; i < p->colours; i++) {
+        t->ctTable[i].value = (short)i;
+        t->ctTable[i].rgb.red = (unsigned short)(p->colour[i][0] * 257);
+        t->ctTable[i].rgb.green = (unsigned short)(p->colour[i][1] * 257);
+        t->ctTable[i].rgb.blue = (unsigned short)(p->colour[i][2] * 257);
+    }
+    return true;
+}
+
 /* A Linux cursor name (CSS cursor names, from the app through
- * cursor-shape-v1; "app" for an image of the app's own, "none" for none)
- * as the nearest Mac OS theme cursor. */
+ * cursor-shape-v1; "none" for none) as the nearest Mac OS theme cursor or
+ * a drawing of ours. */
 static int ShapeFor(const char *n)
 {
     static const struct { const char *name; int shape; } map[] = {
@@ -1105,12 +1215,21 @@ static int ShapeFor(const char *n)
         { "col-resize", kThemeResizeLeftRightCursor },
         { "e-resize", kThemeResizeLeftRightCursor },
         { "w-resize", kThemeResizeLeftRightCursor },
+        { "copy", kThemeCopyArrowCursor }, { "alias", kThemeAliasArrowCursor },
+        { "context-menu", kThemeContextualMenuArrowCursor },
+        { "ns-resize", kOwnPointer }, { "row-resize", kOwnPointer },
+        { "n-resize", kOwnPointer }, { "s-resize", kOwnPointer },
+        { "nwse-resize", kOwnPointer + 1 }, { "nw-resize", kOwnPointer + 1 },
+        { "se-resize", kOwnPointer + 1 }, { "nesw-resize", kOwnPointer + 2 },
+        { "ne-resize", kOwnPointer + 2 }, { "sw-resize", kOwnPointer + 2 },
+        { "not-allowed", kOwnPointer + 3 }, { "no-drop", kOwnPointer + 3 },
+        { "zoom-in", kOwnPointer + 4 }, { "zoom-out", kOwnPointer + 5 },
         { "none", -1 },
     };
     unsigned i;
     for (i = 0; i < sizeof map / sizeof map[0]; i++)
         if (!strcmp(n, map[i].name)) return map[i].shape;
-    return kThemeArrowCursor;   /* default, app images and the rest */
+    return kThemeArrowCursor;   /* default and the rest */
 }
 
 /* The app's cursor while the pointer is over its content and we are in
@@ -1121,6 +1240,8 @@ static void ApplyCursor(void)
     if (want == gShown) return;
     if (gShown == -1) ShowCursor();
     if (want == -1) HideCursor();
+    else if (want >= kPictureA) SetCCursor(gPicture);
+    else if (want >= kOwnPointer) Own(want - kOwnPointer);
     else SetThemeCursor((UInt32)want);
     gShown = want;
 }

@@ -242,6 +242,9 @@ def set_theme() -> None:
         options += ["--filesystem=~/.themes:ro", f"--env=GTK_THEME={THEME}"]
     if os.path.isfile(os.path.join(HOME, ".config/Kvantum", THEME, f"{THEME}.svg")):
         options += ["--filesystem=xdg-config/Kvantum:ro", "--env=QT_STYLE_OVERRIDE=kvantum"]
+    # the pointers: Flatpak shows ~/.local/share/icons to every app
+    if os.path.isfile(os.path.join(HOME, ".local/share/icons/EncoreOS/index.theme")):
+        options += ["--env=XCURSOR_THEME=EncoreOS"]
     if options:
         _run(["flatpak", "override", "--system", *options])
 

@@ -46,6 +46,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 fn serve<S: Read + Write>(mut stream: S, state: Arc<Mutex<services::State>>) {
+    // ENCORED_TRACE: every call, for finding out what a program does
+    let trace = std::env::var_os("ENCORED_TRACE").is_some();
     loop {
         let msg = match bridge::read_message(&mut stream) {
             Ok(Some(m)) => m,
@@ -57,7 +59,16 @@ fn serve<S: Read + Write>(mut stream: S, state: Arc<Mutex<services::State>>) {
         };
         let reply = {
             let mut st = state.lock().unwrap();
-            services::dispatch_safely(&mut st, &msg)
+            let began = std::time::Instant::now();
+            let reply = services::dispatch_safely(&mut st, &msg);
+            // Mac OS waits while a call is answered, with every program on
+            // it: a slow one is worth knowing about
+            let took = began.elapsed().as_millis();
+            if took >= 250 || trace {
+                let method = bridge::get(&msg, "method").and_then(|v| v.as_text()).unwrap_or("?");
+                eprintln!("encored: {method} took {took} ms");
+            }
+            reply
         };
         if let Err(e) = bridge::write_message(&mut stream, &reply) {
             eprintln!("encored: write failed: {e}");

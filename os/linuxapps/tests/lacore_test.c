@@ -19,6 +19,24 @@ int main(void)
     CHECK(la_parse("app 3 org.gnome.gedit", &e) == LA_APP && !strcmp(e.text, "org.gnome.gedit"));
     CHECK(la_parse("size 3 800 647 1200 971 /dev/shm/encore-ws.1.3", &e) == LA_SIZE && e.w == 800 && e.h == 647);
     CHECK(la_parse("size 3 0 647 0 971 /x", &e) == LA_NONE);
+    {
+        /* the app's own pointer */
+        static la_pointer p;
+        static char line[1024];
+        int i, n = sprintf(line, "cursor 3 image 4 5 f00000");
+        for (i = 2; i < 256; i++) line[n++] = '.';
+        line[n] = 0;
+        CHECK(la_parse(line, &e) == LA_CURSOR && !strcmp(e.text, "image") && e.x == 4 && e.y == 5 && e.image);
+        CHECK(la_parse_pointer(e.image, &p) == 0);
+        CHECK(p.mask[0] == 0xC000 && p.mask[1] == 0 && p.black[0] == 0xC000 && p.colours == 3);
+        CHECK(p.pixel[0] == 1 && p.colour[1][0] == 255 && p.colour[1][1] == 0 && p.pixel[1] == 2 && p.pixel[2] == 0);
+        line[n - 1] = 0;
+        CHECK(la_parse(line, &e) == LA_CURSOR && la_parse_pointer(e.image, &p) == -1);   /* cut short */
+        CHECK(la_parse("cursor 3 image 16 0 .", &e) == LA_CURSOR && !strcmp(e.text, "default") && !e.image);
+        n = 0;
+        for (i = 0; i < 256; i++) n += sprintf(line + n, "%03x", i);
+        CHECK(la_parse_pointer(line, &p) == 0 && p.colours == 256 && p.mask[15] == 0xFFFF);
+    }
     CHECK(la_parse("cursor 3 text", &e) == LA_CURSOR && !strcmp(e.text, "text"));
     CHECK(la_parse("wants 3 maximise", &e) == LA_WANTS && !strcmp(e.text, "maximise"));
     CHECK(la_parse("gone 3", &e) == LA_GONE && e.id == 3);

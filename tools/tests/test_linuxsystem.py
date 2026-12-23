@@ -78,6 +78,11 @@ def test_set_theme_only_when_the_theme_is_there(tmp_path, monkeypatch):
     (qt / f"{ls.THEME}.svg").write_text("<svg/>")
     ls.set_theme()
     assert calls[1][-2:] == ["--filesystem=xdg-config/Kvantum:ro", "--env=QT_STYLE_OVERRIDE=kvantum"]
+    pointers = tmp_path / ".local/share/icons/EncoreOS"
+    pointers.mkdir(parents=True)
+    (pointers / "index.theme").write_text("")
+    ls.set_theme()
+    assert calls[2][-1] == "--env=XCURSOR_THEME=EncoreOS"
 
 
 def test_qt_style_for_the_runtimes_in_use(tmp_path, monkeypatch):

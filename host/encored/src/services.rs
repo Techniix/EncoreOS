@@ -232,6 +232,12 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             let on = st.settings.get("disks-pc").map(String::as_str) != Some("0");
             let home = st.settings.get("disks-home").map(String::as_str) != Some("0");
             let vols = crate::pcdisks::refresh(&st.sysfs, on, home, &st.dir);
+            // Mac OS tries for ten seconds to mount from a server that does
+            // not answer, and every program on it waits. An error leaves
+            // things as they are until it asks again.
+            if !vols.is_empty() && !crate::pcdisks::server_answers() {
+                return reply_err(&id, "starting", "the file server is not ready");
+            }
             reply_ok(&id, map(vec![("volumes", Value::Array(vols.iter().map(|v| text(&format!(
                 "{}\t{}\t{}", v.name, u8::from(v.readonly), u8::from(v.removable)))).collect()))]))
         }

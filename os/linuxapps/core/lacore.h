@@ -29,6 +29,7 @@ typedef struct {
     int x, y;            /* LA_NEW popup: position in the parent's content */
     int w, h;            /* LA_SIZE: points */
     char text[256];      /* LA_TITLE, LA_APP (decoded UTF-8), LA_CURSOR, LA_WANTS */
+    const char *image;   /* LA_CURSOR "image": its pixels, in the line given (la_pointer) */
 } la_event;
 
 /* An installed app (linux.apps line "ID TAB Name"): splits it, the name
@@ -37,6 +38,18 @@ int la_parse_app(const char *line, char *id, size_t idcap, char *name, size_t na
 
 /* Parses one event line from encore-ws. LA_NONE for anything else. */
 la_kind la_parse(const char *line, la_event *ev);
+
+/* An app's own pointer, 16 x 16 as the Mac's are: LA_CURSOR with the text
+ * "image", hot spot in x and y (host/windowserver/wscursor.h). */
+typedef struct {
+    unsigned short mask[16];         /* a bit for every pixel that is there, left first */
+    unsigned short black[16];        /* the same for black and white: 1 is black */
+    unsigned char pixel[256];        /* each pixel's place in colour[]; clear ones are 0 */
+    unsigned char colour[257][3];    /* red, green, blue; [0] is white */
+    int colours;
+} la_pointer;
+/* 0 on success, -1 for pixels that are no picture. */
+int la_parse_pointer(const char *image, la_pointer *out);
 
 /* Reverses the window server's percent-encoding into out. */
 void la_decode(const char *in, char *out, size_t cap);

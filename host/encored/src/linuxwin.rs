@@ -184,6 +184,11 @@ impl LinuxWin {
                     }
                     None => line,
                 };
+                // only the newest pointer matters; an animated one changes
+                // faster than Mac OS asks
+                if line.starts_with("cursor ") {
+                    g.events.retain(|e| !e.starts_with("cursor "));
+                }
                 if g.events.len() >= QUEUE_MAX {
                     g.events.pop_front();
                 }
@@ -671,7 +676,7 @@ mod tests {
         let listener = UnixListener::bind(&sock).unwrap();
         let server = std::thread::spawn(move || {
             let (mut s, _) = listener.accept().unwrap();
-            s.write_all(b"hello 1\nnew 1 toplevel\ntitle 1 Untitled%201\nclip H%C3%A9llo%0Aw%25rld\n").unwrap();
+            s.write_all(b"hello 1\ncursor 1 text\nnew 1 toplevel\ncursor 1 wait\ntitle 1 Untitled%201\nclip H%C3%A9llo%0Aw%25rld\n").unwrap();
             let mut got = Vec::new();
             let mut buf = [0u8; 256];
             while !String::from_utf8_lossy(&got).contains("focus 1\n") {
@@ -688,7 +693,7 @@ mod tests {
             if events.len() >= 4 { break; }
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(events, ["hello 1", "new 1 toplevel", "title 1 Untitled%201", "clip 1"]);
+        assert_eq!(events, ["hello 1", "new 1 toplevel", "cursor 1 wait", "title 1 Untitled%201", "clip 1"]);
         assert_eq!(lw.clip(), ("Héllo\nw%rld".to_string(), 1));
         assert!(lw.send(&["focus 1\nclose 1".into()]).is_err());
         lw.set_clip("Mac text\r50%").unwrap();
