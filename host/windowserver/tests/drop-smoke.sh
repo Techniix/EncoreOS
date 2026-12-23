@@ -1,6 +1,6 @@
 #!/bin/sh
 # Files and text dropped on a window reach the widget under them, a place
-# that takes nothing says so, and the pointer works afterwards; for a
+# that takes nothing says so, and the app's own drags work afterwards; for a
 # Wayland app and, with GDK_BACKEND=x11, through Xwayland. Needs GTK 3 and
 # a compiler (BUILD, default ./build).
 set -eu
@@ -37,9 +37,23 @@ motion $id 50 50
 button 272 1
 button 272 0
 sleep 300
+motion $id 200 260
+sleep 100
+button 272 1
+sleep 100
+motion $id 215 250
+sleep 100
+motion $id 250 200
+sleep 200
+motion $id 300 100
+sleep 200
+motion $id 301 100
+sleep 300
+button 272 0
+sleep 1500
 SCRIPT
     kill $S; wait $S 2>/dev/null || true
-    printf 'files uri file:///home/linux/A%%20b%%25.txt\nfiles uri file:///c\nwords text Hello there\n' > "$OUT/want"
+    printf 'files uri file:///home/linux/A%%20b%%25.txt\nfiles uri file:///c\nwords text Hello there\nwords text strip\n' > "$OUT/want"
     diff "$OUT/want" "$OUT/$backend.sink" || { echo "drop-smoke: $backend"; cat "$OUT/events2.log" "$OUT/server.log" | tail -n 20; exit 1; }
     grep -q "^refused $id$" "$OUT/events2.log" || { echo "drop-smoke: $backend: not refused"; exit 1; }
     echo "encore-ws drop test passed ($backend)"

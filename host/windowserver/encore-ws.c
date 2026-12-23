@@ -291,6 +291,9 @@ struct server {
 	/* something of Mac OS's being dropped on a window */
 	struct wlr_drag *drag;
 	struct wl_listener drag_destroy;
+	/* a drag that an app started, in its own windows or to another's */
+	struct wlr_drag *app_drag;
+	struct wl_listener req_start_drag, app_drag_destroy;
 	struct wl_event_source *drag_timer;
 	unsigned drag_win;
 	double drag_x, drag_y;
@@ -1851,6 +1854,8 @@ static void pointer_to(struct server *s, struct win *w, double x, double y) {
 	}
 	wlr_seat_pointer_notify_enter(s->seat, surf, sx, sy);
 	wlr_seat_pointer_notify_motion(s->seat, now_ms(), sx, sy);
+	/* toolkits hold movements back until the frame event after them */
+	wlr_seat_pointer_notify_frame(s->seat);
 }
 
 static void focus(struct server *s, struct win *w) {
@@ -2263,6 +2268,50 @@ static void scroll(struct server *s, double x, double y) {
 #define DROP_EVERY_MS 40
 #define DROP_TRIES 40
 
+static void on_app_drag_destroy(struct wl_listener *l, void *data) {
+	(void)data;
+	struct server *s = wl_container_of(l, s, app_drag_destroy);
+	wl_list_remove(&s->app_drag_destroy.link);
+	s->app_drag = NULL;
+}
+
+static void on_start_drag(struct wl_listener *l, void *data) {
+	struct server *s = wl_container_of(l, s, req_start_drag);
+	struct wlr_seat_request_start_drag_event *e = data;
+	if (s->drag || s->app_drag || !wlr_seat_validate_pointer_grab_serial(
+			s->seat, e->origin, e->serial)) {
+		if (e->drag->source)
+			wlr_data_source_destroy(e->drag->source);
+		return;
+	}
+	s->app_drag = e->drag;
+	s->app_drag_destroy.notify = on_app_drag_destroy;
+	wl_signal_add(&e->drag->events.destroy, &s->app_drag_destroy);
+	wlr_seat_start_pointer_drag(s->seat, e->drag, e->serial);
+}
+
+/* An app's drag at a point of window w, where it began and which the Mac
+ * side goes on naming: the window that is under the pointer now gets it,
+ * or none (the pointer is over something of Mac OS's). The one it began in
+ * is looked at first, then the one last in front. */
+static void drag_to(struct server *s, struct win *w, double x, double y) {
+	double sx = w->place_x + x, sy = w->place_y + y;
+	struct win *in = NULL, *o;
+	if (x >= 0 && y >= 0 && x < w->geo.width && y < w->geo.height)
+		in = w;
+	if (!in)
+		wl_list_for_each(o, &s->wins, link)
+			if (o->mapped && o->placed && sx >= o->place_x && sy >= o->place_y &&
+					sx < o->place_x + o->geo.width &&
+					sy < o->place_y + o->geo.height &&
+					(!in || o == s->focus_win))
+				in = o;
+	if (in)
+		pointer_to(s, in, sx - in->place_x, sy - in->place_y);
+	else
+		wlr_seat_pointer_notify_clear_focus(s->seat);
+}
+
 static void on_drag_destroy(struct wl_listener *l, void *data) {
 	(void)data;
 	struct server *s = wl_container_of(l, s, drag_destroy);
@@ -2280,7 +2329,6 @@ static int on_drag_timer(void *data) {
 	if (!taken && w && ++s->drag_tries < DROP_TRIES) {
 		/* X11 apps answer to movement */
 		pointer_to(s, w, s->drag_x + (s->drag_tries & 1), s->drag_y);
-		wlr_seat_pointer_notify_frame(s->seat);
 		wl_event_source_timer_update(s->drag_timer, DROP_EVERY_MS);
 		return 0;
 	}
@@ -2360,7 +2408,6 @@ static void drop(struct server *s, struct win *w, const struct ws_cmd *c) {
 	wlr_seat_pointer_notify_button(s->seat, now_ms(), 0x110,
 		WL_POINTER_BUTTON_STATE_PRESSED);
 	pointer_to(s, w, c->x, c->y);
-	wlr_seat_pointer_notify_frame(s->seat);
 	wl_event_source_timer_update(s->drag_timer, DROP_EVERY_MS);
 }
 
@@ -2435,7 +2482,9 @@ static void command(struct server *s, char *line) {
 		break;
 	case WS_MOTION:
 		/* a drop goes on by itself for a moment */
-		if (w && w->mapped && !s->drag)
+		if (w && w->mapped && s->app_drag)
+			drag_to(s, w, c.x, c.y);
+		else if (w && w->mapped && !s->drag)
 			pointer_to(s, w, c.x, c.y);
 		break;
 	case WS_LEAVE:
@@ -2936,6 +2985,8 @@ int main(int argc, char **argv) {
 	wlr_seat_set_capabilities(s.seat,
 		WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
 	s.cursor_timer = wl_event_loop_add_timer(s.loop, on_cursor_timer, &s);
+	s.req_start_drag.notify = on_start_drag;
+	wl_signal_add(&s.seat->events.request_start_drag, &s.req_start_drag);
 	s.drag_timer = wl_event_loop_add_timer(s.loop, on_drag_timer, &s);
 	s.set_cursor.notify = on_set_cursor;
 	wl_signal_add(&s.seat->events.request_set_cursor, &s.set_cursor);
