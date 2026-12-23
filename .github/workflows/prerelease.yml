@@ -138,15 +138,14 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20261223-0056-4e5b3b5**
-          - The Happy Mac from your own Mac OS disc appears at startup, from the second start on.
-          - AMD graphics cards from about 2012 on have 3D acceleration (not tried on a real one yet: reports welcome).
-          - Styled text: fonts, sizes, bold, italic, underline and colours cross the clipboard between Mac and Linux applications.
-          - Get Linux Apps: *Show Installed* lists your applications and removes single ones; *Update All* updates every one of them and the Linux system, security fixes included.
-          - *Linux Home*, a disk with the Linux applications' files, on the desktop once Linux applications are set up.
-          - PC Network: the IPv6 address, and airplane mode.
-          - EncoreOS control panel: Translation works now (Most compatible is slow, but helps to find out why a program fails). Settings that did nothing yet are gone until they do.
-          - The folders in which Mac OS keeps its information on USB sticks are hidden from Windows.
+          **New since preview-20261223-0532-64f92f0**
+          - Mac OS's sound volume and mute are remembered; it started at full volume every time. The startup chime follows them. Quick taps on the volume keys are no longer lost.
+          - PRAM works and is kept. Command-Option-P-R at power-on resets it.
+          - Accents and Option's special characters can be typed in Linux applications.
+          - Linux applications made with Qt have the Platinum look, too (new and updated ones: *Get Linux Apps*, *Update All*).
+          - PC disks, USB sticks and Linux Home show with their real names, also with "[" or "#" in them; Linux's hidden files stay out of sight.
+          - Radeon (3D card): no more magenta or yellow square around the pointer at 256 or thousands of colours.
+          - Command-V at power-on shows everything the system says while it starts, for finding out why a PC does not.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 
