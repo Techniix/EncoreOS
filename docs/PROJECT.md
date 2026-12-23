@@ -58,6 +58,13 @@ part of the work.
 
 *Updated 2026-12-23.*
 
+- **2026-12-23, afternoon: next to check on the image** (none of it has run
+  there yet): restore points (progress box, first start after an update,
+  "Earlier Macintosh HD..." in both choosers), Linux apps' pointers and the
+  pointer theme, documents opened and dropped with LibreOffice and a
+  Flathub app, icons of the PC's disks, the file server check before disks
+  are offered. All of it was checked on 9.2.2 with stand-ins for the PC.
+
 - **2026-12-22, evening: checklist audited** (owner request): each open item
   compared with the code, the finished items and the owner's own sessions.
   37 were done, 10 replaced or listed twice; 22 half-done ones now say only
@@ -926,8 +933,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Seamless Linux apps (rule 9, `docs/design/seamless-linux-apps.md`, owner requirement 2026-12-18):
   - [ ] One set of files: the user's Mac volume is the Linux apps' home; live Finder updates; lossless name translation; no `._`/escaped names shown
   - [ ] Kinds and opening: MIME ↔ type/creator, one shared "open with" binding for Mac and Linux documents
-  - [x] Drag from the Finder and Mac programs into Linux windows (2026-12-23): files and text dropped on a Linux window arrive as a real drag at that place ("drop" in encore-ws), for Wayland and X11 apps; a place that takes nothing beeps; files from Macintosh HD are offered as a copy, as when opened. Checked: a GTK window through Wayland and through Xwayland (`tests/drop-smoke.sh`), and on 9.2.2 a file from Linux Home let go over a window
-  - [ ] Drag from Linux windows to the Finder and Mac programs; pictures dragged in; a Mac text clipping or a selection from SimpleText dragged in (built, not tried); files for Flatpak apps that may not read them
+  - [x] Drag from the Finder and Mac programs into Linux windows (2026-12-23): files and text dropped on a Linux window arrive as a real drag at that place ("drop" in encore-ws), for Wayland and X11 apps; a place that takes nothing beeps; files from Macintosh HD are offered as a copy, as when opened. Checked: a GTK window through Wayland and through Xwayland (`tests/drop-smoke.sh`), and on 9.2.2 a file from Linux Home and a word from SimpleText let go over a window
+  - [ ] Drag from Linux windows to the Finder and Mac programs; pictures dragged in; files for Flatpak apps that may not read them
   - [ ] The app's own menus in the Mac menu bar (DBusMenu). Generated File and Edit menus are done and checked on 9.2.2 (2026-12-20)
   - [x] Accents and Option's characters in Linux apps (2026-12-23): Mac OS composes them itself (Option-e sends nothing, the "e" after it comes as "é"), so Linux Windows sends the finished character ("char CODE") when it is not simply its key's, and encore-ws types it with a spare key (F13 to F24) of the layout. Option by itself is no longer passed on, since Linux apps open their menus on an Alt tap; with arrows and other keys without a character it is still Alt. Checked: 9.2.2 with the U.S. layout sends é, Ö, © and ° against a stand-in window server; `keymap-smoke.sh` types 14 different characters under the U.S. layout into xterm (Xwayland) and a GTK 3 field (Wayland)
   - [x] Accents on a layout with dead keys of its own (2026-12-23): Swiss French on 9.2.2 sends ê, ö and a lone ^; è, which has a key, goes as its key
