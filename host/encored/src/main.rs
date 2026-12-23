@@ -18,6 +18,7 @@ mod bridge;
 mod disks;
 mod documents;
 mod hardware;
+mod hotplug;
 mod infinitehd;
 mod install;
 mod library;
@@ -118,6 +119,8 @@ fn main() {
         let s = state.lock().unwrap();
         network::keep_airplane(&s.sysfs, &s.dir_path());
     }
+    // the PC's disks are looked at when udev says that they changed
+    hotplug::spawn();
     // a laptop's brightness keys move the backlight
     brightkeys::spawn(state.lock().unwrap().sysfs.clone());
     // Infinite HD: carry on with a download that a restart interrupted

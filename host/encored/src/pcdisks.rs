@@ -75,6 +75,40 @@ fn udev_props(udev: &Path, sysfs_dev: &Path) -> BTreeMap<String, String> {
     m
 }
 
+/// Whether udev is still looking at a device that came just now (it writes
+/// its file last). Offered before that, a stick would be on the desktop
+/// under its maker's name first, and under its own a moment later.
+fn udev_pending(udev: &Path, sysfs_dev: &Path) -> bool {
+    let Ok(majmin) = fs::read_to_string(sysfs_dev.join("dev")) else { return false };
+    udev.is_dir() && !udev.join(format!("b{}", majmin.trim())).exists()
+}
+
+/// Tries to mount what the PC could not read before: three, then none until
+/// the disk is plugged in again or holds something else. Each try makes
+/// udev report a change, which would lead to the next one for ever.
+#[derive(Default)]
+struct Failures(BTreeMap<String, u32>);
+
+impl Failures {
+    /// What tells this disk, with what is on it, from another one that
+    /// gets the same name (the kernel numbers disks as they come).
+    fn key(sysfs: &Path, v: &Volume) -> String {
+        let at = fs::canonicalize(sysfs.join("class/block").join(&v.dev)).unwrap_or_default();
+        let read = |p: PathBuf| fs::read_to_string(p).map(|s| s.trim().to_string()).ok();
+        let seq = read(at.join("diskseq")).or_else(|| read(at.parent()?.join("diskseq"))).unwrap_or_default();
+        format!("{} {seq} {} {} {}", v.dev, v.fs, read(at.join("size")).unwrap_or_default(), v.name)
+    }
+    fn hopeless(&self, key: &str) -> bool {
+        self.0.get(key).is_some_and(|n| *n >= 3)
+    }
+    fn failed(&mut self, key: String) {
+        if self.0.len() > 100 {
+            self.0.clear();
+        }
+        *self.0.entry(key).or_insert(0) += 1;
+    }
+}
+
 /// udev's \x20-style escapes in ID_FS_LABEL_ENC.
 fn unescape(s: &str) -> String {
     let b = s.as_bytes();
@@ -166,21 +200,25 @@ pub fn candidates(sysfs: &Path, dev: &Path, udev: &Path, proc_mounts: &str) -> V
         let model = fs::read_to_string(blk.join("device/model")).unwrap_or_default().trim().to_string();
         for p in parts {
             let sys = if p == disk { blk.clone() } else { blk.join(&p) };
+            if udev_pending(udev, &sys) {
+                continue; // it says when it is done
+            }
             let props = udev_props(udev, &sys);
             if props.get("ID_PART_ENTRY_TYPE").is_some_and(|t| HIDDEN_TYPES.contains(&t.to_lowercase().as_str())) {
                 continue;
             }
-            let mut head = vec![0u8; 4096];
-            let read_ok = fs::File::open(dev.join(&p))
-                .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head))
-                .is_ok();
+            // read only when udev does not know what is on it
+            let begin = || {
+                let mut head = vec![0u8; 4096];
+                fs::File::open(dev.join(&p)).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut head)).ok().map(|_| head)
+            };
             let fs_type = match props.get("ID_FS_TYPE").map(String::as_str) {
                 Some("ntfs") | Some("ntfs3") => "ntfs",
                 Some("exfat") => "exfat",
                 Some("vfat") => "vfat",
                 Some("ext2") | Some("ext3") | Some("ext4") => "ext4",
                 Some(_) => continue,
-                None => match read_ok.then(|| sniff(&head)).flatten() {
+                None => match begin().and_then(|h| sniff(&h)) {
                     Some(f) => f,
                     None => continue,
                 },
@@ -264,6 +302,7 @@ fn mount(v: &mut Volume, uid: u32, gid: u32) -> bool {
             return true;
         }
     }
+    let _ = fs::remove_dir(&v.mountpoint); // empty: nothing was mounted
     false
 }
 
@@ -465,10 +504,13 @@ pub fn server_answers() -> bool {
 /// none, when "Show the PC's disks" is off), and returns what is served.
 pub fn refresh(sysfs: &Path, enabled: bool, home: bool, state_dir: &Path) -> Vec<Volume> {
     let proc_mounts = fs::read_to_string("/proc/mounts").unwrap_or_default();
-    let want = if enabled {
-        candidates(sysfs, Path::new("/dev"), Path::new("/run/udev/data"), &proc_mounts)
+    // the partitions are looked at again only when a disk came, went or
+    // changed; Mac OS asks every few seconds (hotplug.rs)
+    static LOOK: crate::hotplug::Kept<Vec<Volume>> = crate::hotplug::Kept::new();
+    let (want, new) = if enabled {
+        LOOK.get(&proc_mounts, || candidates(sysfs, Path::new("/dev"), Path::new("/run/udev/data"), &proc_mounts))
     } else {
-        Vec::new()
+        (Vec::new(), true)
     };
     let ours: Vec<String> = mounted(&proc_mounts)
         .into_iter()
@@ -484,6 +526,8 @@ pub fn refresh(sysfs: &Path, enabled: bool, home: bool, state_dir: &Path) -> Vec
         }
     }
     let (uid, gid) = linux_ids();
+    static FAILURES: std::sync::Mutex<Failures> = std::sync::Mutex::new(Failures(BTreeMap::new()));
+    let mut failures = FAILURES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut served = Vec::new();
     for mut v in want {
         let at = v.mountpoint.to_string_lossy().into_owned();
@@ -494,8 +538,16 @@ pub fn refresh(sysfs: &Path, enabled: bool, home: bool, state_dir: &Path) -> Vec
             });
             tidy(&v);
             served.push(v);
-        } else if mount(&mut v, uid, gid) {
-            served.push(v);
+        } else if new {
+            let key = Failures::key(sysfs, &v);
+            if failures.hopeless(&key) {
+                continue;
+            }
+            if mount(&mut v, uid, gid) {
+                served.push(v);
+            } else {
+                failures.failed(key);
+            }
         }
     }
     // network shares the person connected (netshares.rs), served the same way
@@ -578,6 +630,9 @@ mod tests {
         // the disk EncoreOS runs from is left alone
         part(&r, "sda", "sda1", "8:1", &[("ID_FS_TYPE", "vfat")], None);
         part(&r, "sda", "sda2", "8:2", &[("ID_FS_TYPE", "ext4"), ("ID_FS_LABEL", "ENCOREOS-DATA")], None);
+        // a stick udev is still looking at waits
+        part(&r, "sdc", "sdc1", "8:33", &[], Some(&ex));
+        fs::remove_file(r.join("udev/b8:33")).unwrap();
         let mounts = "/dev/sda2 /var/lib/encoreos ext4 rw 0 0\n";
 
         let v = candidates(&r.join("sys"), &r.join("dev"), &r.join("udev"), mounts);
@@ -595,6 +650,27 @@ mod tests {
         assert_eq!(fs::read_to_string(r.join("sys/block/sdb/device/delete")).unwrap(), "1\n");
         assert!(eject(&r.join("sys"), "Acer", &v, mounts).is_err());
         assert!(eject(&r.join("sys"), "Nothing", &v, mounts).is_err());
+    }
+
+    #[test]
+    fn a_disk_that_does_not_mount_is_left_after_three_tries() {
+        let r = tmp("fail");
+        let d = r.join("class/block/sdc");
+        fs::create_dir_all(&d).unwrap();
+        fs::write(d.join("diskseq"), "16\n").unwrap();
+        let v = Volume { name: "BROKEN".into(), dev: "sdc".into(), fs: "vfat".into(), mountpoint: r.clone(), readonly: false, removable: true };
+        let mut f = Failures::default();
+        let key = Failures::key(&r, &v);
+        for _ in 0..3 {
+            assert!(!f.hopeless(&key));
+            f.failed(key.clone());
+        }
+        assert!(f.hopeless(&key));
+        // plugged in again, or made anew
+        fs::write(d.join("diskseq"), "17\n").unwrap();
+        assert!(!f.hopeless(&Failures::key(&r, &v)));
+        fs::write(d.join("diskseq"), "16\n").unwrap();
+        assert!(!f.hopeless(&Failures::key(&r, &Volume { fs: "exfat".into(), ..v })));
     }
 
     #[test]
