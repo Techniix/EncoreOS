@@ -53,6 +53,14 @@ done
 # Off when the control panel's "Play the startup sound" is off;
 # encoreos.chime=N on the command line sets the volume (0 = off).
 chime_vol=60
+# as loud as Mac OS was when it was last used (0 to 256, left and right)
+mac_vol=$(setting sound-volume)
+l=${mac_vol% *} r=${mac_vol#* }
+case "$l$r" in ''|*[!0-9]*) ;; *)
+    [ "$l" -gt "$r" ] || l=$r
+    chime_vol=$(((chime_vol * l + 255) / 256)) ;;
+esac
+[ "$(setting sound-mute)" = 1 ] && chime_vol=0
 [ "$(setting startup-sound)" = 0 ] && chime_vol=0
 for a in $(cat /proc/cmdline); do
     case "$a" in encoreos.chime=*) chime_vol=${a#encoreos.chime=} ;; esac

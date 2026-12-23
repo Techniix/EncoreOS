@@ -37,7 +37,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
 const APPLY_NOW: &[&str] = &["classic-linux-icons", "linux-badge", "disks-pc", "disks-home", "display-double",
     "net-protoweb", "net-protoweb-server",
     "power-start-at", "power-lid", "power-button", "power-profile", "power-charge-limit", "disks-infinite-hd",
-    "trackpad-tap", "trackpad-natural", "trackpad-speed", "time-zone", "time-network"];
+    "trackpad-tap", "trackpad-natural", "trackpad-speed", "time-zone", "time-network", "sound-volume", "sound-mute"];
 
 /// Keys the guest may set: the EncoreOS control panel's settings. A key
 /// outside this list is refused rather than stored.
@@ -52,6 +52,8 @@ const KNOWN_KEYS: &[&str] = &[
     "disks-infinite-hd",
     "trackpad-tap", "trackpad-natural", "trackpad-speed",
     "time-zone", "time-network",
+    // Mac OS's volume, left and right, 0 to 256 ("180 180"), and mute (EncoreOS Disks keeps them)
+    "sound-volume", "sound-mute",
     "mac-disk-grow",
 ];
 
@@ -840,7 +842,11 @@ fn prefs_set(st: &mut State, id: &Value, args: &Value) -> Value {
                 // mac-disk-grow: the size Macintosh HD grows to at the next
                 // Mac OS start (the session, mkhfs -g); MB or "max"
                 let grow_ok = k != "mac-disk-grow" || v == "max" || v.parse::<u32>().map(|n| n <= 2 * 1024 * 1024).unwrap_or(false);
-                if !grow_ok || !crate::power::valid(k, v) || (k == "time-zone" && !crate::timezone::valid_name(v)) {
+                let volume_ok = k != "sound-volume" || {
+                    let n: Vec<_> = v.split(' ').map(|n| n.parse::<u32>().unwrap_or(999)).collect();
+                    n.len() == 2 && n.iter().all(|&n| n <= 256)
+                };
+                if !grow_ok || !volume_ok || !crate::power::valid(k, v) || (k == "time-zone" && !crate::timezone::valid_name(v)) {
                     return reply_err(id, "bad-args", &format!("not a value for {k}: {v}"));
                 }
                 new.push((k.clone(), v.clone()))
@@ -1015,6 +1021,19 @@ mod tests {
             assert_eq!(get(&r, "ok").is_some(), ok, "{v}");
         }
         assert_eq!(st.settings.get("mac-disk-grow").map(String::as_str), Some("0"));
+    }
+
+    #[test]
+    fn volume_is_two_numbers() {
+        let root = std::env::temp_dir().join(format!("encored-volume-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut st = State::load(root.clone());
+        for (v, ok) in [("180 90", true), ("0 256", true), ("257 0", false), ("180", false), ("", false), ("1 2 3", false), ("$(x) 1", false)] {
+            let r = call(&mut st, "prefs.set", map(vec![("settings", map(vec![("sound-volume", text(v))]))]));
+            assert_eq!(get(&r, "ok").is_some(), ok, "{v}");
+        }
+        assert_eq!(State::load(root.clone()).settings.get("sound-volume").map(String::as_str), Some("0 256"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

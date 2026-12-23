@@ -99,7 +99,8 @@ static uint32_t *ctl;                 /* control request/response page */
 static uint32_t ctlphys;
 static volatile uint32_t ctllen;
 
-static bool device_up, running, started;
+static bool device_up, started;
+static volatile bool running;
 static short drvrRefNum;
 static int idle;
 
@@ -266,16 +267,40 @@ static void send(int i)
 		&txlen[i], false);
 }
 
+/* Periods are only filled and sent at secondary interrupt level (refill,
+ * kick), where one runs after the other. Filling them from start_stream
+ * itself could let a finished period's refill enter Apple's mixer a second
+ * time while it was busy, and a sound that began while the last one's
+ * periods were still with the device would have sent those a second time
+ * (found by reading, 2026-12-23; no failure was traced to it). */
+static bool with_device[NBUF];
+
 static OSStatus refill(void *p1, void *p2)
 {
 	int i = (int)p1;
+	with_device[i] = false;
 	if (!running) return noErr;
 	fill(i);
 	if (idle > IDLE_PERIODS && sources == 0) {
 		running = false;   /* stop after the buffers in flight finish */
 		return noErr;
 	}
+	with_device[i] = true;
 	send(i);
+	return noErr;
+}
+
+/* send every period the device does not hold */
+static OSStatus kick(void *p1, void *p2)
+{
+	running = true;
+	idle = 0;
+	for (int i = 0; i < NBUF; i++) {
+		if (with_device[i]) continue;
+		fill(i);
+		with_device[i] = true;
+		send(i);
+	}
 	return noErr;
 }
 
@@ -297,33 +322,20 @@ void DConfigChange(void)
  * need control requests, which must not be made at interrupt time. */
 static void start_stream(void)
 {
-	short sr;
+	bool first = !started;
 	if (!device_up) return;
-	if (!started) {
+	if (first) {
 		printf("starting the stream\n");
 		if (!pcm_simple(R_PCM_PREPARE)) { printf("PREPARE failed\n"); return; }
 		started = true;
-		running = true;
-		idle = 0;
-		for (int i = 0; i < NBUF; i++) {
-			fill(i);
-			send(i);
-		}
-		if (!pcm_simple(R_PCM_START)) printf("START failed\n");
-		return;
 	}
-	sr = DisableInterrupts();
 	if (!running) {
-		running = true;
-		idle = 0;
-		ReenableInterrupts(sr);
-		for (int i = 0; i < NBUF; i++) {
-			fill(i);
-			send(i);
-		}
-		return;
+		if (CurrentExecutionLevel() == kHardwareInterruptLevel)
+			QueueSecondaryInterruptHandler(kick, NULL, NULL, NULL);
+		else
+			CallSecondaryInterruptHandler2(kick, NULL, NULL, NULL);
 	}
-	ReenableInterrupts(sr);
+	if (first && !pcm_simple(R_PCM_START)) printf("START failed\n");
 }
 
 static ComponentResult sdev_getinfo(SoundSource src, OSType selector, void *info)

@@ -426,6 +426,65 @@ static void FollowPCClock(void)
  * was plugged in meanwhile. */
 extern pascal OSErr GetSoundOutputInfo(Component outputDevice, OSType selector, void *infoPtr);
 
+/* Mac OS leaves remembering the volume to the sound hardware's driver, and
+ * would start at full every time. The PC keeps it ("sound-volume", left and
+ * right, and "sound-mute"): set again once when Mac OS starts, kept when it
+ * has been the same for two seconds. The startup chime follows it as well. */
+struct volume { long left, right; short mute; };
+static LONGINT gUnmuted;            /* the volume the Mute key took away */
+
+static void VolumeSetting(void *user, const char *key, const char *value)
+{
+    struct volume *v = user;
+    int l, r;
+    if (!strcmp(key, "sound-volume") && sscanf(value, "%d %d", &l, &r) == 2) {
+        v->left = l;
+        v->right = r;
+    } else if (!strcmp(key, "sound-mute")) {
+        v->mute = value[0] == '1';
+    }
+}
+
+static void KeepVolume(long left, long right, short mute)
+{
+    static struct volume kept = { -1, -1, -1 }, seen;
+    static Boolean started;
+    static short same;
+    const char *keys[2] = { "sound-volume", "sound-mute" }, *values[2];
+    char both[24];
+    eb_conn *c;
+
+    if (!started) {
+        struct volume v = { -1, -1, 0 };
+        if (!(c = wm_conn(&gBridge)) || wm_done(&gBridge, eb_prefs_get(c, VolumeSetting, &v)) != EB_OK) return;
+        started = true;
+        if (v.left < 0) return;                     /* never kept before */
+        /* muted: silent, and the Mute key or a volume key brings it back */
+        gUnmuted = v.mute ? (LONGINT)v.left << 16 | (unsigned short)v.right : 0;
+        SetDefaultOutputVolume(v.mute ? 0 : (LONGINT)v.left << 16 | (unsigned short)v.right);
+        kept = v;
+        return;
+    }
+    if (!left && !right && gUnmuted) {
+        left = gUnmuted >> 16 & 0xFFFF;
+        right = gUnmuted & 0xFFFF;
+        mute = 1;
+    }
+    if (left != seen.left || right != seen.right || mute != seen.mute) {
+        seen.left = left; seen.right = right; seen.mute = mute;
+        same = 0;
+        return;
+    }
+    if (same < 4) { same++; return; }
+    if (left == kept.left && right == kept.right && mute == kept.mute) return;
+    snprintf(both, sizeof both, "%ld %ld", left, right);
+    values[0] = both;
+    values[1] = mute ? "1" : "0";
+    if ((c = wm_conn(&gBridge)) &&
+        wm_done(&gBridge, eb_prefs_set(c, keys, values, 2, NULL, NULL, NULL, NULL)) == EB_OK)
+        kept = seen;
+}
+
 static void FollowVolume(void)
 {
     static long last = -1, sent = -1;
@@ -439,7 +498,9 @@ static void FollowVolume(void)
     right = both & 0xFFFF;
     vol = left > right ? left : right;
     if (vol > 256) vol = 256;
-    if (GetSoundOutputInfo(NULL, 'hmut', &mute) == noErr && mute) vol = 0;
+    if (GetSoundOutputInfo(NULL, 'hmut', &mute) != noErr) mute = 0;
+    KeepVolume(left, right, mute);
+    if (mute) vol = 0;
     if (vol != last) { last = vol; return; }
     if (vol == sent && TickCount() < again) return;
     if ((c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_sound_volume(c, (uint32_t)vol)) == EB_OK) {
@@ -529,54 +590,88 @@ static void OpenPowerAlert(void)
     LaunchApplication(&lp);
 }
 
-/* Looked at five times a second. The driver keeps a tapped key in KeyMap
- * for a quarter of a second, so each tap is seen once or twice; a volume
- * key acts on the first look and, held, on every look after the third. */
+/* The keys are watched by a Time Manager task, 20 times a second, and not
+ * from the event loop: this program waits for the PC's answers in between,
+ * and a tap in that time was lost. The task only counts; SpecialKeys acts.
+ * The driver keeps a tapped key in KeyMap for a quarter of a second. Held
+ * for 0.6 s, a volume key repeats five times a second. */
+static const uint8_t kSpecial[4] = { kVKPower, kVKMute, kVKVolumeUp, kVKVolumeDown };
+static volatile unsigned short gPressed[4];     /* counted by the task alone */
+static volatile Boolean gKeyDown;
+static TMTask gKeyTask;
+
+static pascal void WatchKeys(TMTask *task)
+{
+    static short down = -1, looks;
+    static unsigned long at = 0x174;                /* low memory KeyMap */
+    const volatile uint8_t *map = (const volatile uint8_t *)*(volatile unsigned long *)&at;
+    short k, now = -1;
+    for (k = 3; k >= 0; k--)
+        if (map[kSpecial[k] >> 3] >> (kSpecial[k] & 7) & 1) now = k;
+    if (now != down) {
+        down = now;
+        looks = 0;
+        gKeyDown = now >= 0;
+        if (now >= 0) gPressed[now]++;
+    } else if (now >= 2 && ++looks >= 12 && looks % 4 == 0) {
+        gPressed[now]++;
+        if (looks >= 1200) looks = 12;
+    }
+    PrimeTime((QElemPtr)task, 50);
+}
+
+static void StartWatchingKeys(void)
+{
+    /* Timer.h's uppTimerProcInfo: the task record in A1 */
+    gKeyTask.tmAddr = (ProcPtr)NewRoutineDescriptor((ProcPtr)WatchKeys, 0xB802, 1 /* kPowerPCISA */);
+    if (!gKeyTask.tmAddr) return;
+    InsTime((QElemPtr)&gKeyTask);
+    PrimeTime((QElemPtr)&gKeyTask, 50);
+}
+
+static void StepVolume(LONGINT vol, short key)
+{
+    short left = (short)(vol >> 16), right = (short)(vol & 0xFFFF);     /* balance is kept */
+    short top = left > right ? left : right, to;
+    to = (short)((top + (key == kVKVolumeUp ? kVolumeStep : -1)) / kVolumeStep * kVolumeStep);
+    if (to > kFullVolume) to = kFullVolume;
+    if (to < 0) to = 0;
+    if (top) { left = (short)((long)left * to / top); right = (short)((long)right * to / top); }
+    else left = right = to;
+    SetDefaultOutputVolume((LONGINT)left << 16 | (unsigned short)right);
+}
+
 static void SpecialKeys(void)
 {
-    static short held;              /* looks the current key has been down */
-    static short lastKey;
-    static LONGINT unmuted;         /* the volume Mute took away */
-    uint8_t keys[16];
-    short key = 0;
+    static unsigned short done[4];
+    static Boolean beep;
     LONGINT vol;
-    short left, right;
+    short k;
 
-    GetKeys(keys);
-#define DOWN(vk) (keys[(vk) >> 3] >> ((vk) & 7) & 1)
-    if (DOWN(kVKPower)) key = kVKPower;
-    else if (DOWN(kVKMute)) key = kVKMute;
-    else if (DOWN(kVKVolumeUp)) key = kVKVolumeUp;
-    else if (DOWN(kVKVolumeDown)) key = kVKVolumeDown;
-#undef DOWN
-    if (key != lastKey) held = 0;
-    lastKey = key;
-    if (!key) return;
-    held++;
-    if (held != 1 && (key == kVKPower || key == kVKMute || held < 4)) return;
-    if (key == kVKPower) { OpenPowerAlert(); return; }
-
-    if (GetDefaultOutputVolume(&vol) != noErr) return;
-    if (key == kVKMute) {
-        if (vol) { unmuted = vol; vol = 0; }
-        else vol = unmuted ? unmuted : (LONGINT)(kFullVolume / 2) << 16 | kFullVolume / 2;
-        SetDefaultOutputVolume(vol);
-        return;
+    for (k = 0; k < 4; k++) {
+        while (done[k] != gPressed[k]) {
+            done[k]++;
+            if (kSpecial[k] == kVKPower) { OpenPowerAlert(); continue; }
+            if (GetDefaultOutputVolume(&vol) != noErr) continue;
+            if (kSpecial[k] == kVKMute) {
+                if (vol) { gUnmuted = vol; vol = 0; }
+                else vol = gUnmuted ? gUnmuted : (LONGINT)(kFullVolume / 2) << 16 | kFullVolume / 2;
+                SetDefaultOutputVolume(vol);
+                continue;
+            }
+            if (!vol && gUnmuted) vol = gUnmuted;   /* a volume key ends Mute */
+            gUnmuted = 0;
+            StepVolume(vol, kSpecial[k]);
+            beep = true;
+        }
     }
-    if (!vol && unmuted) vol = unmuted;             /* a volume key ends Mute */
-    unmuted = 0;
-    left = (short)(vol >> 16);                      /* balance is kept */
-    right = (short)(vol & 0xFFFF);
-    {
-        short top = left > right ? left : right, to;
-        to = (short)((top + (key == kVKVolumeUp ? kVolumeStep : -1)) / kVolumeStep * kVolumeStep);
-        if (to > kFullVolume) to = kFullVolume;
-        if (to < 0) to = 0;
-        if (top) { left = (short)((long)left * to / top); right = (short)((long)right * to / top); }
-        else left = right = to;
+    /* hear the new volume, as on a Mac, but once the key is up: with a beep
+       begun while it was held, the volume did not end up where the repeats
+       had taken it (seen 2026-12-23) */
+    if (beep && !gKeyDown) {
+        beep = false;
+        SysBeep(1);
     }
-    SetDefaultOutputVolume((LONGINT)left << 16 | (unsigned short)right);
-    if (held == 1) SysBeep(1);                      /* hear the new volume, as on a Mac */
 }
 
 /* --- Energy Saver ----------------------------------------------------------- */
@@ -776,6 +871,7 @@ int main(void)
     wm_bridge_init(&gBridge, gBuf, sizeof gBuf);
     TidyOldPrograms();
     MakeAppleMenuAlias();
+    StartWatchingKeys();
     for (;;) {
         if (TickCount() >= next) {
             Check();
