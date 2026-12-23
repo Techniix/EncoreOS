@@ -1486,11 +1486,46 @@ static void Focus(void)
     ApplyCursor();
 }
 
+/* The character a key event brings when it is not simply its key's: Mac OS
+ * composes accents itself (Option-e, or the circumflex key of a French
+ * keyboard, sends nothing; the "e" after it comes as an accented one), and
+ * Option gives the layout's special characters. 0 for everything the app
+ * should see as the key it is. */
+static long Composed(const EventRecord *ev)
+{
+    static UInt32 none;
+    unsigned char c = (unsigned char)(ev->message & charCodeMask);
+    long own;
+    char u[8];
+    if ((ev->modifiers & (cmdKey | controlKey)) || c < 0x20 || c == 0x7F) return 0;
+    none = 0;                               /* no dead key before it */
+    own = KeyTranslate((void *)GetScriptManagerVariable(smKCHRCache),
+                       (UInt16)((ev->modifiers & 0xFF00 & ~btnState) | ((ev->message & keyCodeMask) >> 8)), &none);
+    own = own & 0xFF ? own & 0xFF : (own >> 16) & 0xFF;
+    if (own == c && !(ev->modifiers & optionKey)) return 0;
+    wc_mac_to_utf8((const char *)&c, 1, u, sizeof u);
+    return la_code_point(u);
+}
+
+/* The keys the app knows are down: only their release is sent, not that of a
+   dead key, which brought no key down, or of one that became a character */
+static unsigned char gDown[16];
+
 static void Key(const EventRecord *ev, int down)
 {
-    int code = la_linux_key((int)((ev->message & keyCodeMask) >> 8));
+    int mac = (int)((ev->message & keyCodeMask) >> 8) & 127, code = la_linux_key(mac);
+    unsigned char bit = (unsigned char)(1 << (mac & 7)), *held = &gDown[mac >> 3];
     Win *x = ForWindow(FrontDoc());
+    long c;
     if (!x || !code) return;
+    if (down && (c = Composed(ev)) != 0) {
+        Modifiers(ev->modifiers & ~optionKey);
+        Out("char %ld", c);
+        return;
+    }
+    if (down) *held |= bit;
+    else if (*held & bit) *held &= (unsigned char)~bit;
+    else return;
     Modifiers(ev->modifiers);
     Out("key %d %d", code, down);
 }
@@ -1802,7 +1837,9 @@ int main(void)
         got = WaitNextEvent(everyEvent, &ev, gUp ? 1 : 15, mouseRgn);
         if (!got) {
             if (ev.what == nullEvent && (ev.modifiers & 0xFF00) != gMods && ForWindow(FrontDoc()))
-                Modifiers(ev.modifiers);
+                /* Option by itself is not passed on: to a Linux app that
+                   is Alt, which opens its menus; held in a drag it stays */
+                Modifiers(ev.modifiers & ~(gMods & LA_MOD_OPTION ? 0 : optionKey));
             /* on to the checks below, which must not wait for an event:
                coming to the front with no window of ours and the mouse
                still, an install finishing */
@@ -1836,7 +1873,8 @@ int main(void)
                     break;
                 }
             }
-            if (ev.what == keyDown) Key(&ev, 1);
+            /* held keys repeat in the app; a composed one has no key there */
+            if (ev.what == keyDown || Composed(&ev)) Key(&ev, 1);
             break;
         case keyUp:
             Key(&ev, 0);

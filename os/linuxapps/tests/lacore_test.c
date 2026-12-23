@@ -46,6 +46,8 @@ int main(void)
 
     CHECK(la_mod_changes(0, LA_MOD_CMD | LA_MOD_SHIFT, k, d) == 2 && k[0] == 42 && d[0] && k[1] == 29 && d[1]);
     CHECK(la_mod_changes(LA_MOD_CMD, 0, k, d) == 1 && k[0] == 29 && !d[0]);
+    CHECK(la_code_point("e") == 'e' && la_code_point("\xC3\xA9x") == 0xE9 && la_code_point("\xE2\x82\xAC") == 0x20AC);
+    CHECK(la_code_point("\xF0\x9F\x98\x80") == 0x1F600 && !la_code_point("") && !la_code_point("\xC3") && !la_code_point("\x80"));
     CHECK(la_mod_changes(LA_MOD_OPTION, LA_MOD_OPTION, k, d) == 0);
 
     {

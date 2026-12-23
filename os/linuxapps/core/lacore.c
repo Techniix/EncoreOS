@@ -158,6 +158,20 @@ const char *la_xkb_layout(long kchr)
     return "us";
 }
 
+long la_code_point(const char *s)
+{
+    const unsigned char *p = (const unsigned char *)s;
+    long c = p[0];
+    int more = c < 0x80 ? 0 : c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : -1;
+    if (more < 0) return 0;
+    if (more) c &= 0x3F >> more;
+    while (more--) {
+        if ((*++p & 0xC0) != 0x80) return 0;
+        c = c << 6 | (*p & 0x3F);
+    }
+    return c;
+}
+
 int la_mod_changes(unsigned old, unsigned now, int keys[4], int down[4])
 {
     static const struct { unsigned bit; int key; } m[4] = {

@@ -88,6 +88,8 @@ const char *la_xkb_layout(long kchr);
 enum { LA_MOD_CMD = 0x0100, LA_MOD_SHIFT = 0x0200, LA_MOD_OPTION = 0x0800, LA_MOD_CONTROL = 0x1000 };
 /* For each modifier that changed from old to now, the key and its new
  * state; returns how many (at most 4). */
+/* The first character of some UTF-8 text by number; 0 for none. */
+long la_code_point(const char *utf8);
 int la_mod_changes(unsigned old, unsigned now, int keys[4], int down[4]);
 
 #endif

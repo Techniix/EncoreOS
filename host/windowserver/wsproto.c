@@ -54,7 +54,7 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		{ "focus", WS_FOCUS }, { "close", WS_CLOSE },
 		{ "motion", WS_MOTION }, { "button", WS_BUTTON },
 		{ "axis", WS_AXIS }, { "key", WS_KEY }, { "leave", WS_LEAVE },
-		{ "launch", WS_LAUNCH }, { "clip", WS_CLIP }, { "styled", WS_STYLED }, { "picture", WS_PICTURE }, { "hello", WS_HELLO },
+		{ "launch", WS_LAUNCH }, { "clip", WS_CLIP }, { "styled", WS_STYLED }, { "picture", WS_PICTURE }, { "char", WS_CHAR }, { "hello", WS_HELLO },
 		{ "keymap", WS_KEYMAP }, { "repeat", WS_REPEAT },
 	};
 	memset(c, 0, sizeof *c);
@@ -116,6 +116,13 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		break;
 	case WS_KEY:
 		if (!rd_int(&p, &c->a, 1, 767) || !rd_int(&p, &c->b, 0, 1))
+			return false;
+		break;
+	case WS_CHAR:
+		/* "char CODE": a character by its Unicode number, already
+		 * composed by Mac OS */
+		if (!rd_int(&p, &c->a, 0x20, 0x10ffff) || c->a == 0x7f ||
+				(c->a >= 0xd800 && c->a < 0xe000))
 			return false;
 		break;
 	case WS_REPEAT:

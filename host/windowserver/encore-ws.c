@@ -73,6 +73,8 @@
  *   launch DESKTOP-ID                start an installed app (its
  *                                    .desktop file's Exec=)
  *
+ *   char CODE                        type this character (Unicode), which
+ *                                    Mac OS composed (dead keys, Option)
  *   clip TEXT                        text copied in Mac OS
  *   styled TEXT                      the same, and how it looks is in
  *                                    $XDG_RUNTIME_DIR/clip-mac.html
@@ -202,6 +204,10 @@ struct win {
 #define IS_X(w) false
 #endif
 
+/* F13 to F24: keys Mac OS never sends, for characters it composed */
+#define N_SPARE 12
+#define SPARE_CODE 183
+
 struct server {
 #ifdef ENCORE_WS_XWAYLAND
 	struct wlr_output *screen_output; /* the Mac screen's size, for X's root */
@@ -245,6 +251,11 @@ struct server {
 	size_t inlen;
 	/* the clipboard: a Linux app's selection being read for Mac OS */
 	struct wlr_data_source *clip_reading;
+
+	/* the keyboard layout, and the characters on its spare keys */
+	char layout[128];
+	uint32_t spare[N_SPARE];
+	int spare_next;
 	int clip_fd;
 	struct wl_event_source *clip_src;
 	char *clip_buf;
@@ -1947,12 +1958,44 @@ static void launch(struct server *s, const char *id) {
 
 static void greet(struct server *s);
 
+/* The keymap with the characters of s->spare on <FK13> to <FK24>, or NULL
+ * when there are none. */
+static struct xkb_keymap *with_spare_keys(struct server *s,
+		struct xkb_context *xc, struct xkb_keymap *km) {
+	bool any = false;
+	for (int i = 0; i < N_SPARE; i++)
+		any = any || s->spare[i];
+	char *text = any ? xkb_keymap_get_as_string(km, XKB_KEYMAP_FORMAT_TEXT_V1) : NULL;
+	/* "xkb_symbols" is the last section but one: its end is the first
+	 * line that is only "};" after it */
+	char *sym = text ? strstr(text, "xkb_symbols ") : NULL;
+	char *end = sym ? strstr(sym, "\n};") : NULL;
+	size_t cap = text ? strlen(text) + N_SPARE * 96 + 1 : 0;
+	char *out = end ? malloc(cap) : NULL;
+	struct xkb_keymap *with = NULL;
+	if (out) {
+		size_t n = (size_t)(end - text);
+		memcpy(out, text, n);
+		for (int i = 0; i < N_SPARE; i++)
+			if (s->spare[i])
+				n += (size_t)snprintf(out + n, cap - n,
+					"\n\toverride key <FK%d> { type= \"ONE_LEVEL\", symbols[1]= [ U%04X ] };",
+					13 + i, s->spare[i]);
+		snprintf(out + n, cap - n, "%s", end);
+		with = xkb_keymap_new_from_string(xc, out, XKB_KEYMAP_FORMAT_TEXT_V1,
+			XKB_KEYMAP_COMPILE_NO_FLAGS);
+	}
+	free(out);
+	free(text);
+	return with;
+}
+
 /* The keyboard layout Linux applications see: Mac OS sends key positions
  * (Linux key codes), and this layout turns them into characters, so it
  * must be the one chosen in Mac OS's Keyboard control panel ("keymap fr",
  * "keymap ch:fr"). Wayland clients and Xwayland get the new keymap from
  * the seat. A layout XKB does not know leaves the current one. */
-static void set_keymap(struct server *s, const char *spec) {
+static bool set_keymap(struct server *s, const char *spec) {
 	char layout[sizeof ((struct ws_cmd *)0)->name], *variant;
 	snprintf(layout, sizeof layout, "%s", spec);
 	variant = strchr(layout, ':');
@@ -1962,14 +2005,49 @@ static void set_keymap(struct server *s, const char *spec) {
 	struct xkb_context *xc = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
 	struct xkb_keymap *km = xc ? xkb_keymap_new_from_names(xc, &names,
 		XKB_KEYMAP_COMPILE_NO_FLAGS) : NULL;
+	bool ok = km != NULL;
 	if (km) {
-		wlr_keyboard_set_keymap(&s->kb, km);
+		struct xkb_keymap *with = with_spare_keys(s, xc, km);
+		wlr_keyboard_set_keymap(&s->kb, with ? with : km);
+		if (with)
+			xkb_keymap_unref(with);
 		xkb_keymap_unref(km);
 	} else {
 		fprintf(stderr, "encore-ws: no keyboard layout %s\n", spec);
 	}
 	if (xc)
 		xkb_context_unref(xc);
+	return ok;
+}
+
+static void press(struct server *s, uint32_t code, bool down) {
+	struct wlr_keyboard_key_event e = {
+		.time_msec = now_ms(), .keycode = code, .update_state = true,
+		.state = down ? WL_KEYBOARD_KEY_STATE_PRESSED
+		              : WL_KEYBOARD_KEY_STATE_RELEASED,
+	};
+	wlr_keyboard_notify_key(&s->kb, &e);
+}
+
+/* Mac OS composes accents itself: Option-e and then e arrives as "e with an
+ * acute accent", and no key of the layout may have that. It goes on one of
+ * the keys F13 to F24, which Mac OS never sends, and that key is pressed.
+ * The last twelve such characters stay, so typing one again costs nothing. */
+static void type_char(struct server *s, uint32_t c) {
+	int i = 0;
+	while (i < N_SPARE && s->spare[i] != c)
+		i++;
+	if (i == N_SPARE) {
+		i = s->spare_next;
+		s->spare_next = (i + 1) % N_SPARE;
+		s->spare[i] = c;
+		if (!set_keymap(s, s->layout)) {
+			s->spare[i] = 0;
+			return;
+		}
+	}
+	press(s, SPARE_CODE + (uint32_t)i, true);
+	press(s, SPARE_CODE + (uint32_t)i, false);
 }
 
 /* Wheel steps (positive: right, down) to the app under the pointer. */
@@ -2086,24 +2164,20 @@ static void command(struct server *s, char *line) {
 		greet(s);
 		break;
 	case WS_KEYMAP:
-		set_keymap(s, c.name);
+		if (set_keymap(s, c.name))
+			snprintf(s->layout, sizeof s->layout, "%s", c.name);
+		break;
+	case WS_CHAR:
+		type_char(s, (uint32_t)c.a);
 		break;
 	case WS_REPEAT:
 		/* the Keyboard control panel's Key Repeat Rate and Delay Until
 		 * Repeat; clients repeat keys themselves from these */
 		wlr_keyboard_set_repeat_info(&s->kb, c.a, c.b);
 		break;
-	case WS_KEY: {
-		struct wlr_keyboard_key_event e = {
-			.time_msec = now_ms(),
-			.keycode = (uint32_t)c.a,
-			.update_state = true,
-			.state = c.b ? WL_KEYBOARD_KEY_STATE_PRESSED
-			             : WL_KEYBOARD_KEY_STATE_RELEASED,
-		};
-		wlr_keyboard_notify_key(&s->kb, &e);
+	case WS_KEY:
+		press(s, (uint32_t)c.a, c.b != 0);
 		break;
-	}
 	}
 }
 
@@ -2465,7 +2539,7 @@ static void remove_stale_frames(void) {
 int main(int argc, char **argv) {
 	remove_stale_frames();
 	struct server s = { .scale = 1, .client_fd = -1, .listen_fd = -1,
-		.dclient_fd = -1, .dlisten_fd = -1, .clip_fd = -1, .next_id = 1 };
+		.dclient_fd = -1, .dlisten_fd = -1, .clip_fd = -1, .next_id = 1, .layout = "us" };
 	const char *ctl = getenv("ENCORE_WS_CONTROL");
 	/* ENCORE_WS_SCALE: the default scale, so a service can be told it
 	 * without a command line of its own (-s wins) */

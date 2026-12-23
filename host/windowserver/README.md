@@ -43,7 +43,8 @@ menu, and saves the frames. The other tests, each run with
 
 - `clip-smoke.sh`: the clipboard both ways (needs wl-clipboard);
 - `x11-smoke.sh`: an X11 GTK window and its combo box list (Xwayland);
-- `keymap-smoke.sh`: "keymap fr" makes the Q and W keys type "az"
+- `keymap-smoke.sh`: characters Mac OS composed ("char CODE") reach an X11
+  and a Wayland app; "keymap fr" makes the Q and W keys type "az"
   (Xwayland and xterm);
 - `crash-smoke.sh`: a launched app killed by SIGSEGV is reported, a
   normal exit is not.
