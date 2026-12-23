@@ -1003,7 +1003,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Disk First Aid after a crash (Mac OS runs it itself), start with extensions off offered (2026-12-20)
   - [x] Restore points (2026-12-23): saved before the first start with a new version of EncoreOS or on request, by copying the used parts of the disk between two starts; "Restore Points" in the EncoreOS folder lists them, goes back, deletes. Going back keeps the current disk as a point. Checked on 9.2.2: a file added after a point was gone after going back and there again after undoing it. The session's part was run with stand-ins, not yet on the image
   - [ ] Restore points on the installed image: progress box, first start after an update, the offer after repeated crashes
-  - [ ] Going back from the startup keys or the chooser
+  - [x] Going back from the startup chooser (2026-12-23): "Earlier Macintosh HD..." (Option at start) lists the restore points before Mac OS starts, for when it does not start at all; the offer after repeated crashes shows the same list. The list, the session's part and both chooser scripts checked on their own
+  - [ ] "Earlier Macintosh HD..." on the image, from GRUB's chooser and from EncoreOS's own
   - [ ] Backups to a USB disk, and Setup offering to restore one
   - [x] Restart from EncoreOS Update and Startup System did nothing (2026-12-23): the Finder takes its restart event only in its own class ('FNDR'). Restart checked from Restore Points, which shares the code; Shut Down and Restart in Startup System use the same event
 - [ ] Other languages (`docs/design/languages.md`, owner request 2026-12-19)

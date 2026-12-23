@@ -37,6 +37,18 @@ sys.exit(0 if d.startswith(hdr) and px(5, 5) == b"\x88\x88\x88" and px(512, 240)
 PY
 then echo "ok   alert draws the Platinum box on grey"; else echo "FAIL alert picture"; fail=1; fi
 # with -p: a message and a bar that is 40 % full, no matter what comes first
+# the list: Return (what the shot mode answers) takes the first item
+printf '2026-12-23 06:20   Before going back\n2026-12-23 06:12   Before EncoreOS preview-20261223\n' > "$t/items"
+rc=0
+DRMFB_SHOT="$t/list.ppm" "$t/alert" -l -b "Go Back" -c "Cancel" "Go back to an earlier Macintosh HD?" \
+    "Everything on it goes back to how it was then. The disk as it is now is kept, too." < "$t/items" || rc=$?
+if [ $rc = 10 ] && python3 - "$t/list.ppm" <<'PY'
+import sys
+d = open(sys.argv[1], 'rb').read(); h = d.split(b'\n', 3); w, H = map(int, h[1].split()); p = h[3]
+n = sum(p[i:i + 3] == b'\xcc\xcc\xff' for i in range(0, len(p), 3))
+sys.exit(0 if 300 * 15 < n < 480 * 18 else 1)
+PY
+then [ -z "${KEEP_SHOTS:-}" ] || cp "$t/list.ppm" "$KEEP_SHOTS"; echo "ok   alert -l lists and takes an item"; else echo "FAIL alert -l"; fail=1; fi
 printf '7\nSaving a restore point of Macintosh HD...\n10\n40\n' | DRMFB_SHOT="$t/bar.ppm" "$t/alert" -p
 if python3 - "$t/bar.ppm" <<'PY'
 import sys

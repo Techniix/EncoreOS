@@ -32,6 +32,7 @@ block_devices() {
 # the ENCOREOS-DATA partition of an installed system, if it is already
 # visible (internal disks are; no waiting here, the chime must be quick).
 # The ext4 label is read straight from the superblock (offset 1024+120).
+has_points=""
 setting() { sed -n "s/^$1=//p" /settings.conf 2>/dev/null | tail -n 1; }
 for d in $(block_devices); do
     [ -b "$d" ] || continue
@@ -45,6 +46,10 @@ for d in $(block_devices); do
             mkdir -p /etc/encoreos
             cp /data/happymac.raw /etc/encoreos/happymac.raw && kill -USR1 "$splash_pid" 2>/dev/null
         fi
+        # Macintosh HD can go back (tools/encoreos/restore.py): the chooser
+        # offers it
+        set -- /data/restore/*.json
+        [ -f "$1" ] && has_points=1
         umount /data
     fi
     break
@@ -132,7 +137,7 @@ done
 # Option held but the boot loader could not show the chooser (UEFI PCs
 # that hide modifiers from it): show it from here
 # "Show the Startup Disk chooser at every start" acts as Option held
-show_chooser=""
+show_chooser="" go_back=""
 [ "$(setting always-show-chooser)" = 1 ] && show_chooser=1
 case ",$keys,${show_chooser:+option,}" in *,option,*)
     if [ -z "$ENCOREOS_CHOSEN" ]; then
@@ -140,6 +145,10 @@ case ",$keys,${show_chooser:+option,}" in *,option,*)
         # the PC's other systems, from the UEFI boot entries
         set -- "EncoreOS" "EncoreOS (verbose start)"
         ids="- -"
+        if [ -n "$has_points" ]; then
+            set -- "$@" "Earlier Macintosh HD..."
+            ids="$ids go-back"
+        fi
         if [ -d /sys/firmware/efi ]; then
             mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null
             tab=$(printf '\t')
@@ -161,6 +170,12 @@ EOF2
             # another system: start it through the firmware's BootNext
             set -- $ids
             shift "$chosen"
+        else
+            set -- ""
+        fi
+        if [ "$1" = go-back ]; then
+            go_back=1
+        elif [ -n "$1" ]; then
             /bin/efiboot next "$1" && echo "EncoreOS chooser: restarting into Boot$1" > /dev/ttyS0
             reboot -f
         fi
@@ -239,6 +254,9 @@ if [ -n "$sysdev" ]; then
     mkdir -p /run/encoreos
     [ -n "$keys" ] && echo "$keys" > /run/encoreos/startup-keys
     [ -n "$reset_pram" ] && : > /run/encoreos/reset-pram
+    # from this chooser, or from the boot loader's
+    case " $(cat /proc/cmdline) " in *" encoreos.goback "*) go_back=1 ;; esac
+    [ -n "$go_back" ] && : > /run/encoreos/go-back
     [ -n "$disc" ] && echo "$disc" > /run/encoreos/macdisc
     [ -n "$splash_pid" ] && echo "$splash_pid" > /run/encoreos/splash.pid
     [ -f /etc/encoreos/happymac.raw ] && cp /etc/encoreos/happymac.raw /run/encoreos/

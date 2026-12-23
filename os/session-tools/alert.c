@@ -10,7 +10,13 @@
  * EncoreOS firmware's UI font (guest/firmware/font_sys.c).
  *
  *   alert [-b BUTTON] [-c CANCEL] MESSAGE [EXPLANATION]
+ *   alert -l [-b BUTTON] [-c CANCEL] MESSAGE [EXPLANATION]
  *   alert -p
+ *
+ * With -l, a list to choose from, one item to a line of standard input (at
+ * most 8 are taken): arrow keys or a click choose, Return or the default
+ * button takes it. The exit status is 10 for the first item, 11 for the
+ * second...
  *
  * With -p, a box without buttons and with a progress bar, for work that
  * must not be interrupted: standard input has a line for each change, a
@@ -161,12 +167,34 @@ static int button_hit1(struct button *b, int x, int y, int down)
     return !down && inside && was;
 }
 
+/* the list of -l */
+#define MAX_ITEMS 8
+#define ROW 18
+struct list { uint32_t x, y, w; char item[MAX_ITEMS][100]; int n, sel; };
+
+static void draw_list(const struct list *l)
+{
+    rect(l->x, l->y, l->w, l->n * ROW + 2, LIGHT);
+    frame(l->x, l->y, l->w, l->n * ROW + 2, BLACK);
+    for (int i = 0; i < l->n; i++) {
+        uint32_t y = l->y + 1 + i * ROW;
+        if (i == l->sel) rect(l->x + 1, y, l->w - 2, ROW, 0xCCCCFFu);
+        text(l->x + 8, y + (ROW - font_regular.height) / 2, l->item[i], sizeof l->item[i], &font_regular);
+    }
+}
+
 /* the default button and, with -c, the cancel button */
-struct buttons { struct button b[2]; int n, which; };
+struct buttons { struct button b[2]; int n, which; struct list *list; };
 
 static int button_hit(int x, int y, int down, void *arg)
 {
     struct buttons *bs = arg;
+    struct list *l = bs->list;
+    if (l && down && (uint32_t)x >= l->x && (uint32_t)x < l->x + l->w && (uint32_t)y > l->y &&
+        (uint32_t)y <= l->y + l->n * ROW) {
+        l->sel = (y - (int)l->y - 1) / ROW;
+        draw_list(l);
+    }
     for (int i = 0; i < bs->n; i++)
         if (button_hit1(&bs->b[i], x, y, down)) { bs->which = i; flush_display(); return 1; }
     flush_display();
@@ -217,8 +245,17 @@ static int progress(void)
 int main(int argc, char **argv)
 {
     const char *button = "OK", *cancel = NULL;
+    static struct list list;
     int a = 1;
     if (argc == 2 && !strcmp(argv[1], "-p")) return progress();
+    if (argc > 2 && !strcmp(argv[1], "-l")) {
+        a++;
+        while (list.n < MAX_ITEMS && fgets(list.item[list.n], sizeof list.item[0], stdin)) {
+            list.item[list.n][strcspn(list.item[list.n], "\n")] = 0;
+            if (list.item[list.n][0]) list.n++;
+        }
+        if (!list.n) return 2;
+    }
     while (argc - a > 2 && argv[a][0] == '-') {
         if (!strcmp(argv[a], "-b")) button = argv[a + 1];
         else if (!strcmp(argv[a], "-c")) cancel = argv[a + 1];
@@ -226,7 +263,7 @@ int main(int argc, char **argv)
         a += 2;
     }
     if (argc - a < 1 || argc - a > 2) {
-        fprintf(stderr, "usage: alert [-b BUTTON] [-c CANCEL] MESSAGE [EXPLANATION]\n");
+        fprintf(stderr, "usage: alert [-l] [-b BUTTON] [-c CANCEL] MESSAGE [EXPLANATION]\n");
         return 2;
     }
     const char *msg = argv[a], *more = argc - a == 2 ? argv[a + 1] : "";
@@ -237,7 +274,8 @@ int main(int argc, char **argv)
     int ml = wrap(0, 0, msg, B, tw, 0), el = *more ? wrap(0, 0, more, R, tw, 0) : 0;
     uint32_t bw = width_of(button, strlen(button), R) + 36, bh = 22;
     if (bw < 70) bw = 70;
-    uint32_t h = 20 + ml * B->height + (el ? 12 + el * R->height : 0) + 24 + bh + 18;
+    uint32_t above = 20 + ml * B->height + (el ? 12 + el * R->height : 0);
+    uint32_t h = above + (list.n ? 14 + list.n * ROW + 2 : 0) + 24 + bh + 18;
     if (h < 110) h = 110;
     uint32_t x = (W - w) / 2, y = (H - h) / 3;
 
@@ -246,6 +284,13 @@ int main(int argc, char **argv)
     caution(x + 20, y + 20);
     wrap(x + tx, y + 20, msg, B, tw, 1);
     if (el) wrap(x + tx, y + 20 + ml * B->height + 12, more, R, tw, 1);
+
+    if (list.n) {
+        list.x = x + tx;
+        list.y = y + above + 14;
+        list.w = tw;
+        draw_list(&list);
+    }
 
     uint32_t bx = x + w - bw - 24, by = y + h - bh - 18;
     for (int i = 2; i <= 4; i++) frame(bx - i, by - i, bw + 2 * i, bh + 2 * i, BLACK);  /* default ring */
@@ -256,7 +301,7 @@ int main(int argc, char **argv)
          button, strlen(button), R);
     flush_display();
 
-    struct buttons bs = { { { bx, by, bw, bh, button, 0 } }, 1, 0 };
+    struct buttons bs = { { { bx, by, bw, bh, button, 0 } }, 1, 0, list.n ? &list : NULL };
     if (cancel) {
         uint32_t cw = width_of(cancel, strlen(cancel), R) + 36;
         if (cw < 70) cw = 70;
@@ -264,6 +309,18 @@ int main(int argc, char **argv)
         bs.n = 2;
         draw_button(&bs.b[1]);
         flush_display();
+    }
+    if (list.n) {
+        static const int lkeys[] = { KEY_ENTER, KEY_KPENTER, KEY_UP, KEY_DOWN, KEY_ESC };
+        for (;;) {
+            int k = wait_input(lkeys, cancel ? 5 : 4, button_hit, &bs);
+            if (k == KEY_ESC || (k == DRMFB_CLICK && bs.which == 1)) return 3;
+            if (k != KEY_UP && k != KEY_DOWN) return 10 + list.sel;
+            if (k == KEY_UP && list.sel > 0) list.sel--;
+            if (k == KEY_DOWN && list.sel < list.n - 1) list.sel++;
+            draw_list(&list);
+            flush_display();
+        }
     }
     static const int keys[] = { KEY_ENTER, KEY_KPENTER, KEY_ESC };
     int k = wait_input(keys, cancel ? 3 : 2, button_hit, &bs);

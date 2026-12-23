@@ -902,14 +902,23 @@ restore_points() {
 # After repeated crashes: Macintosh HD as it was, when there is a point of it.
 offer_going_back() {
     data_on_disk && ! data_on_stick || return 0
-    point=$(PYTHONPATH=/usr/lib/encoreos/python ENCOREOS_DATA=$data python3 -m encoreos.restore list 2>/dev/null |
-        awk -F '\t' '$1 == "point" { print $2 "\t" $3; exit }')
-    [ -n "$point" ] || return 0
-    alert -b "Not Now" -c "Go Back" "Go back to an earlier Macintosh HD?" \
-        "There is a restore point from ${point#*	}. Everything on Macintosh HD goes back to how it was then. The disk as it is now is kept as a restore point, too, so nothing is lost."
-    [ $? = 3 ] || return 0
-    PYTHONPATH=/usr/lib/encoreos/python ENCOREOS_DATA=$data python3 -m encoreos.restore ask-back "${point%%	*}" ||
-        log "restore points: could not go back"
+    points=$(PYTHONPATH=/usr/lib/encoreos/python ENCOREOS_DATA=$data python3 -m encoreos.restore list 2>/dev/null |
+        grep "^point" | head -n 8)
+    if [ -z "$points" ]; then
+        [ "$1" = asked ] || return 0
+        stop_splash
+        alert -b "Start Mac OS" "There is no restore point of Macintosh HD." \
+            "EncoreOS saves one before each new version, and Restore Points in the EncoreOS folder saves one at any time."
+        return 0
+    fi
+    stop_splash
+    printf '%s\n' "$points" | awk -F '\t' '{ print $3 "   " $5 }' |
+        alert -l -b "Go Back" -c "Not Now" "Go back to an earlier Macintosh HD?" \
+            "Everything on Macintosh HD goes back to how it was then. The disk as it is now is kept as a restore point, too, so nothing is lost."
+    n=$?
+    [ "$n" -ge 10 ] || return 0
+    PYTHONPATH=/usr/lib/encoreos/python ENCOREOS_DATA=$data python3 -m encoreos.restore ask-back \
+        "$(printf '%s\n' "$points" | sed -n "$((n - 9))p" | cut -f 2)" || log "restore points: could not go back"
 }
 
 while :; do
@@ -917,6 +926,11 @@ while :; do
     # of a live system kept on the stick (Install, or Try to go on trying)
     if [ ! -f "$disk" ] || [ ! -f "$rom" ] || data_on_stick; then
         offer_setup
+    fi
+    # "Earlier Macintosh HD..." in the startup chooser
+    if [ -e /run/encoreos/go-back ]; then
+        rm -f /run/encoreos/go-back
+        offer_going_back asked
     fi
     restore_points
     grow_on_request

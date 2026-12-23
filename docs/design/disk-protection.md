@@ -41,10 +41,12 @@ open, so it is always consistent.
   (`restore.list`, `restore.ask`, `restore.remove`) and restarts Mac OS;
   the session does the work and shows a progress box.
 - **When Mac OS does not start**: after repeated unexpected stops the
-  session offers to go back to the newest point.
+  session shows the list of points.
 
-Not done: going back from EncoreOS's startup keys or chooser, and copies
-that share blocks. XFS with reflink would make a point instant, and needs
+The startup chooser (Option) has "Earlier Macintosh HD...", which lists the
+points before Mac OS starts.
+
+Not done: copies that share blocks. XFS with reflink would make a point instant, and needs
 another file system from Setup; the plain copy was chosen because it works
 on existing installs. qcow2 overlays were rejected: every write would go
 through the extra layer.
