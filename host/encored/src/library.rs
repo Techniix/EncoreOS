@@ -141,6 +141,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn restore_points_from_the_tool() {
+        let r = restore_list("request\tback\t20261223-120000\npoint\t20261223-120000\t2026-12-23 12:00\t1.2 GB\tSaved by you\n");
+        assert_eq!((r.asked.as_str(), r.asked_id.as_str()), ("back", "20261223-120000"));
+        assert_eq!(r.points, ["20261223-120000\t2026-12-23 12:00\t1.2 GB\tSaved by you"]);
+        assert_eq!(restore_list("request\n"), Restore::default());
+        assert!(restore("ask", "format", "", std::path::Path::new("/nonexistent")).is_err());
+    }
+
+
+    #[test]
     fn items_and_status() {
         assert!(valid_item("games/4200") && valid_item("apps/0"));
         assert!(!valid_item("games/../1") && !valid_item("x/1") && !valid_item("apps/") && !valid_item("apps/1a"));
@@ -151,6 +161,48 @@ mod tests {
         assert_eq!(status(&d), ("done".into(), 100, "\"A\" is in the Downloads disk.".into(), "A.sit".into()));
         let _ = std::fs::remove_dir_all(d);
     }
+}
+
+/// What restore.list says.
+#[derive(Default, Debug, PartialEq)]
+pub struct Restore {
+    pub points: Vec<String>,
+    pub asked: String,
+    pub asked_id: String,
+}
+
+fn restore_list(out: &str) -> Restore {
+    let mut r = Restore::default();
+    for l in out.lines() {
+        if let Some(p) = l.strip_prefix("point\t") {
+            r.points.push(p.to_string());
+        } else if let Some(q) = l.strip_prefix("request\t") {
+            let mut w = q.split('\t');
+            r.asked = w.next().unwrap_or_default().to_string();
+            r.asked_id = w.next().unwrap_or_default().to_string();
+        }
+    }
+    r
+}
+
+/// Restore points of Macintosh HD (tools/encoreos/restore.py). They are made
+/// and used by the session while Mac OS is not running; from here they are
+/// listed, asked for and thrown away.
+pub fn restore(what: &str, ask: &str, id: &str, data: &std::path::Path) -> Result<Option<Restore>, String> {
+    let args: Vec<&str> = match (what, ask) {
+        ("list", _) => vec!["list"],
+        ("ask", "make") => vec!["ask-make"],
+        ("ask", "back") => vec!["ask-back", id],
+        ("ask", "cancel") => vec!["cancel"],
+        ("remove", _) => vec!["remove", id],
+        _ => return Err("no such request".into()),
+    };
+    let out = pytool("encoreos.restore", &args).env("ENCOREOS_DATA", data).output_within(60).map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        let e = String::from_utf8_lossy(&out.stderr);
+        return Err(e.lines().last().unwrap_or("that did not work").to_string());
+    }
+    Ok((what == "list").then(|| restore_list(&String::from_utf8_lossy(&out.stdout))))
 }
 
 /// EncoreOS updates (tools/encoreos/update.py): check now, install in the

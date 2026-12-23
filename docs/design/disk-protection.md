@@ -1,8 +1,8 @@
 # Protecting Macintosh HD
 
 Owner's list, 2026-12-19: snapshots before installs and updates, help
-after a crash, backups. This note is the plan; nothing here is built yet
-except crash recovery (below).
+after a crash, backups. Restore points and crash recovery are built;
+backups to a USB disk are not.
 
 ## Where Macintosh HD lives
 
@@ -18,35 +18,36 @@ a live start. Mac OS sees it as a virtio disk.
 - **Updates**: EncoreOS updates never touch `macos.img`; they swap the
   base system A/B with automatic rollback.
 
-## Plan
+## Restore points (2026-12-23)
 
-### Snapshots (instant, no extra space at first)
+A restore point is a copy of `macos.img` in `$data/restore`, with the
+System's ROM file and a small JSON note (time, size, reason). It is made
+and used only between two starts of Mac OS, when nothing has the disk
+open, so it is always consistent.
 
-Copying a 32 GB image takes minutes and doubles the space, so snapshots
-need copy-on-write files. Two ways:
+- **Copying** (`tools/encoreos/restore.py`): only the parts of the image
+  that hold data are read and written, so empty space costs neither time
+  nor room. This works on the ext4 partition every install already has.
+- **When**: before the first start with a new version of EncoreOS (can be
+  switched off), and on request. The two newest automatic ones are kept;
+  the person's own are kept until deleted. At least 1 GiB always stays
+  free; without the room no automatic point is made, and one asked for is
+  refused with the figures.
+- **Going back** first keeps the disk as it is now as another point, so it
+  can be undone. The new disk is put in place by a rename when it is
+  complete; a power cut in between leaves the old one.
+- **Mac OS side**: "Restore Points" in the EncoreOS folder lists them, with
+  Go Back, Delete and Save Now. It leaves a request file through encored
+  (`restore.list`, `restore.ask`, `restore.remove`) and restarts Mac OS;
+  the session does the work and shows a progress box.
+- **When Mac OS does not start**: after repeated unexpected stops the
+  session offers to go back to the newest point.
 
-1. **Data partition on XFS (reflink) or btrfs instead of ext4.**
-   `cp --reflink=always macos.img snapshots/NAME.img` is instant and
-   shares blocks until either side changes. This needs `mkfs.xfs` or
-   `mkfs.btrfs` in Setup, the kernel option, and the session's mount
-   (already filesystem-independent: by PARTUUID). Existing installs keep
-   ext4 and get no snapshots until reinstalled or converted.
-2. **qcow2 overlay** on top of the raw image. This works on ext4, but
-   every write goes through qcow2 and its metadata. There is a speed cost,
-   and committing or discarding the overlay is a manual step.
-
-Recommendation: XFS with reflink (1). It is the simplest for the person,
-and its cost is paid once at Setup.
-
-When to take a snapshot:
-- before Apple's installer runs over an existing Mac OS;
-- before an EncoreOS update;
-- before installing Mac software that the person marks as risky (later);
-- on request from the EncoreOS control panel ("Save a restore point").
-
-Keep the last three automatic snapshots plus the named ones. Restoring
-happens from the boot picker ("Macintosh HD as it was on ...") or from the
-control panel, and takes effect at the next start.
+Not done: going back from EncoreOS's startup keys or chooser, and copies
+that share blocks. XFS with reflink would make a point instant, and needs
+another file system from Setup; the plain copy was chosen because it works
+on existing installs. qcow2 overlays were rejected: every write would go
+through the extra layer.
 
 ### Backups to a USB disk
 
@@ -60,9 +61,3 @@ control panel, and takes effect at the next start.
 
 Restoring is offered by EncoreOS Setup when it finds a backup on a
 connected disk.
-
-## Decision for the owner
-
-Switch the data partition to XFS with reflink for new installs (done in
-Setup and reviewed like the rest of the partitioner)? Until then, only
-crash recovery and backups by copy are possible.

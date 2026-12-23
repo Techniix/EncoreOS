@@ -189,7 +189,7 @@ static void Choose(short i)
     DrawRow(i);
 }
 
-/* Ask the Finder to restart or shut down ('rest', 'shut'), so open
+/* Ask the Finder to restart or shut down ('FNDR' 'rest', 'shut'), so open
    applications are asked to save their documents first, as with the
    Special menu; the Toolbox call only if the Finder is not there. */
 static void FinderDoes(OSType what)
@@ -198,7 +198,7 @@ static void FinderDoes(OSType what)
     AEAddressDesc finder;
     OSType sig = 'MACS';
     if (AECreateDesc(typeApplSignature, &sig, sizeof sig, &finder) == noErr) {
-        if (AECreateAppleEvent(kCoreEventClass, what, &finder, kAutoGenerateReturnID, kAnyTransactionID, &ev) == noErr) {
+        if (AECreateAppleEvent('FNDR', what, &finder, kAutoGenerateReturnID, kAnyTransactionID, &ev) == noErr) {
             OSErr e = AESend(&ev, &reply, kAENoReply, kAENormalPriority, kAEDefaultTimeout, NULL, NULL);
             AEDisposeDesc(&ev);
             AEDisposeDesc(&finder);

@@ -149,23 +149,8 @@ static void RestartMac(void)
     /* the PC restarts once Mac OS has shut down (system.restart_pc), then
        ask the Finder to restart as the Special menu would */
     eb_conn *c = wm_conn(&gBridge);
-    AppleEvent ev, reply;
-    AEAddressDesc finder;
-    OSType sig = 'MACS';
-    OSErr e = -1;
     if (c) wm_done(&gBridge, eb_system_restart_pc(c));
-    if (AECreateDesc(typeApplSignature, &sig, sizeof sig, &finder) == noErr) {
-        if (AECreateAppleEvent(kCoreEventClass, 'rest', &finder, kAutoGenerateReturnID, kAnyTransactionID, &ev) == noErr) {
-            e = AESend(&ev, &reply, kAENoReply, kAENormalPriority, kAEDefaultTimeout, NULL, NULL);
-            AEDisposeDesc(&ev);
-        }
-        AEDisposeDesc(&finder);
-    }
-    /* The app is high-level event aware (sysapp.r), so the Finder gets the
-       request; should sending fail anyway, restart through the Shutdown
-       Manager, as Startup System does. */
-    if (e != noErr) ShutDwnStart();
-    gQuit = true;
+    sa_restart();
 }
 
 int main(void)

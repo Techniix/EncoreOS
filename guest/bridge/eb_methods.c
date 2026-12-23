@@ -1049,6 +1049,90 @@ int eb_sound_volume(eb_conn *c, uint32_t volume)
     return EB_OK;
 }
 
+int eb_restore_list(eb_conn *c, void (*points_each)(void *user, const char *item), void *points_user, char *asked, size_t asked_size, char *asked_id, size_t asked_id_size, uint32_t *available)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "restore.list", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "points", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (points_each) points_each(points_user, k);
+        }
+    }
+    if (eb_map_find(&ok, "asked", &v) == CborNoError) {
+        size_t l = asked_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (asked && cbor_value_copy_text_string(&v, asked, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "asked_id", &v) == CborNoError) {
+        size_t l = asked_id_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (asked_id && cbor_value_copy_text_string(&v, asked_id, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "available", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (available) *available = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
+struct eb_restore_ask_args {
+    const char *what;
+    const char *id;
+};
+static CborError eb_restore_ask_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_restore_ask_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "what");
+    e |= cbor_encode_text_stringz(m, a->what);
+    e |= cbor_encode_text_stringz(m, "id");
+    e |= cbor_encode_text_stringz(m, a->id);
+    return e;
+}
+int eb_restore_ask(eb_conn *c, const char *what, const char *id)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_restore_ask_args a = { what, id };
+    int r = eb_call(c, "restore.ask", eb_restore_ask_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+struct eb_restore_remove_args {
+    const char *id;
+};
+static CborError eb_restore_remove_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_restore_remove_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "id");
+    e |= cbor_encode_text_stringz(m, a->id);
+    return e;
+}
+int eb_restore_remove(eb_conn *c, const char *id)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_restore_remove_args a = { id };
+    int r = eb_call(c, "restore.remove", eb_restore_remove_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 int eb_print_printer(eb_conn *c, char *name, size_t name_size)
 {
     CborParser p;

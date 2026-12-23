@@ -201,6 +201,22 @@ doc = "Mac OS's main volume (0 to 256; 0 when muted) for Linux and native applic
 args = { volume = "uint" }
 returns = {}
 
+# Restore points of Macintosh HD (tools/encoreos/restore.py, os/sysapps/restore.c).
+[services.restore]
+version = 1
+[services.restore.methods.list]
+doc = "Macintosh HD as it was at earlier starts, newest first, one line each: id TAB date and time TAB size TAB name. asked: what happens at the next start of Mac OS (make, back, or empty) and to which point. available 0: EncoreOS is not installed on this PC's disk"
+args = {}
+returns = { points = "array<text>", asked = "text", asked_id = "text", available = "uint" }
+[services.restore.methods.ask]
+doc = "At the next start of Mac OS: make a restore point (what = make), go back to one (back, id), or neither (cancel)"
+args = { what = "text", id = "text" }
+returns = {}
+[services.restore.methods.remove]
+doc = "Throw a restore point away"
+args = { id = "text" }
+returns = {}
+
 # Printing goes through the PC's print server (host/encored/src/lpd.rs).
 [services.print]
 version = 1

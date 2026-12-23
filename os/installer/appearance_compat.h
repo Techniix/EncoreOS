@@ -26,6 +26,11 @@ pascal OSStatus RegisterAppearanceClient(void);
 pascal OSStatus DrawThemeListBoxFrame(const Rect *inRect, ThemeDrawState inState);
 pascal OSStatus DrawThemeSeparator(const Rect *inRect, ThemeDrawState inState);
 pascal OSStatus DrawThemePrimaryGroup(const Rect *inRect, ThemeDrawState inState);
+/* Appearance 1.1: the port's pens, colours and patterns, kept and put back */
+typedef struct OpaqueThemeDrawingState *ThemeDrawingState;
+pascal OSStatus NormalizeThemeDrawingState(void);
+pascal OSStatus GetThemeDrawingState(ThemeDrawingState *outState);
+pascal OSStatus SetThemeDrawingState(ThemeDrawingState inState, Boolean inDisposeNow);
 pascal OSStatus SetThemeWindowBackground(WindowPtr inWindow, ThemeBrush inBrush,
                                          Boolean inUpdate);
 /* Push button default ring: SetControlData with kControlPushButtonDefaultTag */

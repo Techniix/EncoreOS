@@ -870,12 +870,46 @@ install_chosen_in_mac() {
     fi
 }
 
+# Restore points of Macintosh HD (tools/encoreos/restore.py): what was asked
+# for in Mac OS (Restore Points), and one before a new version of EncoreOS
+# starts Mac OS for the first time ("restore-auto" 0: not by itself). Only on
+# an installed EncoreOS; a stick has no room to spare. The box with the bar
+# comes up only when there is something to do.
+restore_points() {
+    data_on_disk && ! data_on_stick && [ -f "$disk" ] || return 0
+    rm -f /run/encoreos/restore-failed
+    { PYTHONPATH=/usr/lib/encoreos/python ENCOREOS_DATA=$data ENCOREOS_RESTORE_AUTO=$(setting restore-auto) \
+          python3 -m encoreos.restore at-start "$(cat /etc/encoreos-release 2>/dev/null)" 2>/run/encoreos/restore.err ||
+          : > /run/encoreos/restore-failed; } |
+        { read -r first || exit 0; stop_splash; # without a display the work goes on all the same
+          { echo "$first"; cat; } | { alert -p; cat >/dev/null; }; }
+    [ -s /run/encoreos/restore.err ] && log "restore points: $(cat /run/encoreos/restore.err)"
+    [ -e /run/encoreos/restore-failed ] || return 0
+    stop_splash
+    alert -b "Start Mac OS" "The restore point was not used or saved." \
+        "$(tail -n 1 /run/encoreos/restore.err). Macintosh HD was not changed."
+}
+
+# After repeated crashes: Macintosh HD as it was, when there is a point of it.
+offer_going_back() {
+    data_on_disk && ! data_on_stick || return 0
+    point=$(PYTHONPATH=/usr/lib/encoreos/python ENCOREOS_DATA=$data python3 -m encoreos.restore list 2>/dev/null |
+        awk -F '\t' '$1 == "point" { print $2 "\t" $3; exit }')
+    [ -n "$point" ] || return 0
+    alert -b "Not Now" -c "Go Back" "Go back to an earlier Macintosh HD?" \
+        "There is a restore point from ${point#*	}. Everything on Macintosh HD goes back to how it was then. The disk as it is now is kept as a restore point, too, so nothing is lost."
+    [ $? = 3 ] || return 0
+    PYTHONPATH=/usr/lib/encoreos/python ENCOREOS_DATA=$data python3 -m encoreos.restore ask-back "${point%%	*}" ||
+        log "restore points: could not go back"
+}
+
 while :; do
     # Setup comes first on a start with no Mac OS yet, and on every start
     # of a live system kept on the stick (Install, or Try to go on trying)
     if [ ! -f "$disk" ] || [ ! -f "$rom" ] || data_on_stick; then
         offer_setup
     fi
+    restore_points
     grow_on_request
     # a live system (memory, or kept on the stick) may be installed from
     # inside Mac OS (encored's install service, os/installer)
@@ -924,6 +958,9 @@ while :; do
                 3) hold=shift; log "starting Mac OS with extensions off, as asked after two crashes" ;;
                 *) exit 1 ;;                 # no display: as before
             esac
+            # it did not help the last time either
+            [ -e /run/encoreos/crashed-before ] && offer_going_back
+            : > /run/encoreos/crashed-before
             ;;
     esac
 done

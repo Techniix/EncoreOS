@@ -169,3 +169,25 @@ void sa_rgb(unsigned short r, unsigned short g, unsigned short b)
     c.red = r; c.green = g; c.blue = b;
     RGBForeColor(&c);
 }
+
+void sa_restart(void)
+{
+    AppleEvent ev, reply;
+    AEAddressDesc finder;
+    OSType sig = 'MACS';
+    OSErr e = -1;
+    if (AECreateDesc(typeApplSignature, &sig, sizeof sig, &finder) == noErr) {
+        /* kAEFinderEvents, kAERestart: the Finder takes 'rest' in no other
+           class (it ignored it as a core event, 9.2.2) */
+        if (AECreateAppleEvent('FNDR', 'rest', &finder, kAutoGenerateReturnID, kAnyTransactionID, &ev) == noErr) {
+            e = AESend(&ev, &reply, kAENoReply, kAENormalPriority, kAEDefaultTimeout, NULL, NULL);
+            AEDisposeDesc(&ev);
+        }
+        AEDisposeDesc(&finder);
+    }
+    /* The app is high-level event aware (sysapp.r), so the Finder gets the
+       request; should sending fail anyway, restart through the Shutdown
+       Manager, as Startup System does. */
+    if (e != noErr) ShutDwnStart();
+    gQuit = true;
+}

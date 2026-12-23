@@ -45,6 +45,9 @@ void sa_utf8_fields(const char *in, char *out, size_t cap);
 /* "1.4 MB/s", "820 KB/s" */
 void sa_rate(char *buf, size_t cap, unsigned long bytesPerSec);
 
+/* Restarts Mac OS as the Finder's Special menu would, and quits. */
+void sa_restart(void);
+
 void sa_rgb(unsigned short r, unsigned short g, unsigned short b);
 
 #endif

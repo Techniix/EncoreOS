@@ -3,6 +3,7 @@
 System Folder/Apple Menu Items/About EncoreOS.bin	about-encoreos.png
 EncoreOS/EncoreOS Update.bin	encoreos-update.png
 EncoreOS/Network Shares.bin	network-shares.png
+EncoreOS/Restore Points.bin	restore-points.png
 EncoreOS/PC Monitor.bin	pc-monitor.png
 EncoreOS/Software Library.bin	software-library.png
 EncoreOS/Web Browser.bin	web-browser.png

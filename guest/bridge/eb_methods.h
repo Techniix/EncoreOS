@@ -6,7 +6,7 @@
 #include "eb.h"
 
 #define EB_PROTOCOL_VERSION 1
-#define EB_SERVICE_COUNT 17
+#define EB_SERVICE_COUNT 18
 
 #define EB_BRIDGE_VERSION 1
 
@@ -127,6 +127,16 @@ int eb_sound_choose(eb_conn *c, uint32_t id);
 
 /* Mac OS's main volume (0 to 256; 0 when muted) for Linux and native applications as well */
 int eb_sound_volume(eb_conn *c, uint32_t volume);
+#define EB_RESTORE_VERSION 1
+
+/* Macintosh HD as it was at earlier starts, newest first, one line each: id TAB date and time TAB size TAB name. asked: what happens at the next start of Mac OS (make, back, or empty) and to which point. available 0: EncoreOS is not installed on this PC's disk */
+int eb_restore_list(eb_conn *c, void (*points_each)(void *user, const char *item), void *points_user, char *asked, size_t asked_size, char *asked_id, size_t asked_id_size, uint32_t *available);
+
+/* At the next start of Mac OS: make a restore point (what = make), go back to one (back, id), or neither (cancel) */
+int eb_restore_ask(eb_conn *c, const char *what, const char *id);
+
+/* Throw a restore point away */
+int eb_restore_remove(eb_conn *c, const char *id);
 #define EB_PRINT_VERSION 1
 
 /* The PC's printer Mac OS should have on its desktop: the default one, else the first found; empty when there is none (yet) */

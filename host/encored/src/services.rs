@@ -24,6 +24,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("bluetooth", 1, &["status", "devices", "scan", "power", "pair", "answer", "connect", "forget"]),
     ("sound", 1, &["devices", "choose", "volume"]),
     ("print", 1, &["printer"]),
+    ("restore", 1, &["list", "ask", "remove"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
@@ -52,7 +53,7 @@ const KNOWN_KEYS: &[&str] = &[
     "power-start-at", "power-lid", "power-button", "power-profile", "power-charge-limit", "power-strip-show",
     "disks-infinite-hd",
     "trackpad-tap", "trackpad-natural", "trackpad-speed",
-    "time-zone", "time-network",
+    "time-zone", "time-network", "restore-auto",
     // Mac OS's volume, left and right, 0 to 256 ("180 180"), and mute (EncoreOS Disks keeps them)
     "sound-volume", "sound-mute",
     "mac-disk-grow",
@@ -329,6 +330,14 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         "sound.devices" => reply_ok(&id, map(vec![
             ("devices", Value::Array(crate::sound::devices().iter().map(|l| text(l)).collect())),
         ])),
+        "restore.list" | "restore.ask" | "restore.remove" => match crate::library::restore(&method[8..], str_arg(args, "what"), str_arg(args, "id"), &st.dir) {
+            Ok(None) => reply_ok(&id, map(vec![])),
+            Ok(Some(l)) => reply_ok(&id, map(vec![
+                ("points", Value::Array(l.points.iter().map(|p| text(p)).collect())),
+                ("asked", text(&l.asked)), ("asked_id", text(&l.asked_id)),
+                ("available", Value::Integer(i64::from(!st.run.join("live").exists()).into()))])),
+            Err(e) => reply_err(&id, "failed", &e),
+        },
         "print.printer" => reply_ok(&id, map(vec![("name", text(&crate::lpd::printer("").unwrap_or_default()))])),
         "sound.volume" => {
             let v = uint_arg(args, "volume") as u32;
@@ -733,6 +742,13 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             Err((code, message)) => reply_err(&id, &code, &message),
         },
         _ => reply_err(&id, "unknown", "no such method"),
+    }
+}
+
+fn str_arg<'a>(args: &'a Value, key: &str) -> &'a str {
+    match get(args, key) {
+        Some(Value::Text(t)) => t,
+        _ => "",
     }
 }
 

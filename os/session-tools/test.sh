@@ -36,6 +36,15 @@ px = lambda x, y: d[len(hdr) + 3 * (y * 1024 + x):][:3]
 sys.exit(0 if d.startswith(hdr) and px(5, 5) == b"\x88\x88\x88" and px(512, 240) == b"\xdd\xdd\xdd" else 1)
 PY
 then echo "ok   alert draws the Platinum box on grey"; else echo "FAIL alert picture"; fail=1; fi
+# with -p: a message and a bar that is 40 % full, no matter what comes first
+printf '7\nSaving a restore point of Macintosh HD...\n10\n40\n' | DRMFB_SHOT="$t/bar.ppm" "$t/alert" -p
+if python3 - "$t/bar.ppm" <<'PY'
+import sys
+d = open(sys.argv[1], 'rb').read()[len(b"P6\n1024 768\n255\n"):]
+row = [d[3 * ((222 + 68) * 1024 + x):][:3] for x in range(272, 752)]
+sys.exit(0 if 160 < row.count(b"\x99\x99\xcc") < 185 and row.count(b"\xcc\xcc\xcc") > 240 else 1)
+PY
+then echo "ok   alert -p draws the progress bar"; else echo "FAIL progress picture"; fail=1; fi
 for mb in 1 3 33 300 1000 2047; do
     rm -f "$t/a.img" "$t/b.img"
     truncate -s "${mb}M" "$t/a.img"

@@ -133,6 +133,22 @@ def update():
     save(img, "encoreos-update")
 
 
+def restore_points():
+    """A disk with a clock that runs backwards."""
+    img, d = new()
+    d.rounded_rectangle([60, 210, 452, 420], radius=34, fill=GREY, outline=INK, width=W)
+    d.line([(80, 254), (432, 254)], fill=(255, 255, 255), width=12)
+    d.rectangle([96, 366, 300, 384], fill=DARK)
+    d.ellipse([388, 356, 416, 384], fill=(80, 200, 110), outline=INK, width=6)
+    cx, cy, r = 256, 190, 120
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(255, 255, 255), outline=INK, width=W)
+    d.line([(cx, cy), (cx, cy - 74)], fill=INK, width=18)
+    d.line([(cx, cy), (cx - 52, cy + 26)], fill=INK, width=18)
+    d.arc([cx - r + 24, cy - r + 24, cx + r - 24, cy + r - 24], 185, 262, fill=BLUE, width=22)
+    d.polygon([(cx - 124, cy - 16), (cx - 62, cy - 16), (cx - 93, cy + 26)], fill=BLUE)
+    save(img, "restore-points")
+
+
 def web_browser():
     img, d = new()
     cx, cy, r = 256, 256, 190
@@ -362,6 +378,7 @@ if __name__ == "__main__":
     pc_network()
     software_library()
     update()
+    restore_points()
     web_browser()
     control_panel()
     game_controllers()

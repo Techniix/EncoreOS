@@ -10,6 +10,12 @@
  * EncoreOS firmware's UI font (guest/firmware/font_sys.c).
  *
  *   alert [-b BUTTON] [-c CANCEL] MESSAGE [EXPLANATION]
+ *   alert -p
+ *
+ * With -p, a box without buttons and with a progress bar, for work that
+ * must not be interrupted: standard input has a line for each change, a
+ * number (per cent) or a new message. Nothing is drawn before the first
+ * message. It ends with the input.
  *
  * With -c, a second button to the left of the default one: Esc or a click
  * on it exits 3.
@@ -21,6 +27,7 @@
  */
 #include <linux/input.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "font_sys.h"
@@ -166,10 +173,52 @@ static int button_hit(int x, int y, int down, void *arg)
     return 0;
 }
 
+static void draw_box(uint32_t x, uint32_t y, uint32_t w, uint32_t h)
+{
+    rect(x + 3, y + 3, w, h, BLACK);                  /* shadow */
+    rect(x, y, w, h, PLAT);
+    frame(x, y, w, h, BLACK);
+    bevel(x + 1, y + 1, w - 2, h - 2);
+}
+
+static int progress(void)
+{
+    char line[300];
+    int up = 0;
+    uint32_t w = 0, h = 100, x = 0, y = 0;
+    while (fgets(line, sizeof line, stdin)) {
+        line[strcspn(line, "\n")] = 0;
+        char *end;
+        long pct = strtol(line, &end, 10);
+        if (*line && !*end) {
+            if (!up) continue;
+            if (pct < 0) pct = 0;
+            if (pct > 100) pct = 100;
+            rect(x + 25, y + 63, (uint32_t)((w - 50) * pct / 100), 12, 0x9999CC);
+        } else {
+            if (!up) {
+                if (open_display() < 0) { fprintf(stderr, "alert: no display\n"); return 1; }
+                w = W > 560 ? 480 : W - 40;
+                x = (W - w) / 2;
+                y = (H - h) / 3;
+                rect(0, 0, W, H, GREY);
+                up = 1;
+            }
+            draw_box(x, y, w, h);
+            wrap(x + 24, y + 24, line, &font_bold, w - 48, 1);
+            frame(x + 24, y + 62, w - 48, 14, BLACK);
+            rect(x + 25, y + 63, w - 50, 12, 0xCCCCCC);
+        }
+        flush_display();
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *button = "OK", *cancel = NULL;
     int a = 1;
+    if (argc == 2 && !strcmp(argv[1], "-p")) return progress();
     while (argc - a > 2 && argv[a][0] == '-') {
         if (!strcmp(argv[a], "-b")) button = argv[a + 1];
         else if (!strcmp(argv[a], "-c")) cancel = argv[a + 1];
@@ -193,10 +242,7 @@ int main(int argc, char **argv)
     uint32_t x = (W - w) / 2, y = (H - h) / 3;
 
     rect(0, 0, W, H, GREY);
-    rect(x + 3, y + 3, w, h, BLACK);                  /* shadow */
-    rect(x, y, w, h, PLAT);
-    frame(x, y, w, h, BLACK);
-    bevel(x + 1, y + 1, w - 2, h - 2);
+    draw_box(x, y, w, h);
     caution(x + 20, y + 20);
     wrap(x + tx, y + 20, msg, B, tw, 1);
     if (el) wrap(x + tx, y + 20 + ml * B->height + 12, more, R, tw, 1);
