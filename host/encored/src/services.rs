@@ -336,7 +336,11 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         "sound.devices" => reply_ok(&id, map(vec![
             ("devices", Value::Array(crate::sound::devices().iter().map(|l| text(l)).collect())),
         ])),
-        "restore.list" | "restore.ask" | "restore.remove" => match crate::library::restore(&method[8..], str_arg(args, "what"), str_arg(args, "id"), &st.dir) {
+        "restore.list" | "restore.ask" | "restore.remove" => match crate::library::restore(&method[8..], str_arg(args, "what"), str_arg(args, "id"), &st.dir, &{
+            let on = st.settings.get("disks-pc").map(String::as_str) != Some("0");
+            let home = st.settings.get("disks-home").map(String::as_str) != Some("0");
+            crate::pcdisks::refresh(&st.sysfs, on, home, &st.dir)
+        }) {
             Ok(None) => reply_ok(&id, map(vec![])),
             Ok(Some(l)) => reply_ok(&id, map(vec![
                 ("points", Value::Array(l.points.iter().map(|p| text(p)).collect())),

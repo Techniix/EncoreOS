@@ -146,7 +146,12 @@ mod tests {
         assert_eq!((r.asked.as_str(), r.asked_id.as_str()), ("back", "20261223-120000"));
         assert_eq!(r.points, ["20261223-120000\t2026-12-23 12:00\t1.2 GB\tSaved by you"]);
         assert_eq!(restore_list("request\n"), Restore::default());
-        assert!(restore("ask", "format", "", std::path::Path::new("/nonexistent")).is_err());
+        assert!(restore("ask", "format", "", std::path::Path::new("/nonexistent"), &[]).is_err());
+        // a backup needs a disk of the PC that is on the desktop
+        let share = crate::pcdisks::Volume { name: "Music".into(), dev: "//nas/music".into(), fs: "cifs".into(),
+            mountpoint: "/x".into(), readonly: false, removable: false };
+        assert_eq!(restore("ask", "backup", "Music", std::path::Path::new("/nonexistent"), &[share]).err().as_deref(),
+            Some("The disk is not connected any more."));
     }
 
 
@@ -188,16 +193,24 @@ fn restore_list(out: &str) -> Restore {
 /// Restore points of Macintosh HD (tools/encoreos/restore.py). They are made
 /// and used by the session while Mac OS is not running; from here they are
 /// listed, asked for and thrown away.
-pub fn restore(what: &str, ask: &str, id: &str, data: &std::path::Path) -> Result<Option<Restore>, String> {
+///
+/// Backups on the PC's disks (tools/encoreos/backup.py) are listed and used
+/// like them; `disks` are the ones Mac OS shows.
+pub fn restore(what: &str, ask: &str, id: &str, data: &std::path::Path, disks: &[crate::pcdisks::Volume]) -> Result<Option<Restore>, String> {
+    let dev = disks.iter().filter(|v| v.name == id && matches!(v.kind(), 'p' | 'u')).map(|v| format!("/dev/{}", v.dev)).next();
     let args: Vec<&str> = match (what, ask) {
         ("list", _) => vec!["list"],
         ("ask", "make") => vec!["ask-make"],
         ("ask", "back") => vec!["ask-back", id],
+        ("ask", "backup") => vec!["ask-backup", dev.as_deref().ok_or("The disk is not connected any more.")?],
         ("ask", "cancel") => vec!["cancel"],
         ("remove", _) => vec!["remove", id],
         _ => return Err("no such request".into()),
     };
-    let out = pytool("encoreos.restore", &args).env("ENCOREOS_DATA", data).output_within(60).map_err(|e| e.to_string())?;
+    // the PC's own disks and sticks; not network shares ("//server/share")
+    let names: String = disks.iter().filter(|v| matches!(v.kind(), 'p' | 'u')).map(|v| format!("/dev/{}\t{}\n", v.dev, v.name)).collect();
+    let out = pytool("encoreos.restore", &args).env("ENCOREOS_DATA", data).env("ENCOREOS_PC_DISKS", names)
+        .output_within(60).map_err(|e| e.to_string())?;
     if !out.status.success() {
         let e = String::from_utf8_lossy(&out.stderr);
         return Err(e.lines().last().unwrap_or("that did not work").to_string());

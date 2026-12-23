@@ -890,6 +890,7 @@ install_chosen_in_mac() {
 restore_points() {
     data_on_disk && ! data_on_stick && [ -f "$disk" ] || return 0
     rm -f /run/encoreos/restore-failed
+    asked=$(cut -d ' ' -f 1 $data/restore/request 2>/dev/null)
     { PYTHONPATH=/usr/lib/encoreos/python ENCOREOS_DATA=$data ENCOREOS_RESTORE_AUTO=$(setting restore-auto) \
           python3 -m encoreos.restore at-start "$(cat /etc/encoreos-release 2>/dev/null)" 2>/run/encoreos/restore.err ||
           : > /run/encoreos/restore-failed; } |
@@ -898,7 +899,12 @@ restore_points() {
     [ -s /run/encoreos/restore.err ] && log "restore points: $(cat /run/encoreos/restore.err)"
     [ -e /run/encoreos/restore-failed ] || return 0
     stop_splash
-    alert -b "Start Mac OS" "The restore point was not used or saved." \
+    case "$asked" in
+        backup) what="Macintosh HD was not backed up." ;;
+        back) what="Macintosh HD did not go back." ;;
+        *) what="The restore point was not saved." ;;
+    esac
+    alert -b "Start Mac OS" "$what" \
         "$(tail -n 1 /run/encoreos/restore.err). Macintosh HD was not changed."
 }
 

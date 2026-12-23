@@ -1,8 +1,7 @@
 # Protecting Macintosh HD
 
 Owner's list, 2026-12-19: snapshots before installs and updates, help
-after a crash, backups. Restore points and crash recovery are built;
-backups to a USB disk are not.
+after a crash, backups. All three are built.
 
 ## Where Macintosh HD lives
 
@@ -51,15 +50,28 @@ another file system from Setup; the plain copy was chosen because it works
 on existing installs. qcow2 overlays were rejected: every write would go
 through the extra layer.
 
-### Backups to a USB disk
+### Backups to a USB disk (2026-12-23)
 
-"Back Up Macintosh HD..." in the EncoreOS control panel does this:
-1. Choose a USB disk with enough free space.
-2. encored copies `macos.img` while Mac OS runs, from a snapshot when
-   there is one (consistent), otherwise from a copy-on-write read taken
-   once Mac OS has flushed (`sync` from the Finder's Special menu is not
-   enough; the guest must be paused briefly).
-3. Progress shows in the control panel.
+A restore point is on the same disk as Macintosh HD. A backup is the same
+thing on another one, for when the disk breaks or for another PC.
 
-Restoring is offered by EncoreOS Setup when it finds a backup on a
-connected disk.
+- **Making one**: Back Up... in Restore Points asks for the disk (USB disks
+  first, then the PC's own) and restarts Mac OS; the session does it before
+  the next start (`tools/encoreos/backup.py`), as for restore points. The
+  first plan, copying while Mac OS runs, was dropped: it needs snapshots of a
+  disk in use, and Mac OS 9 cannot be told to bring its disk up to date.
+- **What is on the disk**: `EncoreOS Backups/DATE-TIME` with the written
+  parts of the disk in pieces of 4 MB, compressed one by one, in files of at
+  most 1 GB (FAT has no files over 4 GB; FAT and exFAT have no holes), the
+  Mac OS ROM file, and an index with a checksum for each piece. The index is
+  written last; a folder without one was cut off and goes with the next
+  backup. After writing, everything is read again from the disk.
+- **Going back**: backups on connected disks are in the list of restore
+  points. Every piece is checked while the new disk is written beside the one
+  in use; one bad piece and nothing changes.
+- **Finding the disk again** after the restart: by its file system's UUID.
+- **Room**: asked for before Mac OS restarts, as if nothing could be
+  compressed.
+
+Not done: Setup offering a backup when it installs EncoreOS. Until then:
+install, start Mac OS, and Go Back in Restore Points.

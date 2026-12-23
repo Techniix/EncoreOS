@@ -205,11 +205,11 @@ returns = {}
 [services.restore]
 version = 1
 [services.restore.methods.list]
-doc = "Macintosh HD as it was at earlier starts, newest first, one line each: id TAB date and time TAB size TAB name. asked: what happens at the next start of Mac OS (make, back, or empty) and to which point. available 0: EncoreOS is not installed on this PC's disk"
+doc = "Macintosh HD as it was at earlier starts, and the backups of it on the PC's disks, newest first, one line each: id TAB date and time TAB size TAB name. asked: what happens at the next start of Mac OS (make, back, backup, or empty) and to which point. available 0: EncoreOS is not installed on this PC's disk"
 args = {}
 returns = { points = "array<text>", asked = "text", asked_id = "text", available = "uint" }
 [services.restore.methods.ask]
-doc = "At the next start of Mac OS: make a restore point (what = make), go back to one (back, id), or neither (cancel)"
+doc = "At the next start of Mac OS: make a restore point (what = make), go back to one or to a backup (back, id), back up to one of the PC's disks (backup, id = the name Mac OS shows it under), or none of these (cancel)"
 args = { what = "text", id = "text" }
 returns = {}
 [services.restore.methods.remove]

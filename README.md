@@ -41,7 +41,7 @@ what is new and what is known not to work.
 - **Starting up:** BIOS and UEFI, a startup chime and Happy Mac, the
   Mac's startup keys, a chooser that also lists the PC's other systems
   (hold Option), installation to a disk, updates, and *Restore Points*
-  that take Macintosh HD back to how it was.
+  that take Macintosh HD back to how it was, also from a USB backup.
 - **Mac OS on the PC:** display at the monitor's own size, sound, wired
   network, printing, clock, shut down and restart.
 - **Networks and disks:** a Wi-Fi control panel and Control Strip module,

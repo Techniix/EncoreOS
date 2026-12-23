@@ -129,10 +129,10 @@ int eb_sound_choose(eb_conn *c, uint32_t id);
 int eb_sound_volume(eb_conn *c, uint32_t volume);
 #define EB_RESTORE_VERSION 1
 
-/* Macintosh HD as it was at earlier starts, newest first, one line each: id TAB date and time TAB size TAB name. asked: what happens at the next start of Mac OS (make, back, or empty) and to which point. available 0: EncoreOS is not installed on this PC's disk */
+/* Macintosh HD as it was at earlier starts, and the backups of it on the PC's disks, newest first, one line each: id TAB date and time TAB size TAB name. asked: what happens at the next start of Mac OS (make, back, backup, or empty) and to which point. available 0: EncoreOS is not installed on this PC's disk */
 int eb_restore_list(eb_conn *c, void (*points_each)(void *user, const char *item), void *points_user, char *asked, size_t asked_size, char *asked_id, size_t asked_id_size, uint32_t *available);
 
-/* At the next start of Mac OS: make a restore point (what = make), go back to one (back, id), or neither (cancel) */
+/* At the next start of Mac OS: make a restore point (what = make), go back to one or to a backup (back, id), back up to one of the PC's disks (backup, id = the name Mac OS shows it under), or none of these (cancel) */
 int eb_restore_ask(eb_conn *c, const char *what, const char *id);
 
 /* Throw a restore point away */

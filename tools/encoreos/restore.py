@@ -20,7 +20,11 @@ Going back makes a point of the disk as it is now, without copying: the
 file only gets a second name. The earlier disk is copied beside it and takes
 its place in one step, so there is a whole Macintosh HD at every moment.
 
+Backups on other disks (backup.py) are listed with the points, as UUID/ID,
+and go back in the same way.
+
     python3 -m encoreos.restore list|ask-make|ask-back ID|cancel|remove ID
+    python3 -m encoreos.restore ask-backup /dev/sdb1
     python3 -m encoreos.restore at-start [VERSION]      (the session)
 """
 
@@ -32,6 +36,8 @@ import os
 import re
 import sys
 import time
+
+from . import backup
 
 DATA = os.environ.get("ENCOREOS_DATA", "/var/lib/encoreos")
 KEEP_FREE = 1 << 30             # stays free for EncoreOS itself (updates, logs)
@@ -168,13 +174,22 @@ def tidy() -> None:
         i, ext = os.path.splitext(n)
         if ext in (".img", ".rom", ".json", ".new", ".part") and i.split(".")[0] not in whole:
             os.unlink(_p("restore", n))
-    try:
-        os.unlink(_p("macos.img.part"))
-    except FileNotFoundError:
-        pass
+    for n in ("macos.img.part", "macos-rom.bin.new"):
+        try:
+            os.unlink(_p(n))
+        except FileNotFoundError:
+            pass
+
+
+def backups() -> list[dict]:
+    """On the disks encored names in ENCOREOS_PC_DISKS (device TAB name)."""
+    lines = os.environ.get("ENCOREOS_PC_DISKS", "").splitlines()
+    return backup.found(dict(line.split("\t", 1) for line in lines if "\t" in line))
 
 
 def remove(i: str) -> None:
+    if backup.WHOLE_ID.match(i):
+        return backup.remove(i)
     if i not in {p["id"] for p in points()}:
         raise RestoreError("There is no such restore point")
     _drop(i)
@@ -247,24 +262,30 @@ def _release_unwritten(path: str) -> None:
 
 
 def back(i: str, progress=lambda pct: None) -> None:
-    then = next((p for p in points() if p["id"] == i), None)
-    if not then:
+    outside = bool(backup.WHOLE_ID.match(i))
+    if not outside and i not in {p["id"] for p in points()}:
         raise RestoreError("There is no such restore point")
     disk, part = _p("macos.img"), _p("macos.img.part")
+    os.makedirs(_folder(), mode=0o700, exist_ok=True)
     tidy()
-    need = written(_p("restore", i + ".img"))
+    need = backup.used(i) if outside else written(_p("restore", i + ".img"))
     if not _make_room(need, keep=i):
         raise RestoreError(f"There is not enough room: {_size(need)} are needed")
-    copy(_p("restore", i + ".img"), part, progress)
+    new_rom = _p("macos-rom.bin.new")
+    if outside:
+        backup.back(i, part, new_rom, progress)
+    else:
+        copy(_p("restore", i + ".img"), part, progress)
+        if os.path.exists(_p("restore", i + ".rom")):
+            copy(_p("restore", i + ".rom"), new_rom)
     now = _new_id()
     os.link(disk, _p("restore", now + ".img"))
     if os.path.exists(_p("macos-rom.bin")):
         copy(_p("macos-rom.bin"), _p("restore", now + ".rom"))
     _name(now, "Before going back", "asked")
     os.replace(part, disk)
-    if os.path.exists(_p("restore", i + ".rom")):
-        copy(_p("restore", i + ".rom"), _p("macos-rom.bin.new"))
-        os.replace(_p("macos-rom.bin.new"), _p("macos-rom.bin"))
+    if os.path.exists(new_rom):
+        os.replace(new_rom, _p("macos-rom.bin"))
     _sync_folder(DATA)
     _release_unwritten(_p("restore", now + ".img"))
     # and the disk in use is reserved in full again, as the session made it
@@ -278,8 +299,15 @@ def back(i: str, progress=lambda pct: None) -> None:
 
 
 def ask(what: str, i: str = "") -> None:
-    if what == "back" and i not in {p["id"] for p in points()}:
+    if what == "back" and backup.WHOLE_ID.match(i):
+        need = backup.used(i)
+        auto = sum(p["bytes"] for p in points() if p["kind"] == "auto")
+        if free() + auto - need < KEEP_FREE:
+            raise RestoreError(f"There is not enough room on EncoreOS's part of the disk: this backup needs {_size(need)}.")
+    elif what == "back" and i not in {p["id"] for p in points()}:
         raise RestoreError("There is no such restore point")
+    if what == "backup":
+        i = backup.ready(i, written(_p("macos.img")))
     if what == "make":
         need = written(_p("macos.img"))
         auto = sum(p["bytes"] for p in points() if p["kind"] == "auto")
@@ -320,6 +348,9 @@ def at_start(version: str = "", auto: bool = True, progress=lambda pct: None, sa
     if req[:1] == ["back"] and len(req) == 2:
         say("Putting Macintosh HD back as it was...")
         back(req[1], progress)
+    elif req[:1] == ["backup"] and len(req) == 2:
+        say("Backing up Macintosh HD...")
+        backup.make(req[1], _p("macos.img"), _p("macos-rom.bin"), pieces, progress)
     elif req == ["make"]:
         say("Saving a restore point of Macintosh HD...")
         make("Saved by you", "asked", progress)
@@ -349,13 +380,15 @@ def main(argv: list[str]) -> int:
         if argv[:1] == ["list"]:
             req = asked()
             print("\t".join(["request", *req]))
-            for p in points():
+            for p in sorted(points() + backups(), key=lambda p: p["made"], reverse=True):
                 when = time.strftime("%Y-%m-%d %H:%M", time.localtime(p["made"]))
                 print("\t".join(["point", p["id"], when, _size(p["bytes"]), p["name"]]))
         elif argv == ["ask-make"]:
             ask("make")
         elif argv[:1] == ["ask-back"] and len(argv) == 2:
             ask("back", argv[1])
+        elif argv[:1] == ["ask-backup"] and len(argv) == 2:
+            ask("backup", argv[1])
         elif argv == ["cancel"]:
             cancel()
         elif argv[:1] == ["remove"] and len(argv) == 2:
@@ -374,7 +407,7 @@ def main(argv: list[str]) -> int:
         else:
             print(__doc__, file=sys.stderr)
             return 2
-    except (RestoreError, OSError) as e:
+    except (RestoreError, backup.BackupError, OSError) as e:
         print(f"{e}", file=sys.stderr)
         return 1
     return 0
