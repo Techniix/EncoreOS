@@ -362,6 +362,9 @@ start_linux_apps() {
     theme=""
     src=/usr/share/encoreos/gtk-theme/EncoreOS-Platinum
     lhome=/var/lib/encoreos/linux-home
+    # the linux user's own from the first start on (it was root's until the
+    # window server's next start, and the Qt look and pointers not there yet)
+    [ -d "$lhome" ] || install -d -o linux -g linux "$lhome"
     if [ -d "$src" ]; then
         if ! cmp -s "$src/README" "$lhome/.themes/EncoreOS-Platinum/README"; then
             mkdir -p "$lhome/.themes" && rm -rf "$lhome/.themes/EncoreOS-Platinum" &&

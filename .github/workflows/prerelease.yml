@@ -138,14 +138,13 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20261223-0532-64f92f0**
-          - Mac OS's sound volume and mute are remembered; it started at full volume every time. The startup chime follows them. Quick taps on the volume keys are no longer lost.
-          - PRAM works and is kept. Command-Option-P-R at power-on resets it.
-          - Accents and Option's special characters can be typed in Linux applications.
-          - Linux applications made with Qt have the Platinum look, too (new and updated ones: *Get Linux Apps*, *Update All*).
-          - PC disks, USB sticks and Linux Home show with their real names, also with "[" or "#" in them; Linux's hidden files stay out of sight.
-          - Radeon (3D card): no more magenta or yellow square around the pointer at 256 or thousands of colours.
-          - Command-V at power-on shows everything the system says while it starts, for finding out why a PC does not.
+          **New since preview-20261223-1056-0447cb4**
+          - *Restore Points* (EncoreOS folder): Macintosh HD can go back to how it was. One is saved before each new version of EncoreOS, or whenever you ask. If Mac OS does not start at all, hold Option at power-on and choose *Earlier Macintosh HD...*.
+          - Documents open with Linux applications: drop them on the application's icon, or drag files and text into its window. Something on Macintosh HD is opened as a copy, as Linux cannot see that disk.
+          - Linux applications have their own icons in *Applications (Linux)* (they all had the plain one), and both icon switches in the EncoreOS control panel work at once.
+          - Hovering, scroll bars and selecting text in Linux applications no longer lag until the next click; dragging inside them works; games and older applications show their own pointers.
+          - The PC's printer comes to the desktop by itself. PC disks, USB sticks, network shares and Linux Home have icons of their own.
+          - Mac OS no longer stands still for ten seconds now and then while the PC's file server is not ready.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 
