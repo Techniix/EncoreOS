@@ -58,6 +58,23 @@ fn printer_for(queue: &str, known: &str, default: &str) -> Option<String> {
     names.first().map(|n| n.to_string())
 }
 
+/// More than these are an office's, and not all wanted on a desktop.
+const DESKTOP_MAX: usize = 6;
+
+fn for_desktop(known: &str, default: &str) -> Vec<String> {
+    let Some(first) = printer_for("", known, default) else { return Vec::new() };
+    let others: Vec<String> = known.lines().map(str::trim).filter(|l| !l.is_empty() && *l != first).map(String::from).collect();
+    let mut all = vec![first];
+    if others.len() < DESKTOP_MAX {
+        all.extend(others);
+    }
+    all
+}
+
+pub fn printers() -> Vec<String> {
+    for_desktop(&output("ENCORED_LPSTAT", "lpstat", &["-e"]), &output("ENCORED_LPSTAT", "lpstat", &["-d"]))
+}
+
 pub fn printer(queue: &str) -> Option<String> {
     printer_for(queue, &output("ENCORED_LPSTAT", "lpstat", &["-e"]), &output("ENCORED_LPSTAT", "lpstat", &["-d"]))
 }
@@ -178,6 +195,9 @@ mod tests {
         assert_eq!(printer_for("Printer", known, "system default destination: Brother_HL\n").as_deref(), Some("Brother_HL"));
         assert_eq!(printer_for("", known, "no system default destination\n").as_deref(), Some("Brother_HL"));
         assert_eq!(printer_for("x", "", "lpstat: error\n"), None);
+        assert_eq!(for_desktop("A\nB\nC\n", "system default destination: B\n"), ["B", "A", "C"]);
+        assert_eq!(for_desktop("A\nB\nC\nD\nE\nF\nG\n", ""), ["A"]);
+        assert!(for_desktop("", "no system default destination\n").is_empty());
         assert_eq!(title(b"H\nP\nldfA851\nJMy_Letter\n"), "My Letter");
         assert_eq!(title(b"Hmac\n"), "Mac OS document");
     }

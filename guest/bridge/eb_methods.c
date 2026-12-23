@@ -1149,6 +1149,26 @@ int eb_print_printer(eb_conn *c, char *name, size_t name_size)
     return EB_OK;
 }
 
+int eb_print_printers(eb_conn *c, void (*names_each)(void *user, const char *item), void *names_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "print.printers", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "names", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (names_each) names_each(names_user, k);
+        }
+    }
+    return EB_OK;
+}
+
 int eb_bluetooth_status(eb_conn *c, char *state, size_t state_size, uint32_t *scanning, char *job, size_t job_size, char *address, size_t address_size, char *code, size_t code_size, char *message, size_t message_size)
 {
     CborParser p;

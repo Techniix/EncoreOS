@@ -23,7 +23,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("wifi", 1, &["status", "scan", "join", "join_enterprise", "forget", "power", "saved", "prefer", "portal"]),
     ("bluetooth", 1, &["status", "devices", "scan", "power", "pair", "answer", "connect", "forget"]),
     ("sound", 1, &["devices", "choose", "volume"]),
-    ("print", 1, &["printer"]),
+    ("print", 1, &["printer", "printers"]),
     ("restore", 1, &["list", "ask", "remove"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
@@ -344,6 +344,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 ("available", Value::Integer(i64::from(!st.run.join("live").exists()).into()))])),
             Err(e) => reply_err(&id, "failed", &e),
         },
+        "print.printers" => reply_ok(&id, map(vec![("names", Value::Array(crate::lpd::printers().iter().map(|n| text(n)).collect()))])),
         "print.printer" => reply_ok(&id, map(vec![("name", text(&crate::lpd::printer("").unwrap_or_default()))])),
         "sound.volume" => {
             let v = uint_arg(args, "volume") as u32;

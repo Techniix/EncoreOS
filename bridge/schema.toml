@@ -225,6 +225,11 @@ doc = "The PC's printer Mac OS should have on its desktop: the default one, else
 args = {}
 returns = { name = "text" }
 
+[services.print.methods.printers]
+doc = "The PC's printers for the desktop, the default one (else the first found) first; only that one where there are more than six, as in an office"
+args = {}
+returns = { names = "array<text>" }
+
 # Bluetooth (os/bluetooth, the Bluetooth control panel) through BlueZ.
 [services.bluetooth]
 version = 1

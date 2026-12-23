@@ -16,11 +16,11 @@
  * found by looking at one made on Mac OS 9.2.2. The icon here is EncoreOS's
  * own (os/icons/make_icons.py).
  *
- * It is made once for a printer, and only while there is no desktop printer
- * at all: whoever set printers up keeps theirs, and a printer thrown away
- * does not come back. The name of the last one made is in "EncoreOS
- * Desktop Printer" (Preferences). The Finder takes notice at once; printing
- * works from the next start on.
+ * Each printer is made once, the PC's default one first, and none while
+ * there are desktop printers but none from here: whoever set printers up
+ * keeps theirs, and a printer thrown away does not come back. The names of
+ * those made are in "EncoreOS Desktop Printer" (Preferences), a line each.
+ * The Finder takes notice at once; printing works from the next start on.
  */
 #include <Multiverse.h>
 #include <stdio.h>
@@ -150,7 +150,7 @@ static void Choose(FSSpec *driver, const void *papa)
 }
 
 /* name: as shown; queue: what CUPS calls it */
-static OSErr MakePrinter(short vref, long desk, ConstStr255Param name, ConstStr255Param queue)
+static OSErr MakePrinter(short vref, long desk, ConstStr255Param name, ConstStr255Param queue, Boolean choose)
 {
     static const unsigned char kDriver[] = "\pLaserWriter 8", kLPR[] = "\p=LPR", kKind[] = "\pLaserWriter";
     static const short kInConf[2] = { 8192, -28672 }, kInFolder[1] = { -16455 };
@@ -231,58 +231,99 @@ static OSErr MakePrinter(short vref, long desk, ConstStr255Param name, ConstStr2
         pb.dirInfo.ioFDirIndex = 0;
         e = PBSetCatInfoSync(&pb);
     }
-    if (e == noErr) Choose(&driver, papa);
+    if (e == noErr && choose) Choose(&driver, papa);
     FlushVol(NULL, vref);
     return e;
+}
+
+/* CUPS names, the default printer first */
+#define kMaxPrinters 8
+static char gFound[kMaxPrinters][128];
+static short gFoundCount;
+
+static void Found(void *user, const char *utf8)
+{
+    (void)user;
+    if (gFoundCount < kMaxPrinters && utf8[0])
+        wc_utf8_to_mac(utf8, gFound[gFoundCount++], sizeof gFound[0]);
+}
+
+/* CUPS writes "HP_LaserJet_M404dn_4B2F" */
+static Boolean NameFor(const char *queue, Str63 name)
+{
+    short n = (short)strlen(queue), i;
+    if (n > kMaxName) n = kMaxName;
+    for (i = 0; i < n; i++) name[i + 1] = queue[i] == ':' ? '-' : queue[i] == '_' ? ' ' : (unsigned char)queue[i];
+    while (n > 0 && name[n] == ' ') n--;
+    name[0] = (unsigned char)n;
+    return n > 0;
+}
+
+/* Whether a printer was made before: its name is a line of the list (one
+   name alone in lists from before there could be more). */
+static Boolean Listed(const char *list, long len, ConstStr255Param name)
+{
+    long at = 0, end;
+    for (; at < len; at = end + 1) {
+        Str255 line;
+        for (end = at; end < len && list[end] != '\r'; end++) {}
+        line[0] = (unsigned char)(end - at > 255 ? 255 : end - at);
+        memcpy(line + 1, list + at, line[0]);
+        if (EqualString(line, name, false, true)) return true;
+    }
+    return false;
 }
 
 void DesktopPrinter(wm_bridge *bridge, void (*notify)(const char *))
 {
     static Boolean done;
-    char utf8[160] = "", mac[128];
-    Str255 queue;
-    Str63 name, last = "\p";
-    short vref, pvref, ref, i;
-    long desk, pdir, n;
+    static char list[1024];
+    char text[256];
+    Str63 name, first;
+    short vref, pvref, ref, i, made = 0;
+    long desk, pdir, len = 0;
     FSSpec mark;
     eb_conn *c;
 
     if (done || !(c = wm_conn(bridge))) return;
-    if (FindFolder(kOnSystemDisk, kDesktopFolderType, false, &vref, &desk) != noErr) return;
-    if (HasPrinter(vref, desk)) { done = true; return; }
-    if (wm_done(bridge, eb_print_printer(c, utf8, sizeof utf8)) != EB_OK || !utf8[0]) return;
-    wc_utf8_to_mac(utf8, mac, sizeof mac);
-    n = (long)strlen(mac);
-    queue[0] = (unsigned char)n;
-    memcpy(queue + 1, mac, n);
-    /* CUPS writes "HP_LaserJet_M404dn_4B2F" */
-    if (n > kMaxName) n = kMaxName;
-    for (i = 0; i < n; i++) name[i + 1] = mac[i] == ':' ? '-' : mac[i] == '_' ? ' ' : (unsigned char)mac[i];
-    while (n > 0 && name[n] == ' ') n--;
-    if (!n) return;
-    name[0] = (unsigned char)n;
-
-    if (FindFolder(kOnSystemDisk, kPreferencesFolderType, kCreateFolder, &pvref, &pdir) != noErr) return;
+    if (FindFolder(kOnSystemDisk, kDesktopFolderType, false, &vref, &desk) != noErr ||
+        FindFolder(kOnSystemDisk, kPreferencesFolderType, kCreateFolder, &pvref, &pdir) != noErr) return;
     if (FSMakeFSSpec(pvref, pdir, "\pEncoreOS Desktop Printer", &mark) == noErr &&
         FSpOpenDF(&mark, fsRdPerm, &ref) == noErr) {
-        n = kMaxName;
-        FSRead(ref, &n, last + 1);
-        last[0] = (unsigned char)n;
+        len = sizeof list - 64;
+        FSRead(ref, &len, list);
         FSClose(ref);
     }
+    /* desktop printers, and none of them ours: the person's own business */
+    if (!len && HasPrinter(vref, desk)) { done = true; return; }
+    gFoundCount = 0;
+    if (wm_done(bridge, eb_print_printers(c, Found, NULL)) != EB_OK || !gFoundCount) return;
     done = true;                                    /* one try each time Mac OS starts */
-    if (EqualString(name, last, false, true)) return;
-    if (MakePrinter(vref, desk, name, queue) != noErr) return;
+    for (i = 0; i < gFoundCount; i++) {
+        Str255 queue;
+        if (!NameFor(gFound[i], name) || Listed(list, len, name) || len + name[0] + 1 > (long)sizeof list) continue;
+        wm_pstr(queue, gFound[i]);
+        /* only the first ever becomes the chosen printer */
+        if (MakePrinter(vref, desk, name, queue, len == 0) != noErr) continue;
+        if (!made++) memcpy(first, name, name[0] + 1);
+        if (len) list[len++] = '\r';
+        memcpy(list + len, name + 1, name[0]);
+        len += name[0];
+    }
+    if (!made) return;
     FSpCreate(&mark, 'EnDk', 'pref', smSystemScript);
     if (FSpOpenDF(&mark, fsRdWrPerm, &ref) == noErr) {
-        n = name[0];
         SetEOF(ref, 0);
-        FSWrite(ref, &n, name + 1);
+        FSWrite(ref, &len, list);
         FSClose(ref);
     }
     /* before that, LaserWriter 8 does not find a library of its own (error
        -2804, seen on 9.2.2) */
-    snprintf(utf8, sizeof utf8, "The printer \322%.*s\323 is now on the desktop. "
-             "Restart Mac OS before you print for the first time.", (int)name[0], (char *)name + 1);
-    notify(utf8);
+    if (made == 1)
+        snprintf(text, sizeof text, "The printer \322%.*s\323 is now on the desktop. "
+                 "Restart Mac OS before you print for the first time.", (int)first[0], (char *)first + 1);
+    else
+        snprintf(text, sizeof text, "%d printers are now on the desktop. "
+                 "Restart Mac OS before you print for the first time.", made);
+    notify(text);
 }
