@@ -21,7 +21,8 @@
  *              "native-run PROGRAM NAME", or directly if that is missing,
  *              with the channel as file descriptor 3 (ENCORE_APP_FD=3).
  *   app.recv   channel, buf, cap -> results[0] length of the frame copied,
- *              0 when none is waiting. Status -4: the program has ended
+ *              0 when none is waiting. Status -3: buf is not accessible (a
+ *              page no one has touched); the frame stays queued. Status -4: the program has ended
  *              (results[1] its exit status); -5: the frame is larger than
  *              cap (results[1] the size needed; it stays queued).
  *   app.send   channel, buf, len -> sends one frame (len <= 1 MiB).
@@ -348,12 +349,16 @@ static int32_t app_recv(EncoreNativeCtx *ctx, const uint32_t args[7], uint32_t r
         results[1] = (uint32_t)r;
         return -5;
     }
-    r = recv(c->fd, buf, sizeof buf, MSG_DONTWAIT);
-    if (r <= 0)
-        return -2;
     trace("to Mac", args[0], buf, r);
+    /* the frame leaves the queue only once the Mac has it: a page of its
+       buffer may be missing from the page table, and then it asks again */
     if (ctx->write(ctx->opaque, args[1], buf, (uint32_t)r))
         return -3;
+    {
+        uint8_t none;
+        if (recv(c->fd, &none, 1, MSG_DONTWAIT) <= 0)
+            return -2;
+    }
     results[0] = (uint32_t)r;
     return 0;
 }

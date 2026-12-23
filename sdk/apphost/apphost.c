@@ -19,6 +19,7 @@
 /* Virtual memory (documented Memory Manager calls; not in Retro68's
    interfaces) */
 extern pascal OSErr HoldMemory(void *address, unsigned long count);
+extern pascal OSErr UnholdMemory(void *address, unsigned long count);
 
 enum {
     kHeader = 12, kCalls = 1, kCallsReply = 2, kResult = 3, kCallback = 4, kCallbackResult = 5,
@@ -30,6 +31,30 @@ static uint8_t *gIn, *gOut;
 static uint32_t gInCap = 160 * 1024;     /* frames are at most 128 KB (libencore) */
 static const uint32_t gOutCap = 160 * 1024;
 static uint32_t gSeq;
+
+/*
+ * A call that hands the PC a buffer. The PC's side finds Mac memory through
+ * the processor's page table, where a page no program has touched yet (or
+ * whose entry was thrown out) is missing; the call then fails with -3 and
+ * has done nothing. Looking at every page once puts the entries there.
+ */
+static int32_t CallWith(long service, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, const void *buffer,
+                        unsigned long size, uint32_t *r0, uint32_t *r1)
+{
+    int32_t st = 0;
+    int n;
+    for (n = 0; n < 4; n++) {
+        const volatile uint8_t *p = (const volatile uint8_t *)buffer;
+        unsigned long k;
+        st = EncoreHCall((uint32_t)service, a0, a1, a2, a3, r0, r1);
+        if (st != -3 || !size)
+            break;
+        for (k = 0; k < size; k += 4096)
+            (void)p[k];
+        (void)p[size - 1];
+    }
+    return st;
+}
 
 /*
  * Callbacks nest: while the program's callback runs, the Toolbox call that
@@ -233,7 +258,7 @@ static void SendFrame(int kind, uint32_t len)
     gOut[3] = kABI;
     Put32(gOut + 4, ++gSeq);
     Put32(gOut + 8, len);
-    if (EncoreHCall((uint32_t)gSend, gChannel, (uint32_t)gOut, kHeader + len, 0, NULL, NULL) == -4) {
+    if (CallWith(gSend, gChannel, (uint32_t)gOut, kHeader + len, 0, gOut, kHeader + len, NULL, NULL) == -4) {
         CloseProgram();
         ExitToShell();
     }
@@ -281,7 +306,7 @@ static uint32_t Pump(int forCallback)
     EventRecord ev;
 
     for (;;) {
-        st = EncoreHCall((uint32_t)gRecv, gChannel, (uint32_t)gIn, gInCap, 0, &res0, &res1);
+        st = CallWith(gRecv, gChannel, (uint32_t)gIn, gInCap, 0, gIn, gInCap, &res0, &res1);
         if (st == -4) {                     /* the program ended */
             if (!forCallback)
                 return 0;
@@ -432,12 +457,49 @@ static void ProgramName(char *name, size_t cap)
     }
 }
 
+/*
+ * The program, whole, in temporary memory: it is needed only until it has
+ * been handed to the PC, and it can be larger than this application's own
+ * partition (which is for windows and the like). The partition is the
+ * second choice. NULL: the resource is missing, or *room is 0.
+ */
+static Handle LoadProgram(Boolean *room)
+{
+    Handle res, h;
+    long size;
+    OSErr e;
+    *room = true;
+    SetResLoad(false);
+    res = Get1Resource('ELF ', 128);
+    SetResLoad(true);
+    if (!res)
+        return NULL;
+    size = GetResourceSizeOnDisk(res);
+    h = TempNewHandle(size, &e);
+    if (!h || e != noErr)
+        h = NewHandle(size);
+    if (!h) {
+        *room = false;
+        return NULL;
+    }
+    HLock(h);
+    ReadPartialResource(res, 0, *h, size);
+    e = ResError();
+    ReleaseResource(res);
+    if (e != noErr) {
+        DisposeHandle(h);
+        return NULL;
+    }
+    return h;
+}
+
 int main(void)
 {
     Handle elf;
     char name[32];
     uint32_t res0, res1;
     int32_t st;
+    Boolean room;
 
     MaxApplZone();
     MoreMasters();
@@ -460,10 +522,11 @@ int main(void)
         (gRecv = EncoreHCallLookup("app.recv")) < 0 || (gSend = EncoreHCallLookup("app.send")) < 0 ||
         (gClose = EncoreHCallLookup("app.close")) < 0)
         Fail("This application runs only on EncoreOS: its program is for the PC's processor.");
-    elf = Get1Resource('ELF ', 128);
+    elf = LoadProgram(&room);
+    if (!elf && !room)
+        Fail("There is not enough memory to open this application.");
     if (!elf)
         Fail("This application is damaged: its program (resource 'ELF ' 128) is missing.");
-    HLock(elf);
     HoldMemory(*elf, (unsigned long)GetHandleSize(elf));
     gIn = (uint8_t *)NewPtr(gInCap);
     gOut = (uint8_t *)NewPtr(gOutCap);
@@ -474,14 +537,14 @@ int main(void)
     ProgramName(name, sizeof name);
     memcpy(gName, name, sizeof gName);
     InstallDefaultMenus();
-    st = EncoreHCall((uint32_t)gStart, (uint32_t)*elf, (uint32_t)GetHandleSize(elf), (uint32_t)name,
-                     (uint32_t)strlen(name), &res0, &res1);
+    st = CallWith(gStart, (uint32_t)*elf, (uint32_t)GetHandleSize(elf), (uint32_t)name, (uint32_t)strlen(name), *elf,
+                  (unsigned long)GetHandleSize(elf), &res0, &res1);
     if (st)
         Fail("EncoreOS could not start this application's program.");
     gChannel = res0;
     /* the program is running on the PC now; its copy here is not needed */
-    HUnlock(elf);
-    ReleaseResource(elf);
+    UnholdMemory(*elf, (unsigned long)GetHandleSize(elf));
+    DisposeHandle(elf);
 
     Pump(0);
     CloseProgram();
