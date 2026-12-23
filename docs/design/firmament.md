@@ -235,8 +235,8 @@ multiplayer that holds somebody's interest for a few hours.*
 **The path.** The modern version is about watching a huge world and
 commanding in it. This one is about *being a god among gods*, in a match
 of an evening: you choose who you are, want something at every moment,
-meet others who want it too, and it ends with a story to tell. No towers,
-no orders to armies: gods act on mortals, never as one.
+meet others who want it too, and it ends with a story to tell. No build
+queues, no orders to armies: gods act on mortals, never as one.
 
 What is there already (faith, prayers, evolution, plots, eras, plagues,
 lockstep) stays; each part below gives it a reason.
@@ -249,7 +249,17 @@ lockstep) stays; each part below gives it a reason.
 | **World events** | Every few minutes something falls, wanders or wakes that all gods want or fear, announced to all: the reason to meet |
 | **Matches** | A length, standings, a last act that makes the end tense, and a closing page with awards (the kindest, the most feared, the greatest liar) |
 | **Between gods** | Pacts, gifts, betrayal with a price; signs on the map and chat |
-| **The Long Night** | Co-op: ages get worse, and the pantheon wins by keeping enough faithful alive through the last |
+| **Rifts** | The firmament is the vault of the sky; a rift is a crack in it. They open at night, so there is a rhythm: build by day, hold through the night. Waves go for shrines, towns and the faithful. Wrath cracks the sky more often. A god's power around a rift, or a hero sent into it, seals it and leaves a relic. Off, Rare, Nightly or Relentless |
+| **Wards** | Defence done like a god: three for each god (a storm god's spire, an earth god's standing stones, a forest god's thorns). Neighbours combine: a spire beside a tide pool shocks everything in the water. The peoples add their own walls, towers and soldiers |
+
+**Modes** (owner, 2026-12-23):
+
+| Mode | |
+| --- | --- |
+| **Free Play** | The god simulator. One god, or All Gods: every power and ward at once. No winner, nothing locked; rifts, disasters and wars each have a switch |
+| **The Long Night** | Alone or together against worse and worse ages and rifts; hold until dawn |
+| **Trials** | About a dozen set challenges (save a plague town, rule by kindness alone); they teach the game as well |
+| **Pantheon** | The match, against computer gods, friends or both |
 
 **Glory** decides matches: from tasks, events, answered prayers, wonders
 and faithful towns, so that one way of playing does not beat all others.
