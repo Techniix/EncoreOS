@@ -104,7 +104,7 @@ fn sniff(head: &[u8]) -> Option<&'static str> {
 /// A Mac-safe volume name: no colons (the Mac's path separator), at most
 /// 27 characters (AFP 2), never empty.
 fn mac_name(s: &str) -> String {
-    let t: String = s.replace(':', "-").chars().filter(|c| !c.is_control()).collect();
+    let t: String = s.replace(':', "-").replace('"', "'").chars().filter(|c| !c.is_control()).collect();
     let t = t.trim();
     let t: String = t.chars().take(27).collect();
     if t.trim().is_empty() { "PC Disk".into() } else { t.trim_end().to_string() }
@@ -305,6 +305,20 @@ fn hide_from_windows(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The Finder's own folders do not show in Linux applications' file dialogs:
+/// GTK and Qt leave out what a folder's ".hidden" lists. Made once and only
+/// where there is nothing of that name, not even a link: the folder is the
+/// Linux user's, and this runs as root.
+fn hide_from_linux(home: &Path) {
+    use std::io::Write;
+    use std::os::unix::fs::MetadataExt;
+    let Ok(mut f) = fs::OpenOptions::new().write(true).create_new(true).open(home.join(".hidden")) else { return };
+    let _ = writeln!(f, "Network Trash Folder\nTheVolumeSettingsFolder\nTemporary Items");
+    if let Ok(m) = fs::metadata(home) {
+        let _ = std::os::unix::fs::fchown(&f, Some(m.uid()), Some(m.gid()));
+    }
+}
+
 /// The Mac's helper folders at the top of a Windows file system.
 fn tidy(v: &Volume) {
     if v.readonly || !matches!(v.fs.as_str(), "vfat" | "exfat" | "ntfs") {
@@ -323,6 +337,10 @@ fn tidy(v: &Volume) {
 /// extended attributes where the file system has them, and in a hidden
 /// .AppleDouble folder in each folder on FAT and exFAT (netatalk makes it;
 /// os/buildroot/patches/netatalk hides it from Windows).
+/// The disk's name is given as "volume name", quoted, and "$" doubled:
+/// netatalk makes section names lower case ("linux home" on the desktop),
+/// takes "#" and ";" as comments and "$v" as a variable. Files whose name begins with a dot are there for
+/// programs and invisible in the Finder.
 pub fn afp_conf(vols: &[Volume], guest: &str, cnid: &Path) -> String {
     let mut s = format!(
         "; Written by encored: the PC's disks for Mac OS (pcdisks.rs)\n\
@@ -336,11 +354,11 @@ pub fn afp_conf(vols: &[Volume], guest: &str, cnid: &Path) -> String {
          log level = default:warn\n",
         cnid.display()
     );
-    for v in vols {
+    for (i, v) in vols.iter().enumerate() {
         let ea = if matches!(v.fs.as_str(), "vfat" | "exfat") { "ad" } else { "auto" };
         s.push_str(&format!(
-            "\n[{}]\npath = {}\nea = {ea}\nread only = {}\nconvert appledouble = no\nveto files = /{}/\n",
-            v.name.replace(['[', ']'], "-"),
+            "\n[disk {i}]\nvolume name = \"{0}\"\npath = {1}\ninvisible dots = yes\nea = {ea}\nread only = {2}\nconvert appledouble = no\nveto files = /{3}/\n",
+            v.name.replace('$', "$$"),
             v.mountpoint.display(),
             if v.readonly { "yes" } else { "no" },
             SYSTEM_FILES.join("/")
@@ -406,6 +424,7 @@ fn linux_home(on: bool, state_dir: &Path, served: &[Volume]) -> Option<Volume> {
     while served.iter().any(|s| s.name.eq_ignore_ascii_case(&name)) {
         name.push('+');
     }
+    hide_from_linux(&home);
     Some(Volume { name, dev: String::new(), fs: "ext4".into(), mountpoint: home, readonly: false, removable: false })
 }
 
@@ -555,13 +574,20 @@ mod tests {
         assert_eq!(linux_home(false, &d, &[]), None);
         let v = linux_home(true, &d, &[]).unwrap();
         assert_eq!((v.name.as_str(), v.mountpoint.clone()), ("Linux Home", d.join("linux-home")));
+        let hidden = d.join("linux-home/.hidden");
+        assert!(fs::read_to_string(&hidden).unwrap().contains("Network Trash Folder\n"));
+        // the person's own file stays, and a link is not written through
+        fs::remove_file(&hidden).unwrap();
+        std::os::unix::fs::symlink(d.join("elsewhere"), &hidden).unwrap();
         assert_eq!(linux_home(true, &d, &[v]).unwrap().name, "Linux Home+");
+        assert!(!d.join("elsewhere").exists());
     }
 
     #[test]
     fn names_are_mac_safe_and_unique() {
         assert_eq!(mac_name("Data: 2024"), "Data- 2024");
         assert_eq!(mac_name("   "), "PC Disk");
+        assert_eq!(mac_name("My \"big\" disk"), "My 'big' disk");
         assert_eq!(mac_name("A very long volume name that goes on"), "A very long volume name tha");
         assert_eq!(unescape("My\\x20Stuff"), "My Stuff");
         let r = tmp("dup");
@@ -576,12 +602,12 @@ mod tests {
         let v = vec![
             Volume { name: "Acer".into(), dev: "nvme0n1p3".into(), fs: "ntfs".into(),
                      mountpoint: "/run/encoreos-pc/nvme0n1p3".into(), readonly: true, removable: false },
-            Volume { name: "STICK [1]".into(), dev: "sdb1".into(), fs: "exfat".into(),
+            Volume { name: "STICK [1] $v; #2".into(), dev: "sdb1".into(), fs: "exfat".into(),
                      mountpoint: "/run/encoreos-pc/sdb1".into(), readonly: false, removable: true },
         ];
         let c = afp_conf(&v, "linux", Path::new("/var/lib/encoreos/afp-cnid"));
         assert!(c.contains("afp listen = 127.0.0.1\n") && c.contains("guest account = linux\n"));
-        assert!(c.contains("[Acer]\npath = /run/encoreos-pc/nvme0n1p3\nea = auto\nread only = yes\n"));
-        assert!(c.contains("[STICK -1-]\npath = /run/encoreos-pc/sdb1\nea = ad\nread only = no\n"));
+        assert!(c.contains("volume name = \"Acer\"\npath = /run/encoreos-pc/nvme0n1p3\ninvisible dots = yes\nea = auto\nread only = yes\n"));
+        assert!(c.contains("volume name = \"STICK [1] $$v; #2\"\npath = /run/encoreos-pc/sdb1\ninvisible dots = yes\nea = ad\nread only = no\n"));
     }
 }
