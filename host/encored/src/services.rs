@@ -26,7 +26,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
-    ("linux", 1, &["poll", "send", "allow", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "picture_get", "picture_put", "storage", "remove_system"]),
+    ("linux", 1, &["poll", "send", "allow", "apps", "search", "install", "remove", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
     ("install", 1, &["disks", "plan", "schedule", "cancel"]),
@@ -540,6 +540,17 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             let (t, serial) = st.linux.clip();
             reply_ok(&id, map(vec![("text", text(&t)), ("serial", Value::Integer(serial.into()))]))
         }
+        "linux.clip_style" => {
+            let (s, serial) = st.linux.clip_style();
+            reply_ok(&id, map(vec![("runs", Value::Bytes(s.runs)), ("fonts", text(&s.fonts)), ("serial", Value::Integer(serial.into()))]))
+        }
+        "linux.clip_style_put" => match (get(args, "runs"), get(args, "fonts")) {
+            (Some(Value::Bytes(r)), Some(Value::Text(f))) if r.len() <= 65_536 && f.len() <= 65_536 => {
+                st.linux.set_clip_style(r, f);
+                reply_ok(&id, map(vec![]))
+            }
+            _ => reply_err(&id, "bad-args", "runs must be bytes and fonts text"),
+        },
         "linux.picture_get" => {
             // a piece fits the Mac side's 72 KB buffer with room to spare
             match st.linux.picture(uint_arg(args, "scale").clamp(1, 16) as usize, uint_arg(args, "offset") as usize, 60_000) {

@@ -54,7 +54,7 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		{ "focus", WS_FOCUS }, { "close", WS_CLOSE },
 		{ "motion", WS_MOTION }, { "button", WS_BUTTON },
 		{ "axis", WS_AXIS }, { "key", WS_KEY }, { "leave", WS_LEAVE },
-		{ "launch", WS_LAUNCH }, { "clip", WS_CLIP }, { "picture", WS_PICTURE }, { "hello", WS_HELLO },
+		{ "launch", WS_LAUNCH }, { "clip", WS_CLIP }, { "styled", WS_STYLED }, { "picture", WS_PICTURE }, { "hello", WS_HELLO },
 		{ "keymap", WS_KEYMAP }, { "repeat", WS_REPEAT },
 	};
 	memset(c, 0, sizeof *c);
@@ -127,7 +127,8 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 	case WS_HELLO:
 	case WS_PICTURE:
 		break;
-	case WS_CLIP: {
+	case WS_CLIP:
+	case WS_STYLED: {
 		/* "clip TEXT": one token of percent-encoded text (spaces and
 		 * line breaks are encoded), or nothing for an empty clipboard */
 		size_t enc = 0, dec = 0;

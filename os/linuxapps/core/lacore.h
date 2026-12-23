@@ -49,6 +49,19 @@ void la_decode(const char *in, char *out, size_t cap);
 size_t la_clip_to_mac(const char *utf8, char *out, size_t cap);
 size_t la_clip_to_linux(const char *mac, size_t len, char *out, size_t cap);
 
+/* Styled text. A run is LA_RUN bytes, big-endian, as linux.clip_style has
+ * them (bridge/schema.toml): the first four say where it starts. These
+ * convert as the two above and move each run's start to the same place in
+ * the converted text; runs with nothing in them are taken out. `utf8` is
+ * changed and put back. Runs that are out of order or beyond the text:
+ * *n becomes 0, plain text. */
+#define LA_RUN      16
+#define LA_RUNS_MAX 1600
+size_t la_styled_to_mac(char *utf8, char *out, size_t cap, unsigned char *runs, size_t *n);
+size_t la_styled_to_linux(const char *mac, size_t len, char *out, size_t cap, unsigned char *runs, size_t *n);
+unsigned long la_get(const unsigned char *p, int bytes);
+void la_put(unsigned char *p, int bytes, unsigned long v);
+
 /* A notification as Mac OS shows it: "App: Summary" and the body on the
  * next line (CR), in Mac OS Roman, at most cap - 1 bytes (a Str255 needs
  * 256). Returns the length. */

@@ -13,7 +13,7 @@
 
 enum ws_op {
 	WS_SCREEN, WS_SCALE, WS_PLACE, WS_CONFIGURE, WS_FOCUS, WS_CLOSE,
-	WS_MOTION, WS_BUTTON, WS_AXIS, WS_KEY, WS_LEAVE, WS_LAUNCH, WS_CLIP, WS_PICTURE, WS_HELLO, WS_KEYMAP, WS_REPEAT,
+	WS_MOTION, WS_BUTTON, WS_AXIS, WS_KEY, WS_LEAVE, WS_LAUNCH, WS_CLIP, WS_STYLED, WS_PICTURE, WS_HELLO, WS_KEYMAP, WS_REPEAT,
 };
 
 struct ws_cmd {
@@ -24,7 +24,7 @@ struct ws_cmd {
 	double f;      /* scale */
 	char name[128]; /* launch: a desktop file ID (letters, digits, . _ -);
 	                 * keymap: an XKB layout, ":variant" after it (a-z 0-9 _ -) */
-	const char *text; /* clip: the encoded text, pointing into the line
+	const char *text; /* clip, styled: the encoded text, pointing into the line
 	                   * (empty for an empty clipboard); at most
 	                   * WS_CLIP_MAX bytes once decoded */
 };
@@ -33,6 +33,9 @@ struct ws_cmd {
  * bytes of UTF-8. Mac OS 9's TextEdit holds 32 KB; this leaves room for
  * the same text in multi-byte UTF-8. */
 #define WS_CLIP_MAX 65536
+
+/* The most HTML read for a copied text's styling, in bytes. */
+#define WS_HTML_MAX (1 << 20)
 
 /* The largest picture that crosses, as a PNG file in bytes. */
 #define WS_PICTURE_MAX (64 << 20)

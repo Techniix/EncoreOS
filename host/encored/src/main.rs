@@ -37,6 +37,7 @@ mod bluetooth;
 mod lpd;
 mod macshare;
 mod sound;
+mod style;
 mod wifi;
 mod within;
 

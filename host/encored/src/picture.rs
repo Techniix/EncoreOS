@@ -187,13 +187,18 @@ pub fn read_file(path: &Path) -> Result<Picture, String> {
 
 /// Leaves a picture for the window server, whole or not at all.
 pub fn write_file(p: &Picture, path: &Path) -> Result<(), String> {
+    write_whole(path, |w| p.to_png(w))
+}
+
+/// Writes a file for the window server, which may read it as its owner.
+pub fn write_whole(path: &Path, fill: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> Result<(), String>) -> Result<(), String> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let tmp = path.with_extension("new");
     let _ = std::fs::remove_file(&tmp);
     let f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW).open(&tmp)
         .map_err(|e| e.to_string())?;
     let mut w = std::io::BufWriter::new(f);
-    p.to_png(&mut w)?;
+    fill(&mut w)?;
     let f = w.into_inner().map_err(|e| e.to_string())?;
     if let Some(dir) = path.parent().and_then(|d| std::fs::metadata(d).ok()) {
         let _ = std::os::unix::fs::fchown(&f, Some(dir.uid()), Some(dir.gid()));

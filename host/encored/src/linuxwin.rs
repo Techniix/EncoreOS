@@ -15,7 +15,7 @@ use crate::within::Within;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -70,6 +70,10 @@ struct Inner {
     /// uses to tell a new copy from one it already took.
     clip: String,
     clip_serial: u64,
+    /// How the latest text is styled, when it is (style.rs), and how the
+    /// next text from Mac OS will be
+    style: Option<crate::style::Styled>,
+    next_style: Option<crate::style::Styled>,
     /// The latest picture a Linux app copied, and as last made for Mac OS
     /// (its scale and PICT); one being received from Mac OS.
     picture: Option<crate::picture::Picture>,
@@ -86,12 +90,37 @@ pub struct LinuxWin {
     pub asks: crate::linuxroot::Asks,
 }
 
+/// The HTML the window server left beside a copied text.
+fn read_html(path: &Path) -> Option<String> {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).ok()?;
+    let m = f.metadata().ok()?;
+    if !m.is_file() || m.len() > crate::style::HTML_MAX {
+        return None;
+    }
+    let mut b = Vec::new();
+    f.take(crate::style::HTML_MAX).read_to_end(&mut b).ok()?;
+    if let Some(u) = b.strip_prefix(b"\xff\xfe") {        // some programs write UTF-16
+        let u: Vec<u16> = u.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        return Some(String::from_utf16_lossy(&u));
+    }
+    Some(String::from_utf8_lossy(&b).into_owned())
+}
+
+fn write_html(path: &Path, html: &str) -> Result<(), String> {
+    if html.len() as u64 > crate::style::HTML_MAX {
+        return Err("too long".into());
+    }
+    crate::picture::write_whole(path, |w| w.write_all(html.as_bytes()).map_err(|e| e.to_string()))
+}
+
 impl LinuxWin {
     pub fn new() -> LinuxWin {
         let path = std::env::var_os("ENCORED_WS")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/run/encoreos/encore-ws.sock"));
-        LinuxWin { path, asks: Default::default(), inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), clip: String::new(), clip_serial: 0, picture: None, pict: None, incoming: None, writer: None, last_try: None })) }
+        LinuxWin { path, asks: Default::default(), inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), clip: String::new(), clip_serial: 0, style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) }
     }
 
     /// Connects when not connected (at most every 2 s); a reader thread
@@ -123,6 +152,16 @@ impl LinuxWin {
                 } else {
                     None
                 };
+                // "styled TEXT": the application offered HTML, too, which is
+                // in a file beside the pictures
+                let (line, style) = match line.strip_prefix("styled ") {
+                    Some(t) => {
+                        let html = read_html(&dir.join("clip-linux.html"));
+                        let style = html.and_then(|h| crate::style::from_html(&h, &decode(t)));
+                        (format!("clip {t}"), style)
+                    }
+                    None => (line, None),
+                };
                 let mut g = inner.lock().unwrap();
                 // The clipboard is kept here rather than queued: it can be
                 // 190 KB encoded, and only the newest copy matters. Mac OS
@@ -130,6 +169,7 @@ impl LinuxWin {
                 let line = match line.strip_prefix("clip") {
                     Some(rest) if rest.is_empty() || rest.starts_with(' ') => {
                         g.clip = decode(rest.trim_start());
+                        g.style = style;
                         g.clip_serial += 1;
                         format!("clip {}", g.clip_serial)
                     }
@@ -179,6 +219,18 @@ impl LinuxWin {
     pub fn clip(&self) -> (String, u64) {
         let g = self.inner.lock().unwrap();
         (g.clip.clone(), g.clip_serial)
+    }
+
+    /// How that text is styled (nothing: plain text), and its serial number.
+    pub fn clip_style(&self) -> (crate::style::Styled, u64) {
+        let g = self.inner.lock().unwrap();
+        (g.style.clone().unwrap_or_default(), g.clip_serial)
+    }
+
+    /// The styling of the text that the next set_clip brings.
+    pub fn set_clip_style(&self, runs: &[u8], fonts: &str) {
+        let s = crate::style::Styled { runs: runs.to_vec(), fonts: fonts.to_string() };
+        self.inner.lock().unwrap().next_style = (!runs.is_empty()).then_some(s);
     }
 
     /// Where the window server and encored leave pictures for each other:
@@ -235,6 +287,7 @@ impl LinuxWin {
 
     /// Makes text copied in Mac OS the Linux apps' clipboard.
     pub fn set_clip(&self, text: &str) -> Result<(), (String, String)> {
+        let style = self.inner.lock().unwrap().next_style.take();
         if text.len() > CLIP_MAX {
             return Err(("too-big".into(), "The clipboard holds too much text for Linux applications.".into()));
         }
@@ -245,7 +298,9 @@ impl LinuxWin {
         let Some(w) = g.writer.as_mut() else {
             return Err(("down".into(), "Linux applications are not running.".into()));
         };
-        let line = format!("clip {}\n", encode(text));
+        let html = style.and_then(|s| crate::style::to_html(text, &s.runs, &s.fonts));
+        let styled = html.is_some_and(|h| write_html(&self.picture_dir().join("clip-mac.html"), &h).is_ok());
+        let line = format!("{} {}\n", if styled { "styled" } else { "clip" }, encode(text));
         if w.write_all(line.as_bytes()).is_err() {
             g.writer = None;
             return Err(("down".into(), "Linux applications stopped.".into()));
@@ -615,7 +670,7 @@ mod tests {
             String::from_utf8_lossy(&got).to_string()
         });
         let lw = LinuxWin { path: sock.clone(), asks: Default::default(), inner: Arc::new(Mutex::new(Inner {
-            events: VecDeque::new(), clip: String::new(), clip_serial: 0, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
+            events: VecDeque::new(), clip: String::new(), clip_serial: 0, style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
         let mut events = Vec::new();
         for _ in 0..50 {
             events.extend(lw.poll());
@@ -684,7 +739,7 @@ mod tests {
     #[test]
     fn no_server_is_down() {
         let lw = LinuxWin { path: PathBuf::from("/nonexistent/ws.sock"), asks: Default::default(), inner: Arc::new(Mutex::new(Inner {
-            events: VecDeque::new(), clip: String::new(), clip_serial: 0, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
+            events: VecDeque::new(), clip: String::new(), clip_serial: 0, style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
         assert_eq!(lw.poll(), ["down"]);
         assert_eq!(lw.send(&["focus 0".into()]).unwrap_err().0, "down");
     }

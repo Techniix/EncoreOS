@@ -45,6 +45,8 @@ int main(void) {
 	CHECK(!ws_parse("repeat 101 500", &c) && !ws_parse("repeat 10", &c));
 	CHECK(ws_parse("clip Hello%20world%0A", &c) && c.op == WS_CLIP &&
 		!strcmp(c.text, "Hello%20world%0A"));
+	CHECK(ws_parse("styled Hello%20world", &c) && c.op == WS_STYLED && !strcmp(c.text, "Hello%20world"));
+	CHECK(!ws_parse("styled two words", &c));
 	CHECK(ws_parse("clip", &c) && c.op == WS_CLIP && !strcmp(c.text, ""));
 	CHECK(!ws_parse("clip two words", &c));
 	CHECK(ws_parse("picture", &c) && c.op == WS_PICTURE);

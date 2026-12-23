@@ -64,6 +64,30 @@ int main(void)
         CHECK(la_clip_to_linux("\x8E\x8E\x8E", 3, tiny, sizeof tiny) <= 3 && strlen(tiny) <= 3);
         CHECK(la_clip_to_mac("", mac, sizeof mac) == 0 && !mac[0]);
     }
+    {   /* styled text: runs move with the characters */
+        unsigned char r[4 * LA_RUN];
+        char text[] = "Caf\xC3\xA9 \xF0\x9F\x98\x80\r\nbold", mac[64], lin[64], tiny[6];
+        size_t n = 4, len;
+        #define RUN(i, at) (memset(r + (i) * LA_RUN, (i) + 1, LA_RUN), la_put(r + (i) * LA_RUN, 4, at))
+        #define AT(i) la_get(r + (i) * LA_RUN, 4)
+        RUN(0, 0); RUN(1, 3); RUN(2, 11); RUN(3, 12);           /* 11: between CR and LF */
+        len = la_styled_to_mac(text, mac, sizeof mac, r, &n);
+        CHECK(len == strlen(mac) && !strcmp(mac, "Caf\x8E ?\rbold"));
+        CHECK(!strcmp(text, "Caf\xC3\xA9 \xF0\x9F\x98\x80\r\nbold"));
+        CHECK(n == 3 && AT(0) == 0 && AT(1) == 3 && AT(2) == 7 && r[2 * LA_RUN + 4] == 4);
+        len = la_styled_to_linux(mac, strlen(mac), lin, sizeof lin, r, &n);
+        CHECK(len == strlen(lin) && !strcmp(lin, "Caf\xC3\xA9 ?\nbold"));
+        CHECK(n == 3 && AT(1) == 3 && AT(2) == 8);
+        /* runs of another text: plain */
+        n = 2; RUN(0, 0); RUN(1, 99);
+        CHECK(la_styled_to_mac(text, mac, sizeof mac, r, &n) == 11 && n == 0);
+        n = 3; RUN(0, 0); RUN(1, 5); RUN(2, 4);
+        la_styled_to_linux("abcdefgh", 8, lin, sizeof lin, r, &n);
+        CHECK(n == 0 && !strcmp(lin, "abcdefgh"));
+        /* no room: what fits, and the runs in it */
+        n = 3; RUN(0, 0); RUN(1, 3); RUN(2, 7);
+        { char s[] = "abcdefghij"; CHECK(la_styled_to_mac(s, tiny, sizeof tiny, r, &n) == 5 && n == 2); }
+    }
 
     /* notifications */
     {

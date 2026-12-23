@@ -244,6 +244,12 @@ int eb_linux_remove_system(eb_conn *c);
 /* The text last copied in a Linux application (UTF-8, at most 64 KB) and its serial number; the event "clip N" says a newer one is waiting */
 int eb_linux_clip_get(eb_conn *c, char *text, size_t text_size, uint32_t *serial);
 
+/* How the text of clip_get is styled (no bytes: plain text): 16 bytes a run, big-endian: start (u32, byte offset in the UTF-8 text), font (u16, a line of fonts), size (u16), face (u8, QuickDraw's), 0, red, green, blue (u16 each). A line of fonts holds names to try in turn, separated by tabs */
+int eb_linux_clip_style(eb_conn *c, void *runs, size_t runs_cap, size_t *runs_len, char *fonts, size_t fonts_size, uint32_t *serial);
+
+/* How the text of the next clip_set is styled, in the form of clip_style; fonts has one font's name a line */
+int eb_linux_clip_style_put(eb_conn *c, const void *runs, size_t runs_len, const char *fonts);
+
 /* The picture last copied in a Linux application, as a PICT: the piece from offset on, and the whole size; scale 2 and more for a smaller one. The event "picture N" says a new one is waiting */
 int eb_linux_picture_get(eb_conn *c, uint32_t scale, uint32_t offset, void *data, size_t data_cap, size_t *data_len, uint32_t *size);
 

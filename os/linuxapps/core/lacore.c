@@ -248,3 +248,79 @@ size_t la_clip_to_linux(const char *in, size_t len, char *out, size_t cap)
     out[o] = 0;
     return o;
 }
+
+/* --- styled text ------------------------------------------------------------- */
+
+unsigned long la_get(const unsigned char *p, int bytes)
+{
+    unsigned long v = 0;
+    while (bytes--) v = v << 8 | *p++;
+    return v;
+}
+
+void la_put(unsigned char *p, int bytes, unsigned long v)
+{
+    while (bytes--) { p[bytes] = (unsigned char)(v & 0xFF); v >>= 8; }
+}
+
+/* Where each run starts makes sense for a text of this length. */
+static int runs_fit(const unsigned char *runs, size_t n, size_t len)
+{
+    unsigned long last = 0;
+    size_t i;
+    if (!n || n > LA_RUNS_MAX || la_get(runs, 4)) return 0;
+    for (i = 1; i < n; i++) {
+        unsigned long at = la_get(runs + i * LA_RUN, 4);
+        if (at < last || at > len) return 0;
+        last = at;
+    }
+    return 1;
+}
+
+/* A piece of the text from..to has been written up to `end`: keep run i's
+ * record, as number *kept, when there was something in it. */
+static void keep_run(unsigned char *runs, size_t i, size_t *kept, size_t start, size_t end)
+{
+    if (end == start) return;
+    memmove(runs + *kept * LA_RUN, runs + i * LA_RUN, LA_RUN);
+    la_put(runs + *kept * LA_RUN, 4, start);
+    ++*kept;
+}
+
+size_t la_styled_to_mac(char *in, char *out, size_t cap, unsigned char *runs, size_t *n)
+{
+    size_t len = strlen(in), o = 0, i, kept = 0, from = 0;
+    if (!runs_fit(runs, *n, len)) { *n = 0; return la_clip_to_mac(in, out, cap); }
+    for (i = 0; i < *n; i++) {
+        size_t to = i + 1 < *n ? la_get(runs + (i + 1) * LA_RUN, 4) : len, start = o;
+        char was;
+        /* a line break of two characters stays whole */
+        if (to < len && to > from && in[to] == '\n' && in[to - 1] == '\r') to++;
+        if (to < from) to = from;
+        was = in[to];
+        in[to] = 0;
+        o += la_clip_to_mac(in + from, out + o, cap - o);
+        in[to] = was;
+        keep_run(runs, i, &kept, start, o);
+        from = to;
+    }
+    *n = kept;
+    return o;
+}
+
+size_t la_styled_to_linux(const char *in, size_t len, char *out, size_t cap, unsigned char *runs, size_t *n)
+{
+    size_t o = 0, i, kept = 0, from = 0;
+    if (!runs_fit(runs, *n, len)) { *n = 0; return la_clip_to_linux(in, len, out, cap); }
+    for (i = 0; i < *n; i++) {
+        size_t to = i + 1 < *n ? la_get(runs + (i + 1) * LA_RUN, 4) : len, start = o;
+        if (to < len && to > from && in[to] == '\n' && in[to - 1] == '\r') to++;
+        if (to < from) to = from;
+        o += la_clip_to_linux(in + from, to - from, out + o, cap - o);
+        keep_run(runs, i, &kept, start, o);
+        from = to;
+        if (o + 4 >= cap) break;        /* full, as la_clip_to_linux judges it */
+    }
+    *n = kept;
+    return o;
+}

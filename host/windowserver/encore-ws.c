@@ -53,6 +53,8 @@
  *   gone ID
  *   failed DESKTOP-ID REASON         a launch did not start
  *   clip TEXT                        a Linux app copied text
+ *   styled TEXT                      the same, and how it looks is in
+ *                                    $XDG_RUNTIME_DIR/clip-linux.html
  *   picture                          a Linux app copied a picture: it is in
  *                                    $XDG_RUNTIME_DIR/picture-linux.png
  *
@@ -72,6 +74,8 @@
  *                                    .desktop file's Exec=)
  *
  *   clip TEXT                        text copied in Mac OS
+ *   styled TEXT                      the same, and how it looks is in
+ *                                    $XDG_RUNTIME_DIR/clip-mac.html
  *   picture                          a picture copied in Mac OS, in
  *                                    $XDG_RUNTIME_DIR/picture-mac.png
  *
@@ -246,6 +250,10 @@ struct server {
 	char *clip_buf;
 	size_t clip_len, clip_cap;
 	bool clip_picture;      /* a PNG file, not text */
+	bool clip_html;         /* the text's HTML, read after it */
+	bool clip_has_html;     /* the app offers it */
+	char *clip_text;        /* the text, encoded, while its HTML is read */
+	struct wl_event_source *clip_timer;
 	struct wl_listener set_sel, clip_reading_destroy;
 
 #ifdef ENCORE_WS_XWAYLAND
@@ -314,7 +322,8 @@ static void emit(struct server *s, const char *fmt, ...) {
 	unsigned id = 0;
 	const char *sp = strchr(line, ' ');
 	if (sp && strncmp(line, "hello", 5) && strncmp(line, "failed", 6) &&
-	    strncmp(line, "clip", 4) && strncmp(line, "picture", 7))
+	    strncmp(line, "clip", 4) && strncmp(line, "styled", 6) &&
+	    strncmp(line, "picture", 7))
 		id = (unsigned)strtoul(sp + 1, NULL, 10);
 	int nc = id ? native_owner(s, id) : -1;
 	if (nc >= 0) {
@@ -1274,7 +1283,12 @@ static void on_req_psel(struct wl_listener *l, void *data) {
  * Pictures cross the same way as PNG files in the runtime directory, which
  * encored turns into Mac OS's PICT and back: a line of the protocol is no
  * place for megabytes. An app that offers text and a picture of it
- * (a spreadsheet) is taken at its text. Styled text is later work. */
+ * (a spreadsheet) is taken at its text.
+ *
+ * Styled text is text with HTML beside it, as Linux apps offer it: the text
+ * crosses as ever, and the HTML in a file, for encored to turn into Mac
+ * OS's style runs and back (host/encored/src/style.rs). An app that is slow
+ * to give its HTML has its text pasted plain. */
 
 /* What is being pasted; shared by the selection and every paste of it that
  * is still being written. */
@@ -1282,6 +1296,8 @@ struct clip_data {
 	int refs;
 	char *bytes;
 	size_t len;
+	char *html;             /* the same text as HTML, or NULL */
+	size_t html_len;
 };
 
 struct mac_clip {
@@ -1292,6 +1308,8 @@ struct mac_clip {
 
 struct clip_paste {
 	struct clip_data *data;
+	const char *bytes;      /* data's text or HTML */
+	size_t len;
 	size_t off;
 	int fd;
 	struct wl_event_source *src;
@@ -1301,6 +1319,7 @@ struct clip_paste {
 static void clip_data_drop(struct clip_data *d) {
 	if (--d->refs == 0) {
 		free(d->bytes);
+		free(d->html);
 		free(d);
 	}
 }
@@ -1327,8 +1346,8 @@ static void on_clip_display_gone(struct wl_listener *l, void *data) {
 static int on_clip_writable(int fd, uint32_t mask, void *data) {
 	(void)mask;
 	struct clip_paste *p = data;
-	while (p->off < p->data->len) {
-		ssize_t w = write(fd, p->data->bytes + p->off, p->data->len - p->off);
+	while (p->off < p->len) {
+		ssize_t w = write(fd, p->bytes + p->off, p->len - p->off);
 		if (w < 0 && errno == EINTR)
 			continue;
 		if (w < 0 && errno == EAGAIN)
@@ -1346,7 +1365,6 @@ static int on_clip_writable(int fd, uint32_t mask, void *data) {
  * writes, whenever the pipe has room. */
 static void mac_clip_send(struct wlr_data_source *src, const char *mime,
 		int32_t fd) {
-	(void)mime;
 	struct mac_clip *c = wl_container_of(src, c, base);
 	struct clip_paste *p = calloc(1, sizeof *p);
 	if (!p) {
@@ -1359,6 +1377,9 @@ static void mac_clip_send(struct wlr_data_source *src, const char *mime,
 	p->fd = fd;
 	p->data = c->data;
 	p->data->refs++;
+	bool html = p->data->html && !strcmp(mime, "text/html");
+	p->bytes = html ? p->data->html : p->data->bytes;
+	p->len = html ? p->data->html_len : p->data->len;
 	p->display_gone.notify = on_clip_display_gone;
 	wl_display_add_destroy_listener(c->server->display, &p->display_gone);
 	p->src = wl_event_loop_add_fd(c->server->loop, fd, WL_EVENT_WRITABLE,
@@ -1385,12 +1406,11 @@ static bool picture_path(char *out, size_t cap, const char *name) {
 	return n > 0 && (size_t)n < cap;
 }
 
-/* The picture in the buffer becomes the file, whole or not at all. */
-static bool save_picture(struct server *s) {
+/* The picture or HTML in the buffer becomes the file, whole or not at all. */
+static bool save_copied(struct server *s, const char *name, const char *tmpname) {
 	char path[256], tmp[256];
-	if (s->clip_len < 8 || memcmp(s->clip_buf, "\x89PNG\r\n\x1a\n", 8) ||
-			!picture_path(path, sizeof path, "picture-linux.png") ||
-			!picture_path(tmp, sizeof tmp, "picture-linux.new"))
+	if (!picture_path(path, sizeof path, name) ||
+			!picture_path(tmp, sizeof tmp, tmpname))
 		return false;
 	int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
 	if (fd < 0)
@@ -1407,7 +1427,29 @@ static bool save_picture(struct server *s) {
 	return close(fd) == 0 && off == s->clip_len && rename(tmp, path) == 0;
 }
 
+static bool save_picture(struct server *s) {
+	return s->clip_len >= 8 && !memcmp(s->clip_buf, "\x89PNG\r\n\x1a\n", 8) &&
+		save_copied(s, "picture-linux.png", "picture-linux.new");
+}
+
+/* "clip TEXT" or "styled TEXT", from the text already encoded */
+static void send_clip(struct server *s, const char *word, const char *enc) {
+	size_t n = strlen(word), m = strlen(enc);
+	char *line = s->client_fd >= 0 ? malloc(n + m + 2) : NULL;
+	if (!line)
+		return;
+	memcpy(line, word, n);
+	line[n] = ' ';
+	memcpy(line + n + 1, enc, m);
+	line[n + 1 + m] = '\n';
+	write_line(s->client_fd, line, (int)(n + m + 2));
+	free(line);
+}
+
+static bool clip_read(struct server *s, struct wlr_data_source *src, const char *mime);
+
 static void clip_read_done(struct server *s, bool ok) {
+	struct wlr_data_source *src = s->clip_reading;
 	if (s->clip_src)
 		wl_event_source_remove(s->clip_src);
 	if (s->clip_fd >= 0)
@@ -1420,29 +1462,58 @@ static void clip_read_done(struct server *s, bool ok) {
 	if (ok && s->clip_picture) {
 		if (save_picture(s))
 			emit(s, "picture");
+	} else if (s->clip_html) {
+		ok = ok && s->clip_len && save_copied(s, "clip-linux.html", "clip-linux.new");
+		send_clip(s, ok ? "styled" : "clip", s->clip_text);
 	} else if (ok && s->client_fd >= 0) {
 		s->clip_buf[s->clip_len] = 0;
-		size_t cap = 3 * s->clip_len + 8;
-		char *line = malloc(cap);
-		if (line) {
-			memcpy(line, "clip ", 5);
-			size_t n = 5 + ws_encode(s->clip_buf, line + 5, cap - 6);
-			line[n++] = '\n';
-			write_line(s->client_fd, line, (int)n);
-			free(line);
-		}
+		size_t cap = 3 * s->clip_len + 1;
+		s->clip_text = malloc(cap);
+		if (s->clip_text)
+			ws_encode(s->clip_buf, s->clip_text, cap);
 	}
 	free(s->clip_buf);
 	s->clip_buf = NULL;
 	s->clip_len = 0;
+	if (s->clip_text && !s->clip_html) {
+		/* the text is here: its HTML next, unless the app is gone */
+		if (s->clip_has_html && src) {
+			s->clip_html = true;
+			if (clip_read(s, src, "text/html"))
+				return;
+		}
+		send_clip(s, "clip", s->clip_text);
+	}
+	free(s->clip_text);
+	s->clip_text = NULL;
+	s->clip_html = false;
+	if (s->clip_timer)
+		wl_event_source_timer_update(s->clip_timer, 0);
+}
+
+/* A newer copy: what was being read does not matter any more. */
+static void clip_forget(struct server *s) {
+	free(s->clip_text);
+	s->clip_text = NULL;
+	s->clip_html = false;
+	s->clip_has_html = false;
+	if (s->clip_fd >= 0)
+		clip_read_done(s, false);
+}
+
+static int on_clip_slow(void *data) {
+	struct server *s = data;
+	if (s->clip_html && s->clip_fd >= 0)
+		clip_read_done(s, false);
+	return 0;
 }
 
 static int on_clip_data(int fd, uint32_t mask, void *data) {
 	(void)mask;
 	struct server *s = data;
 	for (;;) {
-		if (s->clip_picture && s->clip_len == s->clip_cap &&
-				s->clip_cap < WS_PICTURE_MAX) {
+		if (s->clip_len == s->clip_cap && s->clip_cap <
+				(s->clip_picture ? WS_PICTURE_MAX : s->clip_html ? WS_HTML_MAX : 0)) {
 			char *more = realloc(s->clip_buf, 2 * s->clip_cap + 1);
 			if (more) {
 				s->clip_buf = more;
@@ -1451,8 +1522,8 @@ static int on_clip_data(int fd, uint32_t mask, void *data) {
 		}
 		if (s->clip_len >= s->clip_cap) {
 			/* text too long for the Mac clipboard: keep what fits;
-			 * half a picture is none */
-			clip_read_done(s, !s->clip_picture);
+			 * half a picture is none, nor is half the HTML */
+			clip_read_done(s, !s->clip_picture && !s->clip_html);
 			return 0;
 		}
 		ssize_t n = read(fd, s->clip_buf + s->clip_len,
@@ -1480,6 +1551,35 @@ static void on_clip_reading_destroy(struct wl_listener *l, void *data) {
 	s->clip_reading = NULL;
 }
 
+/* Starts reading what the app copied, as this type. */
+static bool clip_read(struct server *s, struct wlr_data_source *src, const char *mime) {
+	int p[2];
+	if (pipe2(p, O_CLOEXEC | O_NONBLOCK) < 0)
+		return false;
+	s->clip_buf = malloc(WS_CLIP_MAX + 1);
+	if (!s->clip_buf) {
+		close(p[0]);
+		close(p[1]);
+		return false;
+	}
+	s->clip_len = 0;
+	s->clip_cap = WS_CLIP_MAX;
+	s->clip_fd = p[0];
+	s->clip_reading = src;
+	s->clip_reading_destroy.notify = on_clip_reading_destroy;
+	wl_signal_add(&src->events.destroy, &s->clip_reading_destroy);
+	s->clip_src = wl_event_loop_add_fd(s->loop, p[0], WL_EVENT_READABLE,
+		on_clip_data, s);
+	if (s->clip_html) {
+		if (!s->clip_timer)
+			s->clip_timer = wl_event_loop_add_timer(s->loop, on_clip_slow, s);
+		if (s->clip_timer)
+			wl_event_source_timer_update(s->clip_timer, 1000);
+	}
+	wlr_data_source_send(src, mime, p[1]); /* closes p[1] */
+	return true;
+}
+
 static void on_set_sel(struct wl_listener *l, void *data) {
 	(void)data;
 	struct server *s = wl_container_of(l, s, set_sel);
@@ -1505,31 +1605,19 @@ static void on_set_sel(struct wl_listener *l, void *data) {
 			return; /* neither: the Mac clipboard keeps what it has */
 		picture = true;
 	}
-	if (s->clip_fd >= 0)
-		clip_read_done(s, false); /* a newer copy wins */
-	int p[2];
-	if (pipe2(p, O_CLOEXEC | O_NONBLOCK) < 0)
-		return;
-	s->clip_buf = malloc(WS_CLIP_MAX + 1);
-	if (!s->clip_buf) {
-		close(p[0]);
-		close(p[1]);
-		return;
-	}
-	s->clip_len = 0;
-	s->clip_cap = WS_CLIP_MAX;
+	clip_forget(s); /* a newer copy wins */
 	s->clip_picture = picture;
-	s->clip_fd = p[0];
-	s->clip_reading = src;
-	s->clip_reading_destroy.notify = on_clip_reading_destroy;
-	wl_signal_add(&src->events.destroy, &s->clip_reading_destroy);
-	s->clip_src = wl_event_loop_add_fd(s->loop, p[0], WL_EVENT_READABLE,
-		on_clip_data, s);
-	wlr_data_source_send(src, mime, p[1]); /* closes p[1] */
+	char **t;
+	wl_array_for_each(t, &src->mime_types)
+		if (!picture && !strcmp(*t, "text/html"))
+			s->clip_has_html = true;
+	clip_read(s, src, mime);
 }
 
-/* What was copied in Mac OS becomes the Linux selection; takes bytes. */
+/* What was copied in Mac OS becomes the Linux selection; takes bytes and
+ * html (which may be NULL). */
 static void offer(struct server *s, char *bytes, size_t len,
+		char *html, size_t html_len,
 		const char *const *types, size_t n_types) {
 	struct mac_clip *c = calloc(1, sizeof *c);
 	struct clip_data *d = calloc(1, sizeof *d);
@@ -1537,16 +1625,19 @@ static void offer(struct server *s, char *bytes, size_t len,
 		free(c);
 		free(d);
 		free(bytes);
+		free(html);
 		return;
 	}
-	*d = (struct clip_data){ .refs = 1, .bytes = bytes, .len = len };
+	*d = (struct clip_data){ .refs = 1, .bytes = bytes, .len = len,
+		.html = html, .html_len = html_len };
 	c->server = s;
 	c->data = d;
 	wlr_data_source_init(&c->base, &mac_clip_impl);
-	for (size_t i = 0; i < n_types; i++) {
+	/* the HTML first: an app that takes the first type it knows gets it */
+	for (size_t i = html ? 0 : 1; i <= n_types; i++) {
 		char **t = wl_array_add(&c->base.mime_types, sizeof *t);
 		if (t)
-			*t = strdup(types[i]);
+			*t = strdup(i ? types[i - 1] : "text/html");
 		if (!t || !*t) {
 			if (t)
 				c->base.mime_types.size -= sizeof *t;
@@ -1558,42 +1649,55 @@ static void offer(struct server *s, char *bytes, size_t len,
 		wl_display_next_serial(s->display));
 }
 
-/* "clip TEXT" from Mac OS */
-static void set_mac_clip(struct server *s, const char *enc) {
-	char *text = strdup(enc);
-	if (!text)
-		return;
-	ws_decode(text);
-	offer(s, text, strlen(text), clip_types, sizeof clip_types / sizeof clip_types[0]);
-}
-
-/* "picture" from Mac OS: the file encored has just written */
-static void set_mac_picture(struct server *s) {
-	static const char *const type[] = { "image/png" };
-	char path[256];
+/* A file encored has just written, at most max bytes; NULL without one. */
+static char *read_mac_file(const char *name, size_t max, size_t *len) {
+	char path[256], *bytes = NULL;
 	struct stat st;
-	int fd = picture_path(path, sizeof path, "picture-mac.png")
+	int fd = picture_path(path, sizeof path, name)
 		? open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW) : -1;
 	if (fd < 0)
-		return;
+		return NULL;
 	if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 &&
-			st.st_size <= WS_PICTURE_MAX) {
-		size_t len = (size_t)st.st_size, off = 0;
-		char *bytes = malloc(len);
-		while (bytes && off < len) {
-			ssize_t n = read(fd, bytes + off, len - off);
+			(size_t)st.st_size <= max) {
+		size_t off = 0;
+		*len = (size_t)st.st_size;
+		bytes = malloc(*len);
+		while (bytes && off < *len) {
+			ssize_t n = read(fd, bytes + off, *len - off);
 			if (n < 0 && errno == EINTR)
 				continue;
 			if (n <= 0)
 				break;
 			off += (size_t)n;
 		}
-		if (bytes && off == len)
-			offer(s, bytes, len, type, 1);
-		else
+		if (off != *len) {
 			free(bytes);
+			bytes = NULL;
+		}
 	}
 	close(fd);
+	return bytes;
+}
+
+/* "clip TEXT" and "styled TEXT" from Mac OS */
+static void set_mac_clip(struct server *s, const char *enc, bool styled) {
+	char *text = strdup(enc);
+	size_t html_len = 0;
+	if (!text)
+		return;
+	ws_decode(text);
+	char *html = styled ? read_mac_file("clip-mac.html", WS_HTML_MAX, &html_len) : NULL;
+	offer(s, text, strlen(text), html, html_len,
+		clip_types, sizeof clip_types / sizeof clip_types[0]);
+}
+
+/* "picture" from Mac OS: the file encored has just written */
+static void set_mac_picture(struct server *s) {
+	static const char *const type[] = { "image/png" };
+	size_t len = 0;
+	char *bytes = read_mac_file("picture-mac.png", WS_PICTURE_MAX, &len);
+	if (bytes)
+		offer(s, bytes, len, NULL, 0, type, 1);
 }
 
 static void pointer_to(struct server *s, struct win *w, double x, double y) {
@@ -1822,6 +1926,7 @@ static void launch(struct server *s, const char *id) {
 		sigset_t none;
 		sigemptyset(&none);
 		sigprocmask(SIG_SETMASK, &none, NULL);
+		signal(SIGPIPE, SIG_DFL);
 		execvp(run[0], run);
 		_exit(127);
 	}
@@ -1971,7 +2076,8 @@ static void command(struct server *s, char *line) {
 		launch(s, c.name);
 		break;
 	case WS_CLIP:
-		set_mac_clip(s, c.text);
+	case WS_STYLED:
+		set_mac_clip(s, c.text, c.op == WS_STYLED);
 		break;
 	case WS_PICTURE:
 		set_mac_picture(s);
@@ -2528,6 +2634,11 @@ int main(int argc, char **argv) {
 	fprintf(stderr, "encore-ws: WAYLAND_DISPLAY=%s control=%s scale=%.2f\n",
 		sock, ctl, s.scale);
 
+	/* A reader that goes away while a line is written to it (encored
+	 * restarting, an app that stops pasting) is an error of that write, not
+	 * the end of the window server and of every app in it. The apps
+	 * themselves start with the usual behaviour (`yes | head` ends). */
+	signal(SIGPIPE, SIG_IGN);
 	/* Apps started here are reaped as they exit. (Not SIG_IGN: that is
 	 * inherited across exec and breaks apps that wait for their own
 	 * children, e.g. GTK's image loaders.) */
@@ -2538,6 +2649,7 @@ int main(int argc, char **argv) {
 			sigset_t none;
 			sigemptyset(&none);
 			sigprocmask(SIG_SETMASK, &none, NULL);
+			signal(SIGPIPE, SIG_DFL);
 			execvp(argv[optind], argv + optind);
 			_exit(127);
 		}

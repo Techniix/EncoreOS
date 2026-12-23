@@ -2005,6 +2005,60 @@ int eb_linux_clip_get(eb_conn *c, char *text, size_t text_size, uint32_t *serial
     return EB_OK;
 }
 
+int eb_linux_clip_style(eb_conn *c, void *runs, size_t runs_cap, size_t *runs_len, char *fonts, size_t fonts_size, uint32_t *serial)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "linux.clip_style", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "runs", &v) == CborNoError) {
+        size_t l = runs_cap;
+        if (!cbor_value_is_byte_string(&v) ||
+            (runs && cbor_value_copy_byte_string(&v, runs, &l, NULL)))
+            return EB_ERR_REPLY;
+        if (runs_len) *runs_len = l;
+    }
+    if (eb_map_find(&ok, "fonts", &v) == CborNoError) {
+        size_t l = fonts_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (fonts && cbor_value_copy_text_string(&v, fonts, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "serial", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (serial) *serial = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
+struct eb_linux_clip_style_put_args {
+    const void *runs;
+    size_t runs_len;
+    const char *fonts;
+};
+static CborError eb_linux_clip_style_put_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_clip_style_put_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "runs");
+    e |= cbor_encode_byte_string(m, a->runs, a->runs_len);
+    e |= cbor_encode_text_stringz(m, "fonts");
+    e |= cbor_encode_text_stringz(m, a->fonts);
+    return e;
+}
+int eb_linux_clip_style_put(eb_conn *c, const void *runs, size_t runs_len, const char *fonts)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_clip_style_put_args a = { runs, runs_len, fonts };
+    int r = eb_call(c, "linux.clip_style_put", eb_linux_clip_style_put_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 struct eb_linux_picture_get_args {
     uint32_t scale;
     uint32_t offset;

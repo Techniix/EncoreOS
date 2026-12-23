@@ -117,6 +117,8 @@ static short gAsked;
 static unsigned long gGiveAt; /* not before this tick */
 static short gGiveTries;
 static char gClipU[kClipMax + 1], gClipM[kClipMax + 1];
+static unsigned char gRuns[LA_RUNS_MAX * LA_RUN];   /* how that text is styled */
+static char gRunFonts[4096];                        /* and its fonts, a line each */
 
 /* --- notifications ------------------------------------------------------------ */
 
@@ -912,6 +914,7 @@ static void Event(void *user, const char *line)
         gRepThresh = gKeyThresh = -1;
         gGiveTries = 0;
         gScrapSeen = -1;
+        gClipWanted = gClipHave = 0;    /* a new encored counts copies from 1 again */
         break;
     case LA_DOWN:
         if (gUp) ForgetAll();
@@ -1177,7 +1180,8 @@ static Boolean IsFront(void)
 
 /* --- the clipboard -----------------------------------------------------------
  *
- * One clipboard for Mac OS and the Linux apps: text and pictures. Text a
+ * One clipboard for Mac OS and the Linux apps: text, styled text and
+ * pictures. Text a
  * Linux app copies is put on the Mac clipboard straight away (encore-ws
  * reads it the moment it is copied and says "clip N"), so it is there to
  * paste in any Mac program, even after the Linux app quits. Text copied
@@ -1245,19 +1249,141 @@ static void TakeLinuxPicture(void)
     ApplyCursor();
 }
 
+/* The font a line of gRunFonts names: the first of its names this Mac has */
+static short RunFont(short line)
+{
+    const char *p = gRunFonts, *e;
+    Str255 s, zero;
+    short id;
+    while (line-- > 0) {
+        if (!(p = strchr(p, '\n'))) return kFontIDGeneva;
+        p++;
+    }
+    for (; *p && *p != '\n'; p = *e == '\t' ? e + 1 : e) {
+        char name[256], mac[256];
+        size_t n = 0;
+        for (e = p; *e && *e != '\t' && *e != '\n'; e++)
+            if (n + 1 < sizeof name) name[n++] = *e;
+        name[n] = 0;
+        n = la_clip_to_mac(name, mac, sizeof mac);
+        s[0] = (unsigned char)n;
+        BlockMoveData(mac, s + 1, (long)n);
+        GetFNum(s, &id);
+        /* 0 is the system font's number and the answer for "no such font" */
+        if (!id) { GetFontName(0, zero); if (!EqualString(s, zero, false, false)) continue; }
+        return id;
+    }
+    return kFontIDGeneva;
+}
+
+/* gRuns as TextEdit's 'styl' (Inside Macintosh: Text, StScrpRec): a count,
+   then 20 bytes for each run, its line height and ascent among them */
+static Handle MakeStyl(size_t n)
+{
+    Handle h = NewHandle(2 + 20L * (long)n);
+    GrafPtr port, was;
+    short font, size, face;
+    size_t i;
+    if (!h) return NULL;
+    GetPort(&was);
+    GetWMgrPort(&port);
+    SetPort(port);
+    font = qd.thePort->txFont; size = qd.thePort->txSize; face = qd.thePort->txFace;
+    HLock(h);
+    la_put((unsigned char *)*h, 2, n);
+    for (i = 0; i < n; i++) {
+        const unsigned char *r = gRuns + i * LA_RUN;
+        unsigned char *d = (unsigned char *)*h + 2 + i * 20;
+        short id = RunFont((short)la_get(r + 4, 2)), pt = (short)la_get(r + 6, 2);
+        FontInfo f;
+        TextFont(id);
+        TextSize(pt);
+        TextFace(r[8] & 0x7F);
+        GetFontInfo(&f);
+        BlockMoveData(r, d, 4);
+        la_put(d + 4, 2, (unsigned long)(f.ascent + f.descent + f.leading));
+        la_put(d + 6, 2, (unsigned long)f.ascent);
+        la_put(d + 8, 2, (unsigned long)(unsigned short)id);
+        d[10] = r[8] & 0x7F;
+        d[11] = 0;
+        BlockMoveData(r + 6, d + 12, 2);
+        BlockMoveData(r + 10, d + 14, 6);
+    }
+    HUnlock(h);
+    TextFont(font); TextSize(size); TextFace(face);
+    SetPort(was);
+    return h;
+}
+
+/* The Mac clipboard's 'styl' as gRuns and gRunFonts; how many runs */
+static size_t TakeStyl(void)
+{
+    Handle h = NewHandle(0);
+    long off, len = h ? GetScrap(h, 'styl', &off) : 0;
+    size_t n = 0, i, used = 0;
+    short ids[64], fonts = 0;
+    gRunFonts[0] = 0;
+    if (len >= 22) {
+        n = (size_t)la_get((unsigned char *)*h, 2);
+        if (n > LA_RUNS_MAX || (long)n * 20 + 2 > len) n = 0;
+    }
+    for (i = 0; i < n; i++) {
+        const unsigned char *d;
+        unsigned char *r = gRuns + i * LA_RUN;
+        short id, k;
+        id = (short)la_get((unsigned char *)*h + 2 + i * 20 + 8, 2);
+        for (k = 0; k < fonts && ids[k] != id; k++) {}
+        if (k == fonts) {
+            Str255 s;
+            char mac[256], u[800];
+            size_t m;
+            GetFontName(id, s);
+            BlockMoveData(s + 1, mac, s[0]);
+            m = la_clip_to_linux(mac, s[0], u, sizeof u);
+            if (fonts == 64 || used + m + 2 > sizeof gRunFonts) { k = 0; }
+            else {
+                if (fonts) gRunFonts[used++] = '\n';
+                BlockMoveData(u, gRunFonts + used, (long)m);
+                used += m;
+                gRunFonts[used] = 0;
+                ids[fonts++] = id;
+            }
+        }
+        d = (unsigned char *)*h + 2 + i * 20;   /* GetFontName may have moved it */
+        BlockMoveData(d, r, 4);
+        la_put(r + 4, 2, (unsigned long)k);
+        BlockMoveData(d + 12, r + 6, 2);
+        r[8] = d[10];
+        r[9] = 0;
+        BlockMoveData(d + 14, r + 10, 6);
+    }
+    if (h) DisposeHandle(h);
+    return n;
+}
+
 static void TakeLinuxClip(void)
 {
     eb_conn *c;
-    uint32_t serial = 0;
-    size_t n;
+    uint32_t serial = 0, styled = 0;
+    size_t n, runs = 0;
+    Handle styl;
     if (gClipWanted == gClipHave) return;
     if (gClipPicture) { TakeLinuxPicture(); return; }
     if (!(c = wm_conn(&gBridge))) return;
     if (wm_done(&gBridge, eb_linux_clip_get(c, gClipU, sizeof gClipU, &serial)) != EB_OK) return;
     gClipHave = gClipWanted;
-    n = la_clip_to_mac(gClipU, gClipM, sizeof gClipM);
+    if (!(c = wm_conn(&gBridge)) ||
+        wm_done(&gBridge, eb_linux_clip_style(c, gRuns, sizeof gRuns, &runs, gRunFonts, sizeof gRunFonts, &styled)) != EB_OK ||
+        styled != serial) runs = 0;
+    runs /= LA_RUN;
+    n = la_styled_to_mac(gClipU, gClipM, sizeof gClipM, gRuns, &runs);
     ZeroScrap();
     PutScrap((long)n, 'TEXT', gClipM);
+    if (runs && (styl = MakeStyl(runs)) != NULL) {
+        HLock(styl);
+        PutScrap(GetHandleSize(styl), 'styl', *styl);
+        DisposeHandle(styl);
+    }
     gScrapSeen = InfoScrap()->scrapCount;
 }
 
@@ -1324,10 +1450,15 @@ static void GiveMacClip(void)
         gGiveClip = true;
         gGiveAt = TickCount() + 30;
     } else if (len > 0) {
+        size_t runs = TakeStyl();
+        while (runs && la_get(gRuns + (runs - 1) * LA_RUN, 4) >= kClipMax) runs--;  /* cut off with the text */
         HLock(h);
         /* at most kClipMax bytes of UTF-8 come out of it */
-        la_clip_to_linux(*h, (size_t)(len > kClipMax ? kClipMax : len), gClipU, sizeof gClipU);
+        la_styled_to_linux(*h, (size_t)(len > kClipMax ? kClipMax : len), gClipU, sizeof gClipU, gRuns, &runs);
         HUnlock(h);
+        /* always sent: no runs take back those of a text that never came */
+        if ((c = wm_conn(&gBridge)) != NULL)
+            wm_done(&gBridge, eb_linux_clip_style_put(c, gRuns, runs * LA_RUN, gRunFonts));
         if ((c = wm_conn(&gBridge)) && wm_done(&gBridge, eb_linux_clip_set(c, gClipU)) == EB_OK)
             gScrapSeen = count;
     } else {

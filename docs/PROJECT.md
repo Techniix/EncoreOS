@@ -56,7 +56,13 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-22 (night).*
+*Updated 2026-12-23.*
+
+- **2026-12-23: updates of installed systems work**, for the first time: the
+  startup partition was too small for a second system and the updater picked
+  the wrong release. Tried by hand with two real images and now part of the
+  image test (27 checks). Preview preview-20261223-0056-4e5b3b5 has it.
+  Styled text crosses the clipboard both ways (next image).
 
 - **2026-12-22, noon: installing with the real image** (QEMU, whole-disk
   install from the running system, Mac OS brought along, then a start from
@@ -485,6 +491,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-19 | Encore Bridge clients keep one connection with rising request ids (seeded from TickCount), and EncoreBridgeLib skips replies with other ids | A call that timed out while encored restarted gets its answer later; taking it for the next call's put every later call one behind |
 | 2026-12-19 | Wi-Fi through NetworkManager + wpa_supplicant driven by nmcli in terse mode; new networks written as root-only keyfiles | NetworkManager is already in the image and handles DHCP, roaming and autoconnect; wpa_supplicant has the most mature WPA3/SAE and 6 GHz support across Intel and MediaTek cards; nmcli's terse output is a documented, stable interface and needs no D-Bus crate; a keyfile keeps passwords off command lines (readable by any process in /proc) and is where NetworkManager stores them anyway |
 | 2026-12-19 | A reserved-instruction hypercall in macrt for Mac-to-native calls, next to the Bridge, with native modules as shared libraries | 32 ns per call and in-place access to Mac buffers make native acceleration of hot Toolbox paths possible; the Bridge stays for isolated, blocking or untrusted services. Kernel/ROM modification was considered and not needed for this (owner discussion 2026-12-18) |
+| 2026-12-23 | Styled text: the plain text decides, HTML only lends it style; RTF not read | Every browser and office program offers both, and laying HTML out ourselves could move or lose characters; what cannot be matched stays plain |
 | 2026-12-22 | EncoreOS's boot partition is 4 GiB, not 1 | An update is a whole second system (640 MB now, growing) stored beside the running one; found by the first real update test, where it could not fit |
 
 ## Milestones and checklist
@@ -857,7 +864,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Linux apps start as the `linux` user (2026-12-22): linux-run made mount points in the system's own /run, which only root may; every start failed with "Can't mkdir /run/user". Earlier checks had run as root. /run is a fresh tmpfs now
   - [x] Linux apps' storage (2026-12-20): Get Linux Apps shows how much the Linux system and its apps use (`linux.storage`) and has "Remove Linux System…" (caution alert, Cancel the default) which closes open Linux apps and removes Debian, Flatpak and every app in the background (`linux.remove_system`), keeping the Linux user's files. Checked on 9.2.2 with a stand-in 300 MB system: size shown, removed, status reported
   - [x] Clipboard, text, both ways (2026-12-20): a Linux app's copy is read by encore-ws at once and put on the Mac clipboard (`clip` event, `linux.clip_get`), so it can be pasted in any Mac program even after the app quits; text copied in Mac OS becomes the Linux selection when Linux Windows comes to the front (`linux.clip_set`, a seat data source offering UTF-8 text). Line breaks and Mac OS Roman converted, 64 KB at most. Checked on 9.2.2 with wl-copy/wl-paste: Linux text (accents, an em dash) in the Finder's clipboard window, Stickies text pasted in Linux; `host/windowserver/tests/clip-smoke.sh`
-  - [ ] Drag and drop through the seat; styled text, pictures and files on the clipboard (see the clipboard task)
+  - [ ] Drag and drop through the seat; files on the clipboard (see the clipboard task)
   - [ ] Zero-copy frames: dmabuf to macrt's GPU output instead of a CPU copy; direct scan-out for windows without CSD
   - [ ] Cursor shapes → Mac cursors; app cursor images
 - [ ] Proxy windows: Apple WDEF frames, visRgn clipping, focus, input
@@ -887,7 +894,11 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [ ] Clipboard bridge (text, styled text, pictures, file references, both ways); file-chooser portal → Navigation Services
   - [x] Plain text both ways (2026-12-20, see Linux apps above)
   - [x] Pictures both ways (2026-12-22): a picture copied in a Linux app (image/png, when it offers no text) becomes a PICT on the Mac clipboard, a Mac picture becomes image/png for Linux apps. encore-ws passes PNG files, encored (picture.rs) converts: PNG to a packed 24-bit PICT; Mac to Linux, Linux Windows draws whatever PICT it is and sends the pixels. Above 2 million pixels made smaller, and halved again when the Mac has no memory for it. Checked on 9.2.2 through the Finder's Show Clipboard and a screen copy (Command-Control-Shift-3), with a stand-in window server: no pixel differs either way; 3000 x 2000 of noise arrives at half size; `tests/clip-smoke.sh` moves 3 MB both ways through the real encore-ws with wl-clipboard. The whole chain in the image of 452b0b0 with Debian's wl-clipboard (Linux to Mac, Mac to Linux and back: the same PICT). Not yet with Firefox or GIMP
-  - [ ] Styled text (styl ↔ text/html or RTF), file references
+  - [x] Styled text (2026-12-23): fonts, sizes, bold, italic, underline and colours between Mac OS's 'styl' and the HTML that Linux apps offer (host/encored/src/style.rs, `linux.clip_style`, `clip_style_put`; "styled" in encore-ws; Linux Windows). The plain text crosses as before and is never changed: the HTML's characters are lined up with it and lend it their style, or it stays plain. Checked with SimpleText on 9.2.2 both ways, Wayland clients at the other end (clip-smoke.sh). Not tried with Firefox or LibreOffice themselves
+  - [x] encore-ws survives a reader that goes away (2026-12-23): it did not ignore SIGPIPE, so an encored that restarted at the wrong moment could have ended it and every Linux app (systemd's default hid it in the image; the clipboard test died of it one run in four)
+  - [x] The first copy after a restart of encored is not taken for the one Mac OS already has (2026-12-23)
+  - [ ] Styled text: RTF for programs that offer only that; a run's strike-through and background colour have no Mac equivalent and are dropped
+  - [ ] File references
 - [ ] Seamless Linux apps (rule 9, `docs/design/seamless-linux-apps.md`, owner requirement 2026-12-18):
   - [ ] One set of files: the user's Mac volume is the Linux apps' home; live Finder updates; lossless name translation; no `._`/escaped names shown
   - [ ] Kinds and opening: MIME ↔ type/creator, one shared "open with" binding for Mac and Linux documents
