@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=51359806756
+          tried=51411007998
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -140,13 +140,14 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20261223-1056-0447cb4**
-          - *Restore Points* (EncoreOS folder): Macintosh HD can go back to how it was. One is saved before each new version of EncoreOS, or whenever you ask. If Mac OS does not start at all, hold Option at power-on and choose *Earlier Macintosh HD...*.
-          - Documents open with Linux applications: drop them on the application's icon, or drag files and text into its window. Something on Macintosh HD is opened as a copy, as Linux cannot see that disk.
-          - Linux applications have their own icons in *Applications (Linux)* (they all had the plain one), and both icon switches in the EncoreOS control panel work at once.
-          - Hovering, scroll bars and selecting text in Linux applications no longer lag until the next click; dragging inside them works; games and older applications show their own pointers.
-          - The PC's printer comes to the desktop by itself. PC disks, USB sticks, network shares and Linux Home have icons of their own.
-          - Mac OS no longer stands still for ten seconds now and then while the PC's file server is not ready.
+          **New since preview-20261223-1648-cd4cdba**
+          - **Fixed: restore points did nothing on an installed PC.** An installed EncoreOS took itself for one running from a stick, so restore points were never saved, *Macintosh HD: Grow to...* had no effect, and a new Mac disk was limited to 16 GB. All of this was so in every preview since 2026-12-20, also where its notes said otherwise.
+          - *Back Up...* in Restore Points saves Macintosh HD to a USB disk or another disk of the PC. *Go Back* restores from it, on another PC with EncoreOS too.
+          - USB sticks appear about two seconds after you plug them in, under their own names, and EncoreOS no longer keeps idle hard disks awake.
+          - Several printers: each of the PC's printers has its icon, and the default one is chosen.
+          - Linux applications: drag files and text out of their windows; Force Quit ends one that hangs; what you save in a document opened from Macintosh HD goes back to the original.
+
+          **Known problem:** on some PCs EncoreOS's own messages before Mac OS starts are not shown and the screen stays black meanwhile, for example while a backup is made. Please wait; it is fixed for the next preview.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 
