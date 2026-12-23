@@ -34,6 +34,7 @@ int main(int argc, char **argv)
     int wait_ms = argc > 1 ? atoi(argv[1]) : 300;
     unsigned char held[KEY_MAX / 8 + 1];
     char out[128] = "";
+    const char *last = NULL;
 
     memset(held, 0, sizeof held);
     /* sample for the whole window and keep every key seen held: a key
@@ -61,9 +62,13 @@ int main(int argc, char **argv)
     }
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         int c = names[i].code;
-        if (!(held[c / 8] >> (c % 8) & 1) || strstr(out, names[i].name)) continue;
+        if (!(held[c / 8] >> (c % 8) & 1)) continue;
+        /* the left and right key of a pair have one name, next to each
+           other here ("p" must not be taken for part of "option") */
+        if (last && !strcmp(last, names[i].name)) continue;
+        last = names[i].name;
         if (*out) strncat(out, ",", sizeof out - strlen(out) - 1);
-        strncat(out, names[i].name, sizeof out - strlen(out) - 1);
+        strncat(out, last, sizeof out - strlen(out) - 1);
     }
     if (*out) puts(out);
     return 0;

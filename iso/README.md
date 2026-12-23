@@ -15,6 +15,8 @@ both (`.github/workflows/iso.yml`).
 - **Keys at power-on:** Option (Alt) shows the chooser; Shift (and the
   other Mac OS startup keys) go to Linux and on to Mac OS 9 through
   macrt, the firmware and the keyboard driver (Shift = extensions off).
+  Command-Option-P-R resets PRAM: the initramfs chimes again and the
+  session makes `nvram.img` anew.
   Two ways, because PC firmware differs: GRUB's `keystatus` (works on
   BIOS PCs; GRUB then adds `encoreos.keys=shift` to the kernel command
   line), and `keys/keys.c` in the initramfs, which reads the held keys

@@ -396,6 +396,22 @@ web_width() {
     fi
 }
 
+# Mac OS's PRAM (macrt patch 0030): 8 KB, kept beside its disk and made anew
+# when it is missing, damaged, or Command-Option-P-R was held at power-on
+# (iso/init). Prints the file, or nothing when it cannot be made.
+pram_file() {
+    f=$data/nvram.img
+    if [ -e /run/encoreos/reset-pram ]; then
+        log "resetting PRAM"
+        rm -f "$f" /run/encoreos/reset-pram
+    fi
+    if [ "$(stat -c %s "$f" 2>/dev/null)" != 8192 ]; then
+        rm -f "$f"
+        truncate -s 8192 "$f" 2>/dev/null || return 0
+    fi
+    echo "$f"
+}
+
 # start macrt with the given drives; print how Mac OS left it
 run_macrt() {
     # machine settings saved by the EncoreOS control panel (rule 10), the
@@ -454,6 +470,7 @@ run_macrt() {
     fi
     # extra keys for this start (first start: C, to start from the disc)
     [ -n "${hold:-}" ] && keys=${keys:+$keys,}$hold
+    pram=$(pram_file)
     res=$(mac_screen "$vram" "$card")
     edid="xres=${res%x*},yres=${res#*x},refresh_rate=${rate}000"
     start_linux_apps "$res"
@@ -511,6 +528,7 @@ run_macrt() {
         -netdev user,id=net0,hostfwd=tcp:127.0.0.1:5548-:548 -device virtio-net-pci,netdev=net0 \
         $bridge \
         $ihd \
+        ${pram:+-drive if=mtd,format=raw,file=$pram} \
         -audiodev "$audio,id=snd0" -device virtio-sound-pci,audiodev=snd0 \
         -prom-env "encoreos-proxy=$proxy" \
         -rtc base=localtime -name encoreos,debug-threads=on -no-reboot \

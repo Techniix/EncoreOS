@@ -58,6 +58,7 @@ for a in $(cat /proc/cmdline); do
     case "$a" in encoreos.chime=*) chime_vol=${a#encoreos.chime=} ;; esac
 done
 /bin/chime "$chime_vol" 2>/dev/ttyS0 &
+chime_pid=$!
 # encoreos.bootnext=windows (the Startup Disk chooser's Windows entry on
 # UEFI PCs): ask the firmware to start Windows Boot Manager next, and
 # restart. BitLocker-safe, unlike chainloading it from GRUB.
@@ -81,6 +82,17 @@ done
 # the boot loader cannot see modifiers on many UEFI PCs: ask the kernel
 [ -n "$keys" ] || keys=$(/bin/keys 500)
 [ -n "$keys" ] && echo "EncoreOS startup keys: $keys" > /dev/ttyS0
+# Command-Option-P-R: forget what Mac OS keeps in PRAM (the session makes the
+# file anew) and chime again, as a Mac does. Not Option for the chooser.
+reset_pram=""
+case ",$keys," in *,option,*) case ",$keys," in *,command,*) case ",$keys," in *,p,*)
+    case ",$keys," in *,r,*) reset_pram=1 ;; esac ;; esac ;; esac ;; esac
+if [ -n "$reset_pram" ]; then
+    echo "EncoreOS: resetting PRAM" > /dev/ttyS0
+    keys=""
+    (while kill -0 $chime_pid 2>/dev/null; do sleep 0.1; done
+     /bin/chime "$chime_vol" 2>/dev/ttyS0) &
+fi
 # the user's Mac OS disc, when this is install media from the Media
 # Creator (appended partition, iso/build-base.sh)
 for i in 1 2 3 4 5; do
@@ -200,6 +212,7 @@ if [ -n "$sysdev" ]; then
     mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
     mkdir -p /run/encoreos
     [ -n "$keys" ] && echo "$keys" > /run/encoreos/startup-keys
+    [ -n "$reset_pram" ] && : > /run/encoreos/reset-pram
     [ -n "$disc" ] && echo "$disc" > /run/encoreos/macdisc
     echo "$splash_pid" > /run/encoreos/splash.pid
     [ -f /etc/encoreos/happymac.raw ] && cp /etc/encoreos/happymac.raw /run/encoreos/

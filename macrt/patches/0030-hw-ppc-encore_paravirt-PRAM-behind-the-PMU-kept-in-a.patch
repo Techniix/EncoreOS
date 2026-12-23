@@ -1,0 +1,288 @@
+From 7be8c78c948ffd5cf8e2382a7eeada73b873fc24 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 01:44:44 -0500
+Subject: [PATCH] hw/ppc/encore_paravirt: PRAM behind the PMU, kept in a file
+
+Mac OS 9 on paravirt had no working PRAM: reads gave zeros and a value
+written was gone at the next read. Its ROM file has a driver for NVRAM
+behind the PMU, as in PowerBooks, which the EncoreOS firmware now offers.
+Answer the two commands that driver uses, found by tracing Mac OS 9.2.2:
+
+  0x3c  offset (16 bits), count      -> the bytes
+  0x34  offset (16 bits), the bytes
+
+Mac OS writes PRAM at Shut Down and Restart with one command of 252 bytes.
+A PMU command has a length byte, but cmd_buf had only 128 bytes, so the
+command never completed and Mac OS waited for ever: make both buffers 255.
+
+-drive if=mtd,format=raw,file=FILE (8192 bytes) keeps the NVRAM, as on
+g3beige. The first half (the -prom-env settings) is made anew at every
+start, the second, Mac OS's, is kept.
+---
+ hw/misc/macio/pmu.c          | 51 ++++++++++++++++++++++++++++++++++--
+ hw/misc/macio/trace-events   |  2 ++
+ hw/nvram/mac_nvram.c         | 45 ++++++++++++++++++++++++++-----
+ hw/ppc/encore_paravirt.c     | 15 ++++++++++-
+ include/hw/misc/macio/pmu.h  |  9 +++++--
+ include/hw/nvram/mac_nvram.h |  3 +++
+ 6 files changed, 114 insertions(+), 11 deletions(-)
+
+diff --git a/hw/misc/macio/pmu.c b/hw/misc/macio/pmu.c
+index 3734913..75637b2 100644
+--- a/hw/misc/macio/pmu.c
++++ b/hw/misc/macio/pmu.c
+@@ -33,6 +33,7 @@
+ #include "migration/vmstate.h"
+ #include "hw/irq.h"
+ #include "hw/misc/macio/pmu.h"
++#include "hw/nvram/mac_nvram.h"
+ #include "qemu/timer.h"
+ #include "system/runstate.h"
+ #include "system/rtc.h"
+@@ -431,6 +432,50 @@ static void pmu_cmd_read_pmu_ram(PMUState *s,
+     *out_len = 0;
+ }
+ 
++/*
++ * NVRAM behind the PMU, as in PowerBooks: a 16-bit offset, big endian, and a
++ * count for a read; the offset and the bytes for a write. It reads PRAM 32 bytes at
++ * a time when it starts and writes all 256 bytes back at Shut Down or
++ * Restart, 250 in the first command. Found by tracing Mac OS 9.2.2.
++ */
++static void pmu_cmd_read_nvram_block(PMUState *s,
++                                     const uint8_t *in_data, uint8_t in_len,
++                                     uint8_t *out_data, uint8_t *out_len)
++{
++    unsigned int i;
++
++    if (in_len < 3) {
++        qemu_log_mask(LOG_GUEST_ERROR,
++                      "PMU: READ_NVRAM_BLOCK command, invalid len %d, "
++                      "expected 3\n", in_len);
++        return;
++    }
++    for (i = 0; i < in_data[2]; i++) {
++        out_data[i] = s->nvram ?
++            macio_nvram_get(s->nvram, lduw_be_p(in_data) + i) : 0;
++    }
++    *out_len = in_data[2];
++    trace_pmu_cmd_read_nvram(lduw_be_p(in_data), in_data[2]);
++}
++
++static void pmu_cmd_write_nvram_block(PMUState *s,
++                                      const uint8_t *in_data, uint8_t in_len,
++                                      uint8_t *out_data, uint8_t *out_len)
++{
++    unsigned int i;
++
++    if (in_len < 2) {
++        qemu_log_mask(LOG_GUEST_ERROR,
++                      "PMU: WRITE_NVRAM_BLOCK command, invalid len %d\n",
++                      in_len);
++        return;
++    }
++    trace_pmu_cmd_write_nvram(lduw_be_p(in_data), in_len - 2);
++    for (i = 2; s->nvram && i < in_len; i++) {
++        macio_nvram_put(s->nvram, lduw_be_p(in_data) + i - 2, in_data[i]);
++    }
++}
++
+ /* description of commands */
+ typedef struct PMUCmdHandler {
+     uint8_t command;
+@@ -454,6 +499,8 @@ static const PMUCmdHandler PMUCmdHandlers[] = {
+     { PMU_POWER_EVENTS, "POWER EVENTS", pmu_cmd_power_events },
+     { PMU_GET_COVER, "GET_COVER", pmu_cmd_get_cover },
+     { PMU_DOWNLOAD_STATUS, "DOWNLOAD STATUS", pmu_cmd_download_status },
++    { PMU_READ_NVRAM_BLOCK, "READ NVRAM BLOCK", pmu_cmd_read_nvram_block },
++    { PMU_WRITE_NVRAM_BLOCK, "WRITE NVRAM BLOCK", pmu_cmd_write_nvram_block },
+     { PMU_READ_PMU_RAM, "READ PMGR RAM", pmu_cmd_read_pmu_ram },
+ };
+ 
+@@ -677,8 +724,8 @@ static const VMStateDescription vmstate_pmu_adb = {
+ 
+ static const VMStateDescription vmstate_pmu = {
+     .name = "pmu",
+-    .version_id = 1,
+-    .minimum_version_id = 1,
++    .version_id = 2,
++    .minimum_version_id = 2,
+     .fields = (const VMStateField[]) {
+         VMSTATE_STRUCT(mos6522_pmu.parent_obj, PMUState, 0, vmstate_mos6522,
+                        MOS6522State),
+diff --git a/hw/misc/macio/trace-events b/hw/misc/macio/trace-events
+index 055a407..6e5638e 100644
+--- a/hw/misc/macio/trace-events
++++ b/hw/misc/macio/trace-events
+@@ -29,6 +29,8 @@ pmu_cmd_set_adb_autopoll(int mask) "ADB set autopoll, mask=0x%04x"
+ pmu_cmd_adb_nobus(void) "ADB PACKET with no ADB bus!"
+ pmu_cmd_adb_request(int inlen, int indata0, int indata1, int indata2, int indata3, int indata4) "ADB request: len=%d, cmd=0x%02x, pflags=0x%02x, adblen=%d: 0x%02x 0x%02x..."
+ pmu_cmd_adb_reply(int len) "ADB reply is %d bytes"
++pmu_cmd_read_nvram(int off, int len) "0x%04x, %d bytes"
++pmu_cmd_write_nvram(int off, int len) "0x%04x, %d bytes"
+ pmu_dispatch_cmd(const char *name) "handling command %s"
+ pmu_dispatch_unknown_cmd(int cmd) "Unknown PMU command 0x%02x"
+ pmu_debug_protocol_string(const char *str) "%s"
+diff --git a/hw/nvram/mac_nvram.c b/hw/nvram/mac_nvram.c
+index 66526a2..574f254 100644
+--- a/hw/nvram/mac_nvram.c
++++ b/hw/nvram/mac_nvram.c
+@@ -39,14 +39,14 @@
+ 
+ #define DEF_SYSTEM_SIZE 0xc10
+ 
+-/* macio style NVRAM device */
+-static void macio_nvram_writeb(void *opaque, hwaddr addr,
+-                               uint64_t value, unsigned size)
++/* One byte of it, for whoever does not come through the memory region */
++void macio_nvram_put(MacIONVRAMState *s, uint32_t addr, uint8_t value)
+ {
+-    MacIONVRAMState *s = opaque;
+-
+-    addr = (addr >> s->it_shift) & (s->size - 1);
++    addr &= s->size - 1;
+     trace_macio_nvram_write(addr, value);
++    if (s->data[addr] == value) {
++        return;
++    }
+     s->data[addr] = value;
+     if (s->blk) {
+         if (blk_pwrite(s->blk, addr, 1, &s->data[addr], 0) < 0) {
+@@ -56,6 +56,20 @@ static void macio_nvram_writeb(void *opaque, hwaddr addr,
+     }
+ }
+ 
++uint8_t macio_nvram_get(MacIONVRAMState *s, uint32_t addr)
++{
++    return s->data[addr & (s->size - 1)];
++}
++
++/* macio style NVRAM device */
++static void macio_nvram_writeb(void *opaque, hwaddr addr,
++                               uint64_t value, unsigned size)
++{
++    MacIONVRAMState *s = opaque;
++
++    macio_nvram_put(s, addr >> s->it_shift, value);
++}
++
+ static uint64_t macio_nvram_readb(void *opaque, hwaddr addr,
+                                   unsigned size)
+ {
+@@ -213,4 +227,23 @@ void pmac_format_nvram_partition(MacIONVRAMState *nvr, int len)
+     pmac_format_nvram_partition_of(nvr, 0, len / 2);
+     pmac_format_nvram_partition_osx(nvr, len / 2, len / 2);
+ }
++
++/*
++ * The same for an NVRAM whose contents were read from a file: with keep_os
++ * the second half, the operating system's, is left alone unless it is blank.
++ * Whatever changed goes back to the file as one piece.
++ */
++void pmac_format_nvram(MacIONVRAMState *nvr, bool keep_os)
++{
++    uint32_t half = nvr->size / 2;
++
++    pmac_format_nvram_partition_of(nvr, 0, half);
++    if (!keep_os || buffer_is_zero(&nvr->data[half], half)) {
++        pmac_format_nvram_partition_osx(nvr, half, half);
++    }
++    if (nvr->blk && blk_pwrite(nvr->blk, 0, nvr->size, nvr->data, 0) < 0) {
++        error_report("%s: write of NVRAM data to backing store failed",
++                     blk_name(nvr->blk));
++    }
++}
+ type_init(macio_nvram_register_types)
+diff --git a/hw/ppc/encore_paravirt.c b/hw/ppc/encore_paravirt.c
+index 577e7db..f507c55 100644
+--- a/hw/ppc/encore_paravirt.c
++++ b/hw/ppc/encore_paravirt.c
+@@ -170,6 +170,7 @@ static void paravirt_init(MachineState *machine)
+     DeviceState *dev, *pic_dev, *uninorth_pci_dev;
+     DeviceState *uninorth_internal_dev = NULL, *uninorth_agp_dev = NULL;
+     hwaddr nvram_addr = 0xFFF04000;
++    DriveInfo *nvram_drive = drive_get(IF_MTD, 0, 0);
+     uint64_t tbfreq = TBFREQ;
+ 
+     for (i = 0; i < machine->smp.cpus; i++) {
+@@ -416,6 +417,13 @@ static void paravirt_init(MachineState *machine)
+     dev = qdev_new(TYPE_MACIO_NVRAM);
+     qdev_prop_set_uint32(dev, "size", MACIO_NVRAM_SIZE);
+     qdev_prop_set_uint32(dev, "it_shift", 1);
++    /*
++     * -drive if=mtd,format=raw,file=FILE (8192 bytes): what Mac OS keeps in
++     * PRAM survives. It gets there through the PMU's NVRAM commands.
++     */
++    if (nvram_drive) {
++        qdev_prop_set_drive(dev, "drive", blk_by_legacy_dinfo(nvram_drive));
++    }
+     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+     sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, nvram_addr);
+     nvr = MACIO_NVRAM(dev);
+@@ -450,7 +458,12 @@ static void paravirt_init(MachineState *machine)
+             exit(1);
+         }
+     }
+-    pmac_format_nvram_partition(nvr, MACIO_NVRAM_SIZE);
++    /*
++     * The first half holds the settings of this start (-prom-env) and is
++     * made anew; the second is Mac OS's, PRAM at 0x1400, and is kept
++     */
++    pmac_format_nvram(nvr, nvram_drive != NULL);
++    VIA_PMU(object_resolve_path_type("", TYPE_VIA_PMU, NULL))->nvram = nvr;
+     /* No PCI init: the BIOS will do it */
+ 
+     dev = qdev_new(TYPE_FW_CFG_MEM);
+diff --git a/include/hw/misc/macio/pmu.h b/include/hw/misc/macio/pmu.h
+index ceb1208..0884fe6 100644
+--- a/include/hw/misc/macio/pmu.h
++++ b/include/hw/misc/macio/pmu.h
+@@ -25,6 +25,8 @@
+ #define PMU_ADB_POLL_OFF           0x21  /* disable ADB auto-poll */
+ #define PMU_WRITE_NVRAM            0x33  /* write non-volatile RAM */
+ #define PMU_READ_NVRAM             0x3b  /* read non-volatile RAM */
++#define PMU_WRITE_NVRAM_BLOCK      0x34  /* write some of it: offset, bytes */
++#define PMU_READ_NVRAM_BLOCK       0x3c  /* read some of it: offset, count */
+ #define PMU_SET_RTC                0x30  /* set real-time clock */
+ #define PMU_READ_RTC               0x38  /* read real-time clock */
+ #define PMU_SET_VOLBUTTON          0x40  /* set volume up/down position */
+@@ -205,10 +207,10 @@ struct PMUState {
+     uint32_t cmdlen;
+     uint32_t rsplen;
+     uint8_t cmd_buf_pos;
+-    uint8_t cmd_buf[128];
++    uint8_t cmd_buf[255];       /* a length byte allows this many */
+     uint8_t cmd_rsp_pos;
+     uint8_t cmd_rsp_sz;
+-    uint8_t cmd_rsp[128];
++    uint8_t cmd_rsp[255];
+ 
+     /* PMU events/interrupts */
+     uint8_t intbits;
+@@ -227,6 +229,9 @@ struct PMUState {
+ 
+     /* GPIO */
+     MacIOGPIOState *gpio;
++
++    /* The NVRAM behind the PMU's NVRAM commands, or NULL */
++    struct MacIONVRAMState *nvram;
+ };
+ 
+ #define TYPE_VIA_PMU "via-pmu"
+diff --git a/include/hw/nvram/mac_nvram.h b/include/hw/nvram/mac_nvram.h
+index e9d8398..cdc1d30 100644
+--- a/include/hw/nvram/mac_nvram.h
++++ b/include/hw/nvram/mac_nvram.h
+@@ -47,6 +47,9 @@ struct MacIONVRAMState {
+     BlockBackend *blk;
+ };
+ 
++uint8_t macio_nvram_get(MacIONVRAMState *s, uint32_t addr);
++void macio_nvram_put(MacIONVRAMState *s, uint32_t addr, uint8_t value);
++void pmac_format_nvram(MacIONVRAMState *nvr, bool keep_os);
+ void pmac_format_nvram_partition(MacIONVRAMState *nvr, int len);
+ 
+ #endif /* MAC_NVRAM_H */
+-- 
+2.43.0
+

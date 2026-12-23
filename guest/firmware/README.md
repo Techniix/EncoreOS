@@ -97,4 +97,9 @@ QEMU writes them into NVRAM's "system" partition and the firmware copies
 them to /options (`vga-ndrv?=false` keeps the Open Firmware mode).
 
 
+PRAM (2026-12-23): Mac OS finds its driver through the first node whose
+`device_type` is "nvram". That is a child of the PMU here, as in PowerBooks,
+and macrt answers the PMU's NVRAM commands (macrt patch 0030); the
+memory-mapped node keeps its path for the loader but not that type.
+
 Virtio device types (2026-12-18): modern PCI IDs are 0x1040 + the virtio type; the driver matching used 0x1041, which shifted every modern-only device down by one and put the console (0x1043) on the block driver's slot. Fixed; the listing now reads input 18, sound 25, console 3, as in the virtio specification.

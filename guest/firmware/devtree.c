@@ -295,6 +295,19 @@ void build_tree(struct pci_fn *fns, int nfn)
     add_pci(fns, nfn, (uint32_t)pic);
     link_interrupts(dt_root, (uint32_t)pic);
 
+    /* PRAM. Mac OS's ROM file finds its driver through the first node whose
+     * device_type is "nvram". The memory-mapped one here is no flash chip, so
+     * the driver for "nvram,flash" found nothing and PRAM read as zeros,
+     * even straight after a write. As in PowerBooks it is a child of the PMU
+     * instead: macrt answers the PMU's NVRAM commands (macrt patch 0030). The
+     * loader still reaches it by path, through /chosen. */
+    struct dt_node *pram = mknode("/pci@f2000000/mac-io@c/via-pmu@16000/nvram");
+    dt_prop_str(pram, "device_type", "nvram");
+    dt_prop_u32(pram, "#bytes", 0x2000);
+    struct dt_node *mapped = dt_find("/nvram@fff04000");
+    dt_prop_str(mapped, "device_type", "nvram-memory");
+    dt_prop_str(mapped, "compatible", "encoreos,nvram");
+
     struct dt_node *al = dt_find("/aliases");
     static const char *const aliases[][2] = {
         {"nvram", "/nvram@fff04000"},
