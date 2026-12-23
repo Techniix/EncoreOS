@@ -265,7 +265,7 @@ const SYSTEM_FILES: &[&str] = &[
 ];
 
 /// Folders Mac OS makes on every server volume, hidden from Windows.
-const MAC_FOLDERS: &[&str] = &["Network Trash Folder", "TheVolumeSettingsFolder", "Temporary Items", "Icon\r"];
+const MAC_FOLDERS: &[&str] = &["Network Trash Folder", "TheVolumeSettingsFolder", "Temporary Items", "Icon\r", ".AppleDouble"];
 
 const HIDDEN: u32 = 2;
 
@@ -320,8 +320,9 @@ fn tidy(v: &Volume) {
 
 /// netatalk's configuration for these volumes: guest access as the Linux
 /// user, loopback only. Metadata (Finder info, resource forks) goes in
-/// extended attributes where the file system has them and in AppleDouble
-/// "._" files on FAT and exFAT, as macOS does on such disks.
+/// extended attributes where the file system has them, and in a hidden
+/// .AppleDouble folder in each folder on FAT and exFAT (netatalk makes it;
+/// os/buildroot/patches/netatalk hides it from Windows).
 pub fn afp_conf(vols: &[Volume], guest: &str, cnid: &Path) -> String {
     let mut s = format!(
         "; Written by encored: the PC's disks for Mac OS (pcdisks.rs)\n\

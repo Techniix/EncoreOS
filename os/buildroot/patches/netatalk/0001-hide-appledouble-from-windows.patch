@@ -1,0 +1,68 @@
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 22:30:00 -0500
+Subject: [PATCH] adouble: hide .AppleDouble folders from Windows on FAT and exFAT
+
+EncoreOS serves the PC's own disks and USB sticks to Mac OS 9. On file
+systems without extended attributes the metadata goes into a .AppleDouble
+folder in each folder, which Windows shows, as a leading dot means nothing
+there. Give it the "hidden" attribute when it is made.
+
+Upstream: not sent yet
+---
+--- a/libatalk/adouble/ad_open.c
++++ b/libatalk/adouble/ad_open.c
+@@ -41,6 +41,12 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <sys/param.h>
++#ifdef __linux__
++#include <fcntl.h>
++#include <unistd.h>
++#include <sys/ioctl.h>
++#include <linux/msdos_fs.h>
++#endif
+ 
+ #include <atalk/adouble.h>
+ #include <atalk/compat.h>
+@@ -954,6 +960,33 @@
+  * path: "/path/.AppleDouble/file"
+  * => mkdir("/path/.AppleDouble/") (in ad_mkdir())
+  */
++#ifdef __linux__
++/*!
++ * A ".AppleDouble" folder on FAT and exFAT gets Windows' "hidden" attribute:
++ * nobody who plugs the disk into a PC wants to see one in every folder.
++ * Other file systems do not know the ioctl.
++ */
++static void ad_hide_from_windows(const char *path)
++{
++    __u32 attr;
++    int fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++
++    if (fd == -1) {
++        return;
++    }
++
++    if (ioctl(fd, FAT_IOCTL_GET_ATTRIBUTES, &attr) == 0
++            && !(attr & ATTR_HIDDEN)) {
++        attr |= ATTR_HIDDEN;
++        (void)ioctl(fd, FAT_IOCTL_SET_ATTRIBUTES, &attr);
++    }
++
++    close(fd);
++}
++#else
++#define ad_hide_from_windows(path) ((void)0)
++#endif
++
+ static int ad_mkrf(const char *path)
+ {
+     char *slash;
+@@ -972,6 +1005,7 @@
+         return -1;
+     }
+ 
++    ad_hide_from_windows(path);
+     *slash = '/';
+     return 0;
+ }
