@@ -790,7 +790,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Ultrawide monitors (owner request 2026-12-18): native size by default (2560x1080, 3440x1440, 3840x1600, 5120x1440 on the standard display with enough video memory; 3440x1440 checked on 9.2.2), "Double the size" now keys on 1440+ lines so 2560x1080 stays native; ultrawide sizes in the Screen size menu; video memory setting applies to the standard display too (-device VGA,vgamem_mb); firmware finds the VGA in any slot (2026-12-18)
   - [ ] Radeon above 2048 wide: ATI's Mac OS 9 driver drops the EDID (2560x1080 and 3440x1440 fall back to its fixed list), so the session gives it 1712x720 / 2048x864 / 2048x576 and SDL scales; find out whether a different EDID (lower pixel clock, reduced blanking) gets it accepted
   - [ ] Stretch-to-fill aspect option (needs absolute mouse mapping without SDL's logical size)
-  - [ ] Hardware cursor shows a magenta square at 640x480 after a mode change on the Radeon (seen once at 3440x1440 fallback); investigate
+  - [x] The pointer in a magenta square on the Radeon (2026-12-23, macrt patch 0031): ATI's driver writes the pointer's pixels for the byte swap of the desktop's depth; the emulation took the 32-bit one always. Magenta at thousands of colours, yellow at 256, right at millions. Checked on 9.2.2 at all three
   - [ ] Screen shaders through librashader: built-in CRT, Scan lines, LCD presets (EncoreOS's own) and any RetroArch preset file (Advanced)
   - [ ] 3D resolution 1x–4x and MSAA 2x–8x in ati_gl (Advanced; needs zero-copy presentation)
   - [ ] Vertical sync, frame-rate limit, frame-time overlay; renderer choice GPU/software (Advanced)
