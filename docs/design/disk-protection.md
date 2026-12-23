@@ -59,7 +59,8 @@ thing on another one, for when the disk breaks or for another PC.
   first, then the PC's own) and restarts Mac OS; the session does it before
   the next start (`tools/encoreos/backup.py`), as for restore points. The
   first plan, copying while Mac OS runs, was dropped: it needs snapshots of a
-  disk in use, and Mac OS 9 cannot be told to bring its disk up to date.
+  disk in use, and what Mac OS and its programs still hold in memory would
+  be missing from it.
 - **What is on the disk**: `EncoreOS Backups/DATE-TIME` with the written
   parts of the disk in pieces of 4 MB, compressed one by one, in files of at
   most 1 GB (FAT has no files over 4 GB; FAT and exFAT have no holes), the
