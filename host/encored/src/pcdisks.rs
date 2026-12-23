@@ -419,7 +419,7 @@ pub fn afp_conf(vols: &[Volume], guest: &str, cnid: &Path) -> String {
     s
 }
 
-fn linux_ids() -> (u32, u32) {
+pub fn linux_ids() -> (u32, u32) {
     let text = fs::read_to_string("/etc/passwd").unwrap_or_default();
     for l in text.lines() {
         let f: Vec<&str> = l.split(':').collect();

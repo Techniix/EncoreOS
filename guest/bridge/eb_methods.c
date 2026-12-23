@@ -2861,3 +2861,215 @@ int eb_install_cancel(eb_conn *c)
     (void)v;
     return EB_OK;
 }
+
+struct eb_term_open_args {
+    uint32_t rows;
+    uint32_t columns;
+};
+static CborError eb_term_open_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_term_open_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "rows");
+    e |= cbor_encode_uint(m, a->rows);
+    e |= cbor_encode_text_stringz(m, "columns");
+    e |= cbor_encode_uint(m, a->columns);
+    return e;
+}
+int eb_term_open(eb_conn *c, uint32_t rows, uint32_t columns, uint32_t *session)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_term_open_args a = { rows, columns };
+    int r = eb_call(c, "term.open", eb_term_open_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "session", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (session) *session = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
+struct eb_term_read_args {
+    uint32_t session;
+    uint32_t seen;
+    uint32_t up;
+};
+static CborError eb_term_read_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_term_read_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "session");
+    e |= cbor_encode_uint(m, a->session);
+    e |= cbor_encode_text_stringz(m, "seen");
+    e |= cbor_encode_uint(m, a->seen);
+    e |= cbor_encode_text_stringz(m, "up");
+    e |= cbor_encode_uint(m, a->up);
+    return e;
+}
+int eb_term_read(eb_conn *c, uint32_t session, uint32_t seen, uint32_t up, uint32_t *changes, void (*rows_each)(void *user, const char *item), void *rows_user, uint32_t *more, uint32_t *cursor, uint32_t *history, uint32_t *back, char *title, size_t title_size, uint32_t *bell, uint32_t *ended)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_term_read_args a = { session, seen, up };
+    int r = eb_call(c, "term.read", eb_term_read_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "changes", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (changes) *changes = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "rows", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (rows_each) rows_each(rows_user, k);
+        }
+    }
+    if (eb_map_find(&ok, "more", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (more) *more = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "cursor", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (cursor) *cursor = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "history", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (history) *history = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "back", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (back) *back = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "title", &v) == CborNoError) {
+        size_t l = title_size;
+        if (!cbor_value_is_text_string(&v) ||
+            (title && cbor_value_copy_text_string(&v, title, &l, NULL)))
+            return EB_ERR_REPLY;
+    }
+    if (eb_map_find(&ok, "bell", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (bell) *bell = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "ended", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (ended) *ended = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
+struct eb_term_write_args {
+    uint32_t session;
+    const char *text;
+    uint32_t pasted;
+};
+static CborError eb_term_write_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_term_write_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "session");
+    e |= cbor_encode_uint(m, a->session);
+    e |= cbor_encode_text_stringz(m, "text");
+    e |= cbor_encode_text_stringz(m, a->text);
+    e |= cbor_encode_text_stringz(m, "pasted");
+    e |= cbor_encode_uint(m, a->pasted);
+    return e;
+}
+int eb_term_write(eb_conn *c, uint32_t session, const char *text, uint32_t pasted)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_term_write_args a = { session, text, pasted };
+    int r = eb_call(c, "term.write", eb_term_write_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+struct eb_term_key_args {
+    uint32_t session;
+    const char *key;
+};
+static CborError eb_term_key_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_term_key_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "session");
+    e |= cbor_encode_uint(m, a->session);
+    e |= cbor_encode_text_stringz(m, "key");
+    e |= cbor_encode_text_stringz(m, a->key);
+    return e;
+}
+int eb_term_key(eb_conn *c, uint32_t session, const char *key)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_term_key_args a = { session, key };
+    int r = eb_call(c, "term.key", eb_term_key_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+struct eb_term_resize_args {
+    uint32_t session;
+    uint32_t rows;
+    uint32_t columns;
+};
+static CborError eb_term_resize_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_term_resize_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "session");
+    e |= cbor_encode_uint(m, a->session);
+    e |= cbor_encode_text_stringz(m, "rows");
+    e |= cbor_encode_uint(m, a->rows);
+    e |= cbor_encode_text_stringz(m, "columns");
+    e |= cbor_encode_uint(m, a->columns);
+    return e;
+}
+int eb_term_resize(eb_conn *c, uint32_t session, uint32_t rows, uint32_t columns)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_term_resize_args a = { session, rows, columns };
+    int r = eb_call(c, "term.resize", eb_term_resize_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
+struct eb_term_close_args {
+    uint32_t session;
+};
+static CborError eb_term_close_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_term_close_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "session");
+    e |= cbor_encode_uint(m, a->session);
+    return e;
+}
+int eb_term_close(eb_conn *c, uint32_t session)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_term_close_args a = { session };
+    int r = eb_call(c, "term.close", eb_term_close_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}

@@ -6,7 +6,7 @@
 #include "eb.h"
 
 #define EB_PROTOCOL_VERSION 1
-#define EB_SERVICE_COUNT 18
+#define EB_SERVICE_COUNT 19
 
 #define EB_BRIDGE_VERSION 1
 
@@ -350,5 +350,24 @@ int eb_install_schedule(eb_conn *c);
 
 /* Forget a scheduled installation */
 int eb_install_cancel(eb_conn *c);
+#define EB_TERM_VERSION 1
+
+/* Opens a shell in a terminal of this size; its number for the other calls. Error off: Allow Prompter (allow-prompter) is off */
+int eb_term_open(eb_conn *c, uint32_t rows, uint32_t columns, uint32_t *session);
+
+/* What changed since the last call. seen: changes from that answer (0: send all rows); up: lines up in what has gone by. rows: row number and column (two hex digits each; column 0: the row is empty but for this, others: the rest of a long row), then for each run 0x1C, foreground, background (0 to f, - the window's own), flags (hex: 1 bold, 2 underlined, 4 inverse, 8 dim) and its text, one character for each place. more: ask again for the rest. cursor: row * 256 + column + 1, 0 when it is not shown. history: lines above the screen; back: how many of them up this is. ended: the shell is gone */
+int eb_term_read(eb_conn *c, uint32_t session, uint32_t seen, uint32_t up, uint32_t *changes, void (*rows_each)(void *user, const char *item), void *rows_user, uint32_t *more, uint32_t *cursor, uint32_t *history, uint32_t *back, char *title, size_t title_size, uint32_t *bell, uint32_t *ended);
+
+/* Text for the program in the terminal, as typed; pasted: 1 for text from the Clipboard (line ends made right, marked for programs that want to know) */
+int eb_term_write(eb_conn *c, uint32_t session, const char *text, uint32_t pasted);
+
+/* A key that is no character: up, down, left, right, home, end, insert, delete, pageup, pagedown, word-left, word-right, backtab, f1 to f12 */
+int eb_term_key(eb_conn *c, uint32_t session, const char *key);
+
+/* The window has another size */
+int eb_term_resize(eb_conn *c, uint32_t session, uint32_t rows, uint32_t columns);
+
+/* The window was closed: the shell and what runs in it end */
+int eb_term_close(eb_conn *c, uint32_t session);
 
 #endif

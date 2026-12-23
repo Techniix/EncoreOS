@@ -115,15 +115,16 @@ Working name: *Prompter*, after the theatre prompter who works from the
 wings. A native Mac OS 9 application (Carbon, Platinum appearance) that
 opens a shell on the Linux base system.
 
-- **Shell side (`encored`, new `pty` service):** spawns the user's login
+- **Shell side (`encored`, `term` service, built 2026-12-23):** spawns the user's login
   shell in a pseudo-terminal as the unprivileged EncoreOS user, and
   streams bytes in both directions over the Encore Bridge. It reports
   window size changes (`TIOCSWINSZ`), relays signals (Command-period
   sends SIGINT, as Command-period cancels in Mac OS), and closes cleanly
   when the window closes. Several sessions at once, one per window.
-- **Terminal side (guest app):** VT100/xterm emulation from **libvterm**
-  (MIT, plain C, builds with Retro68), not a hand-written parser (rule
-  5). It draws with QuickDraw in Monaco or any installed fixed-width
+- **Terminal emulation:** the **vt100** crate (MIT) in `encored`, not a
+  hand-written parser (rule 5) and not, as first planned, libvterm in Mac
+  OS: only rows that changed cross the Bridge.
+- **Terminal side (guest app):** It draws with QuickDraw in Monaco or any installed fixed-width
   font, with ANSI 16/256 colours, scrollback, and a real Mac menu bar:
   File (New Window, Save Contents), Edit (Copy and Paste through the
   Scrap Manager), Font and Size, and a Window menu.

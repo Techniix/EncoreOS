@@ -32,6 +32,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
     ("install", 1, &["disks", "plan", "schedule", "cancel"]),
+    ("term", 1, &["open", "read", "write", "key", "resize", "close"]),
 ];
 
 /// Settings that take effect at once on the host; the rest wait for the
@@ -39,7 +40,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
 const APPLY_NOW: &[&str] = &["classic-linux-icons", "linux-badge", "disks-pc", "disks-home", "display-double",
     "net-protoweb", "net-protoweb-server",
     "power-start-at", "power-lid", "power-button", "power-profile", "power-charge-limit", "disks-infinite-hd",
-    "trackpad-tap", "trackpad-natural", "trackpad-speed", "time-zone", "time-network", "sound-volume", "sound-mute"];
+    "trackpad-tap", "trackpad-natural", "trackpad-speed", "time-zone", "time-network", "sound-volume", "sound-mute", "allow-prompter"];
 
 /// Keys the guest may set: the EncoreOS control panel's settings. A key
 /// outside this list is refused rather than stored.
@@ -56,7 +57,7 @@ const KNOWN_KEYS: &[&str] = &[
     "time-zone", "time-network", "restore-auto",
     // Mac OS's volume, left and right, 0 to 256 ("180 180"), and mute (EncoreOS Disks keeps them)
     "sound-volume", "sound-mute",
-    "mac-disk-grow",
+    "mac-disk-grow", "allow-prompter",
 ];
 
 pub struct State {
@@ -175,6 +176,35 @@ pub fn dispatch_safely(st: &mut State, msg: &Value) -> Value {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| dispatch(st, msg))).unwrap_or_else(|_| {
         reply_err(&get(msg, "id").cloned().unwrap_or(Value::Null), "internal", "encored could not answer this")
     })
+}
+
+/// Prompter's shells (term.rs), unless "Allow Prompter" is off.
+fn term(st: &State, id: &Value, what: &str, args: &Value) -> Value {
+    if st.settings.get("allow-prompter").map(String::as_str) == Some("0") {
+        crate::term::close_all();
+        return reply_err(id, "off", "Prompter is turned off in the EncoreOS control panel");
+    }
+    let (n, rows, cols) = (uint_arg(args, "session"), uint_arg(args, "rows"), uint_arg(args, "columns"));
+    let int = |n: u64| Value::Integer(n.into());
+    let r = match what {
+        "open" => crate::term::open(rows, cols).map(|n| vec![("session", int(n))]),
+        "read" => crate::term::read(n, uint_arg(args, "seen"), uint_arg(args, "up")).map(|s| {
+            // the cursor in one number: row * 256 + column + 1, 0 for none
+            let cursor = s.cursor.map_or(0, |(r, c)| u64::from(r) * 256 + u64::from(c) + 1);
+            vec![("changes", int(s.changes)), ("rows", Value::Array(s.rows.iter().map(|r| text(r)).collect())),
+                 ("more", int(s.more.into())), ("cursor", int(cursor)), ("history", int(s.history as u64)),
+                 ("back", int(s.back as u64)), ("title", text(&s.title)), ("bell", int(s.bell.into())),
+                 ("ended", int(s.ended.into()))]
+        }),
+        "write" => crate::term::write(n, str_arg(args, "text"), uint_arg(args, "pasted") != 0).map(|()| vec![]),
+        "key" => crate::term::key(n, str_arg(args, "key")).map(|()| vec![]),
+        "resize" => crate::term::resize(n, rows, cols).map(|()| vec![]),
+        _ => crate::term::close(n).map(|()| vec![]),
+    };
+    match r {
+        Ok(v) => reply_ok(id, map(v)),
+        Err(e) => reply_err(id, "failed", &e),
+    }
 }
 
 pub fn dispatch(st: &mut State, msg: &Value) -> Value {
@@ -336,6 +366,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         "sound.devices" => reply_ok(&id, map(vec![
             ("devices", Value::Array(crate::sound::devices().iter().map(|l| text(l)).collect())),
         ])),
+        "term.open" | "term.read" | "term.write" | "term.key" | "term.resize" | "term.close" => term(st, &id, &method[5..], args),
         "restore.list" | "restore.ask" | "restore.remove" => match crate::library::restore(&method[8..], str_arg(args, "what"), str_arg(args, "id"), &st.dir, &{
             let on = st.settings.get("disks-pc").map(String::as_str) != Some("0");
             let home = st.settings.get("disks-home").map(String::as_str) != Some("0");

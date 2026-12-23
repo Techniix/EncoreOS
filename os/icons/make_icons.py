@@ -149,6 +149,15 @@ def restore_points():
     save(img, "restore-points")
 
 
+def prompter():
+    """A terminal: a dark screen with a prompt and a cursor."""
+    img, d = new()
+    screen(d, (50, 60, 462, 390), fill=(24, 30, 36))
+    d.line([(120, 150), (178, 196), (120, 242)], fill=(90, 230, 130), width=26, joint="curve")
+    d.rectangle([206, 226, 296, 250], fill=(240, 240, 240))
+    save(img, "prompter")
+
+
 def web_browser():
     img, d = new()
     cx, cy, r = 256, 256, 190
@@ -449,6 +458,7 @@ if __name__ == "__main__":
     software_library()
     update()
     restore_points()
+    prompter()
     web_browser()
     control_panel()
     game_controllers()

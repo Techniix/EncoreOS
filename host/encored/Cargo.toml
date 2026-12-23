@@ -9,6 +9,7 @@ libc = "0.2"
 png = "0.18.1"
 serde = { version = "1.0.230", features = ["derive"] }
 vsock = "0.5.5"
+vt100 = "0.18.1"
 
 [dev-dependencies]
 toml = "1.2.3"

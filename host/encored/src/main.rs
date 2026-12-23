@@ -40,6 +40,7 @@ mod lpd;
 mod macshare;
 mod sound;
 mod style;
+mod term;
 mod wifi;
 mod within;
 

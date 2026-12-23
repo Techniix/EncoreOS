@@ -52,7 +52,7 @@ what is new and what is known not to work.
   Debian inside Mac OS, with their own Finder icons, copy and paste, and
   documents opened from the Finder.
 - **Programs and control panels of its own:** EncoreOS, Wi-Fi, Bluetooth,
-  Game Controllers, PC Monitor, Network Shares, Software Library, EncoreOS
+  Game Controllers, PC Monitor, Prompter (a terminal), Network Shares, Software Library, EncoreOS
   Update and more.
 - **Games:** modern controllers through InputSprocket or as keyboard keys,
   and optional 3D through an emulated ATI Radeon (the Quake III Arena demo
@@ -62,7 +62,7 @@ what is new and what is known not to work.
 
 **Not there yet:** sleep, Bluetooth, touchpads and most graphics and Wi-Fi
 cards still need testing on real PCs; the touchpad of the test laptop did
-not work with the last image tried on it. HDR, a terminal and a hardware
+not work with the last image tried on it. HDR, a hardware
 inspector made for Mac OS, native replacements for slow Toolbox calls, and
 SDL are planned, not built. The [project tracker](docs/PROJECT.md) has the
 full list, item by item, with how each one was checked.

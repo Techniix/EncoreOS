@@ -141,6 +141,8 @@ static struct Setting gSettings[] = {
       NULL, NULL, 1, false, NULL },
     { kSecLinux, kKindCheck, "linux-badge", "Mark Linux applications with a penguin badge",
       NULL, NULL, 1, false, NULL },
+    { kSecLinux, kKindCheck, "allow-prompter", "Allow Prompter (Linux commands in a window)",
+      NULL, NULL, 1, false, NULL },
     /* laptop touchpads, through libinput (os/session-tools/touchpad.c) */
     { kSecTrackpad, kKindCheck, "trackpad-tap", "Tap the trackpad to click",
       NULL, NULL, 1, false, NULL },

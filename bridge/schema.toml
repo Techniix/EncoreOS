@@ -540,3 +540,32 @@ returns = {}
 doc = "Forget a scheduled installation"
 args = {}
 returns = {}
+
+# Prompter's shells (host/encored/src/term.rs): each a pseudo-terminal with
+# its screen kept on the PC, as the linux user
+[services.term]
+version = 1
+[services.term.methods.open]
+doc = "Opens a shell in a terminal of this size; its number for the other calls. Error off: Allow Prompter (allow-prompter) is off"
+args = { rows = "uint", columns = "uint" }
+returns = { session = "uint" }
+[services.term.methods.read]
+doc = "What changed since the last call. seen: changes from that answer (0: send all rows); up: lines up in what has gone by. rows: row number and column (two hex digits each; column 0: the row is empty but for this, others: the rest of a long row), then for each run 0x1C, foreground, background (0 to f, - the window's own), flags (hex: 1 bold, 2 underlined, 4 inverse, 8 dim) and its text, one character for each place. more: ask again for the rest. cursor: row * 256 + column + 1, 0 when it is not shown. history: lines above the screen; back: how many of them up this is. ended: the shell is gone"
+args = { session = "uint", seen = "uint", up = "uint" }
+returns = { changes = "uint", rows = "array<text>", more = "uint", cursor = "uint", history = "uint", back = "uint", title = "text", bell = "uint", ended = "uint" }
+[services.term.methods.write]
+doc = "Text for the program in the terminal, as typed; pasted: 1 for text from the Clipboard (line ends made right, marked for programs that want to know)"
+args = { session = "uint", text = "text", pasted = "uint" }
+returns = {}
+[services.term.methods.key]
+doc = "A key that is no character: up, down, left, right, home, end, insert, delete, pageup, pagedown, word-left, word-right, backtab, f1 to f12"
+args = { session = "uint", key = "text" }
+returns = {}
+[services.term.methods.resize]
+doc = "The window has another size"
+args = { session = "uint", rows = "uint", columns = "uint" }
+returns = {}
+[services.term.methods.close]
+doc = "The window was closed: the shell and what runs in it end"
+args = { session = "uint" }
+returns = {}

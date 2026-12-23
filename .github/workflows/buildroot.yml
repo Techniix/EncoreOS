@@ -104,6 +104,7 @@ jobs:
             cp /tmp/sya/NetworkShares.bin "out/guest/mac/EncoreOS/Network Shares.bin" &&
             cp /tmp/sya/SoftwareLibrary.bin "out/guest/mac/EncoreOS/Software Library.bin" &&
             cp /tmp/sya/RestorePoints.bin "out/guest/mac/EncoreOS/Restore Points.bin" &&
+            cp /tmp/sya/Prompter.bin "out/guest/mac/EncoreOS/Prompter.bin" &&
             cp /tmp/sya/EncoreOSUpdate.bin "out/guest/mac/EncoreOS/EncoreOS Update.bin" &&
             cp /tmp/sya/WebBrowser.bin "out/guest/mac/EncoreOS/Web Browser.bin" &&
             cp /tmp/sya/StartupSystem.bin "out/guest/mac/System Folder/Control Panels/Startup System.bin" &&
