@@ -52,6 +52,7 @@
  *   cursor ID image HX HY PIXELS     the app's own picture (wscursor.h)
  *   wants ID minimise|maximise|fullscreen|move|resize
  *   gone ID
+ *   refused ID                       nothing there took what was dropped
  *   failed DESKTOP-ID REASON         a launch did not start
  *   clip TEXT                        a Linux app copied text
  *   styled TEXT                      the same, and how it looks is in
@@ -75,6 +76,10 @@
  *                                    .desktop file's Exec=), with
  *                                    documents to open (absolute paths)
  *
+ *   drop ID X Y files FILE ...       files dragged onto the window (absolute
+ *   drop ID X Y text TEXT            paths), or text, let go there; "refused
+ *                                    ID" comes back when the app takes
+ *                                    neither
  *   char CODE                        type this character (Unicode), which
  *                                    Mac OS composed (dead keys, Option)
  *   clip TEXT                        text copied in Mac OS
@@ -99,6 +104,7 @@
  */
 #define _GNU_SOURCE
 #include <assert.h>
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
@@ -282,6 +288,13 @@ struct server {
 	struct wl_listener cursor_commit, cursor_destroy;
 	struct wl_event_source *cursor_timer;
 	bool cursor_waiting;
+	/* something of Mac OS's being dropped on a window */
+	struct wlr_drag *drag;
+	struct wl_listener drag_destroy;
+	struct wl_event_source *drag_timer;
+	unsigned drag_win;
+	double drag_x, drag_y;
+	int drag_tries;
 	int cursor_hx, cursor_hy;
 	uint32_t cursor_ms;             /* when the last one was sent */
 	char cursor_sent[WSC_MAX + 32]; /* that event */
@@ -1725,7 +1738,7 @@ static void on_set_sel(struct wl_listener *l, void *data) {
 
 /* What was copied in Mac OS becomes the Linux selection; takes bytes and
  * html (which may be NULL). */
-static void offer(struct server *s, char *bytes, size_t len,
+static struct wlr_data_source *new_source(struct server *s, char *bytes, size_t len,
 		char *html, size_t html_len,
 		const char *const *types, size_t n_types) {
 	struct mac_clip *c = calloc(1, sizeof *c);
@@ -1735,7 +1748,7 @@ static void offer(struct server *s, char *bytes, size_t len,
 		free(d);
 		free(bytes);
 		free(html);
-		return;
+		return NULL;
 	}
 	*d = (struct clip_data){ .refs = 1, .bytes = bytes, .len = len,
 		.html = html, .html_len = html_len };
@@ -1751,11 +1764,19 @@ static void offer(struct server *s, char *bytes, size_t len,
 			if (t)
 				c->base.mime_types.size -= sizeof *t;
 			wlr_data_source_destroy(&c->base);
-			return;
+			return NULL;
 		}
 	}
-	wlr_seat_set_selection(s->seat, &c->base,
-		wl_display_next_serial(s->display));
+	return &c->base;
+}
+
+static void offer(struct server *s, char *bytes, size_t len,
+		char *html, size_t html_len,
+		const char *const *types, size_t n_types) {
+	struct wlr_data_source *c = new_source(s, bytes, len, html, html_len,
+		types, n_types);
+	if (c)
+		wlr_seat_set_selection(s->seat, c, wl_display_next_serial(s->display));
 }
 
 /* A file encored has just written, at most max bytes; NULL without one. */
@@ -2236,6 +2257,113 @@ static void scroll(struct server *s, double x, double y) {
 	wlr_seat_pointer_notify_frame(s->seat);
 }
 
+/* Dropping what was dragged from the Finder or a Mac program: Mac OS had
+ * the drag, so the app sees all of it at once: the pointer arrives with
+ * it, the app says what it takes, and the button goes up. */
+#define DROP_EVERY_MS 40
+#define DROP_TRIES 40
+
+static void on_drag_destroy(struct wl_listener *l, void *data) {
+	(void)data;
+	struct server *s = wl_container_of(l, s, drag_destroy);
+	wl_list_remove(&s->drag_destroy.link);
+	s->drag = NULL;
+}
+
+static int on_drag_timer(void *data) {
+	struct server *s = data;
+	struct win *w = find_win(s, s->drag_win);
+	if (!s->drag)
+		return 0;
+	struct wlr_data_source *src = s->drag->source;
+	bool taken = src && src->accepted && src->current_dnd_action;
+	if (!taken && w && ++s->drag_tries < DROP_TRIES) {
+		/* X11 apps answer to movement */
+		pointer_to(s, w, s->drag_x + (s->drag_tries & 1), s->drag_y);
+		wlr_seat_pointer_notify_frame(s->seat);
+		wl_event_source_timer_update(s->drag_timer, DROP_EVERY_MS);
+		return 0;
+	}
+	if (!taken)
+		emit(s, "refused %u", s->drag_win);
+	wlr_seat_pointer_notify_button(s->seat, now_ms(), 0x110,
+		WL_POINTER_BUTTON_STATE_RELEASED);
+	wlr_seat_pointer_notify_frame(s->seat);
+	return 0;
+}
+
+static struct wlr_surface *surface_of(struct win *w) {
+#ifdef ENCORE_WS_XWAYLAND
+	if (IS_X(w))
+		return w->xw->surface;
+#endif
+	return w->xs->surface;
+}
+
+static void drop(struct server *s, struct win *w, const struct ws_cmd *c) {
+	static const char *const file_types[] = { "text/uri-list" };
+	struct wlr_surface *surf = surface_of(w);
+	struct wlr_seat_client *sc = surf ? wlr_seat_client_for_wl_client(s->seat,
+		wl_resource_get_client(surf->resource)) : NULL;
+	if (s->drag || !sc)
+		return;
+	char *bytes = NULL;
+	size_t len = 0;
+	if (c->text) {
+		if (!(bytes = strdup(c->text)))
+			return;
+		ws_decode(bytes);
+		len = strlen(bytes);
+	} else {
+		/* "file:///home/linux/a%20b\r\n" for each */
+		FILE *f = open_memstream(&bytes, &len);
+		if (!f)
+			return;
+		for (const char *p = c->files; *p; ) {
+			char path[4096];
+			size_t n = strcspn(p, " ");
+			if (n && n < sizeof path) {
+				memcpy(path, p, n);
+				path[n] = 0;
+				ws_decode(path);
+				inside_path(path, sizeof path);
+				fputs("file://", f);
+				for (const unsigned char *u = (unsigned char *)path; *u; u++)
+					fprintf(f, isalnum(*u) || strchr("/._-~", *u) ? "%c" : "%%%02X", *u);
+				fputs("\r\n", f);
+			}
+			p += n + (p[n] == ' ');
+		}
+		fclose(f);
+	}
+	struct wlr_data_source *src = new_source(s, bytes, len, NULL, 0,
+		c->text ? clip_types : file_types,
+		c->text ? sizeof clip_types / sizeof clip_types[0] : 1);
+	if (!src)
+		return;
+	src->actions = WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY;
+	struct wlr_drag *drag = wlr_drag_create(sc, src, NULL);
+	if (!drag) {
+		wlr_data_source_destroy(src);
+		return;
+	}
+	s->drag = drag;
+	s->drag_win = w->id;
+	s->drag_x = c->x;
+	s->drag_y = c->y;
+	s->drag_tries = 0;
+	s->drag_destroy.notify = on_drag_destroy;
+	wl_signal_add(&drag->events.destroy, &s->drag_destroy);
+	wlr_seat_pointer_clear_focus(s->seat);
+	wlr_seat_start_pointer_drag(s->seat, drag, wl_display_next_serial(s->display));
+	/* the button that holds it: the drag ends when it goes up */
+	wlr_seat_pointer_notify_button(s->seat, now_ms(), 0x110,
+		WL_POINTER_BUTTON_STATE_PRESSED);
+	pointer_to(s, w, c->x, c->y);
+	wlr_seat_pointer_notify_frame(s->seat);
+	wl_event_source_timer_update(s->drag_timer, DROP_EVERY_MS);
+}
+
 static void command(struct server *s, char *line) {
 	struct ws_cmd c;
 	if (!ws_parse(line, &c)) {
@@ -2301,17 +2429,24 @@ static void command(struct server *s, char *line) {
 		else if (w && w->popup)
 			wlr_xdg_popup_destroy(w->xs->popup);
 		break;
-	case WS_MOTION:
+	case WS_DROP:
 		if (w && w->mapped)
+			drop(s, w, &c);
+		break;
+	case WS_MOTION:
+		/* a drop goes on by itself for a moment */
+		if (w && w->mapped && !s->drag)
 			pointer_to(s, w, c.x, c.y);
 		break;
 	case WS_LEAVE:
-		if (s->seat->pointer_state.button_count == 0) {
+		if (s->seat->pointer_state.button_count == 0 && !s->drag) {
 			wlr_seat_pointer_clear_focus(s->seat);
 			s->pointer_win = NULL;
 		}
 		break;
 	case WS_BUTTON:
+		if (s->drag)
+			break;
 		wlr_seat_pointer_notify_button(s->seat, now_ms(), c.a,
 			c.b ? WL_POINTER_BUTTON_STATE_PRESSED
 			    : WL_POINTER_BUTTON_STATE_RELEASED);
@@ -2801,6 +2936,7 @@ int main(int argc, char **argv) {
 	wlr_seat_set_capabilities(s.seat,
 		WL_SEAT_CAPABILITY_POINTER | WL_SEAT_CAPABILITY_KEYBOARD);
 	s.cursor_timer = wl_event_loop_add_timer(s.loop, on_cursor_timer, &s);
+	s.drag_timer = wl_event_loop_add_timer(s.loop, on_drag_timer, &s);
 	s.set_cursor.notify = on_set_cursor;
 	wl_signal_add(&s.seat->events.request_set_cursor, &s.set_cursor);
 	s.set_sel.notify = on_set_sel;

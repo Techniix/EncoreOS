@@ -291,6 +291,9 @@ int eb_linux_allow(eb_conn *c, uint32_t id, uint32_t yes, uint32_t *open);
 /* Start a Linux app with documents, named as Mac OS has them (VOLUME:FOLDER:NAME, at most 32). Errors: not-on-pc (a disk Linux apps cannot see), not-found; nothing is started then */
 int eb_linux_open(eb_conn *c, const char *app, const char *const *files, int files_count, uint32_t *opened);
 
+/* Drop files (named as for open) or, with none, text on a Linux app's window, at a place in its content in points. The window server answers with the event "refused ID" when nothing there takes them. Errors as for open */
+int eb_linux_drop(eb_conn *c, uint32_t window, uint32_t x, uint32_t y, const char *const *files, int files_count, const char *text, uint32_t *dropped);
+
 /* Commands for the window server, one per line (hello, screen, scale, place, configure, focus, close, motion, button, axis, key, leave, launch) */
 int eb_linux_send(eb_conn *c, const char *const *lines, int lines_count, uint32_t *sent);
 #define EB_BOOT_VERSION 1

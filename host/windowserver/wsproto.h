@@ -13,7 +13,7 @@
 
 enum ws_op {
 	WS_SCREEN, WS_SCALE, WS_PLACE, WS_CONFIGURE, WS_FOCUS, WS_CLOSE,
-	WS_MOTION, WS_BUTTON, WS_AXIS, WS_KEY, WS_LEAVE, WS_LAUNCH, WS_CLIP, WS_STYLED, WS_PICTURE, WS_HELLO, WS_KEYMAP, WS_REPEAT, WS_CHAR,
+	WS_MOTION, WS_BUTTON, WS_AXIS, WS_KEY, WS_LEAVE, WS_LAUNCH, WS_CLIP, WS_STYLED, WS_PICTURE, WS_HELLO, WS_KEYMAP, WS_REPEAT, WS_CHAR, WS_DROP,
 };
 
 struct ws_cmd {
@@ -24,9 +24,9 @@ struct ws_cmd {
 	double f;      /* scale */
 	char name[128]; /* launch: a desktop file ID (letters, digits, . _ -);
 	                 * keymap: an XKB layout, ":variant" after it (a-z 0-9 _ -) */
-	const char *files; /* launch: documents to open, encoded absolute paths
+	const char *files; /* launch, drop: documents to open, encoded absolute paths
 	                   * with a space between, pointing into the line; or NULL */
-	const char *text; /* clip, styled: the encoded text, pointing into the line
+	const char *text; /* clip, styled, drop: the encoded text, pointing into the line
 	                   * (empty for an empty clipboard); at most
 	                   * WS_CLIP_MAX bytes once decoded */
 };

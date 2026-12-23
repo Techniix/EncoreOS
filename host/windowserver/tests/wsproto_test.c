@@ -30,6 +30,12 @@ int main(void) {
 	CHECK(ws_parse("launch a.b /home/x/A%20b.txt /c", &c) && !strcmp(c.name, "a.b") &&
 		!strcmp(c.files, "/home/x/A%20b.txt /c"));
 	CHECK(ws_parse("launch a.b", &c) && !c.files);
+	CHECK(ws_parse("drop 3 10 20.5 files /a%20b /c", &c) && c.op == WS_DROP &&
+		c.id == 3 && c.x == 10 && c.y == 20.5 && !strcmp(c.files, "/a%20b /c") && !c.text);
+	CHECK(ws_parse("drop 3 10 20 text a%20b", &c) && !strcmp(c.text, "a%20b") && !c.files);
+	CHECK(!ws_parse("drop 3 10 20 text a b", &c));
+	CHECK(!ws_parse("drop 3 10 20 files a", &c));
+	CHECK(!ws_parse("drop 3 10 20", &c));
 	CHECK(!ws_parse("launch a.b c.txt", &c));
 	CHECK(!ws_parse("launch a.b /c d", &c));
 	CHECK(!ws_parse("launch a.b /c%2", &c));

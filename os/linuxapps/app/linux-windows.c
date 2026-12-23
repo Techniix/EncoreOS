@@ -692,6 +692,8 @@ static void LaunchAlert(const char *msg, const char *why);
 static char gDocsFor[128];
 static FSSpec gDocs[kMaxDocs];
 static short gDocCount;
+static unsigned gDocsWin;       /* dropped on this window, there; 0: to open */
+static Point gDocsAt;
 
 static pascal OSErr DocsEvent(const AppleEvent *e, AppleEvent *r, long refcon)
 {
@@ -710,7 +712,77 @@ static pascal OSErr DocsEvent(const AppleEvent *e, AppleEvent *r, long refcon)
     for (i = 1; i <= n && gDocCount < kMaxDocs; i++)
         if (AEGetNthPtr(&list, i, typeFSS, &k, &t, &gDocs[gDocCount], sizeof(FSSpec), &got) == noErr) gDocCount++;
     AEDisposeDesc(&list);
+    gDocsWin = 0;
     return noErr;
+}
+
+/* Dragged onto a Linux window from the Finder or a Mac program: files, or
+   text. Taken here, handed on from the event loop (OpenDocs, DropText). */
+#define kMaxDropText 32000
+static Handle gDropText;
+static DragReceiveHandlerUPP gDropProc;
+static Boolean gDrags;          /* the Drag Manager is there */
+
+static pascal OSErr DropHandler(WindowRef w, void *refcon, DragRef drag)
+{
+    UInt16 n = 0, i;
+    Point at;
+    GrafPtr port;
+    Boolean text = false;
+    if (gDocCount || gDropText) return dragNotAcceptedErr;
+    GetDragMouse(drag, &at, NULL);
+    GetPort(&port);
+    SetPort(w);
+    GlobalToLocal(&at);
+    SetPort(port);
+    if (at.h < 0 || at.v < 0) return dragNotAcceptedErr;
+    CountDragItems(drag, &n);
+    for (i = 1; i <= n; i++) {
+        DragItemRef item;
+        HFSFlavor f;
+        Size size = sizeof f;
+        if (GetDragItemReferenceNumber(drag, i, &item) != noErr) continue;
+        if (GetFlavorData(drag, item, flavorTypeHFS, &f, &size, 0) == noErr) {
+            if (gDocCount < kMaxDocs) gDocs[gDocCount++] = f.fileSpec;
+        } else if (!gDocCount && !text && GetFlavorDataSize(drag, item, 'TEXT', &size) == noErr && size > 0) {
+            if (size > kMaxDropText) size = kMaxDropText;
+            if ((gDropText = NewHandle(size))) {
+                HLock(gDropText);
+                text = GetFlavorData(drag, item, 'TEXT', *gDropText, &size, 0) == noErr;
+                HUnlock(gDropText);
+                if (!text) { DisposeHandle(gDropText); gDropText = NULL; }
+            }
+        }
+    }
+    if (!gDocCount && !gDropText) return dragNotAcceptedErr;
+    gDocsWin = (unsigned)(unsigned long)refcon;
+    gDocsAt = at;
+    return noErr;
+}
+
+static void TakeDrops(const Win *x)
+{
+    if (gDrags && x->w) InstallReceiveHandler(gDropProc, x->w, (void *)(unsigned long)x->id);
+}
+
+static void CloseWin(const Win *x)
+{
+    if (gDrags && !x->popup) RemoveReceiveHandler(gDropProc, x->w);
+    DisposeWindow(x->w);
+}
+
+static void DropText(void)
+{
+    static char utf8[kMaxDropText * 3 + 1];
+    uint32_t dropped;
+    eb_conn *c;
+    long n = GetHandleSize(gDropText);
+    HLock(gDropText);
+    la_clip_to_linux(*gDropText, (size_t)n, utf8, sizeof utf8);
+    DisposeHandle(gDropText);
+    gDropText = NULL;
+    if ((c = wm_conn(&gBridge)))
+        wm_done(&gBridge, eb_linux_drop(c, gDocsWin, (uint32_t)gDocsAt.h, (uint32_t)gDocsAt.v, NULL, 0, utf8, &dropped));
 }
 
 /* "VOLUME:FOLDER:NAME" in UTF-8 */
@@ -829,7 +901,9 @@ static void OpenDocs(void)
         if (MacPath(&gDocs[i], paths[n], sizeof paths[n])) list[n] = paths[n], n++;
     while (n) {
         if (!(c = wm_conn(&gBridge))) break;
-        r = wm_done(&gBridge, eb_linux_open(c, gDocsFor, list, n, &opened));
+        r = wm_done(&gBridge, gDocsWin
+                    ? eb_linux_drop(c, gDocsWin, (uint32_t)gDocsAt.h, (uint32_t)gDocsAt.v, list, n, "", &opened)
+                    : eb_linux_open(c, gDocsFor, list, n, &opened));
         if (r != EB_ERR_HOST) break;
         if (!strcmp(c->error, "not-on-pc") && !copied) {
             Str255 a, b;
@@ -1031,7 +1105,7 @@ static void Place(Win *x, Boolean force)
 
 static void Forget(Win *x)
 {
-    if (x->w) DisposeWindow(x->w);
+    if (x->w) CloseWin(x);
     memset(x, 0, sizeof *x);
 }
 
@@ -1086,6 +1160,7 @@ static void NewWin(const la_event *e)
     x->w = NewCWindow(NULL, &r, "\p", false, x->popup ? plainDBox : zoomDocProc, (WindowPtr)-1,
                       !x->popup, (long)e->id);
     if (!x->w) { memset(x, 0, sizeof *x); return; }
+    if (!x->popup) TakeDrops(x);
 }
 
 /* A dialog of another Linux window (GTK and Qt dialogs, X11 transient
@@ -1100,9 +1175,10 @@ static void MakeDialog(const la_event *e)
     x->dialog = true;
     x->parent = e->parent;
     SetRect(&r, 0, 0, 100, 100);
-    DisposeWindow(x->w);
+    CloseWin(x);
     x->w = NewCWindow(NULL, &r, "\p", false, movableDBoxProc, (WindowPtr)-1, false, (long)e->id);
     if (!x->w) memset(x, 0, sizeof *x);
+    else TakeDrops(x);
 }
 
 /* The Linux window has a size: match it, and show the window the first
@@ -1406,6 +1482,9 @@ static void Event(void *user, const char *line)
             gShape = ShapeFor(e.text);
         }
         ApplyCursor();
+        break;
+    case LA_REFUSED:
+        SysBeep(10);
         break;
     case LA_CLIP:
         /* fetched after the poll: no Bridge call inside its callback */
@@ -2322,6 +2401,11 @@ int main(void)
     DrawMenuBar();
     AEInstallEventHandler(kCoreEventClass, kAEQuitApplication, NewAEEventHandlerUPP(QuitEvent), 0, false);
     AEInstallEventHandler('EnLW', 'lnch', NewAEEventHandlerUPP(LaunchEvent), 0, false);
+    {
+        long g;
+        gDrags = Gestalt('drag', &g) == noErr && (g & 1);
+        if (gDrags) gDropProc = NewDragReceiveHandlerUPP(DropHandler);
+    }
     AEInstallEventHandler('EnLW', 'docs', NewAEEventHandlerUPP(DocsEvent), 0, false);
     AEInstallEventHandler('EnLW', 'runs', NewAEEventHandlerUPP(RunsEvent), 0, false);
     AEInstallEventHandler('EnLW', 'frnt', NewAEEventHandlerUPP(FrontEvent), 0, false);
@@ -2359,6 +2443,7 @@ int main(void)
             LaunchAlert(msg, "It may have been removed. Choose it again from the Applications menu after reinstalling it.");
         }
         if (gDocCount) OpenDocs();
+        if (gDropText) DropText();
         PutBackSeen();
         AskRoot();
         TakeLinuxClip();

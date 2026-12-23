@@ -2393,6 +2393,51 @@ int eb_linux_open(eb_conn *c, const char *app, const char *const *files, int fil
     return EB_OK;
 }
 
+struct eb_linux_drop_args {
+    uint32_t window;
+    uint32_t x;
+    uint32_t y;
+    const char *const *files;
+    int files_count;
+    const char *text;
+};
+static CborError eb_linux_drop_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_drop_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "window");
+    e |= cbor_encode_uint(m, a->window);
+    e |= cbor_encode_text_stringz(m, "x");
+    e |= cbor_encode_uint(m, a->x);
+    e |= cbor_encode_text_stringz(m, "y");
+    e |= cbor_encode_uint(m, a->y);
+    e |= cbor_encode_text_stringz(m, "files");
+    {
+        CborEncoder s;
+        e |= cbor_encoder_create_array(m, &s, (size_t)a->files_count);
+        for (int i = 0; i < a->files_count; i++) e |= cbor_encode_text_stringz(&s, a->files[i]);
+        e |= cbor_encoder_close_container(m, &s);
+    }
+    e |= cbor_encode_text_stringz(m, "text");
+    e |= cbor_encode_text_stringz(m, a->text);
+    return e;
+}
+int eb_linux_drop(eb_conn *c, uint32_t window, uint32_t x, uint32_t y, const char *const *files, int files_count, const char *text, uint32_t *dropped)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_drop_args a = { window, x, y, files, files_count, text };
+    int r = eb_call(c, "linux.drop", eb_linux_drop_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "dropped", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (dropped) *dropped = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
 struct eb_linux_send_args {
     const char *const *lines;
     int lines_count;

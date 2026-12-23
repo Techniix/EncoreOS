@@ -24,5 +24,5 @@ add_application(LinuxWindows linux-windows.c linux-windows.r ${CMAKE_CURRENT_BIN
 target_include_directories(LinuxWindows PRIVATE ${B} ${TC})
 set_target_properties(LinuxWindows PROPERTIES C_STANDARD 99 C_EXTENSIONS ON)
 target_compile_options(LinuxWindows PRIVATE -Wall -Wno-multichar -Wno-pointer-sign)
-target_link_libraries(LinuxWindows AppearanceLib ControlsLib)
+target_link_libraries(LinuxWindows AppearanceLib ControlsLib DragLib)
 add_dependencies(LinuxWindows LinuxAppStub)

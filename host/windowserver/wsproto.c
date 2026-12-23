@@ -47,6 +47,34 @@ static bool at_end(const char *p) {
 
 #define BIG 1000000
 
+/* documents: absolute paths, percent-encoded, a space between */
+static bool paths(const char *p) {
+	for (bool start = true; *p; p++) {
+		if (start && *p != '/')
+			return false;
+		start = *p == ' ';
+		if (*p != ' ' && ((unsigned char)*p < ' ' || *p == 127 ||
+				(*p == '%' && (!p[1] || !p[2]))))
+			return false;
+	}
+	return true;
+}
+
+/* one token of percent-encoded text (spaces and line breaks are encoded) */
+static bool text(const char *p) {
+	size_t dec = 0;
+	for (; *p; p++, dec++) {
+		if ((unsigned char)*p <= ' ')
+			return false;
+		if (*p == '%') {
+			if (!p[1] || !p[2])
+				return false;
+			p += 2;
+		}
+	}
+	return dec <= WS_CLIP_MAX;
+}
+
 bool ws_parse(const char *line, struct ws_cmd *c) {
 	static const struct { const char *word; enum ws_op op; } ops[] = {
 		{ "screen", WS_SCREEN }, { "scale", WS_SCALE },
@@ -55,7 +83,7 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		{ "motion", WS_MOTION }, { "button", WS_BUTTON },
 		{ "axis", WS_AXIS }, { "key", WS_KEY }, { "leave", WS_LEAVE },
 		{ "launch", WS_LAUNCH }, { "clip", WS_CLIP }, { "styled", WS_STYLED }, { "picture", WS_PICTURE }, { "char", WS_CHAR }, { "hello", WS_HELLO },
-		{ "keymap", WS_KEYMAP }, { "repeat", WS_REPEAT },
+		{ "drop", WS_DROP }, { "keymap", WS_KEYMAP }, { "repeat", WS_REPEAT },
 	};
 	memset(c, 0, sizeof *c);
 	size_t wl = strcspn(line, " ");
@@ -135,27 +163,27 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 	case WS_PICTURE:
 		break;
 	case WS_CLIP:
-	case WS_STYLED: {
-		/* "clip TEXT": one token of percent-encoded text (spaces and
-		 * line breaks are encoded), or nothing for an empty clipboard */
-		size_t enc = 0, dec = 0;
+	case WS_STYLED:
+		/* "clip TEXT", or nothing for an empty clipboard */
 		if (*p == ' ')
 			p++;
 		c->text = p;
-		for (; p[enc]; enc++) {
-			if ((unsigned char)p[enc] <= ' ')
-				return false;
-			if (p[enc] == '%') {
-				if (!p[enc + 1] || !p[enc + 2])
-					return false;
-				enc += 2;
-			}
-			dec++;
-		}
-		if (dec > WS_CLIP_MAX)
+		return text(p);
+	case WS_DROP:
+		/* "drop ID X Y files PATH ...", "drop ID X Y text TEXT" */
+		if (!rd_int(&p, &id, 1, BIG) || !rd_num(&p, &c->x, -BIG, BIG) ||
+				!rd_num(&p, &c->y, -BIG, BIG))
 			return false;
-		return true;
-	}
+		c->id = id;
+		if (!strncmp(p, " files /", 8)) {
+			c->files = p + 7;
+			return paths(c->files);
+		}
+		if (!strncmp(p, " text ", 6) && p[6]) {
+			c->text = p + 6;
+			return text(c->text);
+		}
+		return false;
 	case WS_LAUNCH: {
 		/* a desktop file ID only: no paths, no arguments */
 		size_t n = 0;
@@ -176,17 +204,8 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 			p++;
 		if (!*p)
 			break;
-		/* documents: absolute paths, percent-encoded */
 		c->files = p;
-		for (bool start = true; *p; p++) {
-			if (start && *p != '/')
-				return false;
-			start = *p == ' ';
-			if (*p != ' ' && ((unsigned char)*p < ' ' || *p == 127 ||
-					(*p == '%' && (!p[1] || !p[2]))))
-				return false;
-		}
-		return true;
+		return paths(p);
 	}
 	case WS_KEYMAP: {
 		/* "keymap fr" or "keymap ch:fr": the keyboard layout Linux

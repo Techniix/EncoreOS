@@ -65,19 +65,35 @@ pub fn find(vols: &[Volume], mac: &str) -> Result<PathBuf, &'static str> {
     if at == v.mountpoint { Err("bad-args") } else { Ok(at) }
 }
 
+/// The files as the window server's commands have them, a space before each.
+fn listed(files: &[PathBuf]) -> Option<String> {
+    let mut s = String::new();
+    for f in files {
+        let f: &Path = f;
+        s.push(' ');
+        s.push_str(&crate::linuxwin::encode(f.to_str()?));
+    }
+    Some(s)
+}
+
+/// The command that drops the files, or without any the text, on a window.
+/// None when there is nothing to drop.
+pub fn drop_command(window: u64, x: u64, y: u64, files: &[PathBuf], text: &str) -> Option<String> {
+    let what = match (files, text) {
+        ([], "") => return None,
+        ([], t) => format!(" text {}", crate::linuxwin::encode(t)),
+        (f, _) => format!(" files{}", listed(f)?),
+    };
+    Some(format!("drop {window} {x} {y}{what}"))
+}
+
 /// The window server's command that opens them; None for a desktop ID or
 /// path it would not take.
 pub fn command(app: &str, files: &[PathBuf]) -> Option<String> {
     if app.is_empty() || app.starts_with('.') || !app.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) {
         return None;
     }
-    let mut line = format!("launch {app}");
-    for f in files {
-        let f: &Path = f;
-        line.push(' ');
-        line.push_str(&crate::linuxwin::encode(f.to_str()?));
-    }
-    Some(line)
+    Some(format!("launch {app}{}", listed(files)?))
 }
 
 #[cfg(test)]
@@ -113,6 +129,9 @@ mod tests {
         assert_eq!(find(&v, "Linux Home"), Err("bad-args"));
         assert_eq!(command("org.a.App", &[PathBuf::from("/x/a b.txt")]).as_deref(), Some("launch org.a.App /x/a%20b.txt"));
         assert_eq!(command("rm -rf", &[]), None);
+        assert_eq!(drop_command(3, 10, 20, &[PathBuf::from("/x/a b")], "").as_deref(), Some("drop 3 10 20 files /x/a%20b"));
+        assert_eq!(drop_command(3, 10, 20, &[], "a b").as_deref(), Some("drop 3 10 20 text a%20b"));
+        assert_eq!(drop_command(3, 10, 20, &[], ""), None);
         std::fs::remove_file(d.join("Sub dir/é.txt")).unwrap();
         std::fs::remove_dir(d.join("Sub dir")).unwrap();
         std::fs::remove_dir(&d).unwrap();
