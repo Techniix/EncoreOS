@@ -359,8 +359,6 @@ fn linux_ids() -> (u32, u32) {
     (65534, 65534)
 }
 
-/// Brings mounts and the AFP server in line with the PC's disks (or with
-/// none, when "Show the PC's disks" is off), and returns what is served.
 /// The person put away a removable disk's volume in the Finder (dragged
 /// it to the Trash): the PC lets go of the disk and powers it down, as a
 /// Mac ejects a disk, so it can be pulled out at once. Only when it is that
@@ -395,7 +393,24 @@ pub fn eject(sysfs: &Path, name: &str, vols: &[Volume], proc_mounts: &str) -> Re
     Ok(disk)
 }
 
-pub fn refresh(sysfs: &Path, enabled: bool, state_dir: &Path) -> Vec<Volume> {
+/// The Linux applications' files as the disk "Linux Home" ("Show my Linux
+/// home folder as a disk"), once there is a Linux system to have some.
+fn linux_home(on: bool, state_dir: &Path, served: &[Volume]) -> Option<Volume> {
+    let home = std::env::var_os("ENCORED_LINUX_HOME").map(PathBuf::from).unwrap_or_else(|| state_dir.join("linux-home"));
+    let system = std::env::var_os("ENCOREOS_LINUX_SYSTEM").map(PathBuf::from).unwrap_or_else(|| state_dir.join("linux-system"));
+    if !on || !home.is_dir() || !system.is_dir() {
+        return None;
+    }
+    let mut name = "Linux Home".to_string();
+    while served.iter().any(|s| s.name.eq_ignore_ascii_case(&name)) {
+        name.push('+');
+    }
+    Some(Volume { name, dev: String::new(), fs: "ext4".into(), mountpoint: home, readonly: false, removable: false })
+}
+
+/// Brings mounts and the AFP server in line with the PC's disks (or with
+/// none, when "Show the PC's disks" is off), and returns what is served.
+pub fn refresh(sysfs: &Path, enabled: bool, home: bool, state_dir: &Path) -> Vec<Volume> {
     let proc_mounts = fs::read_to_string("/proc/mounts").unwrap_or_default();
     let want = if enabled {
         candidates(sysfs, Path::new("/dev"), Path::new("/run/udev/data"), &proc_mounts)
@@ -443,6 +458,9 @@ pub fn refresh(sysfs: &Path, enabled: bool, state_dir: &Path) -> Vec<Volume> {
     if dl.is_dir() {
         served.push(Volume { name: "Downloads".into(), dev: String::new(), fs: "ext4".into(),
                              mountpoint: dl, readonly: false, removable: false });
+    }
+    if let Some(v) = linux_home(home, state_dir, &served) {
+        served.push(v);
     }
     let conf = afp_conf(&served, "linux", &state_dir.join("afp-cnid"));
     let path = Path::new(MOUNT_ROOT).join("afp.conf");
@@ -524,6 +542,19 @@ mod tests {
         assert_eq!(fs::read_to_string(r.join("sys/block/sdb/device/delete")).unwrap(), "1\n");
         assert!(eject(&r.join("sys"), "Acer", &v, mounts).is_err());
         assert!(eject(&r.join("sys"), "Nothing", &v, mounts).is_err());
+    }
+
+    #[test]
+    fn linux_home_is_a_disk_when_there_is_a_linux_system() {
+        let d = tmp("home");
+        assert_eq!(linux_home(true, &d, &[]), None);
+        fs::create_dir_all(d.join("linux-home")).unwrap();
+        assert_eq!(linux_home(true, &d, &[]), None);            // made by the image, nothing in it yet
+        fs::create_dir_all(d.join("linux-system")).unwrap();
+        assert_eq!(linux_home(false, &d, &[]), None);
+        let v = linux_home(true, &d, &[]).unwrap();
+        assert_eq!((v.name.as_str(), v.mountpoint.clone()), ("Linux Home", d.join("linux-home")));
+        assert_eq!(linux_home(true, &d, &[v]).unwrap().name, "Linux Home+");
     }
 
     #[test]

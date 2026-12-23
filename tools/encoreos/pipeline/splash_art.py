@@ -14,9 +14,11 @@ order), alpha 0 or 255.
 
 from __future__ import annotations
 
+import importlib.util
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -27,12 +29,14 @@ HAPPY_MAC_ID = -20020
 
 def rom_resource(rom: Path, rtype: str, rid: int, tbxi: str | None = None) -> bytes:
     """One resource of the ROM's 68K resource map, through `tbxi dump`."""
-    tbxi = tbxi or shutil.which("tbxi")
-    if not tbxi:
-        raise RuntimeError("tbxi is not installed (pip install tbxi)")
+    tool = [tbxi or shutil.which("tbxi") or ""]
+    if not tool[0]:
+        if importlib.util.find_spec("tbxi") is None:        # the image has it as modules only
+            raise RuntimeError("tbxi is not installed (pip install tbxi)")
+        tool = [sys.executable, "-m", "tbxi"]
     with tempfile.TemporaryDirectory(prefix="encoreos-rom-") as tmp:
         dump = Path(tmp) / "dump"
-        res = subprocess.run([tbxi, "dump", str(rom), "-o", str(dump)],
+        res = subprocess.run([*tool, "dump", str(rom), "-o", str(dump)],
                              capture_output=True, text=True, timeout=300)
         if res.returncode != 0:
             raise RuntimeError(f"tbxi dump failed: {res.stderr.strip()[:300]}")
@@ -55,3 +59,24 @@ def to_raw(icon: cicn.ColorIcon) -> bytes:
 
 def happy_mac(rom: Path, tbxi: str | None = None) -> cicn.ColorIcon:
     return cicn.decode(rom_resource(rom, "cicn", HAPPY_MAC_ID, tbxi))
+
+
+def main(argv: list[str]) -> int:
+    """ROM OUT_FILE: used by the session on the person's own disk."""
+    if len(argv) != 2:
+        print("usage: python3 -m encoreos.pipeline.splash_art ROM OUT_FILE", file=sys.stderr)
+        return 2
+    out = Path(argv[1])
+    try:
+        raw = to_raw(happy_mac(Path(argv[0])))
+    except (RuntimeError, LookupError, OSError, ValueError, subprocess.SubprocessError) as e:
+        print(f"no Happy Mac: {e}", file=sys.stderr)
+        return 1
+    tmp = out.with_name(out.name + ".new")
+    tmp.write_bytes(raw)
+    tmp.replace(out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

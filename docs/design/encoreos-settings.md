@@ -34,8 +34,8 @@ to change how EncoreOS behaves.
 |---|---|---|---|---|---|
 | Mac OS | Memory: 256 MB … 1.5 GB | `mac-memory-mb` | 512 | macrt guest RAM size (`-m`); the Memory control panel shows it as Built-in Memory | next Mac OS start |
 | Mac OS | Processor: PowerPC G4 (with AltiVec) / G3 | `mac-processor` | g4 | macrt CPU model | next start |
-| Mac OS | Translation: Fastest / Most compatible | `mac-translation` | fast | macrt translation options (JIT fast paths on or off, `translation-roadmap.md`); "Most compatible" is the TCG baseline | next start |
-| Mac OS | Run Multiprocessing tasks on all processors | `mac-mp-all-cores` | on | Multiprocessing Services on host threads (`multicore.md`) | next start |
+| Mac OS | Translation: Fastest / Most compatible (much slower) | `mac-translation` | fast | macrt patch 0029 (`ENCOREOS_COMPATIBLE=1`: fast paths off, `translation-roadmap.md`); "Most compatible" is the TCG baseline | next start |
+| Mac OS (not shown yet) | Run Multiprocessing tasks on all processors | `mac-mp-all-cores` | on | Multiprocessing Services on host threads (`multicore.md`) | next start |
 | Display | Double the size of everything on large displays | `display-double` | on | integer scaling of the Mac screen on high-DPI displays | at once (next display change) |
 | Display | Use the PC's graphics card for 3D (OpenGL) | `display-gpu` | on | the GL/RAVE bridge (M7) | next start |
 | Network | Connect: through the PC's connection / directly to the PC's network | `net-mode` | nat | macrt network backend (NAT, or bridged for AppleTalk and AFP) | next start |

@@ -80,9 +80,7 @@ static struct Setting gSettings[] = {
     { kSecMacOS, kKindPopup, "mac-processor", "Processor:",
       "PowerPC G4 (with AltiVec);PowerPC G3", "g4;g3", 1, true, NULL },
     { kSecMacOS, kKindPopup, "mac-translation", "Translation:",
-      "Fastest;Most compatible", "fast;compatible", 1, true, NULL },
-    { kSecMacOS, kKindCheck, "mac-mp-all-cores", "Run Multiprocessing tasks on all processors",
-      NULL, NULL, 1, true, NULL },
+      "Fastest;Most compatible (much slower)", "fast;compatible", 1, true, NULL },
     /* grown before Mac OS starts (the session runs mkhfs -g on the Mac OS
        Extended disk, never shrinking it); a size at or below the disk's
        own changes nothing; installed EncoreOS only */
@@ -118,10 +116,11 @@ static struct Setting gSettings[] = {
       "As the game asks;Bilinear;Trilinear", "0;1;2", 1, true, NULL, true },
     { kSecGraphics, kKindPopup, "display-anisotropy", "Anisotropic:",
       "Off;2x;4x;8x;16x", "0;2;4;8;16", 1, true, NULL, true },
-    { kSecNetwork, kKindPopup, "net-mode", "Connect:",
-      "Through the PC's connection;Directly to the PC's network", "nat;bridged", 1, true, NULL },
-    { kSecNetwork, kKindCheck, "net-appletalk", "AppleTalk with Macs on the network",
-      NULL, NULL, 0, true, NULL },
+    /* "mac-mp-all-cores" (Mac OS), "net-mode" and "net-appletalk" (here)
+       come back when something acts on them: Multiprocessing on several
+       processors and a network of Mac OS's own are open items in
+       docs/PROJECT.md. test_settings.py checks that every setting shown
+       here is read by something. */
     { kSecNetwork, kKindCheck, "net-gateway", "Use EncoreOS's web gateway (modern HTTPS)",
       NULL, NULL, 1, true, NULL },
     { kSecNetwork, kKindPopup, "net-web", "Web pages:",

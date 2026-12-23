@@ -120,6 +120,20 @@ renew_splash() {
 wait_display
 renew_splash
 
+# The Happy Mac on the start picture comes from the person's own Mac OS ROM
+# file, once: kept beside it (never in the image), where the initramfs finds
+# it at every later start (iso/init). Takes some seconds, so beside the
+# start; the grey picture that is up now gets its face when it is ready.
+happy_mac() {
+    [ -f "$rom" ] && [ ! -s "$data/happymac.raw" ] || return 0
+    (
+        PYTHONPATH=/usr/lib/encoreos/python nice python3 -m encoreos.pipeline.splash_art \
+            "$rom" "$data/happymac.raw" >&2 || exit 0
+        cp "$data/happymac.raw" /run/encoreos/happymac.raw
+        [ -f /run/encoreos/splash.pid ] && kill -USR1 "$(cat /run/encoreos/splash.pid)" 2>/dev/null
+    ) >&2 &                 # not the caller's output: $(install_from_disc) would wait for it
+}
+
 # "Size of items" (display-scale) in percent: 100, 125, 150, 175 or 200.
 # Automatic sizes Mac OS so its text and menus look about as big as on
 # the Macs it was made for (72-100 dots per inch): from the monitor's own
@@ -486,6 +500,10 @@ run_macrt() {
     # (encored writes these; ui/sdl2-pads.c in qemu-encore)
     export ENCOREOS_PADS=/run/encoreos/pads ENCOREOS_PAD_SETTINGS=/var/lib/encoreos/gamepads.conf
     mkdir -p "$ENCOREOS_PADS"
+    # Translation (control panel, Mac OS): "Most compatible" leaves out
+    # EncoreOS's shortcuts in macrt and runs everything as QEMU does
+    ENCOREOS_COMPATIBLE=0; [ "$(setting mac-translation)" = compatible ] && ENCOREOS_COMPATIBLE=1
+    export ENCOREOS_COMPATIBLE
     SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-kmsdrm} "$qemu" \
         -M "$machine" -cpu "$cpu" -m "$mem" -g "${res}x32" \
         "$@" $gpu \
@@ -557,6 +575,7 @@ install_from_disc() {
             return
         fi
     fi
+    happy_mac
     # the startup code for an HFS Plus Mac disk, from the disc's own System
     # file; a disc without it gets a Mac OS Standard disk
     wrapsys=/run/encoreos/wrapper-system.rsrc
@@ -831,6 +850,7 @@ while :; do
     else
         rm -f /run/encoreos/live
     fi
+    happy_mac
     if [ -f "$disk" ] && [ -f "$rom" ]; then
         reason=$(run_macrt -drive "file=$disk,format=raw,if=none,id=hd0" -device virtio-blk-pci,drive=hd0)
     else

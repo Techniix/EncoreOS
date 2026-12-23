@@ -27,6 +27,7 @@
 #include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -70,8 +71,16 @@ static int xioctl(int fd, unsigned long req, void *arg)
     return r;
 }
 
+/* SIGUSR1: happymac.raw has turned up since the start (on
+ * the EncoreOS data partition: iso/init, or made by the session): the face appears on
+ * the grey, as it did when a Mac had found its System Folder. */
+static volatile sig_atomic_t redraw;
+static void on_usr1(int s) { (void)s; redraw = 1; }
+
 int main(int argc, char **argv)
 {
+    struct sigaction sa = { .sa_handler = on_usr1 };
+    sigaction(SIGUSR1, &sa, 0);
     int hold = argc > 1 ? atoi(argv[1]) : -1;
     const char *card = argc > 2 ? argv[2] : "/dev/dri/card0";
     int fd = open(card, O_RDWR | O_CLOEXEC);
@@ -129,7 +138,16 @@ int main(int argc, char **argv)
                                      .count_connectors = 1, .mode = mode, .mode_valid = 1 };
         if (xioctl(fd, DRM_IOCTL_MODE_SETCRTC, &set)) { perror("splash: set crtc"); return 1; }
         fprintf(stderr, "splash: %ux%u grey on connector %u\n", mode.hdisplay, mode.vdisplay, conns[i]);
-        if (hold < 0) for (;;) pause();
+        if (hold < 0) for (;;) {
+            /* every half second, so that a signal between the look and the
+             * wait is not missed */
+            usleep(500000);
+            if (!redraw) continue;
+            redraw = 0;
+            draw_happy_mac(px, db.pitch, db.width, db.height);
+            struct drm_mode_fb_dirty_cmd d = { .fb_id = fb.fb_id };
+            ioctl(fd, DRM_IOCTL_MODE_DIRTYFB, &d);  /* virtual cards copy the picture only then */
+        }
         sleep(hold);
         return 0;
     }

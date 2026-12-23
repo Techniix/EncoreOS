@@ -49,8 +49,10 @@ Machine settings and how they are applied:
   trilinear) and ``display-anisotropy`` (``0``, 2, 4, 8, 16): texture
   quality on the Radeon (macrt patch 0014; advanced options in the
   control panel).
-- ``mac-translation`` and ``mac-mp-all-cores`` are recorded for macrt's
-  translation options and Multiprocessing Services work (not applied yet).
+- ``mac-translation`` ``compatible`` starts macrt with ENCOREOS_COMPATIBLE=1
+  (macrt patch 0029): no shortcuts, QEMU's own translation.
+- ``mac-mp-all-cores``, ``net-mode`` ``bridged`` and ``net-appletalk`` are
+  not shown in the control panel until something acts on them.
 """
 
 from __future__ import annotations
@@ -173,11 +175,13 @@ class Machine:
     tex_filter: int = 0
     anisotropy: int = 0
     notes: list[str] = field(default_factory=list)
+    compatible: bool = False            # Translation: Most compatible
 
     def env(self) -> dict[str, str]:
-        """Environment for macrt's display output (scaling)."""
+        """Environment for macrt: display output (scaling), translation."""
         return {"ENCOREOS_SCALE_FILTER": self.filter,
-                "ENCOREOS_INTEGER_SCALE": "1" if self.integer_scale else "0"}
+                "ENCOREOS_INTEGER_SCALE": "1" if self.integer_scale else "0",
+                "ENCOREOS_COMPATIBLE": "1" if self.compatible else "0"}
 
     def qemu_args(self) -> list[str]:
         args = ["-cpu", self.cpu, "-m", str(self.memory_mb)]
@@ -224,8 +228,7 @@ def machine_from(prefs: dict[str, str], host_mb: int | None = None) -> Machine:
     if net == "bridged":
         notes.append("bridged networking needs encored (not yet); using nat")
         net = "nat"
-    if p["mac-translation"] != "fast":
-        notes.append("mac-translation is recorded; macrt's translation options are not applied yet")
+    compatible = p["mac-translation"] == "compatible"
     gpu = p["display-gpu"] == "1"
     if p["display-gpu"] not in ("0", "1"):
         notes.append(f"display-gpu={p['display-gpu']!r} not understood; using 0")
@@ -271,7 +274,8 @@ def machine_from(prefs: dict[str, str], host_mb: int | None = None) -> Machine:
     if aniso is None:
         notes.append(f"display-anisotropy={p['display-anisotropy']!r} not understood; using off")
         aniso = 0
-    return Machine(mem, cpu, net, gpu, vram, size, refresh, cursor, filt, integer, texf, aniso, notes)
+    return Machine(mem, cpu, net, gpu, vram, size, refresh, cursor, filt, integer, texf, aniso, notes,
+                   compatible)
 
 
 def launch_args(disk: Path, qemu: str, macos_rom: str, ndrvloader: str,

@@ -1,0 +1,175 @@
+From 0dd618277e7bc116626b9b09610a7e5c69f4dce6 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 20:51:32 -0500
+Subject: [PATCH] tcg, target/ppc: ENCOREOS_COMPATIBLE=1 leaves out EncoreOS's
+ shortcuts
+
+The EncoreOS control panel offers "Translation: Fastest / Most compatible".
+With ENCOREOS_COMPATIBLE=1 in the environment macrt runs guest code through
+upstream QEMU's own paths: no host floating point (inline or in the
+helpers), no SSE for AltiVec float and vperm, no inline jump-cache probe,
+no icbi mode. Results are the same either way (that is what the shortcuts
+are tested for); the switch is for telling a program's trouble with one of
+them from any other.
+
+Checked on Mac OS 9.2.2: cpubench and fpbench give identical check values
+in both modes, at 17 instead of 217 million calls a second and 11 instead
+of 153 million floating point operations (xform).
+---
+ accel/tcg/cpu-exec.c        |  3 ++-
+ accel/tcg/tb-maint.c        |  5 +++--
+ include/tcg/tcg-op-common.h |  8 ++++++++
+ target/ppc/fpu_helper.c     |  3 ++-
+ target/ppc/int_helper.c     |  7 ++++---
+ tcg/tcg-op.c                | 10 +++++++++-
+ 6 files changed, 28 insertions(+), 8 deletions(-)
+
+diff --git a/accel/tcg/cpu-exec.c b/accel/tcg/cpu-exec.c
+index cfbc764..9175ad6 100644
+--- a/accel/tcg/cpu-exec.c
++++ b/accel/tcg/cpu-exec.c
+@@ -1097,7 +1097,8 @@ void translator_lookup_inline_and_goto_ptr(DisasContextBase *db,
+     TCGv_i32 v, w;
+     const intptr_t cpu_off = -(intptr_t)sizeof(CPUState);
+ 
+-    if (tb_cflags(db->tb) & (CF_USE_ICOUNT | CF_NO_GOTO_PTR)) {
++    if (encore_compatible ||
++        (tb_cflags(db->tb) & (CF_USE_ICOUNT | CF_NO_GOTO_PTR))) {
+         tcg_gen_lookup_and_goto_ptr();
+         return;
+     }
+diff --git a/accel/tcg/tb-maint.c b/accel/tcg/tb-maint.c
+index f6caf16..e435d80 100644
+--- a/accel/tcg/tb-maint.c
++++ b/accel/tcg/tb-maint.c
+@@ -18,6 +18,7 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include "tcg/tcg-op-common.h"
+ #include "qemu/interval-tree.h"
+ #include "qemu/qtree.h"
+ #include "exec/cputlb.h"
+@@ -1271,7 +1272,7 @@ void tb_invalidate_phys_range(CPUState *cpu, tb_page_addr_t start,
+  * icbi for the line (tb_icbi_invalidate(), called from the target). Code
+  * changed without icbi stays stale, as it could in a real CPU's
+  * instruction cache. Only with single-threaded TCG; off with
+- * ENCOREOS_ICBI_MODE=0 in the environment.
++ * ENCOREOS_ICBI_MODE=0 or ENCOREOS_COMPATIBLE=1 in the environment.
+  */
+ #define ENC_ICBI_THRESHOLD 256
+ static int enc_icbi_pages;
+@@ -1282,7 +1283,7 @@ static bool enc_icbi_enabled(void)
+ 
+     if (enabled < 0) {
+         const char *e = getenv("ENCOREOS_ICBI_MODE");
+-        enabled = !(e && e[0] == '0');
++        enabled = !(e && e[0] == '0') && !encore_compatible;
+     }
+     return enabled && !qemu_tcg_mttcg_enabled();
+ }
+diff --git a/include/tcg/tcg-op-common.h b/include/tcg/tcg-op-common.h
+index 87aa6a6..8d40cea 100644
+--- a/include/tcg/tcg-op-common.h
++++ b/include/tcg/tcg-op-common.h
+@@ -213,6 +213,14 @@ void tcg_gen_clzi_i64(TCGv_i64 ret, TCGv_i64 arg1, uint64_t arg2);
+ void tcg_gen_ctzi_i64(TCGv_i64 ret, TCGv_i64 arg1, uint64_t arg2);
+ void tcg_gen_clrsb_i64(TCGv_i64 ret, TCGv_i64 arg);
+ void tcg_gen_ctpop_i64(TCGv_i64 a1, TCGv_i64 a2);
++/*
++ * EncoreOS: "Most compatible" translation. Set once at start-up from
++ * ENCOREOS_COMPATIBLE=1: the host floating point and AltiVec shortcuts, the
++ * inline jump-cache probe and icbi mode are off, so guest code runs through
++ * upstream QEMU's own paths.
++ */
++extern bool encore_compatible;
++
+ /* EncoreOS host floating point; check tcg_fp_supported() first. */
+ bool tcg_fp_supported(bool need_fma);
+ void tcg_gen_fadd_f64(TCGv_i64 ret, TCGv_i64 a, TCGv_i64 b);
+diff --git a/target/ppc/fpu_helper.c b/target/ppc/fpu_helper.c
+index 36c3047..e8128b1 100644
+--- a/target/ppc/fpu_helper.c
++++ b/target/ppc/fpu_helper.c
+@@ -17,6 +17,7 @@
+  * License along with this library; if not, see <http://www.gnu.org/licenses/>.
+  */
+ #include "qemu/osdep.h"
++#include "tcg/tcg-op-common.h"
+ #include "cpu.h"
+ #include "exec/helper-proto.h"
+ #include "internal.h"
+@@ -3997,7 +3998,7 @@ static inline bool enc_fast_ok(CPUPPCState *env)
+      * Requiring FX keeps both behaviours identical here.)
+      */
+     return (env->fpscr & (FP_ENABLES | FP_RN | FP_NI | FP_XX | FP_FX)) ==
+-           (FP_XX | FP_FX);
++           (FP_XX | FP_FX) && !encore_compatible;
+ }
+ 
+ /*
+diff --git a/target/ppc/int_helper.c b/target/ppc/int_helper.c
+index 138bdc0..2d00487 100644
+--- a/target/ppc/int_helper.c
++++ b/target/ppc/int_helper.c
+@@ -18,6 +18,7 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include "tcg/tcg-op-common.h"
+ #include "cpu.h"
+ #include "internal.h"
+ #include "qemu/host-utils.h"
+@@ -568,7 +569,7 @@ static bool enc_v2(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
+     __m128i ia = enc_vldi(a), ib = enc_vldi(b), ir;
+     __m128 x = _mm_castsi128_ps(ia), y = _mm_castsi128_ps(ib), z;
+ 
+-    if (!enc_vin_ok(ia, nj) || !enc_vin_ok(ib, nj)) {
++    if (encore_compatible || !enc_vin_ok(ia, nj) || !enc_vin_ok(ib, nj)) {
+         return false;
+     }
+     if (op >= 2) {
+@@ -600,7 +601,7 @@ bool enc_vfma(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
+     __m128i ia, ib, ic, ir;
+     __m128 z;
+ 
+-    if (!(cpuinfo & CPUINFO_FMA)) {
++    if (encore_compatible || !(cpuinfo & CPUINFO_FMA)) {
+         return false;
+     }
+     ia = enc_vldi(a);
+@@ -1406,7 +1407,7 @@ void helper_VPERM(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b, ppc_avr_t *c)
+     static int have_ssse3 = -1;
+     if (unlikely(have_ssse3 < 0)) {
+         __builtin_cpu_init();
+-        have_ssse3 = __builtin_cpu_supports("ssse3");
++        have_ssse3 = __builtin_cpu_supports("ssse3") && !encore_compatible;
+     }
+     if (likely(have_ssse3)) {
+         enc_vperm(r, a, b, c);
+diff --git a/tcg/tcg-op.c b/tcg/tcg-op.c
+index dcb891c..fc4a7f7 100644
+--- a/tcg/tcg-op.c
++++ b/tcg/tcg-op.c
+@@ -3270,9 +3270,17 @@ void tcg_gen_lookup_and_goto_ptr(void)
+ }
+ 
+ /* EncoreOS host floating point ops (x86-64 with AVX; FMA3 for fma). */
++bool encore_compatible;
++
++static void __attribute__((constructor)) encore_compatible_init(void)
++{
++    const char *e = getenv("ENCOREOS_COMPATIBLE");
++    encore_compatible = e && e[0] == '1';
++}
++
+ bool tcg_fp_supported(bool need_fma)
+ {
+-    return TCG_TARGET_REG_BITS == 64 &&
++    return !encore_compatible && TCG_TARGET_REG_BITS == 64 &&
+            tcg_op_supported(INDEX_op_fadd_f64, TCG_TYPE_I64, 0) &&
+            (!need_fma || tcg_op_supported(INDEX_op_fma_f64, TCG_TYPE_I64, 0));
+ }
+-- 
+2.43.0
+

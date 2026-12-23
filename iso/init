@@ -39,6 +39,12 @@ for d in $(block_devices); do
     mkdir -p /data
     if mount -t ext4 -o ro,noload "$d" /data 2>/dev/null; then
         cp /data/settings.conf /settings.conf 2>/dev/null
+        # the Happy Mac from the person's own Mac OS ROM file (the session
+        # took it out at an earlier start): the face appears on the grey
+        if [ -s /data/happymac.raw ] && [ ! -f /etc/encoreos/happymac.raw ]; then
+            mkdir -p /etc/encoreos
+            cp /data/happymac.raw /etc/encoreos/happymac.raw && kill -USR1 "$splash_pid" 2>/dev/null
+        fi
         umount /data
     fi
     break

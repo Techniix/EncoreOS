@@ -29,7 +29,28 @@ def test_memory_limits():
 def test_processor_and_network():
     assert machine_from({"mac-processor": "g3"}, host_mb=8192).cpu == "750"
     m = machine_from({"net-mode": "bridged", "mac-translation": "compatible"}, host_mb=8192)
-    assert m.net == "nat" and len(m.notes) == 2
+    assert m.net == "nat" and len(m.notes) == 1
+    assert m.env()["ENCOREOS_COMPATIBLE"] == "1"
+    assert machine_from({}, host_mb=8192).env()["ENCOREOS_COMPATIBLE"] == "0"
+
+
+def test_every_setting_in_the_control_panel_is_read_by_something():
+    # five of them were only stored, for days (found 2026-12-22)
+    import re
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    panel = (root / "os/controlpanel/encoreos-cp.c").read_text()
+    keys = re.findall(r'\{ kSec\w+, kKind\w+, "([a-z0-9-]+)"', panel)
+    assert len(keys) > 20
+    overlay = root / "os/buildroot/board/encoreos/rootfs-overlay/usr/libexec/encoreos"
+    shell = (overlay / "session").read_text() + (root / "iso/init").read_text()
+    # services.rs lists every known setting, so there only a use of one counts
+    services = (root / "host/encored/src/services.rs").read_text()
+    others = "".join(p.read_text() for p in (root / "host/encored/src").glob("*.rs") if p.name != "services.rs")
+    own = {"display-advanced"}          # the panel's: shows more of itself
+    for k in set(keys) - own:
+        used = re.search(rf"setting {k}\b|\^{k}=", shell) or f'get("{k}")' in services or f'"{k}"' in others
+        assert used, f"{k} is shown in the control panel, but nothing reads it"
 
 
 def test_launch_args_apply_settings(tmp_path):
@@ -89,9 +110,9 @@ def test_standard_display_video_memory_and_ultrawide():
 
 def test_scaling_filter():
     m = machine_from({}, host_mb=8192)
-    assert m.env() == {"ENCOREOS_SCALE_FILTER": "sharp-smooth", "ENCOREOS_INTEGER_SCALE": "0"}
+    assert m.env() == {"ENCOREOS_SCALE_FILTER": "sharp-smooth", "ENCOREOS_INTEGER_SCALE": "0", "ENCOREOS_COMPATIBLE": "0"}
     m = machine_from({"display-filter": "sharp", "display-integer-scale": "1"}, host_mb=8192)
-    assert m.env() == {"ENCOREOS_SCALE_FILTER": "sharp", "ENCOREOS_INTEGER_SCALE": "1"}
+    assert m.env() == {"ENCOREOS_SCALE_FILTER": "sharp", "ENCOREOS_INTEGER_SCALE": "1", "ENCOREOS_COMPATIBLE": "0"}
     m = machine_from({"display-filter": "blurry"}, host_mb=8192)
     assert m.filter == "sharp-smooth" and m.notes
 

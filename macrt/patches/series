@@ -26,3 +26,4 @@
 0026-accel-tcg-vCPU-threads-start-with-the-default-host-F.patch
 0027-ui-sdl2-controllers-SDL-does-not-know-and-learning-t.patch
 0028-ui-sdl2-game-pads-driven-by-SDL-s-own-HIDAPI-drivers.patch
+0029-tcg-target-ppc-ENCOREOS_COMPATIBLE-1-leaves-out-Enco.patch

@@ -226,18 +226,20 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                     lines.lines().filter(|l| !l.is_empty()).map(text).collect()))]));
             }
             let on = st.settings.get("disks-pc").map(String::as_str) != Some("0");
-            let vols = crate::pcdisks::refresh(&st.sysfs, on, &st.dir);
+            let home = st.settings.get("disks-home").map(String::as_str) != Some("0");
+            let vols = crate::pcdisks::refresh(&st.sysfs, on, home, &st.dir);
             reply_ok(&id, map(vec![("volumes", Value::Array(vols.iter().map(|v| text(&format!(
                 "{}\t{}\t{}", v.name, u8::from(v.readonly), u8::from(v.removable)))).collect()))]))
         }
         "disks.eject" => match get(args, "name") {
             Some(Value::Text(n)) => {
                 let on = st.settings.get("disks-pc").map(String::as_str) != Some("0");
-                let vols = crate::pcdisks::refresh(&st.sysfs, on, &st.dir);
+            let home = st.settings.get("disks-home").map(String::as_str) != Some("0");
+                let vols = crate::pcdisks::refresh(&st.sysfs, on, home, &st.dir);
                 let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
                 match crate::pcdisks::eject(&st.sysfs, n, &vols, &mounts) {
                     Ok(disk) => {
-                        crate::pcdisks::refresh(&st.sysfs, on, &st.dir);   // serve what is left
+                        crate::pcdisks::refresh(&st.sysfs, on, home, &st.dir);   // serve what is left
                         reply_ok(&id, map(vec![("disk", text(&disk))]))
                     }
                     Err(e) => reply_err(&id, "failed", &e),

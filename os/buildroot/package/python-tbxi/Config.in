@@ -1,0 +1,11 @@
+config BR2_PACKAGE_PYTHON_TBXI
+	bool "python-tbxi"
+	depends on BR2_PACKAGE_PYTHON3
+	help
+	  tbxi (and macresources, which it uses) by Elliot Nunn: takes a
+	  "Mac OS ROM" file apart. The session gets the Happy Mac for the
+	  start picture out of the person's own ROM file with it
+	  (tools/encoreos/pipeline/splash_art.py). Modules only, without the
+	  command and its optional C part.
+
+	  https://github.com/elliotnunn/tbxi
