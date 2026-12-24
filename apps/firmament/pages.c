@@ -257,10 +257,24 @@ static void table(const Canvas *c, uint32_t frame)
     /* others: the network and the talk */
     fill(c, 20, 338, W - 40, 1, 0xa08058);
     if (gP->online) {
-        well(c, 20, 344, W - 40, 62, 0xf4ecd8);
+        int coded = gP->code[0] || gP->code_note[0], cw = coded ? 176 : 0, cx = W - 20 - cw;
+        well(c, 20, 344, W - 40 - (cw ? cw + 6 : 0), 62, 0xf4ecd8);
+        if (coded) {
+            /* what a friend types to come to this table */
+            int on = gP->hover == PB_CODE && gP->code[0];
+            well(c, cx, 344, cw, 62, on ? 0xfff6d8 : 0xf4ecd8);
+            if (gP->code[0]) {
+                tx(c, 0, cx + 8, 348, "Code for friends elsewhere", DIM);
+                tx(c, 2, cx + (cw - tx_w(2, gP->code)) / 2, 363, gP->code, 0x5a2a90);
+                tx(c, 0, cx + 8, 388, gP->code_note[0] ? gP->code_note : "click to copy it", on ? 0x3060c0 : DIM);
+                hot(cx, 344, cw, 62, PB_CODE);
+            } else {
+                tx_wrap(c, 0, cx + 8, 348, cw - 14, gP->code_note, DIM);
+            }
+        }
         for (int k = 0; k < 4 && k < gP->nchat; k++) {
             const FwChatLine *L = &gP->chat[(gP->nchat - 1 - k) % FW_CHAT_LINES];
-            snprintf(s, sizeof s, "%s: %.90s", L->from < FW_MAX_GODS ? T->seat[L->from].name : "Firmament", L->text);
+            snprintf(s, sizeof s, coded ? "%s: %.58s" : "%s: %.90s", L->from < FW_MAX_GODS ? T->seat[L->from].name : "Firmament", L->text);
             tx(c, 0, 26, 390 - k * 14, s, INK);
         }
         if (!gP->nchat) tx(c, 0, 26, 348, gP->net, DIM);
@@ -269,9 +283,9 @@ static void table(const Canvas *c, uint32_t frame)
     } else {
         push(c, 20, 346, 150, "Open to others", PB_HOST);
         tx_wrap(c, 0, 180, 346, W - 200, T->mode == FW_SANDBOX ?
-                "Others on your network can then join as gods of their own, now or later." :
-                T->mode == FW_NIGHT ? "Others can then take the open seats, from your network or over the internet. Seats nobody takes stay empty." :
-                "Others can then take the open seats, from your network or over the internet. The computer plays what is still open when you begin.", DIM);
+                "Others can then join as gods of their own, now or later: from your network, or with a code from anywhere." :
+                T->mode == FW_NIGHT ? "Others can then take the open seats, from your network, or with a code from anywhere. Seats nobody takes stay empty." :
+                "Others can then take the open seats, from your network, or with a code from anywhere. The computer plays what is still open when you begin.", DIM);
     }
     push(c, 20, 434, 90, gP->online && !host ? "Leave" : "Back", PB_BACK);
     snprintf(s, sizeof s, "You are \"%s\"", gP->name);
@@ -287,7 +301,7 @@ static void joining(const Canvas *c, uint32_t frame)
 {
     static const char *const modes[FW_MODES] = { "Free Play", "One pantheon", "Pantheon", "The Long Night", "A trial" };
     parchment(c);
-    heading(c, "Join a Game", "on this network");
+    heading(c, "Join a Game", gP->rooms ? "on this network, or anywhere with a code" : "on this network");
     well(c, 20, 48, W - 40, 262, 0xf4ecd8);
     for (int i = 0; i < gP->nfound; i++) {
         const FwFound *F = &gP->found[i];
@@ -306,13 +320,14 @@ static void joining(const Canvas *c, uint32_t frame)
         char s[40];
         snprintf(s, sizeof s, "Looking%.*s", k, "...");
         tx(c, 1, 32, 58, s, DIM);
-        tx_wrap(c, 0, 32, 76, W - 64, "Games opened on other EncoreOS computers on the same network appear here by themselves. "
+        tx_wrap(c, 0, 32, 76, W - 64, !gP->rooms ? "Games opened on other EncoreOS computers on the same network appear here by themselves. "
                 "For a game further away, ask its host for the address and use the button below. The host's router has to let "
-                "TCP port 47250 through to that computer.", DIM);
+                "TCP port 47250 through to that computer." : "Games opened on other EncoreOS computers on the same network appear here by themselves. "
+                "For a game in another home, ask its host for the code on their table and type it with the button below.", DIM);
     }
     if (gP->net[0]) tx_wrap(c, 0, 20, 320, W - 40, gP->net, 0x902010);
     push(c, 20, 434, 90, "Back", PB_BACK);
-    push(c, W - 180, 434, 160, "Join by address...", PB_ADDRESS);
+    push(c, W - 180, 434, 160, gP->rooms ? "Join with a code..." : "Join by address...", PB_ADDRESS);
 }
 
 static void trials(const Canvas *c)

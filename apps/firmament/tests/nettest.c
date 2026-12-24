@@ -6,12 +6,17 @@
  * computer minds the seat, and coming back gets the same seat; the worlds
  * are the same at the end.
  *
+ * With a rooms server's address (relay/) as its argument, all but the first
+ * guest come in by the table's code.
+ *
  * SPDX-License-Identifier: MIT
  */
 #include "../net.h"
+#include "../rooms.h"
 
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -19,14 +24,15 @@
 static FwWorld host_w, w[2];
 static FwNet *host, *cli[2];
 static char err[200];
-static int fails;
+static int fails, rooms;
+static char code[8];
 
 #define CHECK(x, ...) do { if (!(x)) { printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); fails++; } } while (0)
 
 static void *join_main(void *arg)
 {
     int i = (int)(intptr_t)arg;
-    cli[i] = fwn_join("127.0.0.1", PORT, i ? "Beta" : "Alpha", 1000 + (uint64_t)i, err, sizeof err);
+    cli[i] = fwn_join(rooms && i ? code : "127.0.0.1", PORT, i ? "Beta" : "Alpha", 1000 + (uint64_t)i, err, sizeof err);
     return NULL;
 }
 
@@ -76,7 +82,7 @@ static void run(int ticks)
             }
     }
     /* let the last messages through */
-    for (int k = 0; k < 200; k++) {
+    for (int k = 0; k < (rooms ? 4000 : 200); k++) {
         polls(1);
         for (int i = 0; i < 2; i++)
             while (cli[i] && w[i].tick < fwn_allowed(cli[i])) {
@@ -94,7 +100,7 @@ static void same(const char *when)
         if (cli[i]) CHECK(w[i].tick == host_w.tick && fw_hash(&w[i]) == fw_hash(&host_w), "%s: player %d differs (ticks %u and %u)", when, i + 1, w[i].tick, host_w.tick);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     FwTable t;
     FwFound found[4];
@@ -110,6 +116,7 @@ int main(void)
     t.seat[3].deity = D_PIM;
     t.seat[3].level = 2;
     for (int g = 4; g < 8; g++) t.seat[g].kind = SEAT_CLOSED;
+    if (argc > 1) setenv("FIRMAMENT_ROOMS", argv[1], 1), rooms = 1;
     fwn_look(found, 4);
     host = fwn_host(PORT, &t, err, sizeof err);
     if (!host) {
@@ -123,6 +130,20 @@ int main(void)
     }
     CHECK(n == 1 && !strcmp(found[0].name, "A test table"), "%d tables found on the network", n);
     fwn_look_end();
+    if (rooms) {
+        char none[7];
+        fwn_open_room(host);
+        for (int k = 0; k < 1000 && !fwn_code(host)[0]; k++) {
+            fwn_poll(host, &host_w);
+            usleep(10000);
+        }
+        CHECK(fwn_code(host)[0], "no code: %s", fwn_room_trouble(host) ? fwn_room_trouble(host) : "?");
+        snprintf(code, sizeof code, "%s", fwn_code(host));
+        printf("the code is %s\n", code);
+        CHECK(rm_code(code, none) && !rm_code("192.168.1.5", none) && !rm_code("BCDFG", none), "codes are not told from addresses");
+        CHECK(!fwn_join(!strcmp(code, "BBB-BBB") ? "ccc ccc" : "bbb bbb", PORT, "Nobody", 5, err, sizeof err), "came into a room that is not there");
+        printf("%s\n", err);
+    }
     join(0);
     join(1);
     if (!cli[0] || !cli[1])
@@ -131,7 +152,7 @@ int main(void)
     fwn_want(cli[0], D_SOLENNE, 1);
     fwn_want(cli[1], D_BRANNOC, 1);          /* the host has it: refused, the one it was given stays */
     fwn_say(cli[1], "Hello, gods", 12, 34);
-    polls(30);
+    polls(rooms ? 600 : 30);
     {
         const FwTable *a = fwn_table(cli[0]), *b = fwn_table(cli[1]);
         const FwChatLine *c = fwn_chat(cli[0], &chat);
@@ -164,7 +185,7 @@ int main(void)
     CHECK(fw_law(&host_w, LAW_WAR), "a guest changed the laws");
     same("after commands");
     fwn_pause(host, 1);
-    polls(20);
+    polls(rooms ? 600 : 20);
     CHECK(fwn_paused(cli[0]), "the pause was not told");
     fwn_pause(host, 0);
     /* out of step on purpose: it is put right within a few seconds */

@@ -281,7 +281,8 @@ int main(int argc, char **argv)
         snprintf(p.table.seat[0].name, 24, "Techniix");
         snprintf(p.table.seat[1].name, 24, "Player Two");
         p.table.mode = FW_ASCENSION, p.table.minutes = 60, p.table.rifts = RS_NIGHTLY, p.host = 1, p.online = 1, p.chat = chat, p.nchat = 2;
-        snprintf(p.net, sizeof p.net, "Others can join at 192.168.1.5");
+        snprintf(p.net, sizeof p.net, "Hosting, code BCD-FGH: 2 players");
+        snprintf(p.code, sizeof p.code, "BCD-FGH"), p.rooms = 1;
         p.trials = 0x2b, p.deeds = 0x1b5, p.can_continue = 1, p.hover = PB_MATCH, p.help = 1;
         for (int k = 0; k <= PG_HELP; k++) {
             char name[32];

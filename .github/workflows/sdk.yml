@@ -88,6 +88,13 @@ jobs:
           build/app-firmament/firmament-rulestest
           # and a network game keeps every machine's world identical
           build/app-firmament/firmament-nettest
+          # nor when they meet in a game room (relay/), here with the server that runs on Node;
+          # the Worker for Cloudflare goes through the same checks in its own runtime
+          (cd apps/firmament/relay && npm ci --no-audit --no-fund && npm test)
+          PORT=8787 HOST=127.0.0.1 KNOCKS=1000 node apps/firmament/relay/server.js &
+          sleep 2
+          build/app-firmament/firmament-nettest ws://127.0.0.1:8787
+          kill %1
           # and its art draws (images of a world after 300 ticks)
           build/app-firmament/firmament-rendertest /tmp 300
           ls -la build/*/*.bin

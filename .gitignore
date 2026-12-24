@@ -16,3 +16,5 @@ out/
 .ws/
 .out/
 *.o
+node_modules/
+.wrangler/

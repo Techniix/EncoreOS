@@ -21,6 +21,7 @@
 #include <Encore/Encore.h>
 
 #include "net.h"
+#include "rooms.h"
 #include "pages.h"
 #include "hearing.h"
 #include "pack.h"
@@ -1055,6 +1056,8 @@ static void count_deeds(void)
 
 /* ------------------------------------------------------- the pages */
 
+static double gCopiedAt = -9;                 /* when the code was put on the clipboard */
+
 static void draw_page(uint32_t frame)
 {
     if (!gPageWin || !gPageShown || gPg.page == PG_TITLE)
@@ -1067,7 +1070,17 @@ static void draw_page(uint32_t frame)
     gPg.host = !gNet || fwn_is_host(gNet);
     gPg.me = my_player();
     gPg.typing = gTyping ? gType : NULL;
-    gPg.typing_for = gTyping == TY_SAY ? "Say:" : gTyping == TY_NAME ? "Your name:" : gTyping == TY_ADDRESS ? "Address:" : "Seed:";
+    gPg.typing_for = gTyping == TY_SAY ? "Say:" : gTyping == TY_NAME ? "Your name:" : gTyping == TY_ADDRESS ? (gPg.rooms ? "Code (or address):" : "Address:") : "Seed:";
+    gPg.rooms = rm_address() != NULL;
+    gPg.code[0] = gPg.code_note[0] = 0;
+    if (gNet && fwn_is_host(gNet) && gPg.rooms) {
+        const char *why = fwn_room_trouble(gNet);
+        snprintf(gPg.code, sizeof gPg.code, "%s", fwn_code(gNet));
+        if (why && gPg.code[0]) snprintf(gPg.code_note, sizeof gPg.code_note, "line broken, trying again");
+        else if (why) snprintf(gPg.code_note, sizeof gPg.code_note, "%s", why);
+        else if (!gPg.code[0]) snprintf(gPg.code_note, sizeof gPg.code_note, "Asking for a code for friends elsewhere...");
+        else if (now() - gCopiedAt < 2) snprintf(gPg.code_note, sizeof gPg.code_note, "copied");
+    }
     if (gNet) {
         const char *st = fwn_status(gNet);
         gPg.table = *fwn_table(gNet);
@@ -1336,6 +1349,7 @@ static void open_table(void)
     snprintf(gPg.table.game, sizeof gPg.table.game, "%s's game", gKept.name);
     gNet = fwn_host(FW_PORT, &gPg.table, err, sizeof err);
     if (!gNet) net_failed(err);
+    else fwn_open_room(gNet);
     gChatSeen = 0;
 }
 
@@ -1577,6 +1591,9 @@ static void page_button(int b)
     case PB_HOST: open_table(); update_menus(); break;
     case PB_CHAT: start_typing(TY_SAY, ""); break;
     case PB_NAME: start_typing(TY_NAME, gKept.name); break;
+    case PB_CODE:
+        if (gPg.code[0] && ZeroScrap() == noErr && PutScrap((LONGINT)strlen(gPg.code), 'TEXT', (Ptr)(void *)gPg.code) == noErr) gCopiedAt = now();
+        break;
     case PB_ADDRESS: start_typing(TY_ADDRESS, gKept.address); break;
     case PB_KEEP_PLAYING:
         if (!gPlaying) break;

@@ -19,6 +19,10 @@
  * the world. A seat whose player goes away is kept: the computer plays it
  * until they come back, known by a token their machine made up.
  *
+ * Between two homes the players meet in a room on a small server that both
+ * can reach (rooms.h): a guest who comes that way is a socket like any
+ * other here.
+ *
  * Open tables make themselves known on the local network with a small UDP
  * broadcast each second (port 47251).
  *
@@ -44,7 +48,7 @@
 
 #define FW_PORT 47250
 #define FW_LOOK_PORT 47251
-#define FW_NET_VERSION 4      /* 4: a greeting that every later version can read; pings; who waits for whom */
+#define FW_NET_VERSION 5      /* 5: the world travels compressed; 4: a greeting that every later version can read; pings */
 #define FW_MAX_PEERS (FW_MAX_GODS - 1)   /* the host and seven others: a god each */
 
 typedef struct FwNet FwNet;
@@ -52,7 +56,13 @@ typedef struct FwNet FwNet;
 /* open a table on port, with t as it stands (seat 0 is the host's); NULL
    and a reason in err on failure */
 FwNet *fwn_host(int port, const FwTable *t, char *err, int errcap);
-/* sit down at the table at host:port. token: this machine's own number, by
+/* let others in from other networks too: a room with a code (rooms.h).
+   NULL-safe where this build knows no rooms: then there is no code */
+void fwn_open_room(FwNet *n);
+/* the host: "BCD-FGH", or "" while there is none; why there is none, or NULL */
+const char *fwn_code(FwNet *n);
+const char *fwn_room_trouble(FwNet *n);
+/* sit down at the table at host:port, or in the room whose code host is. token: this machine's own number, by
    which it is known when it comes back */
 FwNet *fwn_join(const char *host, int port, const char *name, uint64_t token, char *err, int errcap);
 void fwn_close(FwNet *n);

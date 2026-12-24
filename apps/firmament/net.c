@@ -6,6 +6,8 @@
  */
 #define _GNU_SOURCE
 #include "net.h"
+#include "rooms.h"
+#include "squeeze.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -82,6 +84,8 @@ struct FwNet {
     char waiting[64];
     int came, paused, beacon_fd;
     double beacon_at;
+    FwRooms *rooms;               /* the host: the room for those from other networks */
+    char code[8];
     uint32_t id;                  /* tells its beacon apart, whatever address it comes from */
 };
 
@@ -140,7 +144,7 @@ static void setup_fd(int fd)
 {
     int one = 1;
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);      /* a room's socket has no such thing */
 }
 
 /* the machine's address on the LAN, for the host's status line */
@@ -265,7 +269,7 @@ FwNet *fwn_join(const char *host, int port, const char *name, uint64_t token, ch
 {
     FwNet *n = calloc(1, sizeof *n);
     struct addrinfo hints, *res = NULL;
-    char ps[16], where[64], *colon;
+    char ps[16], where[64], code[8], *colon;
     uint8_t *pl;
     uint32_t len;
     Hello hello;
@@ -277,6 +281,20 @@ FwNet *fwn_join(const char *host, int port, const char *name, uint64_t token, ch
         n->peer[i].fd = -1;
     n->listen_fd = n->beacon_fd = -1;
     p = &n->peer[0];
+    if (rm_code(host, code)) {
+        if (!rm_address()) {
+            snprintf(err, (size_t)errcap, "This version cannot join by code yet.");
+            fwn_close(n);
+            return NULL;
+        }
+        p->fd = rm_join(rm_address(), code, err, errcap);
+        if (p->fd < 0) {
+            fwn_close(n);
+            return NULL;
+        }
+        snprintf(where, sizeof where, "%.3s-%.3s", code, code + 3);
+        goto connected;
+    }
     /* "address" or "address:port" */
     snprintf(where, sizeof where, "%s", host);
     if ((colon = strchr(where, ':')) && !strchr(colon + 1, ':') && atoi(colon + 1) > 0) {
@@ -306,6 +324,7 @@ FwNet *fwn_join(const char *host, int port, const char *name, uint64_t token, ch
         return NULL;
     }
     freeaddrinfo(res);
+connected:
     memset(&hello, 0, sizeof hello);
     greeting(hello.magic, &hello.net, &hello.rules, &hello.build);
     hello.token = token;
@@ -375,6 +394,7 @@ void fwn_close(FwNet *n)
         free(p->in);
         free(p->out);
     }
+    rm_close(n->rooms);
     if (n->listen_fd >= 0)
         close(n->listen_fd);
     if (n->beacon_fd >= 0)
@@ -382,6 +402,21 @@ void fwn_close(FwNet *n)
     free(n->due);
     free(n);
 }
+
+void fwn_open_room(FwNet *n)
+{
+    if (n->host && !n->rooms && rm_address()) n->rooms = rm_host(rm_address());
+}
+
+const char *fwn_code(FwNet *n)
+{
+    const char *c = n->rooms ? rm_its_code(n->rooms) : "";
+    n->code[0] = 0;
+    if (c[0]) snprintf(n->code, sizeof n->code, "%.3s-%.3s", c, c + 3);
+    return n->code;
+}
+
+const char *fwn_room_trouble(FwNet *n) { return n->rooms ? rm_trouble(n->rooms) : NULL; }
 
 int fwn_is_host(const FwNet *n) { return n->host; }
 uint32_t fwn_allowed(const FwNet *n) { return n->allowed; }
@@ -398,7 +433,9 @@ static int players(const FwNet *n)
 const char *fwn_status(const FwNet *n)
 {
     FwNet *m = (FwNet *)n;
-    if (n->host)
+    if (n->host && fwn_code(m)[0])
+        snprintf(m->status, sizeof m->status, "Hosting, code %s: %d player%s", n->code, players(n), players(n) == 1 ? "" : "s");
+    else if (n->host)
         snprintf(m->status, sizeof m->status, "Hosting at %s: %d player%s", n->address, players(n), players(n) == 1 ? "" : "s");
     else if (fwn_waiting(n))
         snprintf(m->status, sizeof m->status, "Waiting for %s...", fwn_waiting(n));
@@ -509,22 +546,31 @@ void fwn_pause(FwNet *n, int paused)
     to_all(n, M_PAUSE, &b, 1, -1);
 }
 
-static void send_world(Peer *p, FwWorld *w)
+/* again: the world has not changed since the last call */
+static void send_world(Peer *p, FwWorld *w, int again)
 {
-    static uint8_t *snap;
+    static uint8_t *snap, *small;
+    static size_t smalllen;
     size_t len;
+    if (!again) {
+        free(small);
+        small = NULL;
+    }
     if (p->outlen > (64u << 20)) {
         drop(p);                     /* it takes nothing any more */
         return;
     }
     if (!snap)
         snap = malloc(fw_save_bound());
-    len = snap ? fw_save(w, snap, fw_save_bound()) : 0;
-    if (!len) {
+    if (!small) {
+        len = snap ? fw_save(w, snap, fw_save_bound()) : 0;
+        if (len) small = fw_squeeze(snap, len, &smalllen);
+    }
+    if (!small) {
         drop(p);
         return;
     }
-    put(p, M_WORLD, snap, (uint32_t)len);
+    put(p, M_WORLD, small, (uint32_t)smalllen);
     for (int k = 0; k < w->ncmd; k++)
         put(p, M_CMD, &w->cmd[k], sizeof w->cmd[k]);
     p->joined = 1;
@@ -539,8 +585,8 @@ void fwn_start(FwNet *n, FwWorld *w)
     n->table.started = 1;
     n->paused = 0;
     fwn_table_changed(n);
-    for (int i = 0; i < FW_MAX_PEERS; i++)
-        if (n->peer[i].fd >= 0 && n->peer[i].seat) send_world(&n->peer[i], w);
+    for (int i = 0, sent = 0; i < FW_MAX_PEERS; i++)
+        if (n->peer[i].fd >= 0 && n->peer[i].seat) send_world(&n->peer[i], w, sent++);
 }
 
 /* the host: a player is gone. Before the start the seat opens again; once
@@ -639,7 +685,7 @@ static void seat_them(FwNet *n, FwWorld *w, int i, const uint8_t *pl, uint32_t l
     announce(n, t);
     fwn_table_changed(n);
     if (n->table.started) {
-        send_world(p, w);
+        send_world(p, w, 0);
         if (n->paused) {
             uint8_t b = 1;
             put(p, M_PAUSE, &b, 1);
@@ -708,7 +754,7 @@ static void handle(FwNet *n, FwWorld *w, int i, int type, uint8_t *pl, uint32_t 
             for (int k = 0; k < 16; k++)
                 if (n->hash_ticks[k] == t && n->hashes[k] != h) {
                     /* out of step: it gets the world as it is */
-                    send_world(p, w);
+                    send_world(p, w, 0);
                     break;
                 }
         }
@@ -727,8 +773,12 @@ static void handle(FwNet *n, FwWorld *w, int i, int type, uint8_t *pl, uint32_t 
     } else if (type == M_ALLOW && len == 4) {
         memcpy(&n->allowed, pl, 4);
     } else if (type == M_WORLD) {
+        static uint8_t *raw;
+        size_t rawlen;
+        if (!raw) raw = malloc(fw_save_bound());
+        rawlen = raw ? fw_unsqueeze(raw, fw_save_bound(), pl, len) : 0;
         n->ndue = 0;                 /* what is still to come follows it */
-        if (fw_load(w, pl, len)) {
+        if (rawlen && fw_load(w, raw, rawlen)) {
             n->allowed = w->tick;
             n->came = 1;
         } else {
@@ -923,7 +973,7 @@ void fwn_poll(FwNet *n, FwWorld *w)
     if (n->host) {
         int fd;
         beacon(n);
-        while ((fd = accept4(n->listen_fd, NULL, NULL, SOCK_CLOEXEC)) >= 0) {
+        while ((fd = accept4(n->listen_fd, NULL, NULL, SOCK_CLOEXEC)) >= 0 || (n->rooms && (fd = rm_accept(n->rooms)) >= 0)) {
             int placed = 0;
             for (int i = 0; i < FW_MAX_PEERS && !placed; i++)
                 if (n->peer[i].fd < 0) {

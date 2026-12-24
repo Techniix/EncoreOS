@@ -1,14 +1,29 @@
 # Firmament: a god game for EncoreOS (docs/design/firmament.md)
 cmake_minimum_required(VERSION 3.13)
 project(Firmament C)
+# TLS for the way to the game rooms (rooms.c). -DFW_MBEDTLS=DIR: sources already here
+include(FetchContent)
+set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+if(FW_MBEDTLS)
+    set(FETCHCONTENT_SOURCE_DIR_MBEDTLS ${FW_MBEDTLS} CACHE PATH "" FORCE)
+endif()
+FetchContent_Declare(mbedtls
+    URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2
+    URL_HASH SHA256=bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b)
+FetchContent_MakeAvailable(mbedtls)
+# where the rooms are; empty: this build offers no codes
+set(FW_ROOMS_ADDRESS "" CACHE STRING "The game rooms' server, e.g. wss://game-rooms.example.workers.dev")
+set_source_files_properties(rooms.c PROPERTIES COMPILE_DEFINITIONS "FW_ROOMS_ADDRESS=\"${FW_ROOMS_ADDRESS}\"")
+
 # music and sounds: laid together, and put inside the application
 file(GLOB FW_PACKED ${CMAKE_CURRENT_SOURCE_DIR}/music/*.ogg ${CMAKE_CURRENT_SOURCE_DIR}/sounds/*.ogg ${CMAKE_CURRENT_SOURCE_DIR}/art/stage.world)
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/firmament.pack
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/pack.py ${CMAKE_CURRENT_BINARY_DIR}/firmament.pack ${FW_PACKED}
     DEPENDS ${FW_PACKED} ${CMAKE_CURRENT_SOURCE_DIR}/tools/pack.py VERBATIM)
-add_application(Firmament main.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c render.c panview.c pages.c title.c tray.c art.c sheets.c assets.c net.c present.c hearing.c pack.c bank.c music.c sounds.c DATA firmament.pack CREATOR "EnFm" ICON icon.png DOC_ICON icon-world.png OPENS FwLd SURFACE)
+add_application(Firmament main.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c render.c panview.c pages.c title.c tray.c art.c sheets.c assets.c net.c present.c hearing.c rooms.c squeeze.c pack.c bank.c music.c sounds.c DATA firmament.pack CREATOR "EnFm" ICON icon.png DOC_ICON icon-world.png OPENS FwLd SURFACE)
 target_compile_options(Firmament.program PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter)
-target_link_libraries(Firmament.program PRIVATE m)
+target_link_libraries(Firmament.program PRIVATE m mbedtls)
 
 # the high-definition art (art/*.png, art/sheets.txt) is built into the
 # program by assets.c; it is rebuilt when the art changes
@@ -32,8 +47,8 @@ find_package(Threads REQUIRED)
 add_executable(firmament-simtest tests/simtest.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c)
 target_link_libraries(firmament-simtest PRIVATE Threads::Threads)
 # a network game: a host and a late joiner over loopback stay identical
-add_executable(firmament-nettest tests/nettest.c net.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c)
-target_link_libraries(firmament-nettest PRIVATE Threads::Threads)
+add_executable(firmament-nettest tests/nettest.c net.c rooms.c squeeze.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c)
+target_link_libraries(firmament-nettest PRIVATE Threads::Threads mbedtls)
 # the art, drawn to image files to look at without EncoreOS
 add_executable(firmament-rendertest tests/rendertest.c render.c panview.c pages.c tray.c art.c sheets.c assets.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c)
 target_link_libraries(firmament-rendertest PRIVATE Threads::Threads m)

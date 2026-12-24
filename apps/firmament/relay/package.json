@@ -1,0 +1,15 @@
+{
+  "name": "game-rooms",
+  "version": "1.0.0",
+  "description": "Rooms with short codes in which the players of a match find each other",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test.js",
+    "deploy": "wrangler deploy"
+  },
+  "dependencies": { "ws": "^8.18.0" },
+  "devDependencies": { "miniflare": "^4.0.0", "wrangler": "^4.0.0" }
+}
