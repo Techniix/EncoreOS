@@ -29,3 +29,5 @@
 0029-tcg-target-ppc-ENCOREOS_COMPATIBLE-1-leaves-out-Enco.patch
 0030-hw-ppc-encore_paravirt-PRAM-behind-the-PMU-kept-in-a.patch
 0031-hw-display-ati-the-colour-cursor-at-256-and-thousand.patch
+0032-hw-display-ati-3D-rectangle-lists-with-the-corner-in.patch
+0033-hw-display-ati-fast-depth-clear-of-the-whole-buffer.patch

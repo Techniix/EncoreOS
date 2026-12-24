@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 23:27:57 -0500
+Subject: [PATCH 32/33] hw/display/ati: 3D rectangle lists with the corner in
+ any place
+
+A rectangle list gives three corners of each rectangle and leaves the fourth
+out. The model took the second for the one next to both others, which is how
+X.org's R100 code and Mac OS's QuickDraw acceleration send them. ATI's OpenGL
+clears a window's depth buffer with top-left, top-right, bottom-left, where it
+is the first: the fourth corner then came out beside the window, half of the
+depth buffer was never cleared, and nothing that tests depth drew there.
+
+Find the corner instead: it shares an x with one of the others and a y with
+the other.
+
+Seen with OpenGL in a window on Mac OS 9.2.2 (ATI's OpenGL 6.42): a green
+square before a red one, depth test LEQUAL after glClear, was black at its
+middle and is green now.
+---
+ hw/display/ati_3d.c | 47 ++++++++++++++++++++++++++++++---------------
+ 1 file changed, 32 insertions(+), 15 deletions(-)
+
+diff --git a/hw/display/ati_3d.c b/hw/display/ati_3d.c
+index 8b69718..7acf83e 100644
+--- a/hw/display/ati_3d.c
++++ b/hw/display/ati_3d.c
+@@ -1891,26 +1891,43 @@ static unsigned expand_prim(unsigned type, const ATIVertex *in, unsigned n,
+     case 15: *glprim = 0x0006; *out = (ATIVertex *)in; return n; /* polygon */
+     case 8:
+         /*
+-         * Rect list: three corners per rectangle in order around it (X.org's
+-         * R100 code sends top-left, bottom-left, bottom-right; Mac OS's ATI
+-         * driver the same for QuickDraw's accelerated CopyBits), so v1 is
+-         * the corner next to both others and the fourth is v0 + v2 - v1.
+-         * EncoreOS: the fourth used to be taken as v1 + v2 - v0, which drew
+-         * each rectangle as two slivers.
++         * Rect list: three corners per rectangle, the fourth left out. Which
++         * one is next to both others depends on who sends them: X.org's R100
++         * code and Mac OS's ATI driver for QuickDraw's CopyBits go around it
++         * (top-left, bottom-left, bottom-right: the second), while ATI's
++         * OpenGL clears the depth buffer with top-left, top-right,
++         * bottom-left (the first). So it is found: the corner that shares an
++         * x with one of the others and a y with the other; the missing one
++         * is across from it.
++         * EncoreOS: taking the second always cleared only a triangle of the
++         * depth buffer, and nothing drew over the rest of it.
+          */
+         o = g_new(ATIVertex, n / 3 * 6);
+         for (unsigned i = 0; i + 2 < n; i += 3) {
+-            ATIVertex v3 = in[i];
+-            v3.x = in[i].x + in[i + 2].x - in[i + 1].x;
+-            v3.y = in[i].y + in[i + 2].y - in[i + 1].y;
++            const ATIVertex *corner = &in[i + 1], *a = &in[i], *b = &in[i + 2];
++            ATIVertex v3;
+             for (int c = 0; c < 3; c++) {
+-                v3.tc[c][0] = in[i].tc[c][0] + in[i + 2].tc[c][0] -
+-                              in[i + 1].tc[c][0];
+-                v3.tc[c][1] = in[i].tc[c][1] + in[i + 2].tc[c][1] -
+-                              in[i + 1].tc[c][1];
++                static const uint8_t order[3] = { 1, 0, 2 };
++                const ATIVertex *k0 = &in[i + order[c]];
++                const ATIVertex *k1 = &in[i + (order[c] + 1) % 3];
++                const ATIVertex *k2 = &in[i + (order[c] + 2) % 3];
++                if ((k0->x == k1->x && k0->y == k2->y) ||
++                    (k0->y == k1->y && k0->x == k2->x)) {
++                    corner = k0;
++                    a = k1;
++                    b = k2;
++                    break;
++                }
+             }
+-            o[k++] = in[i]; o[k++] = in[i + 1]; o[k++] = in[i + 2];
+-            o[k++] = in[i]; o[k++] = in[i + 2]; o[k++] = v3;
++            v3 = *a;
++            v3.x = a->x + b->x - corner->x;
++            v3.y = a->y + b->y - corner->y;
++            for (int c = 0; c < 3; c++) {
++                v3.tc[c][0] = a->tc[c][0] + b->tc[c][0] - corner->tc[c][0];
++                v3.tc[c][1] = a->tc[c][1] + b->tc[c][1] - corner->tc[c][1];
++            }
++            o[k++] = *corner; o[k++] = *a; o[k++] = *b;
++            o[k++] = *a; o[k++] = v3; o[k++] = *b;
+         }
+         *glprim = 0x0004;
+         *out = o;

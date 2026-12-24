@@ -1,0 +1,63 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 23:27:57 -0500
+Subject: [PATCH 33/33] hw/display/ati: fast depth clear of the whole buffer (0
+ tiles)
+
+For a full-screen glClear of the depth buffer ATI's Mac OS OpenGL writes the
+buffer's width and height to register 0x3250 (0x04000300 at 1024x768) and
+sends 3D_CLEAR_ZMASK with first tile 0 and count 0. The model cleared no tiles,
+so the depth buffer was never cleared and only what does not test depth was
+drawn. Clear as many rows as the register says.
+
+The register's meaning and that of the zero count are inferred from what the
+driver sends once a frame, not from documentation.
+
+Seen with OpenCE (Halo) for Mac OS 9 at 640x480, 800x600 and 1024x768 with 32
+bits a pixel: the sky and the HUD drew and the world did not; now it all does.
+Clears with a count (Quake III) are unchanged.
+---
+ hw/display/ati_3d.c | 23 +++++++++++++++++++----
+ 1 file changed, 19 insertions(+), 4 deletions(-)
+
+diff --git a/hw/display/ati_3d.c b/hw/display/ati_3d.c
+index 7acf83e..7ec9d9c 100644
+--- a/hw/display/ati_3d.c
++++ b/hw/display/ati_3d.c
+@@ -57,6 +57,7 @@
+ #define PP_TEX_NPOT_STRIDE      0x08
+ #define PP_BORDER_COLOR_0       0x1d40
+ #define RB3D_STENCILREFMASK     0x1d7c
++#define RB3D_DEPTHSIZE          0x3250  /* width << 16 | height (inferred) */
+ #define RB3D_DEPTHCLEARVALUE    0x1c30  /* R100 (R200: 0x3230) */
+ #define RB3D_ROPCNTL            0x1d80
+ #define RB3D_PLANEMASK          0x1d84
+@@ -2171,10 +2172,24 @@ static void clear_zmask(ATIVGAState *s, const uint32_t *d, unsigned n)
+     if (n < 2 || !decode_targets(s, &st) || !st.color.w) {
+         return;
+     }
+-    p0 = (uint64_t)d[0] * ZMASK_TILE_PIXELS;
+-    p1 = (uint64_t)(d[0] + d[1]) * ZMASK_TILE_PIXELS;
+-    y0 = MIN(p0 / st.color.w, 2048);
+-    y1 = MIN(DIV_ROUND_UP(p1, st.color.w), 2048);
++    if (!d[0] && !d[1]) {
++        /*
++         * EncoreOS: no tiles from tile 0 is the whole depth buffer.  ATI's
++         * Mac OS OpenGL (6.42) sends it once a frame for a full-screen
++         * clear, after writing the buffer's width and height to 0x3250.
++         * The register's meaning is inferred from that, not documented.
++         */
++        y0 = 0;
++        y1 = R(s, RB3D_DEPTHSIZE) & 0x7ff;
++        if (!y1) {
++            y1 = st.color.h;
++        }
++    } else {
++        p0 = (uint64_t)d[0] * ZMASK_TILE_PIXELS;
++        p1 = (uint64_t)(d[0] + d[1]) * ZMASK_TILE_PIXELS;
++        y0 = MIN(p0 / st.color.w, 2048);
++        y1 = MIN(DIV_ROUND_UP(p1, st.color.w), 2048);
++    }
+     if (y1 <= y0) {
+         return;
+     }
