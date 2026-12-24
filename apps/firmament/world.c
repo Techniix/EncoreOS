@@ -153,8 +153,8 @@ void fw_generate(FwWorld *w, uint64_t seed, int size)
                         if (nx < 0 || ny < 0 || nx >= W || ny >= H)
                             continue;
                         j = ny * W + nx;
-                        c = noise(seed + 40, nx, ny, 9) + noise(seed + 41, nx, ny, 21);
-                        c = dist[k] + 14 + (c > 256 ? c - 256 : 256 - c) * 3 / 4 + (w->tiles[j].height > 97 ? (w->tiles[j].height - 97) / 2 : 0);
+                        c = noise(seed + 40, nx, ny, 7) + noise(seed + 41, nx, ny, 15);
+                        c = dist[k] + 7 + (c > 256 ? c - 256 : 256 - c) * 5 / 4 + (w->tiles[j].height > 97 ? (w->tiles[j].height - 97) / 2 : 0);
                         if (c >= dist[j]) continue;
                         dist[j] = c;
                         if (!in[j]) q[qt] = j, qt = (qt + 1) % cap, n++, in[j] = 1;

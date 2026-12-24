@@ -153,7 +153,11 @@ int new_clan(FwWorld *w, int race, uint32_t founder)
             C->race = (uint8_t)race;
             C->founder = founder;
             C->founded = w->tick;
-            fw_word(w, 0, race, r, 2 + (int)(r >> 20) % 2, C->name, sizeof C->name);
+            for (int again = 0, same = 1; again < 8 && same; again++) {
+                same = 0;
+                fw_family_name(r + (uint32_t)again * 7919u, race, C->name, sizeof C->name);
+                for (int o = 0; o < FW_MAX_CLANS && !same; o++) same = o != k && w->clan[o].alive && !strcmp(w->clan[o].name, C->name);
+            }
             return k + 1;
         }
     return 0;
@@ -370,7 +374,11 @@ int new_kingdom(FwWorld *w, int race, uint32_t king)
                 K->creed = founder->creed;
                 if (K->clan) w->clan[K->clan - 1].kingdom = (uint16_t)(k + 1);
             }
-            fw_place_name(w, r >> 3, race, K->culture ? w->cul[K->culture - 1].language : 0, K->name, sizeof K->name);
+            for (int again = 0, same = 1; again < 12 && same; again++) {
+                same = 0;
+                fw_realm_name(w, (r >> 3) + (uint32_t)again * 7919u, race, K->culture ? w->cul[K->culture - 1].language : 0, K->name, sizeof K->name);
+                for (int o = 0; o < FW_MAX_KINGDOMS && !same; o++) same = &w->kin[o] != K && w->kin[o].alive && !strcmp(w->kin[o].name, K->name);
+            }
             for (int j = 0; j < FW_MAX_KINGDOMS; j++)
                 w->rel[k][j] = w->rel[j][k] = 0;
             w->war_ticks[k] = 0;
@@ -445,7 +453,11 @@ int found_village(FwWorld *w, FwCreature *c)
                 V->patron = c->carry_kind;
                 V->faith = 100;
             }
-            fw_place_name(w, r, c->kind, V->language, V->name, sizeof V->name);
+            for (int again = 0, same = 1; again < 16 && same; again++) {       /* no two towns of one name */
+                same = 0;
+                fw_place_name(w, r + (uint32_t)again * 7919u, c->kind, V->language, V->name, sizeof V->name);
+                for (int o = 0; o < FW_MAX_VILLAGES && !same; o++) same = o != v && w->vil[o].alive && !strcmp(w->vil[o].name, V->name);
+            }
             if (V->culture) w->cul[V->culture - 1].origin = w->cul[V->culture - 1].origin ? w->cul[V->culture - 1].origin : (uint16_t)(v + 1);
             w->kin[kingdom - 1].villages++;
             if (!w->kin[kingdom - 1].capital) {

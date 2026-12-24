@@ -301,12 +301,15 @@ static const char *const kPool[FW_RACES][FW_SYLLABLE_POOL] = {
 void fw_word(const FwWorld *w, int language, int race, uint32_t r, int syllables, char *out, int cap)
 {
     char buf[48] = "";
+    int was = -1;
     const FwLanguage *L = language > 0 && language <= FW_MAX_LANGUAGES && w->lang[language - 1].alive ? &w->lang[language - 1] : NULL;
     if (L) race = L->race;
     if (race < 0 || race >= FW_RACES)
         race = 0;
     for (int i = 0; i < syllables; i++) {
         int s = L ? L->syl[r % FW_LANG_SYLLABLES] : (int)(r % FW_SYLLABLE_POOL);
+        if (s == was) s = (s + 1) % FW_SYLLABLE_POOL;          /* not the same sound twice running */
+        was = s;
         strncat(buf, kPool[race][s], sizeof buf - strlen(buf) - 1);
         r = (uint32_t)fw_mix(r + 77);
     }
@@ -315,37 +318,223 @@ void fw_word(const FwWorld *w, int language, int race, uint32_t r, int syllables
     snprintf(out, (size_t)cap, "%s", buf);
 }
 
+/* ---- each people names in a way of its own (as well as with sounds of its own):
+
+   Folk        a plain name and a trade or a field: Tilda Millward; Barley Bridge
+   Sylvans     a long soft name and something seen at dusk: Naelith Dewfall; Moonmere
+   Stoutkin    a hard name and what the family is proud of: Grundak Ironbeard; Kazhold
+   Grimlings   one syllable and an insult worn with pride: Snag Potlicker; Muckhole
+   Orcs        a name and a deed: Kurgash Shieldbreaker; Red Volgan
+   Ogres       the same sound twice, and no more than that: Dob-Dob Stewbelly; Big Rock
+   Skyborn     a call, with a breath in it: Kiri'ai Cloudcrest; High Seri
+   Merfolk     round, doubled like waves: Lua-Lua Tidesinger; Moa Lagoon            */
+
+static uint32_t next(uint32_t *r) { *r = (uint32_t)fw_mix(*r + 77); return *r >> 5; }
+
+static const char *const kFirst[2][32] = {                /* the Folk's own */
+    { "Alda", "Tilda", "Greta", "Maud", "Edda", "Cora", "Rosa", "Agnes", "Dora", "Elsie", "Gwen", "Isolde", "Joan", "Mabel", "Nell", "Sybil",
+      "Ailith", "Marjory", "Tess", "Peg", "Lena", "Vera", "Ida", "Constance", "Hazel", "Wenna", "Bettany", "Ursa", "Lettice", "Merrin", "Odile", "Hild" },
+    { "Bram", "Dunstan", "Finn", "Hal", "Jory", "Kit", "Ned", "Oswin", "Piers", "Sam", "Ulric", "Wat", "Bennet", "Clement", "Fulk", "Hugh",
+      "Lucan", "Osric", "Ralf", "Tom", "Wendel", "Barnaby", "Hob", "Walter", "Aldous", "Corin", "Edmund", "Garrick", "Jasper", "Rowan", "Tobias", "Wystan" },
+};
+static const char *const kHead[FW_RACES][12] = {          /* family names: what */
+    { "" },
+    { "Mill", "Ash", "Oak", "Fen", "Hay", "Black", "Long", "Thorn", "Under", "Hazel", "Stone", "Wheat" },
+    { "Dew", "Silver", "Moon", "Fern", "Star", "Leaf", "Willow", "Mist", "Dawn", "Song", "Thistle", "Rain" },
+    { "Iron", "Stone", "Copper", "Coal", "Hammer", "Granite", "Gold", "Deep", "Flint", "Anvil", "Slate", "Brass" },
+    { "Rat", "Mud", "Snot", "Pot", "Bone", "Toad", "Bug", "Rust", "Soot", "Flea", "Rag", "Spit" },
+    { "Red", "Skull", "Shield", "Axe", "Wolf", "War", "Black", "Storm", "Scar", "Fire", "Gate", "Oath" },
+    { "Rock", "Stew", "Hill", "Log", "Thump", "Ham", "Cave", "Barrel", "Pudding", "Boulder", "Mutton", "Mud" },
+    { "Wind", "Cloud", "High", "White", "Sun", "Feather", "Far", "Gale", "Swift", "Sky" , "Frost", "Dawn" },
+    { "Tide", "Pearl", "Reef", "Foam", "Kelp", "Salt", "Coral", "Wave", "Shell", "Deep", "Moon", "Sand" },
+};
+static const char *const kTail[FW_RACES][10] = {
+    { "" },
+    { "ward", "wood", "man", "field", "croft", "worth", "ley", "wright", "hill", "brook" },
+    { "fall", "song", "leaf", "light", "whisper", "bough", "weaver", "shade", "step", "bloom" },
+    { "braid", "fist", "beard", "heart", "back", "hand", "brow", "delver", "arm", "kettle" },
+    { "licker", "biter", "foot", "nose", "poke", "thief", "belly", "ear", "chewer", "sniffer" },
+    { "tusk", "breaker", "fang", "hide", "howl", "jaw", "eye", "banner", "splitter", "born" },
+    { "belly", "foot", "head", "eater", "sitter", "thumper", "knuckle", "snore", "bottom", "lifter" },
+    { "wing", "rider", "call", "crest", "fall", "dancer", "glass", "eye", "plume", "drift" },
+    { "singer", "comb", "drift", "fin", "keeper", "gleam", "diver", "tail", "whisper", "glow" },
+};
+
+/* what no mouth would do is mended: three vowels in a row (four for those
+   who sing), four consonants, the same letter three times */
+static void mend(char *s, int vowels)
+{
+    int v = 0, c = 0, o = 0;
+    for (int i = 0; s[i]; i++) {
+        char ch = (char)(s[i] | 32);
+        int is = strchr("aeiou", ch) != NULL, letter = ch >= 'a' && ch <= 'z';
+        v = is ? v + 1 : 0, c = letter && !is ? c + 1 : 0;
+        if (v > vowels || c > 3 || (ch == 'h' && o && (s[o - 1] | 32) == 'h') || (o > 1 && (s[o - 1] | 32) == ch && (s[o - 2] | 32) == ch)) continue;
+        s[o++] = s[i];
+    }
+    s[o] = 0;
+}
+
+static void word_of(const FwWorld *w, int language, int race, uint32_t *r, int syllables, char *out, int cap)
+{
+    fw_word(w, language, race, next(r), syllables, out, cap);
+    mend(out, race == K_SKY || race == K_MER ? 3 : 2);
+}
+
+/* a word twice, with a hyphen */
+static void twice(char *s, int cap)
+{
+    char once[16];
+    snprintf(once, sizeof once, "%s", s);
+    snprintf(s, (size_t)cap, "%s-%s", once, once);
+}
+
+/* a family's name (16 letters at most) */
+void fw_family_name(uint32_t r, int race, char *out, int cap)
+{
+    race = race > 0 && race < FW_RACES ? race : 1;
+    const char *head = kHead[race][next(&r) % 12], *tail = kTail[race][next(&r) % 10];
+    /* never the same letter thrice */
+    snprintf(out, (size_t)cap, "%s%s", head, head[strlen(head) - 1] == tail[0] && tail[0] == tail[1] ? tail + 1 : tail);
+}
+
+static void first_name(const FwWorld *w, int lang, int race, uint32_t r, char *out, int cap)
+{
+    char a[10], b[10];
+    switch (race) {
+    case K_FOLK:
+        if (next(&r) % 10 < 7) { snprintf(out, (size_t)cap, "%s", kFirst[r & 1][next(&r) % 32]); return; }
+        word_of(w, lang, race, &r, 2, out, cap);
+        return;
+    case K_GRIM:
+        word_of(w, lang, race, &r, 1, out, cap);
+        return;
+    case K_OGRE:
+        word_of(w, lang, race, &r, 1, out, cap);
+        if (next(&r) % 3) twice(out, cap);
+        return;
+    case K_SKY:
+        word_of(w, lang, race, &r, 1, a, sizeof a);
+        word_of(w, lang, race, &r, 1, b, sizeof b);
+        b[0] = (char)(b[0] | 32);
+        snprintf(out, (size_t)cap, "%s%s%s", a, next(&r) % 2 ? "\'" : "", b);
+        return;
+    case K_MER:
+        word_of(w, lang, race, &r, 1, out, cap);
+        if (next(&r) % 3 == 0) twice(out, cap);
+        else {
+            word_of(w, lang, race, &r, 1, a, sizeof a);
+            a[0] = (char)(a[0] | 32);
+            strncat(out, a, (size_t)cap - strlen(out) - 1);
+            mend(out, 3);
+        }
+        return;
+    case K_SYLVAN:
+        word_of(w, lang, race, &r, 2 + (int)(next(&r) % 3 == 0), out, cap);
+        return;
+    }
+    word_of(w, lang, race, &r, 2, out, cap);
+}
+
 void fw_creature_name(const FwWorld *w, const FwCreature *c, char *out, int cap)
 {
     if (FW_IS_PERSON(c->kind)) {
         char first[24], last[24];
         int lang = c->culture && w->cul[c->culture - 1].alive ? w->cul[c->culture - 1].language : 0;
-        fw_word(w, lang, c->kind, (uint32_t)fw_mix(c->id * 2654435761u), 2, first, sizeof first);
+        first_name(w, lang, c->kind, (uint32_t)fw_mix(c->id * 2654435761u), first, sizeof first);
         if (c->clan && w->clan[c->clan - 1].alive)
             snprintf(last, sizeof last, "%s", w->clan[c->clan - 1].name);
         else
-            fw_word(w, lang, c->kind, (uint32_t)fw_mix(c->id ^ 0x9e3779b9u), 2, last, sizeof last);
+            fw_family_name((uint32_t)fw_mix(c->id ^ 0x9e3779b9u), c->kind, last, sizeof last);
         snprintf(out, (size_t)cap, "%s %s", first, last);
     } else if (FW_IS_GREAT(c->kind) || c->kind == K_SERPENT || c->kind == K_SANDWORM) {
         char n[24];
         fw_word(w, 0, 0, (uint32_t)fw_mix(c->id), 3, n, sizeof n);
+        mend(n, 2);
         snprintf(out, (size_t)cap, "%s the %s", n, fw_kind_names[c->kind]);
     } else {
         snprintf(out, (size_t)cap, "a %s", fw_kind_names[c->kind]);
     }
 }
 
-/* names for towns and kingdoms */
+/* a town's name, 15 letters at most */
 void fw_place_name(const FwWorld *w, uint32_t r, int race, int language, char *out, int cap)
 {
+    static const char *const folk[20] = { "Ash", "Oak", "Mill", "Fen", "Marl", "Thorn", "Elder", "Hazel", "Brook", "Alder", "Heath", "Barley", "Swan", "Crow",
+                                          "Long", "Whit", "Cold", "Hart", "Rowan", "Down" };
+    static const char *const folk2[16] = { "ford", "by", "wick", "ton", "ham", "bury", "mere", "stead", "ley", " Bridge", "field", "worth", "den", "cott", " Cross", " Green" };
+    static const char *const sylvan[10] = { "Moon", "Silver", "Fern", "Star", "Willow", "Mist", "Dew", "Birch", "Lark", "Evening" };
+    static const char *const sylvan2[10] = { "mere", "glade", "dell", "wood", "bower", "shade", "song", "hollow", "water", "leaf" };
+    static const char *const stout[10] = { "hold", "deep", "forge", "helm", "gate", "delve", "vault", "hall", "hammer", "stair" };
+    static const char *const grim[14] = { "Muck", "Rot", "Grub", "Snag", "Bog", "Filth", "Soot", "Toad", "Rat", "Slag", "Gutter", "Sludge", "Stink", "Lurk" };
+    static const char *const grim2[10] = { "hole", "pit", "gash", "heap", "warren", "ditch", "den", "burrow", "skull", "sump" };
+    static const char *const orc[8] = { "Red ", "Black ", "Iron ", "High ", "Old ", "Burnt ", "Broken ", "Grey " };
+    static const char *const orc2[8] = { "gar", "tusk", "dun", "krag", "rukh", "gath", "mor", "thok" };
+    static const char *const ogre[8] = { "Big", "Old", "Flat", "Fat", "Far", "Wet", "Good", "Our" };
+    static const char *const ogre2[10] = { "Rock", "Hill", "Cave", "Log", "Stew", "Bog", "Bones", "Hole", "Mud", "Tree" };
+    static const char *const sky[8] = { "spire", "aerie", "crest", "loft", "perch", "wing", "gale", "reach" };
+    static const char *const mer[8] = { "Reef", "Lagoon", "Tide", "Shoal", "Cay", "Sound", "Deep", "Bay" };
+    char a[24], b[24];
+    int how;
+    race = race > 0 && race < FW_RACES ? race : 1;
+    how = (int)(next(&r) % 10);
+    switch (race) {
+    case K_FOLK:
+        if (how < 7) snprintf(out, (size_t)cap, "%s%s", folk[next(&r) % 20], folk2[next(&r) % 16]);
+        else word_of(w, language, race, &r, 1, a, sizeof a), snprintf(out, (size_t)cap, "%s%s", a, folk2[next(&r) % 9]);
+        return;
+    case K_SYLVAN:
+        if (how < 5) snprintf(out, (size_t)cap, "%s%s", sylvan[next(&r) % 10], sylvan2[next(&r) % 10]);
+        else word_of(w, language, race, &r, 2 + how % 2, out, cap);
+        return;
+    case K_STOUT:
+        word_of(w, language, race, &r, 1, a, sizeof a);
+        if (how < 8) snprintf(out, (size_t)cap, "%s%s", a, stout[next(&r) % 10]);
+        else word_of(w, language, race, &r, 1, b, sizeof b), snprintf(out, (size_t)cap, "%s %s", a, b);
+        return;
+    case K_GRIM:
+        snprintf(out, (size_t)cap, "%s%s", grim[next(&r) % 14], grim2[next(&r) % 10]);
+        return;
+    case K_ORC:
+        word_of(w, language, race, &r, how < 4 ? 1 : 2, a, sizeof a);
+        if (how < 4) snprintf(out, (size_t)cap, "%s%s", a, orc2[next(&r) % 8]);
+        else if (how < 7) snprintf(out, (size_t)cap, "%s%s", orc[next(&r) % 8], a);
+        else snprintf(out, (size_t)cap, "%s", a);
+        return;
+    case K_OGRE:
+        if (how < 6) snprintf(out, (size_t)cap, "%s %s", ogre[next(&r) % 8], ogre2[next(&r) % 10]);
+        else word_of(w, language, race, &r, 1, out, cap), twice(out, cap);
+        return;
+    case K_SKY:
+        word_of(w, language, race, &r, how < 5 ? 1 : 2, a, sizeof a);
+        if (how < 5) snprintf(out, (size_t)cap, "%s%s", a, sky[next(&r) % 8]);
+        else snprintf(out, (size_t)cap, "%s%s", how < 8 ? "High " : "", a);
+        return;
+    default:
+        word_of(w, language, race, &r, 1, a, sizeof a);
+        if (how < 6) snprintf(out, (size_t)cap, "%s %s", a, mer[next(&r) % 8]);
+        else snprintf(out, (size_t)cap, "%s", a), twice(out, cap);
+        return;
+    }
+}
+
+/* a kingdom's name, 19 letters at most; it reads well without an article */
+void fw_realm_name(const FwWorld *w, uint32_t r, int race, int language, char *out, int cap)
+{
     static const char *const end[FW_RACES][4] = {
-        { "", "", "", "" }, { "ton", "ford", "by", "wick" }, { "dell", "wood", "glade", "mere" },
-        { "hold", "deep", "forge", "helm" }, { "gash", "pit", "mok", "skull" },
-        { "gar", "tusk", "horde", "dun" }, { "bog", "maw", "hill", "rock" }, { "aerie", "spire", "wing", "cloud" }, { "reef", "lagoon", "tide", "shoal" },
+        { "", "", "", "" }, { "shire", "mark", "land", "reach" }, { "avel", "ondel", "enwood", "aris" }, { "heim", "gard", "krath", "mount" },
+        { "murk", "grot", "muck", "snatch" }, { "ghar", "mokh", "uk", "azh" }, { "land", "mound", "place", "lump" }, { "aile", " Heights", "essa", " Skies" }, { "nui", " Deeps", "moana", " Waters" },
     };
-    char base[24];
-    fw_word(w, language, race, r, 1 + (int)(r % 2), base, sizeof base);
-    snprintf(out, (size_t)cap, "%s%s", base, end[race > 0 && race < FW_RACES ? race : 1][(r >> 8) % 4]);
+    char a[24];
+    race = race > 0 && race < FW_RACES ? race : 1;
+    word_of(w, language, race, &r, race == K_STOUT || race == K_GRIM || race == K_OGRE ? 1 : 1 + (int)(next(&r) % 2), a, sizeof a);
+    {
+        const char *e = end[race][next(&r) % 4];
+        size_t n = strlen(a);
+        /* two sounds that would run together become one */
+        if (n > 1 && (a[n - 1] == e[0] || (a[n - 1] == 'h' && e[0] == 's'))) a[n - 1] = 0;
+        snprintf(out, (size_t)cap, "%s%s", a, e);
+    }
 }
 
 void fw_creed_name(const FwWorld *w, uint32_t r, int god, int language, char *out, int cap)

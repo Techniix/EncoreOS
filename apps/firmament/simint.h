@@ -41,6 +41,8 @@ void town_life(FwWorld *w, int v, uint32_t r, int skiffs, const uint8_t *has);
 /* world.c */
 int fw_terrain_for(int h);
 void fw_place_name(const FwWorld *w, uint32_t r, int race, int language, char *out, int cap);
+void fw_realm_name(const FwWorld *w, uint32_t r, int race, int language, char *out, int cap);
+void fw_family_name(uint32_t r, int race, char *out, int cap);
 /* a word in a language (+ 1; 0: the people's old tongue) */
 void fw_word(const FwWorld *w, int language, int race, uint32_t r, int syllables, char *out, int cap);
 #define FW_SYLLABLE_POOL 48

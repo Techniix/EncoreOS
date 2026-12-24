@@ -2816,11 +2816,12 @@ static const Mover *move_of(const FwCreature *k)
     const Gait *G = &kGait[k->kind < K_COUNT ? k->kind : 0];
     uint32_t h = hash2((int)k->id, 0, 0x51);
     /* a little apart from each other, so a crowd is not a column */
-    float person = FW_IS_PERSON(k->kind) ? 1.0f : 0.6f;
+    float person = FW_IS_PERSON(k->kind) ? 1.0f : FW_IS_ANIMAL(k->kind) ? 2.3f : 0.6f;       /* a herd spreads over its meadow */
     float tx = (float)k->x + 0.5f + ((float)(h & 255) - 128) / 360.0f * person, ty = (float)k->y + 0.5f + ((float)(h >> 8 & 255) - 128) / 460.0f * person;
     float dx, dy, d, want;
     if (m->id == k->id && m->frame == gFrameNow)
         return m;
+    if (person > 2 && water_at(w, tx, ty) != water_at(w, (float)k->x + 0.5f, (float)k->y + 0.5f)) tx = (float)k->x + 0.5f, ty = (float)k->y + 0.5f;
     dx = tx - m->x, dy = ty - m->y, d = sqrtf(dx * dx + dy * dy);
     if (m->id != k->id || gFrameNow - m->frame > 90 || d > 9) {
         memset(m, 0, sizeof *m);
