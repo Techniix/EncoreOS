@@ -21,6 +21,7 @@ GPL-3 code may be linked into macrt.
 | `patches/0037-…` | accel/tcg: a cheaper store into pages that hold translated code (from RetroBoot) |
 | `patches/0038-…` | target/ppc: translations of the last five address spaces kept (from RetroBoot; `-cpu g4,mmu-contexts=off` disables) |
 | `patches/0039-…` | hw/display/ati: textures sampled from what the card has just drawn (from RetroBoot) |
+| `patches/0040-…` | target/ppc: cached destinations for cross-page branches, blr and bctr (after RetroBoot; `fast-branch=off` disables) |
 
 Each patch builds on its own in series order (checked when the series
 was split) and carries a full commit message with the reasoning and

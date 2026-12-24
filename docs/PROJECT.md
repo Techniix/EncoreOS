@@ -59,8 +59,8 @@ part of the work.
 *Updated 2026-12-24.*
 
 - **2026-12-24, midday: from RetroBoot and ClassicMac** (macrt 0037 to
-  0039, next image): Mac OS 9 idles on about 22 % less processor time, calls
-  and jump tables are faster, and a 3D program that draws into a texture
+  0040, next image): Mac OS 9 idles on about a quarter less processor time,
+  Toolbox calls and calls between programs are about 30 % faster, and a 3D program that draws into a texture
   (mirrors, shadows) no longer gets black. Every earlier speed patch stays;
   479/479 probes and the benchmarks' check values are unchanged.
 
@@ -1235,7 +1235,9 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [x] (2026-12-21, macrt patch 0026) Build macrt with -ffp-contract=off (no FMA fusion can change FP results if a build targets x86-64-v3 or newer; today's builds use v1/v2, which have no FMA)
 - [x] RetroBoot's address-space contexts and cheaper guarded stores (2026-12-24, macrt patches 0037 and 0038): Mac OS 9's interrupts no longer empty the soft TLB and the jump cache (24 flushes in four minutes instead of 229,000); idle Mac OS 9 takes 10.4 to 11.5 % of a core instead of 13.3 to 14.2 %, calls and jump tables 7 to 10 % faster at best and more in the median, 479/479 probes. Off with Compatible
 - [x] Their hot data pages: not needed, our icbi mode (0007) does more (2026-12-24)
-- [ ] RetroBoot's branch cache and return-address stack against our inline probe (0002), and their FP fast paths against ours: measure, keep the better per case (reuse audit B1)
+- [x] RetroBoot's branch cache against our inline probe (2026-12-24, macrt patch 0040): slots for cross-page branches and for each blr and bctr, which keep their first destination; Toolbox calls +27 %, calls across fragments +31 %, switches +16 %, calls +9 %, nothing slower, 479/479 probes. Their return-address stack (15 % slower than our probe) and refilling at each change (switches at half speed) not taken
+- [ ] RetroBoot's FP fast paths against ours: measure, keep the better per case (reuse audit B1)
+- [x] Idle of the whole EncoreOS desktop looked at by program (2026-12-24): 11 to 12 % of a core with the sound card, about what plain Mac OS 9 takes. Without a virtio-sound device EncoreOS Disks' volume check costs 10 % (Apple's own sound component is opened each time, 25 ms a call): test machines need the card
 - [x] A jump cache four times as large, now that it is hardly ever emptied: no gain in idle use or `cpubench`, not kept (2026-12-24)
 - [x] PPC floating point: measure TCG FPU throughput on OS 9 workloads; add hardfloat fast paths (2026-12-17: `docs/design/ppc-fpu.md`; 2.5–5.3×, bit-identical)
 - [x] FP census tools: `encoreos fpcensus` (static), `fpcount` TCG plugin (executed) (2026-12-17)
@@ -1252,7 +1254,7 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] AltiVec: `vmsum*` and `vsum*` (85 to 110 M/s, half of an inline instruction)
 - [x] CPU: inline jump-cache probe for indirect branches (3–4× on calls/returns/jump tables; `probe/cpubench`) (2026-12-17)
 - [x] CPU: BAT invalidation full-flush above 16 pages (~20% less host CPU per OS 9 session) (2026-12-17)
-- [ ] CPU: return-address prediction for `blr` and CFM glue (`bctr`) recognition
+- [x] CPU: return-address prediction for `blr` and CFM glue (`bctr`): by a slot per site instead (2026-12-24, patch 0040)
 - [x] CPU: BAT-configuration address spaces — built, verified, measured: no idle gain, reverted; patch kept in research/ppc-cpu (2026-12-17)
 - [ ] CPU: idle cost (~15% of a host core): jump-cache misses and TB hash lookups after timer interrupts
 - [ ] Upstream fixes to offer: BAT old-range flush uses the new size mask; range flush clears the jump cache page by page past the 64-page break-even

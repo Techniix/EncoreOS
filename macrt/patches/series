@@ -37,3 +37,4 @@
 0037-accel-tcg-a-cheaper-store-into-pages-that-still-hold-code.patch
 0038-target-ppc-keep-the-translations-of-the-last-five-address-spaces.patch
 0039-hw-display-ati-textures-sampled-from-what-the-card-has-drawn.patch
+0040-target-ppc-cached-destinations-for-cross-page-branches-blr-and-bctr.patch

@@ -1,0 +1,531 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 13:08:27 -0500
+Subject: [PATCH] target/ppc: cached destinations for cross-page branches, blr
+ and bctr
+
+After RetroBoot's branch cache (retroboot-ppc-branch-cache.patch,
+GPL-2.0-or-later, the copy in ClassicMac at 980eb68): a "slot" holds the
+host code of a destination and is valid until any translation or mapping
+may have changed (one global generation). Only for one vCPU; off with
+ENCOREOS_COMPATIBLE=1; -cpu g4,fast-branch=off is the old way.
+
+Taken over: slots, their generation, and one for each direct branch to
+another page. Changed: a blr or bctr keeps the first destination it had
+since the slots were last given up, and any other goes to our inline
+jump-cache probe (0002). RetroBoot refills the slot at each change, which
+here halved the speed of switches and of returns to many callers. Left out:
+its return-address stack (calls 15 % slower than with our probe) and its
+counters.
+
+cpubench in Mac OS 9.2.2, best of six against the build before, the same
+check values:
+  Toolbox calls +27 %, across fragments +31 %, switch +16 %, table of
+  functions +10 %, calls +9 %, recursion +5 %
+Idle (mac99): 9.3 to 9.9 % of a core instead of 10.0 to 11.6 %. 479/479
+probes. EncoreOS's desktop started and Grace & Dread opened on it.
+---
+ accel/tcg/cpu-exec.c        |  81 +++++++++++++++++++++++++++++
+ accel/tcg/cputlb.c          |   3 ++
+ accel/tcg/tb-maint.c        |   4 ++
+ accel/tcg/tcg-runtime.h     |   2 +
+ accel/tcg/translate-all.c   |   2 +
+ include/exec/tb-slot.h      |  41 +++++++++++++++
+ include/tcg/tcg-op-common.h |   4 ++
+ target/ppc/cpu.h            |   8 +++
+ target/ppc/cpu_init.c       |   4 ++
+ target/ppc/translate.c      | 101 +++++++++++++++++++++++++++++++++++-
+ tcg/tcg-op.c                |  40 ++++++++++++++
+ 11 files changed, 289 insertions(+), 1 deletion(-)
+ create mode 100644 include/exec/tb-slot.h
+
+diff --git a/accel/tcg/cpu-exec.c b/accel/tcg/cpu-exec.c
+index 9175ad6..de624a8 100644
+--- a/accel/tcg/cpu-exec.c
++++ b/accel/tcg/cpu-exec.c
+@@ -31,6 +31,7 @@
+ #include "exec/page-protection.h"
+ #include "exec/mmap-lock.h"
+ #include "exec/translation-block.h"
++#include "exec/tb-slot.h"
+ #include "tcg/tcg.h"
+ #include "qemu/atomic.h"
+ #include "qemu/rcu.h"
+@@ -406,6 +407,86 @@ const void *HELPER(lookup_tb_ptr)(CPUArchState *env)
+     return tb->tc.ptr;
+ }
+ 
++/*
++ * RetroBoot TB slots (exec/tb-slot.h): the arena is allocated on first use
++ * and recycled by tb_flush; translation allocates, the vCPU fills.
++ */
++#define TB_SLOT_ARENA (1u << 20)
++
++uint32_t tcg_tb_gen = 1;
++static TBSlot *tb_slot_arena;
++static unsigned tb_slot_next;
++
++TBSlot *tcg_tb_slot_new(uint64_t pc, uint32_t flags)
++{
++    unsigned i;
++    TBSlot *s;
++
++    if (unlikely(!tb_slot_arena)) {
++        tb_slot_arena = g_new0(TBSlot, TB_SLOT_ARENA);
++    }
++    i = qatomic_fetch_inc(&tb_slot_next);
++    if (i >= TB_SLOT_ARENA) {
++        return NULL;
++    }
++    s = &tb_slot_arena[i];
++    s->pc = pc;
++    s->flags = flags;
++    s->gen = 0;
++    s->code = NULL;
++    return s;
++}
++
++void tcg_tb_gen_bump(void)
++{
++    qatomic_inc(&tcg_tb_gen);
++}
++
++void tcg_tb_slot_reset(void)
++{
++    tcg_tb_gen_bump();
++    qatomic_set(&tb_slot_next, 0);
++}
++
++const void *HELPER(lookup_tb_slot)(CPUArchState *env, void *p)
++{
++    TBSlot *slot = p;
++    CPUState *cpu = env_cpu(env);
++    TCGTBCPUState s = {
++        .pc = slot->pc,
++        .flags = slot->flags,
++        .cflags = curr_cflags(cpu),
++    };
++    /* read before the lookup: an invalidation in between leaves it stale */
++    uint32_t gen = qatomic_read(&tcg_tb_gen);
++    TranslationBlock *tb;
++
++    cpu->neg.can_do_io = true;
++
++    if (unlikely(!QTAILQ_EMPTY(&cpu->breakpoints)) ||
++        unlikely(qemu_loglevel_mask(CPU_LOG_TB_CPU | CPU_LOG_EXEC))) {
++        return tcg_code_gen_epilogue;
++    }
++
++    tb = tb_lookup(cpu, s);
++    if (tb == NULL) {
++        return tcg_code_gen_epilogue;
++    }
++    slot->code = tb->tc.ptr;
++    slot->gen = gen;
++    return tb->tc.ptr;
++}
++
++/* the same for a slot that follows a computed branch: it now caches @pc */
++const void *HELPER(lookup_tb_slot_pc)(CPUArchState *env, void *p, uint64_t pc)
++{
++    TBSlot *slot = p;
++
++    slot->gen = 0;
++    slot->pc = pc;
++    return HELPER(lookup_tb_slot)(env, p);
++}
++
+ /* Return the current PC from CPU, which may be cached in TB. */
+ static vaddr log_pc(CPUState *cpu, const TranslationBlock *tb)
+ {
+diff --git a/accel/tcg/cputlb.c b/accel/tcg/cputlb.c
+index 58ff25e..e85a88f 100644
+--- a/accel/tcg/cputlb.c
++++ b/accel/tcg/cputlb.c
+@@ -18,6 +18,7 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include "exec/tb-slot.h"
+ #include "qemu/main-loop.h"
+ #include "qemu/target-info.h"
+ #include "accel/tcg/cpu-ops.h"
+@@ -154,6 +155,7 @@ static void tb_jmp_cache_clear_page(CPUState *cpu, vaddr page_addr)
+     if (unlikely(!jc)) {
+         return;
+     }
++    tcg_tb_gen_bump();
+ 
+     i0 = tb_jmp_cache_hash_page(page_addr);
+     for (i = 0; i < TB_JMP_PAGE_SIZE; i++) {
+@@ -642,6 +644,7 @@ void tlb_flush_page_class_by_mmuidx(CPUState *cpu, vaddr addr, vaddr mask,
+     qemu_spin_unlock(&cpu->neg.tlb.c.lock);
+ 
+     if (jc) {
++        tcg_tb_gen_bump();
+         for (i = 0; i < TB_JMP_CACHE_SIZE; i++) {
+             if ((qatomic_read(&jc->array[i].pc) & mask) == addr) {
+                 qatomic_set(&jc->array[i].tb, NULL);
+diff --git a/accel/tcg/tb-maint.c b/accel/tcg/tb-maint.c
+index e435d80..c2347fb 100644
+--- a/accel/tcg/tb-maint.c
++++ b/accel/tcg/tb-maint.c
+@@ -18,6 +18,7 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include "exec/tb-slot.h"
+ #include "tcg/tcg-op-common.h"
+ #include "qemu/interval-tree.h"
+ #include "qemu/qtree.h"
+@@ -825,6 +826,7 @@ void tb_flush__exclusive_or_serial(void)
+     CPU_FOREACH(cpu) {
+         tcg_flush_jmp_cache(cpu);
+     }
++    tcg_tb_slot_reset();
+ 
+     qht_reset_size(&tb_ctx.htable, CODE_GEN_HTABLE_SIZE);
+     tb_remove_all();
+@@ -940,6 +942,8 @@ static void tb_jmp_cache_inval_tb(TranslationBlock *tb)
+ {
+     CPUState *cpu;
+ 
++    tcg_tb_gen_bump();
++
+     if (tb_cflags(tb) & CF_PCREL) {
+         /* A TB may be at any virtual address */
+         CPU_FOREACH(cpu) {
+diff --git a/accel/tcg/tcg-runtime.h b/accel/tcg/tcg-runtime.h
+index 8436599..41842d9 100644
+--- a/accel/tcg/tcg-runtime.h
++++ b/accel/tcg/tcg-runtime.h
+@@ -25,6 +25,8 @@ DEF_HELPER_FLAGS_1(ctpop_i32, TCG_CALL_NO_RWG_SE, i32, i32)
+ DEF_HELPER_FLAGS_1(ctpop_i64, TCG_CALL_NO_RWG_SE, i64, i64)
+ 
+ DEF_HELPER_FLAGS_1(lookup_tb_ptr, TCG_CALL_NO_WG_SE, cptr, env)
++DEF_HELPER_FLAGS_2(lookup_tb_slot, TCG_CALL_NO_WG, cptr, env, ptr)
++DEF_HELPER_FLAGS_3(lookup_tb_slot_pc, TCG_CALL_NO_WG, cptr, env, ptr, i64)
+ 
+ DEF_HELPER_FLAGS_1(exit_atomic, TCG_CALL_NO_WG, noreturn, env)
+ 
+diff --git a/accel/tcg/translate-all.c b/accel/tcg/translate-all.c
+index fba4e9d..3dbc510 100644
+--- a/accel/tcg/translate-all.c
++++ b/accel/tcg/translate-all.c
+@@ -18,6 +18,7 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include "exec/tb-slot.h"
+ 
+ #include "trace.h"
+ #include "disas/disas.h"
+@@ -633,6 +634,7 @@ void tcg_flush_jmp_cache(CPUState *cpu)
+     if (unlikely(jc == NULL)) {
+         return;
+     }
++    tcg_tb_gen_bump();
+ 
+     for (int i = 0; i < TB_JMP_CACHE_SIZE; i++) {
+         qatomic_set(&jc->array[i].tb, NULL);
+diff --git a/include/exec/tb-slot.h b/include/exec/tb-slot.h
+new file mode 100644
+index 0000000..0d16502
+--- /dev/null
++++ b/include/exec/tb-slot.h
+@@ -0,0 +1,41 @@
++/*
++ * Cached branch destinations for translated code (TB slots), from RetroBoot.
++ *
++ * A slot caches the host code of the TB for (pc, flags) exactly as a jump
++ * cache entry would, and is valid while tcg_tb_gen still equals the
++ * generation it was filled in.  The generation advances whenever an entry
++ * of any CPU's jump cache could become stale: a whole or partial jump cache
++ * flush (TLB flushes, tb_flush), a page or class of pages cleared from it,
++ * or a TB invalidated.  tb_flush also recycles the slot arena; a slot that
++ * is reused only ever matches a pc, flags and generation it was filled for.
++ *
++ * Translated code checks the generation (and, for a slot it did not
++ * allocate itself, pc and flags) and jumps to the cached code; otherwise it
++ * calls helper_lookup_tb_slot, which looks the TB up like
++ * helper_lookup_tb_ptr_fast and refills the slot.  The cached TB is the one
++ * found through the translating CPU's mappings, so translators use slots
++ * only while there is a single vCPU.
++ */
++#ifndef EXEC_TB_SLOT_H
++#define EXEC_TB_SLOT_H
++
++typedef struct TBSlot {
++    uint64_t pc;
++    uint32_t flags;
++    uint32_t gen;           /* 0: never valid */
++    const void *code;
++} TBSlot;
++
++/* starts at 1, never 0 in practice (2^32 invalidations) */
++extern uint32_t tcg_tb_gen;
++
++/* a fresh slot for (pc, flags), or NULL when the arena is used up */
++TBSlot *tcg_tb_slot_new(uint64_t pc, uint32_t flags);
++
++/* every cached destination may be stale */
++void tcg_tb_gen_bump(void);
++
++/* tb_flush: every slot is free again */
++void tcg_tb_slot_reset(void);
++
++#endif
+diff --git a/include/tcg/tcg-op-common.h b/include/tcg/tcg-op-common.h
+index 8d40cea..14c391e 100644
+--- a/include/tcg/tcg-op-common.h
++++ b/include/tcg/tcg-op-common.h
+@@ -74,6 +74,10 @@ void tcg_gen_goto_tb(unsigned idx);
+  * this op is equivalent to calling tcg_gen_exit_tb() with 0 as the argument.
+  */
+ void tcg_gen_lookup_and_goto_ptr(void);
++/* TB slots (exec/tb-slot.h) */
++void tcg_gen_goto_code_ptr(TCGv_ptr code);
++void tcg_gen_lookup_slot_and_goto_ptr(TCGv_ptr slot);
++void tcg_gen_lookup_slot_pc_and_goto_ptr(TCGv_ptr slot, TCGv_i64 pc);
+ /* EncoreOS: goto_ptr to a code pointer the caller looked up itself. */
+ void tcg_gen_goto_ptr(TCGv_ptr ptr);
+ 
+diff --git a/target/ppc/cpu.h b/target/ppc/cpu.h
+index fb8633d..9349b3e 100644
+--- a/target/ppc/cpu.h
++++ b/target/ppc/cpu.h
+@@ -1561,6 +1561,9 @@ struct ArchCPU {
+     PPCHash64Options *hash64_opts;
+     bool rtas_stopped_state;
+     bool mmu_contexts;
++    /* branch caches (exec/tb-slot.h, translate.c) */
++    bool fast_branch;
++    uint32_t fast_branch_mask;
+     /* Ptolemy-inspired Mac OS 9 idle task `sc` detection (excp_helper.c) */
+     bool os9_idle_sc;
+     /* EncoreOS hypercall instruction (encore_hcall.c) */
+@@ -3099,6 +3102,11 @@ static inline void ppc_fpscr_sync(CPUPPCState *env)
+     }
+ }
+ 
++/* fast-branch parts (x-fast-branch-mask) */
++#define PPC_FAST_BRANCH_XPAGE  0x1  /* cached destination of cross-page b/bc */
++#define PPC_FAST_BRANCH_SITE   0x2  /* first destination of each blr/bctr */
++#define PPC_FAST_BRANCH_ALL    0x3
++
+ static inline uint64_t *cpu_fpr_ptr(CPUPPCState *env, int i)
+ {
+     return (uint64_t *)((uintptr_t)env + fpr_offset(i));
+diff --git a/target/ppc/cpu_init.c b/target/ppc/cpu_init.c
+index 1ea7720..a9e94fb 100644
+--- a/target/ppc/cpu_init.c
++++ b/target/ppc/cpu_init.c
+@@ -65,6 +65,10 @@ static const Property powerpc_cpu_properties[] = {
+                        1000),
+     /* 32-bit hash MMU: keep translations of recently used address spaces */
+     DEFINE_PROP_BOOL("mmu-contexts", PowerPCCPU, mmu_contexts, true),
++    /* Cached branch destinations (cross-page branches, blr and bctr) */
++    DEFINE_PROP_BOOL("fast-branch", PowerPCCPU, fast_branch, true),
++    DEFINE_PROP_UINT32("x-fast-branch-mask", PowerPCCPU, fast_branch_mask,
++                       PPC_FAST_BRANCH_ALL),
+     /* EncoreOS hypercall instruction 0x18454E43 (encore_hcall.c) */
+     DEFINE_PROP_BOOL("encore-hcall", PowerPCCPU, encore_hcall, true),
+ };
+diff --git a/target/ppc/translate.c b/target/ppc/translate.c
+index 78254bc..918bdac 100644
+--- a/target/ppc/translate.c
++++ b/target/ppc/translate.c
+@@ -31,6 +31,7 @@
+ 
+ #include "exec/translator.h"
+ #include "exec/translation-block.h"
++#include "exec/tb-slot.h"
+ #include "exec/log.h"
+ #include "qemu/atomic128.h"
+ #include "spr_common.h"
+@@ -185,6 +186,7 @@ struct DisasContext {
+     bool has_bhrb;
+ #endif
+     bool fpu_enabled;
++    uint32_t fast_branch;   /* PPC_FAST_BRANCH_* parts usable in this TB */
+     bool altivec_enabled;
+     bool vsx_enabled;
+     bool spe_enabled;
+@@ -3678,6 +3680,85 @@ static void gen_lookup_and_goto_ptr(DisasContext *ctx)
+     }
+ }
+ 
++/*
++ * fast-branch (exec/tb-slot.h), after RetroBoot. XPAGE: a direct branch to
++ * another page cannot be chained with goto_tb (the page's mapping may
++ * change), so it probed the jump cache every time; it gets a slot of its own
++ * and jumps to the slot's code while the slot is valid. RetroBoot's
++ * return-address stack is left out: our inline probe is faster.
++ */
++static TCGv_i32 gen_slot_gen_ok(TCGv_ptr slot, TCGLabel *stale)
++{
++    TCGv_i32 g = tcg_temp_new_i32();
++    TCGv_i32 cur = tcg_temp_new_i32();
++
++    tcg_gen_ld_i32(g, slot, offsetof(TBSlot, gen));
++    tcg_gen_ld_i32(cur, tcg_constant_ptr(&tcg_tb_gen), 0);
++    tcg_gen_brcond_i32(TCG_COND_NE, g, cur, stale);
++    return g;
++}
++
++static bool gen_goto_slot(DisasContext *ctx, target_ulong dest)
++{
++    TBSlot *s;
++    TCGv_ptr sp, code;
++    TCGLabel *stale;
++
++    if (!(ctx->fast_branch & PPC_FAST_BRANCH_XPAGE) || NARROW_MODE(ctx) ||
++        !(s = tcg_tb_slot_new(dest, ctx->base.tb->flags))) {
++        return false;
++    }
++    sp = tcg_constant_ptr(s);
++    code = tcg_temp_new_ptr();
++    stale = gen_new_label();
++    gen_slot_gen_ok(sp, stale);
++    tcg_gen_ld_ptr(code, sp, offsetof(TBSlot, code));
++    tcg_gen_goto_code_ptr(code);
++    gen_set_label(stale);
++    tcg_gen_movi_tl(cpu_nip, dest);
++    tcg_gen_lookup_slot_and_goto_ptr(sp);
++    return true;
++}
++
++/*
++ * SITE: a bctr or blr keeps a slot with the destination it had first since
++ * the slots were last given up (cpu_nip holds the destination). Most sites
++ * only ever have one: cross-fragment glue, Toolbox traps, calls through a
++ * table filled at start. A site with several keeps its first one, and the
++ * others go on to the jump cache as before: refilling the slot each time,
++ * as RetroBoot does, halves the speed of switches and of returns to many
++ * callers.
++ */
++static void gen_site_slot_goto(DisasContext *ctx)
++{
++    TBSlot *s;
++    TCGv_ptr sp, code;
++    TCGv_i64 spc, nip64;
++    TCGLabel *fill, *other;
++
++    if (!(ctx->fast_branch & PPC_FAST_BRANCH_SITE) ||
++        NARROW_MODE(ctx) || !(s = tcg_tb_slot_new(UINT64_MAX, ctx->base.tb->flags))) {
++        return;
++    }
++    sp = tcg_constant_ptr(s);
++    fill = gen_new_label();
++    other = gen_new_label();
++    gen_slot_gen_ok(sp, fill);
++    spc = tcg_temp_new_i64();
++    nip64 = tcg_temp_new_i64();
++    tcg_gen_ld_i64(spc, sp, offsetof(TBSlot, pc));
++    tcg_gen_extu_tl_i64(nip64, cpu_nip);
++    tcg_gen_brcond_i64(TCG_COND_NE, spc, nip64, other);
++    code = tcg_temp_new_ptr();
++    tcg_gen_ld_ptr(code, sp, offsetof(TBSlot, code));
++    tcg_gen_goto_code_ptr(code);
++    gen_set_label(fill);
++    nip64 = tcg_temp_new_i64();
++    tcg_gen_extu_tl_i64(nip64, cpu_nip);
++    tcg_gen_lookup_slot_pc_and_goto_ptr(sp, nip64);
++    gen_set_label(other);
++}
++
+ /***                                Branch                                 ***/
+ static void gen_goto_tb(DisasContext *ctx, unsigned tb_slot_idx,
+                         target_ulong dest)
+@@ -3690,7 +3771,7 @@ static void gen_goto_tb(DisasContext *ctx, unsigned tb_slot_idx,
+         tcg_gen_goto_tb(tb_slot_idx);
+         tcg_gen_movi_tl(cpu_nip, dest & ~3);
+         tcg_gen_exit_tb(ctx->base.tb, tb_slot_idx);
+-    } else {
++    } else if (!gen_goto_slot(ctx, dest & ~3)) {
+         tcg_gen_movi_tl(cpu_nip, dest & ~3);
+         gen_lookup_and_goto_ptr(ctx);
+     }
+@@ -3841,6 +3922,7 @@ static void gen_bcond(DisasContext *ctx, int type)
+         } else {
+             tcg_gen_andi_tl(cpu_nip, target, ~3);
+         }
++        gen_site_slot_goto(ctx);
+         gen_lookup_and_goto_ptr(ctx);
+     }
+     if ((bo & 0x14) != 0x14) {
+@@ -6574,6 +6656,23 @@ static void ppc_tr_init_disas_context(DisasContextBase *dcbase, CPUState *cs)
+ 
+     ctx->fpu_enabled = (hflags >> HFLAGS_FP) & 1;
+     ctx->spe_enabled = (hflags >> HFLAGS_SPE) & 1;
++    /*
++     * Branch caches: one vCPU (a slot holds the TB found through its
++     * mappings), and only in TBs with ordinary cflags, whose exits may
++     * chain and goto_ptr.
++     */
++    ctx->fast_branch = POWERPC_CPU(cs)->fast_branch && !encore_compatible ?
++                       POWERPC_CPU(cs)->fast_branch_mask : 0;
++#ifdef CONFIG_USER_ONLY
++    ctx->fast_branch = 0;
++#else
++    if (CPU_NEXT(first_cpu) || cs->singlestep_enabled ||
++        (ctx->base.tb->cflags & (CF_COUNT_MASK | CF_NO_GOTO_TB |
++                                 CF_NO_GOTO_PTR | CF_SINGLE_STEP |
++                                 CF_USE_ICOUNT | CF_NOIRQ | CF_BP_PAGE))) {
++        ctx->fast_branch = 0;
++    }
++#endif
+     ctx->altivec_enabled = (hflags >> HFLAGS_VR) & 1;
+     ctx->vsx_enabled = (hflags >> HFLAGS_VSX) & 1;
+     ctx->tm_enabled = (hflags >> HFLAGS_TM) & 1;
+diff --git a/tcg/tcg-op.c b/tcg/tcg-op.c
+index fc4a7f7..5b8cbb2 100644
+--- a/tcg/tcg-op.c
++++ b/tcg/tcg-op.c
+@@ -3269,6 +3269,46 @@ void tcg_gen_lookup_and_goto_ptr(void)
+     tcg_temp_free_ptr(ptr);
+ }
+ 
++/* jump to the host code of a TB taken from a valid TB slot */
++void tcg_gen_goto_code_ptr(TCGv_ptr code)
++{
++    tcg_debug_assert(!(tcg_ctx->gen_tb->cflags & CF_NO_GOTO_PTR));
++    plugin_gen_disable_mem_helpers();
++    tcg_gen_op1i(INDEX_op_goto_ptr, TCG_TYPE_PTR, tcgv_ptr_arg(code));
++}
++
++/* look up (and cache) the TB of a slot, jump to it or exit */
++void tcg_gen_lookup_slot_and_goto_ptr(TCGv_ptr slot)
++{
++    TCGv_ptr ptr;
++
++    if (tcg_ctx->gen_tb->cflags & CF_NO_GOTO_PTR) {
++        tcg_gen_exit_tb(NULL, 0);
++        return;
++    }
++    plugin_gen_disable_mem_helpers();
++    ptr = tcg_temp_ebb_new_ptr();
++    gen_helper_lookup_tb_slot(ptr, tcg_env, slot);
++    tcg_gen_op1i(INDEX_op_goto_ptr, TCG_TYPE_PTR, tcgv_ptr_arg(ptr));
++    tcg_temp_free_ptr(ptr);
++}
++
++/* the same, after setting the slot's pc (computed branches) */
++void tcg_gen_lookup_slot_pc_and_goto_ptr(TCGv_ptr slot, TCGv_i64 pc)
++{
++    TCGv_ptr ptr;
++
++    if (tcg_ctx->gen_tb->cflags & CF_NO_GOTO_PTR) {
++        tcg_gen_exit_tb(NULL, 0);
++        return;
++    }
++    plugin_gen_disable_mem_helpers();
++    ptr = tcg_temp_ebb_new_ptr();
++    gen_helper_lookup_tb_slot_pc(ptr, tcg_env, slot, pc);
++    tcg_gen_op1i(INDEX_op_goto_ptr, TCG_TYPE_PTR, tcgv_ptr_arg(ptr));
++    tcg_temp_free_ptr(ptr);
++}
++
+ /* EncoreOS host floating point ops (x86-64 with AVX; FMA3 for fma). */
+ bool encore_compatible;
+ 

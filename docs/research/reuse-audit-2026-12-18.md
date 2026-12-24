@@ -336,5 +336,6 @@ the launcher, presenter and web parts may not.
 | Hot data pages | no | Our icbi mode (0007) removes those traps altogether |
 | Radeon read-back, 2D range, retire, presentation, texture alpha | had them | From ClassicMac on 2026-12-18 and after |
 | classicvirtio 9P (folder moves, dates, names, cache) | no | We share files through netatalk; 9P is for tests only |
-| Branch cache, return-address stack, FP fast paths | not yet | Overlap with ours (0002, 0003, 0035); to be measured |
+| Branch cache | macrt 0040, changed | Slots yes, with a site keeping its first destination; the return-address stack lost against our probe |
+| FP fast paths | not yet | Overlap with ours (0003, 0035); to be measured |
 | Voodoo 2, Windows 98 Radeon, 68k, G5, Pippin, Wi-Fi cards | no | Not Mac OS 9 on a PC |
