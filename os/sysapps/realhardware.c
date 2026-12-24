@@ -2,9 +2,10 @@
 /*
  * Real Hardware: devices of this PC that Mac OS 9 has to itself (owner
  * request 2026-12-24): serial ports and adapters as the modem or printer
- * port, and USB devices that Mac OS 9 has drivers for. encored
- * (realhw.rs) lists them, remembers what was chosen and has macrt take
- * them, at once and whenever they are plugged in.
+ * port, CD and DVD drives and other SCSI devices, and USB devices that
+ * Mac OS 9 has drivers for. encored (realhw.rs) lists them, remembers what
+ * was chosen and has macrt take them, at once and whenever they are
+ * plugged in.
  */
 #include "sysapp.h"
 
@@ -43,6 +44,7 @@ static void SetText(DialogPtr d, short item, const char *mac)
 
 static Dev *Sel(void) { return gSel < gCount ? &gDev[gSel] : NULL; }
 static Boolean Serial(const Dev *v) { return !strcmp(v->kind, "serial"); }
+static Boolean Drive(const Dev *v) { return !strcmp(v->kind, "disc"); }
 
 static void Radio(DialogPtr d, short item, const unsigned char *title, Boolean on, Boolean can, Boolean shown)
 {
@@ -70,13 +72,17 @@ static void ShowSel(DialogPtr d)
     else if (!strcmp(v->state, "absent")) strcpy(t, "Not plugged in. Mac OS gets it when it is.");
     else if (!strcmp(v->state, "waiting")) strcpy(t, "Mac OS gets it in a moment.");
     else if (!strcmp(v->state, "on"))
-        strcpy(t, ser ? "Programs in Mac OS find it at this port. Linux applications cannot use it meanwhile."
+        strcpy(t, Drive(v) ? "Discs put into it appear on the desktop, and programs that burn discs find it as a USB drive." :
+                  !strcmp(v->kind, "scsi") ? "Mac OS sees it as a USB device that takes SCSI commands. Its program may need to be told so." :
+                  ser ? "Programs in Mac OS find it at this port. Linux applications cannot use it meanwhile."
                       : "It is connected to Mac OS, which needs a driver for it from its maker. Linux applications cannot use it meanwhile.");
     else if (v->state[0]) {
         wc_utf8_to_mac(v->state, why, sizeof why);
         snprintf(t, sizeof t, "Mac OS could not have it: %s", why);
     } else
-        strcpy(t, ser ? "For modems, printers, organizers and other devices with a serial cable, as if they were on a Mac\325s own port."
+        strcpy(t, Drive(v) ? "Mac OS does not see the discs in it." :
+                  !strcmp(v->kind, "scsi") ? "Give it to Mac OS to use it with a program there." :
+                  ser ? "For modems, printers, organizers and other devices with a serial cable, as if they were on a Mac\325s own port."
                       : "Give it to Mac OS if you have its Mac OS 9 driver. As long as this PC has it, Linux applications can use it.");
     SetText(d, iNote, t);
 }

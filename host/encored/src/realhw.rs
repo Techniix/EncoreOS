@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Real hardware for Mac OS 9 (the Real Hardware control panel): serial
-//! ports of the PC as the Mac's modem and printer port, and USB devices
-//! that Mac OS 9 has drivers for, given to it whole.
+//! ports of the PC as the Mac's modem and printer port, USB devices that
+//! Mac OS 9 has drivers for, given to it whole, and CD and DVD drives and
+//! other SCSI devices (scanners, tapes, optical disks), which it sees as
+//! USB drives that take every command, those for burning a disc, too.
 //!
-//! Nothing is given to Mac OS unless the person chose it. What was chosen
+//! Nothing is given to Mac OS unless the person chose it, but for CD and
+//! DVD drives: a disc put into a Mac appears on its desktop, and nothing
+//! else in EncoreOS reads it. What was chosen
 //! is kept in real-hardware.conf ("KEY\tUSE\tNAME" lines) and follows the
 //! device: it goes to Mac OS when it is plugged in and back to the PC when
 //! the choice is taken back or Mac OS stops. macrt is told over a QMP
@@ -40,13 +44,16 @@ pub enum Place {
     Serial(PathBuf, u64),
     /// bus and address
     Usb(u32, u32),
+    /// the SCSI generic device, with its inode
+    Scsi(PathBuf, u64),
 }
 
 #[derive(Clone, Debug)]
 pub struct Device {
     pub key: String,
     pub name: String,
-    /// "serial", or what a USB device is: "sound", "printer", "camera", "other"
+    /// "serial", "disc", "scsi", or what a USB device is: "sound", "printer",
+    /// "camera", "other"
     pub kind: &'static str,
     pub place: Place,
 }
@@ -138,12 +145,43 @@ fn usb(sysfs: &Path) -> Vec<Device> {
     out
 }
 
+/// CD and DVD drives and other SCSI devices but disks. A drive whose disc
+/// the PC has mounted (EncoreOS may run from it) is left out.
+fn scsi(dev: &Path, sysfs: &Path, mounts: &str) -> Vec<Device> {
+    let mut names: Vec<String> = std::fs::read_dir(sysfs.join("class/scsi_generic")).into_iter().flatten().flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string()).collect();
+    names.sort_by_key(|n| n.trim_start_matches("sg").parse::<u32>().unwrap_or(u32::MAX));
+    let mut out: Vec<Device> = Vec::new();
+    for sg in names {
+        let d = sysfs.join("class/scsi_generic").join(&sg).join("device");
+        let kind = match read(d.join("type")).as_str() {
+            "4" | "5" => "disc",
+            "1" | "2" | "3" | "6" | "7" | "8" => "scsi",
+            _ => continue,
+        };
+        let blocks = std::fs::read_dir(d.join("block")).into_iter().flatten().flatten();
+        if blocks.map(|b| format!("/dev/{} ", b.file_name().to_string_lossy())).any(|b| mounts.lines().any(|l| l.starts_with(&b))) {
+            continue;
+        }
+        let path = dev.join(&sg);
+        let Ok(m) = std::fs::metadata(&path) else { continue };
+        let name = field(&format!("{} {}", read(d.join("vendor")), read(d.join("model"))));
+        let id: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
+        let same = out.iter().filter(|x| x.name == name).count();
+        let key = format!("scsi:{id}{}", if same > 0 { format!("#{}", same + 1) } else { String::new() });
+        let name = if name.is_empty() { "SCSI device".into() } else { name };
+        out.push(Device { key, name, kind, place: Place::Scsi(path, m.ino()) });
+    }
+    out
+}
+
 fn dev_dir() -> PathBuf {
     std::env::var_os("ENCORED_DEV").map(PathBuf::from).unwrap_or_else(|| "/dev".into())
 }
 
 pub fn plugged(sysfs: &Path) -> Vec<Device> {
     let mut v = serial(&dev_dir(), sysfs);
+    v.extend(scsi(&dev_dir(), sysfs, &read("/proc/mounts")));
     v.extend(usb(sysfs));
     v
 }
@@ -172,8 +210,15 @@ fn valid(key: &str, usage: &str) -> bool {
     match key.split_once(':') {
         Some(("serial", id)) => !id.is_empty() && PORTS.contains(&usage),
         Some(("usb", id)) => !id.is_empty() && usage == "mac",
+        // "none" is kept: the person took a drive back
+        Some(("scsi", id)) => !id.is_empty() && matches!(usage, "mac" | "none"),
         _ => false,
     }
+}
+
+/// How a device is used: as chosen, a disc drive by Mac OS otherwise.
+fn usage<'a>(all: &'a BTreeMap<String, Choice>, d: &Device) -> &'a str {
+    all.get(&d.key).map(|c| c.usage.as_str()).unwrap_or(if d.kind == "disc" { "mac" } else { "none" })
 }
 
 type Error = (String, String);
@@ -182,7 +227,7 @@ type Error = (String, String);
 /// ("none"). A port has one device: the one it had goes back.
 pub fn choose(state: &Path, sysfs: &Path, run: &Path, key: &str, usage: &str) -> Result<(), Error> {
     let mut all = choices(state);
-    if usage == "none" {
+    if usage == "none" && !key.starts_with("scsi:") {
         all.remove(key);
     } else {
         if !valid(key, usage) {
@@ -191,7 +236,7 @@ pub fn choose(state: &Path, sysfs: &Path, run: &Path, key: &str, usage: &str) ->
         let name = plugged(sysfs).into_iter().find(|d| d.key == key).map(|d| d.name)
             .or_else(|| all.get(key).map(|c| c.name.clone()))
             .ok_or(("not-found".to_string(), "This device is not plugged in any more.".to_string()))?;
-        if usage != "mac" {
+        if PORTS.contains(&usage) {
             all.retain(|_, c| c.usage != usage);
         }
         all.insert(key.into(), Choice { usage: usage.into(), name });
@@ -212,7 +257,7 @@ pub fn list(state: &Path, sysfs: &Path) -> Vec<String> {
     let now = NOW.lock().unwrap_or_else(|e| e.into_inner());
     let here = plugged(sysfs);
     let mut out: Vec<String> = here.iter().map(|d| {
-        let usage = all.get(&d.key).map(|c| c.usage.as_str()).unwrap_or("none");
+        let usage = usage(&all, d);
         let state = match (usage, now.given.get(&d.key)) {
             ("none", _) => "",
             (_, Some(g)) if g.why.is_empty() => "on",
@@ -221,8 +266,8 @@ pub fn list(state: &Path, sysfs: &Path) -> Vec<String> {
         };
         format!("{}\t{}\t{}\t{usage}\t{state}", d.key, d.name, d.kind)
     }).collect();
-    out.extend(all.iter().filter(|(k, _)| !here.iter().any(|d| d.key == **k)).map(|(k, c)| {
-        format!("{k}\t{}\t{}\t{}\tabsent", c.name, if k.starts_with("serial:") { "serial" } else { "other" }, c.usage)
+    out.extend(all.iter().filter(|(k, c)| c.usage != "none" && !here.iter().any(|d| d.key == **k)).map(|(k, c)| {
+        format!("{k}\t{}\t{}\t{}\tabsent", c.name, match k.split(':').next() { Some("serial") => "serial", Some("scsi") => "scsi", _ => "other" }, c.usage)
     }));
     out
 }
@@ -266,8 +311,8 @@ fn quote(s: &str) -> String {
     o
 }
 
-/// One QMP command; its error's description when it failed.
-fn qmp(sock: &Path, command: &str) -> Result<(), String> {
+/// QMP commands, one after the other; the first error's description.
+fn qmp(sock: &Path, commands: &[String]) -> Result<(), String> {
     let io = |e: std::io::Error| e.to_string();
     let mut s = UnixStream::connect(sock).map_err(io)?;
     s.set_read_timeout(Some(Duration::from_secs(3))).map_err(io)?;
@@ -275,7 +320,7 @@ fn qmp(sock: &Path, command: &str) -> Result<(), String> {
     let mut r = BufReader::new(s.try_clone().map_err(io)?);
     let mut line = String::new();
     r.read_line(&mut line).map_err(io)?;                  // the greeting
-    for c in ["{\"execute\":\"qmp_capabilities\"}", command] {
+    for c in std::iter::once("{\"execute\":\"qmp_capabilities\"}").chain(commands.iter().map(String::as_str)) {
         s.write_all(c.as_bytes()).and_then(|_| s.write_all(b"\n")).map_err(io)?;
         loop {
             line.clear();
@@ -299,26 +344,49 @@ fn device_id(key: &str) -> String {
     format!("hw-{id}")
 }
 
+fn execute(command: &str, arguments: &str) -> String {
+    format!("{{\"execute\":\"{command}\",\"arguments\":{{{arguments}}}}}")
+}
+
 fn give(sock: &Path, key: &str, usage: &str, place: &Place) -> Result<(), String> {
+    let id = device_id(key);
     match place {
-        Place::Serial(path, _) => qmp(sock, &format!(
-            "{{\"execute\":\"chardev-change\",\"arguments\":{{\"id\":\"{usage}\",\"backend\":{{\"type\":\"serial\",\"data\":{{\"device\":{}}}}}}}}}",
-            quote(&path.to_string_lossy()))),
-        Place::Usb(bus, addr) => qmp(sock, &format!(
-            "{{\"execute\":\"device_add\",\"arguments\":{{\"driver\":\"usb-host\",\"id\":\"{}\",\"hostbus\":{bus},\"hostaddr\":{addr}}}}}",
-            device_id(key))),
+        Place::Serial(path, _) => qmp(sock, &[execute("chardev-change", &format!(
+            "\"id\":\"{usage}\",\"backend\":{{\"type\":\"serial\",\"data\":{{\"device\":{}}}}}", quote(&path.to_string_lossy())))]),
+        Place::Usb(bus, addr) => qmp(sock, &[execute("device_add", &format!(
+            "\"driver\":\"usb-host\",\"id\":\"{id}\",\"hostbus\":{bus},\"hostaddr\":{addr}"))]),
+        Place::Scsi(path, _) => qmp(sock, &[
+            execute("blockdev-add", &format!("\"driver\":\"host_device\",\"node-name\":\"{}\",\"filename\":{}",
+                node(&id), quote(&path.to_string_lossy()))),
+            execute("device_add", &format!("\"driver\":\"usb-bot\",\"id\":\"{id}\"")),
+            execute("device_add", &format!("\"driver\":\"scsi-generic\",\"bus\":\"{id}.0\",\"drive\":\"{}\",\"scsi-id\":0,\"lun\":0",
+                node(&id))),
+            execute("qom-set", &format!("\"path\":\"/machine/peripheral/{id}\",\"property\":\"attached\",\"value\":true")),
+        ]).inspect_err(|_| {
+            // what was made on the way goes again
+            let _ = qmp(sock, &[execute("device_del", &format!("\"id\":\"{id}\""))]);
+            let _ = qmp(sock, &[execute("blockdev-del", &format!("\"node-name\":\"{}\"", node(&id)))]);
+        }),
     }
+}
+
+/// A block node's name: at most 31 characters.
+fn node(id: &str) -> String {
+    let sum = id.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ u32::from(b));
+    format!("hw-{sum:08x}")
 }
 
 fn take_back(sock: &Path, key: &str, g: &Given) {
     if !g.why.is_empty() {
         return;
     }
+    let id = device_id(key);
+    let del = execute("device_del", &format!("\"id\":\"{id}\""));
     let r = match g.place {
-        Place::Serial(..) => qmp(sock, &format!(
-            "{{\"execute\":\"chardev-change\",\"arguments\":{{\"id\":\"{}\",\"backend\":{{\"type\":\"null\",\"data\":{{}}}}}}}}", g.usage)),
-        Place::Usb(..) => qmp(sock, &format!(
-            "{{\"execute\":\"device_del\",\"arguments\":{{\"id\":\"{}\"}}}}", device_id(key))),
+        Place::Serial(..) => qmp(sock, &[execute("chardev-change",
+            &format!("\"id\":\"{}\",\"backend\":{{\"type\":\"null\",\"data\":{{}}}}", g.usage))]),
+        Place::Usb(..) => qmp(sock, &[del]),
+        Place::Scsi(..) => qmp(sock, &[del, execute("blockdev-del", &format!("\"node-name\":\"{}\"", node(&id)))]),
     };
     if let Err(e) = r {
         eprintln!("encored: taking back {key}: {e}");
@@ -329,9 +397,6 @@ fn take_back(sock: &Path, key: &str, g: &Given) {
 pub fn apply(state: &Path, sysfs: &Path, run: &Path) {
     let all = choices(state);
     let mut now = NOW.lock().unwrap_or_else(|e| e.into_inner());
-    if all.is_empty() && now.given.is_empty() {
-        return;
-    }
     let sock = run.join("hardware-qmp.sock");
     let Ok(m) = std::fs::metadata(&sock) else {
         now.given.clear();                                // Mac OS is not running
@@ -345,9 +410,8 @@ pub fn apply(state: &Path, sysfs: &Path, run: &Path) {
         return;
     }
     let here = plugged(sysfs);
-    let want: Vec<(String, String, Place)> = all.iter().filter_map(|(k, c)| {
-        here.iter().find(|d| d.key == *k).map(|d| (k.clone(), c.usage.clone(), d.place.clone()))
-    }).collect();
+    let want: Vec<(String, String, Place)> = here.iter().map(|d| (d.key.clone(), usage(&all, d).to_string(), d.place.clone()))
+        .filter(|(_, u, _)| u != "none").collect();
     let old: Vec<String> = now.given.iter()
         .filter(|(k, g)| !want.iter().any(|(wk, u, p)| wk == *k && *u == g.usage && *p == g.place))
         .map(|(k, _)| k.clone()).collect();
@@ -404,6 +468,31 @@ mod tests {
         assert_eq!(v.iter().map(|d| d.key.as_str()).collect::<Vec<_>>(), ["usb:0763:1002:AB1", "usb:04b8:0101:"]);
         assert_eq!((v[0].kind, v[0].name.as_str(), &v[0].place), ("sound", "Maker 1-1", &Place::Usb(1, 5)));
         std::fs::remove_dir_all(&sys).unwrap();
+    }
+
+    #[test]
+    fn disc_drives_go_to_mac_os_by_themselves() {
+        let d = std::env::temp_dir().join(format!("encored-realhw3-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let sys = d.join("sys");
+        for (sg, kind, model) in [("sg0", "0", "Disk"), ("sg1", "5", "DVD+-RW DU-8A5"), ("sg2", "6", "SCANNER 1"), ("sg10", "5", "DVD+-RW DU-8A5")] {
+            let g = sys.join("class/scsi_generic").join(sg).join("device");
+            put(g.join("type"), kind);
+            put(g.join("vendor"), "PLDS    ");
+            put(g.join("model"), model);
+            std::fs::create_dir_all(g.join(format!("block/{}", sg.replace("sg", "sr")))).unwrap();
+            put(d.join("dev").join(sg), "");
+        }
+        let v = scsi(&d.join("dev"), &sys, "");
+        assert_eq!(v.iter().map(|x| (x.key.as_str(), x.kind)).collect::<Vec<_>>(),
+            [("scsi:PLDS_DVD__RW_DU_8A5", "disc"), ("scsi:PLDS_SCANNER_1", "scsi"), ("scsi:PLDS_DVD__RW_DU_8A5#2", "disc")]);
+        assert_eq!(scsi(&d.join("dev"), &sys, "/dev/sr1 /run/media iso9660 ro 0 0\n").len(), 2);
+        let none = BTreeMap::new();
+        assert_eq!((usage(&none, &v[0]), usage(&none, &v[1])), ("mac", "none"));
+        let state = d.join("state");
+        put(conf(&state), "scsi:PLDS_DVD__RW_DU_8A5\tnone\tPLDS\n");
+        assert_eq!(usage(&choices(&state), &v[0]), "none");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

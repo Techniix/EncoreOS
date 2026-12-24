@@ -60,7 +60,7 @@ part of the work.
 
 - **2026-12-24, evening** (next image): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
-  serial adapter or a USB device of the PC while it runs.
+  serial adapter, a USB device or a CD drive of the PC while it runs.
 
 - **2026-12-24, afternoon** (in the preview of this evening): macrt 0041 and 0042 (AltiVec
   sums, branch slots that survive rewritten code); links in Linux apps open
@@ -567,6 +567,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-24 | The Windows, macOS and Linux versions give the game a small Mac Toolbox on SDL3 instead of a second shell | The interface stays one file, tested in one place; what a window, a menu or a sound is differs in one file of 1,400 lines; a port to real Mac OS 9 uses the real Toolbox with the same source |
 | 2026-12-24 | EncoreOS stays with Mac OS 9 alone and takes from RetroBoot/ClassicMac what puts it ahead there, one change at a time, measured against the version before it (speed, probes, their own tests); nothing of ours is replaced unless theirs measures better | Owner's direction: speed, efficiency and Linux integration, and no step back from what was gained |
 | 2026-12-24 | RetroBoot's classicvirtio 9P fixes are not taken | EncoreOS shares files through netatalk (decision 2026-12-19), which has working folder moves, dates, long names and metadata; the 9P driver serves only the test set-up |
+| 2026-12-24 | The PC's CD and DVD drives belong to Mac OS 9 unless the Real Hardware panel gives them back | A disc put into a Mac appears on its desktop, and nothing in EncoreOS read discs before; Linux applications get the drive by the panel |
+| 2026-12-24 | Real SCSI and ATAPI devices reach Mac OS 9 as USB mass storage (`usb-bot` with `scsi-generic`) | Mac OS 9 has the driver, it can come and go while the Mac runs, and every command passes, those for burning, too. QEMU has no way to pass a real drive through its ATA controller, and none of its SCSI cards has a Mac driver |
 | 2026-12-24 | A link in a Linux app goes to a Linux browser before the Mac's | Such links lead to today's pages and sign-ins, which the browsers of Mac OS 9 cannot show; without a Linux browser the one of the Internet control panel is what a Mac would open. A choice made in Linux itself (`mimeapps.list`) goes before both |
 | 2026-12-24 | Grace & Dread has a repository of its own; EncoreOS bundles a named version of it, for now from this repository's own history | Owner's wish: developed separately. Its repository is private and the builds here are public |
 | 2026-12-24 | The Mac version of Grace & Dread is built for Apple silicon and Intel on GitHub's Intel machines | GitHub cancelled four builds in a row for want of an Apple-silicon machine; one program for both also serves older Macs |
@@ -1250,8 +1252,8 @@ Design: [design/games-and-input.md](design/games-and-input.md).
   - [ ] USB devices with Mac OS 9 drivers: built (usb-host, macrt with libusb, in the panel); try the hand-over in the image with an emulated device, then real ones: MIDI interfaces, scanners, dongles, printers
   - [x] The Mac's two serial ports work in Mac OS 9 (2026-12-24, patches 0043 and 0044): writing to one hung the Mac, as the chip's DMA was missing. Checked on 9.2.2 with a program using terminal programs' calls: both ports, 9600 and 57600 baud, 42 writes and 500 bytes received at once complete, in three starts
   - [ ] Serial with a real adapter: handshake, break, an old modem, a Palm cradle; MIDI interfaces with a serial plug need the port's external clock (31250 baud), which is missing
-  - [ ] A port whose 64-byte standard buffer has overflowed receives nothing more until it is opened again (seen once, 9600 baud during startup): find out whether a real Mac does the same
-  - [ ] SCSI and optical drives as real ones (scsi-generic), for burning, Zip, MO and scanners
+  - [x] A port whose 64-byte standard buffer overflows (2026-12-24): the driver reports the loss once and receives all that follows, as documented; checked on 9.2.2. That it stayed silent was a fault of the first version of the DMA
+  - [ ] CD and DVD drives and other SCSI devices: built (the drive itself, `/dev/sg`, as a USB drive that takes every command: `usb-bot` with `scsi-generic`; disc drives go to Mac OS by themselves). Mac OS 9.2.2 mounts a disc in an emulated drive connected that way while it runs. To try: the hand-over in the image, then a real drive, burning with Toast or Disc Burner, Zip and MO drives, a scanner; audio CDs (no analogue sound: only programs that read them digitally)
   - [ ] PCI cards with vfio-pci (macrt is built with it; the kernel needs VFIO and the IOMMU drivers), in a slot or a Thunderbolt or USB4 PCI box: FireWire, SCSI and sound cards first
   - [ ] Mac video cards the same way: others had a Rage 128 PCI showing Mac OS 9 with qemu-system-ppc, but acceleration locked up and OpenBIOS could not run every card's FCode (MacRumors thread 2229861); needs a card and a PC to test
 - [ ] QuickTime Music Architecture synth on FluidSynth; USB MIDI → OMS driver
