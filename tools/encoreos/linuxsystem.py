@@ -275,14 +275,16 @@ def add_qt_style() -> None:
 
 # EncoreOS's notification server in each app's D-Bus session (rootfs
 # /usr/lib/encoreos/linux/notifyd.py, started by linux-run)
-NOTIFY_PACKAGES = ("python3-dbus", "python3-gi")
+# and xdg-open, which programs call to open a link (links/open-link there)
+NOTIFY_PACKAGES = ("python3-dbus", "python3-gi", "xdg-utils")
 
 
 def add_notifications() -> None:
-    """Linux systems set up before notifications came get what the
-    notification server needs."""
+    """Linux systems set up before notifications and links came get what
+    these need."""
     if os.path.exists(os.path.join(ROOT, "usr/lib/python3/dist-packages/dbus/__init__.py")) and \
-            os.path.isdir(os.path.join(ROOT, "usr/lib/python3/dist-packages/gi")):
+            os.path.isdir(os.path.join(ROOT, "usr/lib/python3/dist-packages/gi")) and \
+            os.path.exists(os.path.join(ROOT, "usr/bin/xdg-open")):
         return
     _run(["apt-get", "install", "-y", "--no-install-recommends", *NOTIFY_PACKAGES], progress=lambda ln: None)
 

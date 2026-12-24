@@ -136,6 +136,11 @@ def test_notification_packages_added_once(tmp_path, monkeypatch):
     (tmp_path / "usr/lib/python3/dist-packages/gi").mkdir()
     ran.clear()
     ls.add_notifications()
+    assert "xdg-utils" in ran[0]                # set up before links came
+    (tmp_path / "usr/bin").mkdir()
+    (tmp_path / "usr/bin/xdg-open").write_text("")
+    ran.clear()
+    ls.add_notifications()
     assert ran == []
 
 

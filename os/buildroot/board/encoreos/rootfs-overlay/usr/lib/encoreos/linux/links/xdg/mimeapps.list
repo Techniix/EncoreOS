@@ -1,0 +1,7 @@
+# Links in Linux applications (open-link). A choice made in Linux itself
+# (~/.config/mimeapps.list) comes first.
+[Default Applications]
+x-scheme-handler/http=encoreos-link.desktop
+x-scheme-handler/https=encoreos-link.desktop
+x-scheme-handler/ftp=encoreos-link.desktop
+x-scheme-handler/mailto=encoreos-link.desktop

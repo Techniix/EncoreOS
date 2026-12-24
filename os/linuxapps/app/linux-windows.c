@@ -115,6 +115,7 @@ static Boolean gClipPicture;             /* what is wanted is a picture */
 static short gScrapSeen = -1;
 static Boolean gGiveClip;
 static Boolean gLoadApps;
+static char gLink[1024];   /* a link clicked in a Linux app, to open after the poll */
 static char gAlert[320];   /* a launch failure to report after the poll */
 static char gCrash[320];   /* a crash, likewise */
 /* sudo in the Terminal: questions to ask after the poll (AskRoot) */
@@ -1376,16 +1377,23 @@ static pascal OSErr RunsEvent(const AppleEvent *e, AppleEvent *r, long refcon)
     return AEPutParamPtr(r, keyDirectObject, typeBoolean, &yes, sizeof yes);
 }
 
-/* 'frnt': the person chose the app in the Application menu: its windows
-   come forward, with this program in front (it draws them) */
+/* An app's windows come forward, with this program in front (it draws them) */
+static void AppToFront(const char *id)
+{
+    Boolean any = false;
+    int i;
+    for (i = 0; i < kMaxWins; i++)
+        if (!gWins[i].popup && gWins[i].shown && OfApp(&gWins[i], id)) { SelectWindow(gWins[i].w); any = true; }
+    if (any) SelfToFront();
+}
+
+/* 'frnt': the person chose the app in the Application menu */
 static pascal OSErr FrontEvent(const AppleEvent *e, AppleEvent *r, long refcon)
 {
     char id[128];
-    int i;
     (void)r; (void)refcon;
     if (!StubID(e, id, sizeof id)) return errAEDescNotFound;
-    for (i = 0; i < kMaxWins; i++)
-        if (!gWins[i].popup && gWins[i].shown && OfApp(&gWins[i], id)) SelectWindow(gWins[i].w);
+    AppToFront(id);
     SelfToFront();
     return noErr;
 }
@@ -1889,6 +1897,12 @@ static void Event(void *user, const char *line)
         break;
     case LA_DRAGGING:
         gDragging = e.id;
+        break;
+    case LA_OPENED:
+        AppToFront(e.text);
+        break;
+    case LA_LINK:
+        snprintf(gLink, sizeof gLink, "%s", e.image);
         break;
     case LA_FOCUSED:
         gFocused = e.id;
@@ -3023,6 +3037,14 @@ int main(void)
             strcpy(msg, gCrash);
             gCrash[0] = 0;
             LaunchAlert(msg, "Its unsaved work may be lost. You can open it again from the Applications menu.");
+        }
+        if (gLink[0]) {
+            /* the browser or mail program chosen in Internet Preferences */
+            OSStatus err = wm_open_url(gLink);
+            gLink[0] = 0;
+            if (err != noErr)
+                snprintf(gAlert, sizeof gAlert, "The link could not be opened, because an error of type %ld occurred. "
+                         "Choose a browser in the Internet control panel.", (long)err);
         }
         if (gAlert[0]) {
             char msg[sizeof gAlert];

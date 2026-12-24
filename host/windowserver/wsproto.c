@@ -47,10 +47,19 @@ static bool at_end(const char *p) {
 
 #define BIG 1000000
 
+/* an address of the web or mail, which launch takes besides files */
+static bool address(const char *p) {
+	static const char *const known[] = { "http://", "https://", "ftp://", "mailto:" };
+	for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)
+		if (!strncmp(p, known[i], strlen(known[i])))
+			return true;
+	return false;
+}
+
 /* documents: absolute paths, percent-encoded, a space between */
-static bool paths(const char *p) {
+static bool paths(const char *p, bool addresses) {
 	for (bool start = true; *p; p++) {
-		if (start && *p != '/')
+		if (start && *p != '/' && !(addresses && address(p)))
 			return false;
 		start = *p == ' ';
 		if (*p != ' ' && ((unsigned char)*p < ' ' || *p == 127 ||
@@ -178,7 +187,7 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		c->id = id;
 		if (!strncmp(p, " files /", 8)) {
 			c->files = p + 7;
-			return paths(c->files);
+			return paths(c->files, false);
 		}
 		if (!strncmp(p, " text ", 6) && p[6]) {
 			c->text = p + 6;
@@ -206,7 +215,7 @@ bool ws_parse(const char *line, struct ws_cmd *c) {
 		if (!*p)
 			break;
 		c->files = p;
-		return paths(p);
+		return paths(p, true);
 	}
 	case WS_KEYMAP: {
 		/* "keymap fr" or "keymap ch:fr": the keyboard layout Linux

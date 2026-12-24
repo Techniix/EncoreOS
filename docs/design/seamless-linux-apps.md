@@ -102,6 +102,7 @@ The user must never see two worlds of files.
 
 | Where | Behaviour |
 |---|---|
+| Links | A web or mail address clicked in a Linux app opens in a Linux browser if one is installed, otherwise in the one of the Internet control panel (`links/open-link` leaves it for encored: `link ADDRESS` in `linux.poll`). |
 | Where files live | One home for both: the user's Mac volume *is* where Linux apps save. The Mac side sees it as a normal HFS-semantics volume (filesystem bridge, `platform-roadmap.md` §7, netatalk-compatible metadata), the Linux side as ordinary files. A file saved by a Linux app appears in its Finder window at once (inotify → Finder notification), and a file the Finder moves or renames is where the Linux app expects it. |
 | Names | Mac names (up to 31 characters, any character but ':') and Linux names are translated losslessly both ways; nothing like `%2F` or `._` files is ever shown on either side. |
 | Kinds and icons | Linux files get type/creator from their MIME type and extension (File Exchange's own mappings, `system-apps.md`), so they have the right Kind and document icon in the Finder; Mac files carry a MIME type for Linux apps. |

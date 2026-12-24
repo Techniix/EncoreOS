@@ -6,7 +6,13 @@
 # the Linux applications' own channel (pipewire.conf.d/50-encoreos-linux.conf).
 # Each app gets its own D-Bus session, with EncoreOS's notification server
 # in it (notifyd.py: an app's notifications are spooled to
-# /run/encoreos-linux/notify, and Mac OS shows them).
+# /run/encoreos-linux/notify, and Mac OS shows them). Web and mail links
+# go the same way (links/open-link).
+#
+# With ENCOREOS_APP=ID (encore-ws sets it), a second start of an app that
+# is still running joins the first one's session: most apps are one
+# program that opens another window or document when asked over D-Bus, and
+# Firefox in a session of its own only says that it is already running.
 ROOT=${ENCOREOS_LINUX_SYSTEM:-/var/lib/encoreos/linux-system}
 HOMEDIR=${ENCOREOS_LINUX_HOME:-/var/lib/encoreos/linux-home}
 if [ ! -f "$ROOT/etc/encoreos-linux-system" ]; then
@@ -41,6 +47,23 @@ SUDO=/usr/lib/encoreos/linux/sudo.py
 root=
 [ -S "$ROOTDIR/sock" ] && [ -f "$SUDO" ] && [ -e "$ROOT/usr/bin/sudo" ] && \
     root="--bind $ROOTDIR /run/encoreos/root --ro-bind $SUDO /usr/bin/sudo"
+# The app's session: a file it holds a shared lock on while it runs, with
+# its environment in it (written below, inside the sandbox).
+app=$(printf %s "${ENCOREOS_APP:-}" | tr -c 'A-Za-z0-9._-' _)
+session=
+if [ -n "$app" ] && mkdir -p "${SESSIONS:=${ENCOREOS_LINUX_SESSIONS:-/run/encoreos-linux/sessions}}" 2>/dev/null &&
+        { exec 9<>"$SESSIONS/$app"; } 2>/dev/null; then
+    if ! flock -n -x 9 && flock -n -s 9; then
+        # running, and not about to end: it waits for our lock, too
+        pid=$(sed -n '1s/^: \([0-9][0-9]*\)$/\1/p' "$SESSIONS/$app")
+        if [ -n "$pid" ] && [ -r "/proc/$pid/environ" ]; then
+            exec nsenter -t "$pid" -U -m --preserve-credentials /bin/sh -c '
+                . /run/encoreos/session; cd; exec "$@"' linux-run "$@"
+        fi
+    fi
+    : > "$SESSIONS/$app"
+    flock -n -s 9 && session="--bind $SESSIONS/$app /run/encoreos/session"
+fi
 lang=C.UTF-8
 [ -n "${LANG:-}" ] && [ "$(cat "$ROOT/etc/encoreos-language" 2>/dev/null)" = "$LANG" ] && lang=$LANG
 set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bind /sys /sys \
@@ -52,6 +75,7 @@ set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bin
     $( [ -S /run/pulse/native ] && echo "--dir /run/user/$uid/pulse --bind /run/pulse/native /run/user/$uid/pulse/native" ) \
     $( [ -d /tmp/.X11-unix ] && echo "--bind /tmp/.X11-unix /tmp/.X11-unix" ) \
     $( [ -d "$NOTIFY" ] && echo "--bind $NOTIFY /run/encoreos/notify" ) \
+    --ro-bind /usr/lib/encoreos/linux/links /run/encoreos/links $session \
     --ro-bind /usr/lib/encoreos/linux/dbus-quiet /run/encoreos/dbus-quiet \
     --ro-bind /usr/lib/encoreos/linux/notifyd.py /run/encoreos/notifyd.py $mappings \
     --setenv HOME /home/linux --setenv USER linux --setenv XDG_RUNTIME_DIR "/run/user/$uid" \
@@ -60,10 +84,16 @@ set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bin
     $( [ -n "${GTK_THEME:-}" ] && echo "--setenv GTK_THEME $GTK_THEME" ) \
     $( [ -n "${XCURSOR_THEME:-}" ] && echo "--setenv XCURSOR_THEME $XCURSOR_THEME" ) \
     $( [ -n "${QT_STYLE_OVERRIDE:-}" ] && echo "--setenv QT_STYLE_OVERRIDE $QT_STYLE_OVERRIDE" ) \
-    --setenv XDG_DATA_DIRS /var/lib/flatpak/exports/share:/usr/local/share:/usr/share \
+    --setenv XDG_CONFIG_DIRS /run/encoreos/links/xdg:/etc/xdg \
+    --setenv XDG_DATA_DIRS /run/encoreos/links:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share \
+    --setenv BROWSER /run/encoreos/links/open-link \
     --setenv PATH /usr/local/bin:/usr/bin:/bin \
     --chdir /home/linux -- \
     /usr/bin/dbus-run-session --dbus-daemon=/run/encoreos/dbus-quiet -- /bin/sh -c '
         [ -x /usr/bin/python3 ] && /usr/bin/python3 /run/encoreos/notifyd.py 2>/dev/null &
-        exec "$@"' linux-run "$@"
+        [ -f /run/encoreos/session ] || exec "$@"
+        { echo ": $$"; export -p; } > /run/encoreos/session
+        "$@"; status=$?
+        flock -x 9      # until those who joined have ended
+        exit $status' linux-run "$@"
 exec "$@"

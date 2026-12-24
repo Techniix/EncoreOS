@@ -2087,6 +2087,8 @@ static int allow_flatpak(char **argv, int argc, int max, char **files,
 		return argc;
 	for (int i = 0; i < nfiles && argc < max - 1; i++) {
 		char dir[4096];
+		if (files[i][0] != '/')
+			continue;	/* an address, not a file */
 		snprintf(dir, sizeof dir, "%s", files[i]);
 		char *slash = strrchr(dir, '/');
 		int depth = 0;
@@ -2146,6 +2148,8 @@ static void launch(struct server *s, const char *id, const char *encoded) {
 		sigemptyset(&none);
 		sigprocmask(SIG_SETMASK, &none, NULL);
 		signal(SIGPIPE, SIG_DFL);
+		/* linux-run: started again while it runs, it is the same app */
+		setenv("ENCOREOS_APP", id, 1);
 		execvp(run[0], run);
 		_exit(127);
 	}

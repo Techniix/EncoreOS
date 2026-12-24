@@ -24,7 +24,7 @@ struct ws_cmd {
 	double f;      /* scale */
 	char name[128]; /* launch: a desktop file ID (letters, digits, . _ -);
 	                 * keymap: an XKB layout, ":variant" after it (a-z 0-9 _ -) */
-	const char *files; /* launch, drop: documents to open, encoded absolute paths
+	const char *files; /* launch, drop: documents to open (launch: or web addresses), encoded absolute paths
 	                   * with a space between, pointing into the line; or NULL */
 	const char *text; /* clip, styled, drop: the encoded text, pointing into the line
 	                   * (empty for an empty clipboard); at most

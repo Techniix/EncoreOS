@@ -224,12 +224,34 @@ impl LinuxWin {
         for l in out.iter_mut().filter(|l| l.starts_with("app ")) {
             *l = with_desktop_id(std::mem::take(l), &app_dirs());
         }
-        out.extend(notifications(&notify_spool()));
+        for l in notifications(&notify_spool()) {
+            match l.strip_prefix("link ") {
+                Some(url) => out.push(self.link(url)),
+                None => out.push(l),
+            }
+        }
         out.extend(self.asks.events());
         if out.is_empty() && !up {
             out.push("down".into());
         }
         out
+    }
+
+    /// A link clicked in a Linux app: opened in a browser (or mail program)
+    /// of the Linux system when there is one, as today's pages need today's
+    /// browser, and the event "opened ID" brings its windows forward;
+    /// otherwise "link ADDRESS", for the Mac's.
+    fn link(&self, url: &str) -> String {
+        if let Some(app) = link_app(url, &entries(&app_dirs())) {
+            if self.write(&[format!("launch {app} {}", encode(url))]).is_ok() {
+                return format!("opened {app}");
+            }
+        }
+        if url.len() > LINK_MAX {
+            "notify Linux\tA link could not be opened\tIts address is too long for Mac OS.".into()
+        } else {
+            format!("link {url}")
+        }
     }
 
     /// The latest text copied in a Linux app, and its serial number.
@@ -369,6 +391,8 @@ struct Entry {
     wm_class: String,
     /// the program it runs (last path component; Flatpak's --command)
     program: String,
+    /// the address schemes it opens ("http", "mailto")
+    schemes: Vec<String>,
 }
 
 /// The program a desktop entry's Exec line runs, for matching windows.
@@ -405,6 +429,7 @@ fn entries(dirs: &[PathBuf]) -> Vec<Entry> {
             let Ok(text) = std::fs::read_to_string(&f) else { continue };
             let (mut entry, mut ok, mut app) = (false, true, false);
             let (mut name, mut wm_class, mut program) = (String::new(), String::new(), String::new());
+            let mut schemes = Vec::new();
             for line in text.lines() {
                 if line.starts_with('[') {
                     entry = line == "[Desktop Entry]";
@@ -418,6 +443,8 @@ fn entries(dirs: &[PathBuf]) -> Vec<Entry> {
                     Some(("Type", v)) => app = v.trim() == "Application",
                     Some(("StartupWMClass", v)) => wm_class = v.trim().to_string(),
                     Some(("Exec", v)) => program = exec_program(v),
+                    Some(("MimeType", v)) => schemes = v.split(';')
+                        .filter_map(|t| t.trim().strip_prefix("x-scheme-handler/")).map(String::from).collect(),
                     Some(("NoDisplay" | "Hidden" | "Terminal", v)) if v.trim() == "true" => ok = false,
                     _ => {}
                 }
@@ -425,7 +452,7 @@ fn entries(dirs: &[PathBuf]) -> Vec<Entry> {
             let valid_id = !id.is_empty() && !id.starts_with('.')
                 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
             if ok && app && !name.is_empty() && valid_id && !name.contains('\t') {
-                out.push(Entry { id: id.to_string(), name, wm_class, program });
+                out.push(Entry { id: id.to_string(), name, wm_class, program, schemes });
             }
         }
     }
@@ -438,6 +465,26 @@ pub fn apps(dirs: &[PathBuf]) -> Vec<String> {
     let mut out = entries(dirs);
     out.sort_by_key(|e| e.name.to_lowercase());
     out.into_iter().map(|e| format!("{}\t{}", e.id, e.name)).collect()
+}
+
+/// The longest address given to Mac OS (an event is at most 1023 bytes).
+const LINK_MAX: usize = 1000;
+
+/// An address a Linux app wants opened, if it is one of the web or mail;
+/// what is not printable ASCII, and spaces, percent-encoded.
+fn clean_link(url: &str) -> Option<String> {
+    let url = url.trim();
+    if !["http://", "https://", "ftp://", "mailto:"].iter().any(|s| url.starts_with(s) && url.len() > s.len()) {
+        return None;
+    }
+    Some(url.bytes().map(|b| if b.is_ascii_graphic() { (b as char).to_string() } else { format!("%{b:02X}") }).collect())
+}
+
+/// The installed app that opens such an address, the first by name.
+fn link_app(url: &str, entries: &[Entry]) -> Option<String> {
+    let scheme = url.split(':').next()?;
+    entries.iter().filter(|e| e.schemes.iter().any(|s| s == scheme))
+        .min_by_key(|e| e.name.to_lowercase()).map(|e| e.id.clone())
 }
 
 /// The desktop ID of the installed app a window belongs to, from what the
@@ -509,7 +556,8 @@ fn notify_spool() -> PathBuf {
 /// The waiting notifications as "notify APP<TAB>SUMMARY<TAB>BODY" events,
 /// oldest first, and removed. At most three at a time; a flood (more than
 /// ten waiting) keeps only the newest ten, as nobody reads a stack of
-/// alerts.
+/// alerts. A clicked link (links/open-link) waits in the same place, as
+/// "link" and the address on the next line, and becomes "link ADDRESS".
 pub fn notifications(dir: &std::path::Path) -> Vec<String> {
     let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut names: Vec<String> = rd.filter_map(|e| e.ok())
@@ -528,8 +576,12 @@ pub fn notifications(dir: &std::path::Path) -> Vec<String> {
     let mut out = Vec::new();
     for n in names[drop..].iter().take(3) {
         let p = dir.join(n);
-        let text = std::fs::read(&p).map(|b| String::from_utf8_lossy(&b[..b.len().min(1024)]).to_string()).unwrap_or_default();
+        let text = std::fs::read(&p).map(|b| String::from_utf8_lossy(&b[..b.len().min(8192)]).to_string()).unwrap_or_default();
         let _ = std::fs::remove_file(&p);
+        if let Some(url) = text.strip_prefix("link\n") {
+            out.extend(url.lines().next().and_then(clean_link).map(|u| format!("link {u}")));
+            continue;
+        }
         let line: String = text.lines().next().unwrap_or("").chars().filter(|c| *c == '\t' || !c.is_control()).collect();
         if line.split('\t').count() == 3 {
             out.push(format!("notify {line}"));
@@ -661,6 +713,24 @@ pub fn job_status() -> (String, u64, String, String) {
 #[cfg(test)]
 mod notify_tests {
     #[test]
+    fn a_browser_of_the_linux_system_takes_links() {
+        let d = std::env::temp_dir().join(format!("encored-links-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("applications")).unwrap();
+        let app = |id: &str, name: &str, rest: &str| std::fs::write(d.join(format!("applications/{id}.desktop")),
+            format!("[Desktop Entry]\nType=Application\nName={name}\nExec=x %u\n{rest}\n")).unwrap();
+        let dirs = vec![d.clone()];
+        let who = |url: &str| super::link_app(url, &super::entries(&dirs));
+        app("encoreos-link", "Internet", "NoDisplay=true\nMimeType=x-scheme-handler/https;x-scheme-handler/mailto;");
+        app("org.editor", "Editor", "MimeType=text/plain;");
+        assert_eq!(who("https://example.com/"), None);         // the Mac's browser
+        app("org.mozilla.firefox", "Firefox", "MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;");
+        app("org.web", "Web", "MimeType=x-scheme-handler/https;");
+        assert_eq!(who("https://example.com/").as_deref(), Some("org.mozilla.firefox"));
+        assert_eq!(who("mailto:a@example.com"), None);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
     fn spooled_notifications_become_events() {
         let d = std::env::temp_dir().join(format!("encored-notify-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
@@ -680,6 +750,12 @@ mod notify_tests {
         }
         assert_eq!(all.len(), 9);    // Title 5..13; the malformed one dropped
         assert!(d.join(".2000-1").exists());
+        for (i, l) in ["https://example.com/a?b=c%20d", "mailto:a@example.com", "file:///etc/passwd", "http://", "http://a/b ü"].iter().enumerate() {
+            std::fs::write(d.join(format!("{}-1", 3000 + i)), format!("link\n{l}\n")).unwrap();
+        }
+        let mut links = super::notifications(&d);
+        links.extend(super::notifications(&d));
+        assert_eq!(links, vec!["link https://example.com/a?b=c%20d", "link mailto:a@example.com", "link http://a/b%20%C3%BC"]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

@@ -39,6 +39,9 @@ int main(void) {
 	CHECK(!ws_parse("drop 3 10 20 files a", &c));
 	CHECK(!ws_parse("drop 3 10 20", &c));
 	CHECK(!ws_parse("launch a.b c.txt", &c));
+	CHECK(ws_parse("launch a.b https://example.com/a%2520b", &c) && !strcmp(c.files, "https://example.com/a%2520b"));
+	CHECK(!ws_parse("launch a.b file:///etc/passwd", &c));
+	CHECK(!ws_parse("launch a.b --new-window", &c));
 	CHECK(!ws_parse("launch a.b /c d", &c));
 	CHECK(!ws_parse("launch a.b /c%2", &c));
 	CHECK(ws_parse("launch org.codeberg.dnkl.foot", &c) && c.op == WS_LAUNCH &&

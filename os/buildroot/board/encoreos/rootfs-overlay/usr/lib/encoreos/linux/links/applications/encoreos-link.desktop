@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Internet
+Comment=Opens web and mail addresses the way Mac OS does
+Exec=/run/encoreos/links/open-link %u
+NoDisplay=true
+MimeType=x-scheme-handler/http;x-scheme-handler/https;x-scheme-handler/ftp;x-scheme-handler/mailto;

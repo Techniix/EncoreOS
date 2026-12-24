@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+# A link clicked in a Linux application (xdg-open, GTK, Qt or the OpenURI
+# portal of Flatpak apps start this: encoreos-link.desktop). It is left
+# where notifications are, as one file; encored takes it and opens it in a
+# browser of the Linux system if there is one, otherwise in the Mac's
+# (host/encored/src/linuxwin.rs).
+dir=${ENCOREOS_NOTIFY_DIR:-/run/encoreos/notify}
+case "$1" in http://*|https://*|ftp://*|mailto:*) ;; *) exit 1 ;; esac
+name=$(date +%s%N)-$$
+printf 'link\n%s\n' "$1" > "$dir/.$name" && mv "$dir/.$name" "$dir/$name"

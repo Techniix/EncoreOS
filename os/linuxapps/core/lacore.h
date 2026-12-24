@@ -15,6 +15,8 @@ typedef enum {
     LA_PICTURE,          /* a Linux app copied a picture: id = its serial (linux.picture_get) */
     LA_CLIP,             /* a Linux app copied text: id = its serial (fetch with linux.clip_get) */
     LA_NOTIFY,           /* a Linux app's notification: text = "APP TAB SUMMARY TAB BODY" (UTF-8) */
+    LA_LINK,             /* a link clicked in a Linux app: image = the address, in the line given */
+    LA_OPENED,           /* an app was given a link: text = its desktop ID; its windows come forward */
     LA_CRASHED,          /* a launched app crashed: text = desktop ID, x = its fatal signal */
     LA_ASK,              /* a Linux command wants root: id = the question (linux.allow), text = the command */
     LA_APPS,             /* apps may have been installed or removed: list them again */
@@ -32,7 +34,7 @@ typedef struct {
     int x, y;            /* LA_NEW popup: position in the parent's content */
     int w, h;            /* LA_SIZE: points */
     char text[256];      /* LA_TITLE, LA_APP (decoded UTF-8), LA_CURSOR, LA_WANTS */
-    const char *image;   /* LA_CURSOR "image": its pixels, in the line given (la_pointer) */
+    const char *image;   /* LA_CURSOR "image": its pixels, in the line given (la_pointer); LA_LINK */
 } la_event;
 
 /* An installed app (linux.apps line "ID TAB Name"): splits it, the name

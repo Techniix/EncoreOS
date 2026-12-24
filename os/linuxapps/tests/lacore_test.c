@@ -119,6 +119,9 @@ int main(void)
         CHECK(la_parse("notify Firefox\tDownload finished\tr\xC3\xA9sum\xC3\xA9.pdf", &ev) == LA_NOTIFY);
         la_notice(ev.text, mac, sizeof mac);
         CHECK(!strcmp(mac, "Firefox: Download finished\rr\x8Esum\x8E.pdf"));
+        CHECK(la_parse("link https://example.com/?a=b%20c", &ev) == LA_LINK && !strcmp(ev.image, "https://example.com/?a=b%20c"));
+        CHECK(la_parse("opened org.mozilla.firefox", &ev) == LA_OPENED && !strcmp(ev.text, "org.mozilla.firefox"));
+        CHECK(la_parse("link ", &ev) == LA_NONE);
         la_notice("\tJust a title\t", mac, sizeof mac);
         CHECK(!strcmp(mac, "Just a title"));
         CHECK(la_notice("App\tLong summary\tbody", tiny, sizeof tiny) < sizeof tiny && strlen(tiny) < sizeof tiny);

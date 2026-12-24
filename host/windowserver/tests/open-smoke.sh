@@ -1,6 +1,7 @@
 #!/bin/sh
 # Documents opened with an app: where its Exec= line wants them, by the
 # path the app sees them at, and a Flatpak app is let into their folder.
+# A web address takes the same way as it is.
 # Stand-in apps write down what they were started with.
 set -eu
 BUILD=${BUILD:-build}
@@ -30,12 +31,15 @@ launch all $OUT/home/A%20b.txt /run/pc/USB/c.txt /run/pcx
 sleep 300
 launch pak $OUT/home/d.txt /run/pc/USB/Sub%20dir/c.txt
 sleep 300
+launch pak https://example.com/a%2520b
+sleep 300
 SCRIPT
 cat > "$OUT/want" <<WANT
 [x][$OUT/home/A b.txt][y]
 [x][y]
 [z][--][/home/linux/A b.txt][/media/USB/c.txt][/run/pcx]
 [run][--filesystem=/media/USB/Sub dir][--filesystem=/home/linux/d.txt][--file-forwarding][org.a.App][/home/linux/d.txt][/media/USB/Sub dir/c.txt]
+[run][--file-forwarding][org.a.App][https://example.com/a%20b]
 WANT
 diff "$OUT/want" "$OUT/log"
 echo "encore-ws documents test passed"

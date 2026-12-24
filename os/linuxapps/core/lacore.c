@@ -96,6 +96,11 @@ la_kind la_parse(const char *line, la_event *ev)
     } else if (!strcmp(word, "notify") && strlen(line) > 7) {
         ev->kind = LA_NOTIFY;
         strncpy(ev->text, line + 7, sizeof ev->text - 1);
+    } else if (!strcmp(word, "opened") && sscanf(line, "opened %200s", ev->text) == 1) {
+        ev->kind = LA_OPENED;
+    } else if (!strcmp(word, "link") && strlen(line) > 5) {
+        ev->kind = LA_LINK;
+        ev->image = line + 5;
     }
     return ev->kind;
 }
