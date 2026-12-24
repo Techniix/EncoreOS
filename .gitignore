@@ -18,3 +18,4 @@ out/
 *.o
 node_modules/
 .wrangler/
+sdlaudio.raw
