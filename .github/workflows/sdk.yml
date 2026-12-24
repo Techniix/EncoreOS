@@ -30,8 +30,8 @@ jobs:
           name: apphost
           path: build/apphost/EncoreAppHost.bin
 
-  # Grace & Dread's game rooms: the server's checks on Node and, as the Worker, in
-  # Cloudflare's own runtime; then a match with a guest who comes by code
+  # The copy of Grace & Dread's game rooms that Cloudflare still takes from here
+  # (apps/gracedread/relay/README.md)
   rooms:
     runs-on: ubuntu-latest
     steps:
@@ -41,13 +41,6 @@ jobs:
           node-version: 22
       - run: npm ci --no-audit --no-fund && npm test
         working-directory: apps/gracedread/relay
-      - name: A match through a room
-        run: |
-          cmake -S apps/gracedread -B build
-          cmake --build build -j4 --target gracedread-nettest
-          PORT=8787 HOST=127.0.0.1 KNOCKS=1000 node apps/gracedread/relay/server.js &
-          sleep 2
-          build/gracedread-nettest ws://127.0.0.1:8787
 
   samples:
     needs: apphost
@@ -85,30 +78,10 @@ jobs:
             cmake -S "$s" -B "build/$n" -DCMAKE_TOOLCHAIN_FILE=$PWD/sdk/cmake/encore.toolchain.cmake
             cmake --build "build/$n"
           done
-          # EncoreOS's bundled native applications (apps/)
-          for s in apps/*/; do
-            n=app-$(basename "$s")
-            cmake -S "$s" -B "build/$n" -DCMAKE_TOOLCHAIN_FILE=$PWD/sdk/cmake/encore.toolchain.cmake
-            cmake --build "build/$n"
-          done
-          # Grace & Dread's rules are deterministic whatever the number of threads
-          # and after a save and load; faith and resting powers work
-          build/app-gracedread/gracedread-simtest 2000
-          build/app-gracedread/gracedread-matchtest 2 15
-          build/app-gracedread/gracedread-musictest build/app-gracedread/gracedread.pack
-          # the same match from two compilers, on one thread and on four
-          F=apps/gracedread; S="$F/tests/steptest.c $F/sim.c $F/society.c $F/politics.c $F/pantheon.c $F/life.c $F/plan.c $F/names.c $F/world.c"
-          gcc -O2 -o /tmp/step-gcc $S -lpthread
-          clang -O1 -o /tmp/step-clang $S -lpthread
-          /tmp/step-gcc 4 > /tmp/a.txt
-          /tmp/step-clang 1 > /tmp/b.txt
-          cmp /tmp/a.txt /tmp/b.txt
-          # the rules are those that FW_RULES names: two games of different rules never sit down together
-          build/app-gracedread/gracedread-rulestest
-          # and a network game keeps every machine's world identical
-          build/app-gracedread/gracedread-nettest
-          # and its art draws (images of a world after 300 ticks)
-          build/app-gracedread/gracedread-rendertest /tmp 300
+          # and the largest program made with it, Grace & Dread (os/grace-dread.pin)
+          os/grace-dread.sh build/grace-dread
+          cmake -S build/grace-dread/src -B build/app-gracedread -DCMAKE_TOOLCHAIN_FILE=$PWD/sdk/cmake/encore.toolchain.cmake
+          cmake --build build/app-gracedread
           ls -la build/*/*.bin
       - name: Samples against a stand-in app host
         run: |

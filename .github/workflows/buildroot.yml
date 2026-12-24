@@ -178,8 +178,9 @@ jobs:
           cmake --build build/fractals
           mkdir -p "out/guest/mac/Applications (Mac OS 9)"
           cp build/fractals/Fractals.bin "out/guest/mac/Applications (Mac OS 9)/Fractals.bin"
-          # Grace & Dread, the god game (docs/design/grace-and-dread.md)
-          cmake -S apps/gracedread -B build/gracedread \
+          # Grace & Dread, the god game: the version that os/grace-dread.pin names
+          os/grace-dread.sh build/grace-dread
+          cmake -S build/grace-dread/src -B build/gracedread \
             -DCMAKE_TOOLCHAIN_FILE=$PWD/sdk/cmake/encore.toolchain.cmake -DENCORE_APPHOST=$PWD/out/EncoreAppHost.bin
           cmake --build build/gracedread
           cp build/gracedread/GraceDread.bin "out/guest/mac/Applications (Mac OS 9)/Grace & Dread.bin"

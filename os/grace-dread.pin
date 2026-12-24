@@ -1,0 +1,10 @@
+# The version of Grace & Dread that EncoreOS bundles (os/grace-dread.sh).
+#
+# The game has a repository of its own, Techniix/Grace-Dread, since
+# 2026-12-24. That one is private, so the public builds here cannot read it:
+# they take the last version from this repository's own history. To bundle a
+# newer one, make Grace-Dread readable (public, or a read-only deploy key in
+# this repository's secrets) and name it here with path=.
+repository=https://github.com/Techniix/EncoreOS
+commit=1ffaba45536e116290463e3ccaa7f3485c0d6311
+path=apps/gracedread

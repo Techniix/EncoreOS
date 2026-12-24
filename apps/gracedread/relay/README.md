@@ -1,5 +1,9 @@
 # Game rooms
 
+> **A copy.** The game rooms belong to Techniix/Grace-Dread (`relay/`) now. This
+> folder stays only until Cloudflare, which puts it online at each push here,
+> has been pointed there. Change nothing in it.
+
 How two homes meet in one game without touching a router. The host's
 computer opens a WebSocket to this small server and gets a **code** of six
 letters; whoever types the code into *Join a Game* comes into the same room.

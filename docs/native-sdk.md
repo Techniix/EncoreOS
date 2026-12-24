@@ -374,8 +374,8 @@ add_application(Life life.cpp CREATOR "EnLf" ICON icon.png)
 `sdk/samples/life` is a C++17 example (classes, `std::vector`,
 `std::thread`, `<chrono>`).
 
-**A whole application.** `apps/gracedread`, the god game bundled with
-EncoreOS, is the largest example: menus, a toolbar drawn in pixels,
+**A whole application.** Grace & Dread, the god game bundled with EncoreOS
+(`os/grace-dread.sh DIR` fetches its source), is the largest example: menus, a toolbar drawn in pixels,
 Standard File, documents, a simulation on every core.
 
 **Samples.** `hello` (the smallest), `fractals` (the bundled demo:
