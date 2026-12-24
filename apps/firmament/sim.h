@@ -110,6 +110,8 @@ enum {
 #define FW_RACES 9            /* the kinds of people, and 0 */
 #define FW_IS_ANIMAL(k) ((k) >= K_SHEEP && (k) <= K_SQUIRREL)
 #define FW_IS_MONSTER(k) ((k) >= K_SKELETON && (k) <= K_FORSAKEN)
+#define FW_MADE 0x80                  /* carry_kind: called by a god, no feat to have slain */
+#define FW_TRUCE 58                   /* rel: from here down to 10 a truce runs out, then peace (0) */
 #define FW_IS_GREAT(k) ((k) >= K_DRAGON && (k) <= K_FORSAKEN)
 #define FW_IS_THING(k) ((k) >= K_BOAT)
 #define FW_FLIES(k) ((k) == K_DRAGON || (k) == K_VISITOR || (k) == K_EAGLE || (k) == K_WRAITH || \
@@ -208,6 +210,7 @@ enum { C_POWER, C_TITAN_MOVE, C_TITAN_STOMP, C_MAGNET_DROP, C_WAR, C_PEACE,
        C_GIFT,       /* x = the god, y = how much Grace */
        C_WONDER,     /* begins a great work in the town at x, y */
        C_AI,         /* x = the god, y = 0 a person, 1 to 3 the computer (the host only) */
+       C_KEEP_ON,    /* it is over, and goes on as Free Play (the host only) */
 };
 
 /*
@@ -251,6 +254,7 @@ enum { FW_SANDBOX, FW_COOP, FW_ASCENSION,
        FW_TRIAL,     /* a set challenge for one player */
        FW_MODES };
 #define FW_ASCEND_SHARE 60
+#define FW_ASCEND_SHARE_TWO 75        /* between two gods, for whom 60 is only a good start */
 #define FW_ASCEND_MIN 6
 #define FW_ASCEND_TICKS 2000
 extern const uint16_t fw_cooldown[P_COUNT];   /* per power, ticks; Ascension only */
@@ -460,7 +464,7 @@ typedef struct {
     uint8_t kills, immune;   /* immune: a strain this one has survived */
     uint8_t carry;       /* boats: passengers; meteors: height; tornadoes: life */
     /* things: kingdom holds the god who made it, + 1 */
-    uint8_t carry_kind;  /* boats: the passengers' people; chosen people: their god + 1 */
+    uint8_t carry_kind;  /* boats: the passengers' people; chosen people: their god + 1; monsters a god made: that with FW_MADE */
     uint16_t sick;       /* plague: ticks left */
     uint8_t dir, step;   /* facing and walk cycle, for drawing */
     uint8_t hurt;        /* ticks since last struck, for a flash */
@@ -573,7 +577,7 @@ typedef struct FwWorld {
     int32_t ncr;
     FwVillage vil[FW_MAX_VILLAGES];
     FwKingdom kin[FW_MAX_KINGDOMS];
-    uint8_t rel[FW_MAX_KINGDOMS][FW_MAX_KINGDOMS];   /* 0 peace, 1 war, 2 friendship */
+    uint8_t rel[FW_MAX_KINGDOMS][FW_MAX_KINGDOMS];   /* 0 peace, 1 war, 2 friendship, 10 to FW_TRUCE a truce */
     uint16_t war_ticks[FW_MAX_KINGDOMS];             /* how long each has been at war */
     FwVolcano volc[FW_MAX_VOLCANOES];
     FwEvent chron[FW_CHRONICLE];

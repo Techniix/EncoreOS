@@ -289,6 +289,9 @@ int fw_standings(const FwWorld *w, int order[8])
 
 /* ---------------------------------------------------------------- glory */
 
+/* a trial against another god has the tasks and events that a match has */
+static int rivalry(const FwWorld *w) { return w->pan.trial == 11; }
+
 static void glory(FwWorld *w, int g, int n)
 {
     FwPanGod *P = &w->pan.god[g];
@@ -322,8 +325,7 @@ void pan_kind(FwWorld *w, int god) { count(w, god, CN_KIND, 1); }
 
 void pan_convert(FwWorld *w, int god, int v)
 {
-    (void)v;
-    count(w, god, CN_CONVERTS, 1);
+    if (w->mode != FW_TRIAL || w->pan.trial != 9 || w->vil[v].patron) count(w, god, CN_CONVERTS, 1);
     glory(w, god, 4);
 }
 
@@ -340,7 +342,7 @@ void pan_fallen(FwWorld *w, const FwCreature *c)
     if (FW_IS_PERSON(c->kind)) sainthood(w, c);
     if (FW_IS_MONSTER(c->kind)) {
         v = fw_ctile(w, x, y)->village;
-        if (v && w->vil[v - 1].patron) {
+        if (v && w->vil[v - 1].patron && !(c->carry_kind & FW_MADE && c->kind != K_FORSAKEN)) {
             int g = w->vil[v - 1].patron - 1;
             count(w, g, CN_SLAIN, 1);
             if (FW_IS_GREAT(c->kind)) glory(w, g, 10);
@@ -1671,7 +1673,8 @@ static void sign(FwWorld *w, int god, int which, int x, int y)
         dice(w, god, x, y);
         break;
     }
-    pan_cast(w, god, P_BLESS, x, y, 4);
+    pan_event_cast(w, god, P_BLESS, x, y);
+    pan_cast(w, god, P_BLESS, x, y, 4, 0);
 }
 
 /* the thunderheads in the sky, and the gifts that need no asking */
@@ -1786,7 +1789,7 @@ static void gifts_step(FwWorld *w)
                 continue;
             if (c->strain) {
                 cure(w, c, 1);
-                count(w, g, CN_HEALED, 1);
+                if (w->mode != FW_TRIAL) count(w, g, CN_HEALED, 1);      /* a trial asks for the player's own hand */
             }
             c->hp = (uint16_t)max_hp(c);
         }
@@ -1884,9 +1887,9 @@ static void wonders_step(FwWorld *w)
 
 /* ---------------------------------------------------- a power was used */
 
-void pan_cast(FwWorld *w, int god, int power, int x, int y, int r)
+void pan_cast(FwWorld *w, int god, int power, int x, int y, int r, int hostile)
 {
-    int mood = power_mood(power);
+    int mood = hostile ? 2 : power_mood(power);
     const FwPanGod *P = &w->pan.god[god];
     if (mood == 2) {
         count(w, god, CN_WRATH, 1);
@@ -1911,18 +1914,26 @@ void pan_cast(FwWorld *w, int god, int power, int x, int y, int r)
         fx(w, FX_MAGIC, R->x, R->y, 2, 0, 0);
         rift_push(w, i, god, n);
     }
+}
+
+/* the event of the day: every god's hand counts, twice in a second and no more */
+void pan_event_cast(FwWorld *w, int god, int power, int x, int y)
+{
+    int mood = power_mood(power);
     if (w->pan.event.kind && w->tick >= w->pan.event.starts && w->tick < w->pan.event.ends) {
         FwWorldEvent *E = &w->pan.event;
         int here = dist2(E->x, E->y, x, y) <= 10, add = 0;
         switch (E->kind) {
-        case WE_STAR: add = here ? 2 : 0; break;
-        case WE_ORACLE: add = here && mood == 1 ? 3 : 0; break;
+        case WE_STAR: add = here ? 8 : 0; break;
+        case WE_ORACLE: add = here && mood == 1 ? 8 : 0; break;
         case WE_LEVIATHAN: {
             const FwCreature *b = fw_find(w, E->beast);
-            add = b && dist2(b->x, b->y, x, y) <= 8 && mood == 2 ? 4 : 0;
+            add = b && dist2(b->x, b->y, x, y) <= 8 && mood == 2 ? 10 : 0;
             break;
         }
         }
+        if (!add || (w->pan.handled[god] && w->tick - w->pan.handled[god] < 20)) return;
+        w->pan.handled[god] = w->tick + !w->tick;
         E->favour[god] = (uint16_t)clampi(E->favour[god] + add, 0, 60000);
     }
 }
@@ -2047,7 +2058,7 @@ static void tasks_step(FwWorld *w)
 {
     for (int g = 0; g < FW_MAX_GODS; g++) {
         FwPanGod *P = &w->pan.god[g];
-        if (!P->joined || !P->deity || w->pan.over || w->mode == FW_TRIAL)
+        if (!P->joined || !P->deity || w->pan.over || (w->mode == FW_TRIAL && !rivalry(w)))
             continue;
         for (int k = 0; k < FW_TASKS; k++) {
             FwTask *t = &P->task[k];
@@ -2133,6 +2144,7 @@ static void event_begin(FwWorld *w)
     }
     case WE_ECLIPSE:
         E->ends = w->tick + 600;
+        if (w->tick < w->pan.held_until) break;             /* the Holding holds */
         rift_open(w, w->tick, clampi(rift_strength(w), 1, 6), -1, -1);
         rift_open(w, w->tick + 1, clampi(rift_strength(w) - 1, 1, 6), -1, -1);
         break;
@@ -2146,7 +2158,7 @@ static void event_step(FwWorld *w)
     FwWorldEvent *E = &w->pan.event;
     int best = -1, second = -1;
     if (!E->kind) {
-        if (w->pan.next_event && w->tick >= w->pan.next_event && !w->pan.over && w->mode != FW_TRIAL)
+        if (w->pan.next_event && w->tick >= w->pan.next_event && !w->pan.over && (w->mode != FW_TRIAL || rivalry(w)))
             event_begin(w);
         else if (!w->pan.next_event)
             w->pan.next_event = w->tick + 1800;
@@ -2298,8 +2310,8 @@ static void break_pact(FwWorld *w, int a, int b)
     if (relic(w, a, RL_MASK))
         return;
     /* the peoples remember a broken word */
+    if (w->pan.god[a].glory >= 5) glory(w, b, 5);          /* out of what the other loses */
     glory(w, a, -20);
-    glory(w, b, 5);
     w->god[a].grace = w->god[a].grace * 3 / 4;
     for (int v = 0; v < FW_MAX_VILLAGES; v++)
         if (w->vil[v].alive && w->vil[v].patron == a + 1) w->vil[v].faith = (uint8_t)clampi(w->vil[v].faith - 10, 0, 100);
@@ -2333,7 +2345,15 @@ int pan_command(FwWorld *w, const FwCommand *c, int god)
         W = &w->pan.ward[i];
         cost = ward_cost(w, god, W->kind) * W->level;
         if (c->op == C_WARD_SELL) {
+            int had = popcount(W->combos);
             w->god[god].grace += cost / 2;
+            if (LIMITED(w) && w->tick - W->built < 1200) {
+                /* sold again at once: as if it had never stood */
+                FwPanGod *G = &w->pan.god[god];
+                if (G->count[CN_WARDS]) G->count[CN_WARDS]--;
+                G->count[CN_COMBOS] -= G->count[CN_COMBOS] < (uint32_t)had ? G->count[CN_COMBOS] : (uint32_t)had;
+                glory(w, god, -had);
+            }
             W->alive = 0;
             fx(w, FX_DUST, W->x, W->y, 2, 0, 0);
             ward_neighbours(w);
@@ -2763,29 +2783,29 @@ static const struct {
     uint32_t seed;
 } kTrial[FW_TRIALS] = {
     { D_SOLENNE, GO_COUNT, CN_ANSWERS, 3, RS_OFF, 0, 12, SZ_SMALL, 1101 },
-    { D_MAREN, GO_TOWNS, 0, 9, RS_OFF, 0, 15, SZ_SMALL, 1202 },
+    { D_MAREN, GO_TOWNS, 0, 14, RS_OFF, 0, 15, SZ_SMALL, 1202 },
     { D_ALL, GO_COUNT, CN_SEALS, 1, RS_NIGHTLY, 0, 12, SZ_SMALL, 1303 },
     { D_ALL, GO_COUNT, CN_COMBOS, 5, RS_OFF, 0, 10, SZ_SMALL, 1404 },
     { D_BRANNOC, GO_NIGHTS, 0, 3, RS_NIGHTLY, 0, 0, SZ_SMALL, 1505 },
     { D_SOLENNE, GO_COUNT, CN_HEALED, 30, RS_OFF, 0, 10, SZ_SMALL, 1606 },
-    { D_YSOLDE, GO_PEOPLE, 0, 400, RS_RARE, 0, 30, SZ_SMALL, 1707 },
+    { D_YSOLDE, GO_PEOPLE, 0, 600, RS_RARE, 0, 30, SZ_SMALL, 1707 },
     { D_KAZMAR, GO_DREAD, 0, 150, RS_OFF, 0, 15, SZ_SMALL, 1808 },
-    { D_OMBRINE, GO_COUNT, CN_CONVERTS, 4, RS_OFF, 1, 20, SZ_SMALL, 1909 },
+    { D_OMBRINE, GO_COUNT, CN_CONVERTS, 3, RS_OFF, 1, 20, SZ_SMALL, 1909 },
     { D_PIM, GO_NIGHTS, 0, 2, RS_RELENTLESS, 0, 0, SZ_SMALL, 2010 },
     { D_VORR, GO_BEAT, 0, 1, RS_NIGHTLY, 2, 20, SZ_SMALL, 2111 },
     { D_ALL, GO_COUNT, CN_SEALS, 8, RS_RELENTLESS, 0, 0, SZ_MEDIUM, 2212 },
 };
 const FwTrial fw_trials[FW_TRIALS] = {
     { "Morning Service", "Answer three prayers before the day is out.", "Prayers show above a town. Rain for hunger and fire, healing for sickness, lightning for monsters." },
-    { "A Net Cast Wide", "Hold the faith of nine towns.", "Kindness seen by a town wins it, a little at a time." },
+    { "A Net Cast Wide", "Hold the faith of fourteen towns.", "Kindness seen by a town wins it, a little at a time." },
     { "The First Crack", "A rift will open at nightfall. Seal it.", "Any power used on a rift pushes it shut. Wards near it help." },
     { "Good Neighbours", "Set wards side by side so that they combine, five times.", "Wards within four tiles of each other combine by what they are made of." },
-    { "Stone by Stone", "Keep a town standing through three nights.", "Ramparts turn a crowd into a queue." },
+    { "Stone by Stone", "Last three nights, and seal two rifts.", "Ramparts turn a crowd into a queue." },
     { "Fever", "Cure thirty of the sick.", "A plague is loose. Healing works best where the sick stand close together." },
-    { "The Hungry Country", "Raise a people of four hundred.", "Food first, then room to grow. New towns grow faster than old ones." },
+    { "The Hungry Country", "Raise a people of six hundred.", "Food first, then room to grow. New towns grow faster than old ones." },
     { "The Loud God", "Earn a hundred and fifty Dread.", "Wrath seen from nearby is feared. Your own towns remember where it fell." },
-    { "Poached", "Win four towns that belong to someone else, or no one.", "A rival's town holds on to its faith. Find the ones that waver." },
-    { "Long Odds", "Last two relentless nights.", "Sometimes the plan is luck." },
+    { "Poached", "Win three towns from another god.", "A rival's town holds on to its faith. Find the ones that waver." },
+    { "Long Odds", "Last two relentless nights, and seal two rifts.", "Sometimes the plan is luck." },
     { "Two Crowns", "Finish ahead of a rival in twenty minutes.", "Tasks and events are worth more than waiting." },
     { "The Whole Firmament", "Every god, every ward: seal eight rifts before your last town falls.", "Everything you have learned." },
 };
@@ -2842,6 +2862,8 @@ static void trial_step(FwWorld *w)
     beat = kTrial[t].goal == GO_BEAT;
     for (int v = 0; v < FW_MAX_VILLAGES; v++) towns += w->vil[v].alive && w->vil[v].patron == 1;
     timed = w->pan.length && w->tick - w->pan.start >= w->pan.length;
+    /* nights alone are not enough: someone has to have done something about them */
+    if (kTrial[t].goal == GO_NIGHTS && have >= need && w->pan.god[0].count[CN_SEALS] < 2) have = need - 1;
     if ((!beat && have >= need) || (beat && timed && have)) finish(w, 1);
     else if (timed || (!towns && w->tick - w->pan.start > 600)) finish(w, 2);
     if (w->pan.over) chronicle(w, EV_TRIAL, 0, w->pan.over, t, 0, 0, 0);

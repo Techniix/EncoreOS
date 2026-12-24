@@ -207,6 +207,8 @@ const uint16_t fw_cooldown[P_COUNT] = {
     [P_HEAL] = 60, [P_BOUNTY] = 300, [P_BLESS] = 60,
     [P_SKELETON] = 150, [P_ZOMBIE] = 300, [P_DEMON] = 300, [P_RIME] = 300, [P_WOLF] = 100, [P_BEAR] = 100,
     [P_DRAGON] = 2000, [P_VISITOR] = 2000, [P_TITAN] = 4000, [P_MAGNET] = 100,
+    [P_TROLL] = 150, [P_GOLEM] = 200, [P_WRAITH] = 150, [P_SLIME] = 150, [P_TREANT] = 150, [P_HARPY] = 150,
+    [P_SANDWORM] = 300, [P_SERPENT] = 300, [P_PHOENIX] = 2000, [P_DISCORD] = 300,
     [P_FOLK] = 200, [P_SYLVAN] = 200, [P_STOUT] = 200, [P_GRIM] = 200, [P_ORC] = 200, [P_OGRE] = 200, [P_SKY] = 200, [P_MER] = 200,
 };
 
@@ -221,6 +223,7 @@ int fw_power_ready(const FwWorld *w, int god, int power)
     if (w->mode < FW_ASCENSION || power < 0 || power >= P_COUNT || god < 0 || god >= FW_MAX_GODS)
         return 0;
     g = &w->god[god];
+    if (power == P_TITAN && w->titan && w->tick < g->ready[power]) return (int)(g->ready[power] - w->tick);
     if (w->tick < g->window[power] || w->tick >= g->ready[power])
         return 0;
     return (int)(g->ready[power] - w->tick);
@@ -230,24 +233,45 @@ int fw_power_ready(const FwWorld *w, int god, int power)
 static int one_shot(int p)
 {
     return p == P_VOLCANO || p == P_EARTHQUAKE || p == P_TORNADO || p == P_METEOR || p == P_SUNFALL ||
-           p == P_LIGHTNING || p == P_DRAGON || p == P_VISITOR || p == P_TITAN;
+           p == P_LIGHTNING || p == P_DRAGON || p == P_VISITOR || p == P_TITAN || p == P_PHOENIX || p == P_ERASE || p == P_DISCORD;
 }
 
-static void use_power(FwWorld *w, int god, int power)
+/* shaping the land is nobody's wrath, until it is a rival's town that sinks */
+static int gHostile;
+static int hostile_land(const FwWorld *w, int god, int power, int x, int y, int r)
+{
+    if (w->mode < FW_ASCENSION || (power != P_WATER && power != P_LOWER && power != P_RAISE && power != P_SAND && power != P_FLATTEN))
+        return 0;
+    for (int dy = -r - 1; dy <= r + 1; dy++)
+        for (int dx = -r - 1; dx <= r + 1; dx++) {
+            const FwTile *t;
+            int p;
+            if (!fw_in(w, x + dx, y + dy))
+                continue;
+            t = fw_ctile(w, x + dx, y + dy);
+            if (t->building && t->village && (p = w->vil[t->village - 1].patron) && p != god + 1 && !fw_pact(w, p - 1, god))
+                return 1;
+        }
+    return 0;
+}
+
+/* 1: this use began the power's rest (it was not one more stroke of the same) */
+static int use_power(FwWorld *w, int god, int power)
 {
     FwGod *g = &w->god[god];
-    int open = one_shot(power) ? 0 : FW_BRUSH_WINDOW;
-    if (w->mode < FW_ASCENSION || !fw_cooldown[power] || w->tick < g->window[power])
-        return;
+    int open = one_shot(power) || gHostile ? 0 : FW_BRUSH_WINDOW, base = gHostile ? 240 : fw_cooldown[power];
+    if (w->mode < FW_ASCENSION || !base || w->tick < g->window[power])
+        return 0;
     g->window[power] = w->tick + (uint32_t)open;
     {
         /* what a god is best at rests less, and so do all with the Wandering Compass */
         const FwPanGod *P = &w->pan.god[god];
-        uint32_t rest = fw_cooldown[power];
+        uint32_t rest = (uint32_t)base;
         if (P->deity && fw_deities[P->deity].family == fw_family_of(power)) rest = rest * 2 / 3;
         if ((P->relics >> RL_COMPASS) & 1) rest = rest * 3 / 4;
         g->ready[power] = w->tick + (uint32_t)open + rest;
     }
+    return 1;
 }
 
 int fw_evolved(const FwWorld *w, int god, int fam, int tier, int branch)
@@ -312,7 +336,7 @@ int power_mood(int p)
     case P_FIRE: case P_LAVA: case P_VOLCANO: case P_EARTHQUAKE: case P_ACID_RAIN: case P_LIGHTNING:
     case P_TORNADO: case P_METEOR: case P_SUNFALL: case P_PLAGUE: case P_CURSE: case P_MADNESS:
     case P_SEED_CORRUPT: case P_ERASE: case P_WOLF: case P_BEAR: case P_SKELETON: case P_ZOMBIE:
-    case P_DEMON: case P_RIME: case P_DRAGON: case P_VISITOR: case P_TITAN:
+    case P_DEMON: case P_RIME: case P_DRAGON: case P_VISITOR: case P_TITAN: case P_DISCORD:
         return 2;
     }
     return 0;
@@ -362,7 +386,7 @@ void sway(FwWorld *w, int v, int god, int amount)
 void witness(FwWorld *w, int god, int power, int x, int y, int r)
 {
     FwGod *g = &w->god[god];
-    int mood = power_mood(power), fam = fw_family_of(power);
+    int mood = gHostile ? 2 : power_mood(power), fam = fw_family_of(power);
     for (int v = 0; v < FW_MAX_VILLAGES; v++) {
         FwVillage *V = &w->vil[v];
         int reach, lean;
@@ -546,12 +570,12 @@ void kill(FwWorld *w, FwCreature *c)
                 w->god[g].prophet = 0;
                 chronicle(w, EV_PROPHET_DIED, g, 0, 0, x, y, c->id);
             }
-    if (c->kind == K_FORSAKEN && c->carry_kind) {
-        FwGod *G = &w->god[(c->carry_kind - 1) % FW_MAX_GODS];
+    if (c->kind == K_FORSAKEN && (c->carry_kind & 15)) {
+        FwGod *G = &w->god[((c->carry_kind & 15) - 1) & 7];
         if (G->forsaken == c->id) {
             G->forsaken = 0;
             G->grace += 30;                /* the world breathes again */
-            chronicle(w, EV_FORSAKEN_END, c->carry_kind - 1, 0, 0, x, y, c->id);
+            chronicle(w, EV_FORSAKEN_END, (c->carry_kind & 15) - 1, 0, 0, x, y, c->id);
         }
     }
     if (c->item && c->item <= FW_MAX_ITEMS) {
@@ -864,6 +888,7 @@ static void tile_power(FwWorld *w, FwTile *t, int d2, int r, int power, int god)
         if (t->biome == B_JUNGLE && t->terrain == T_GRASS && d2 % 3 == 0) t->terrain = T_FOREST;
         if (t->biome == B_TUNDRA && t->terrain == T_SHALLOW) t->terrain = T_ICE;
         if (t->biome != B_TUNDRA && t->terrain == T_ICE) t->terrain = T_SHALLOW;
+        if (t->biome == B_BADLANDS && !is_water(t->terrain) && fw_mix((uint64_t)(t - w->tiles) ^ w->seed) % 37 == 0) t->flags |= TF_ORE;
         if (t->biome == B_CORRUPT && d2 == 0 && !t->building && !is_water(t->terrain)) t->building = BL_TUMOR;
         break;
     case P_RAIN:
@@ -955,13 +980,20 @@ static void people_power(FwWorld *w, const FwCommand *c, int r, int god)
                 infect(w, k, strain);
             break;
         case P_ERASE:
+            /* in a match the great ones are not rubbed out, only marked; and no one earns by it */
+            if ((FW_IS_GREAT(k->kind) || k->id == w->pan.event.beast) && w->mode >= FW_ASCENSION) {
+                hurt(w, k, 150);
+                break;
+            }
+            if (FW_IS_MONSTER(k->kind)) k->carry_kind |= FW_MADE;
             kill(w, k);
             break;
         case P_MAGNET:
             if (w->ncarried < FW_MAX_CARRIED && k->kind != K_TITAN) {
                 w->carried[w->ncarried++] = k->id;
                 k->x = k->tx = -1;           /* held above the world */
-                k->y = k->ty = -1;
+                k->y = -1;
+                k->ty = (int16_t)(-1 - god);     /* and by whom */
             }
             break;
         }
@@ -1029,9 +1061,17 @@ void strike(FwWorld *w, int x, int y, int god, int chain)
 
 void apply_command(FwWorld *w, const FwCommand *c)
 {
-    int god = fw_god_of_player(w, c->player), fam, r;
+    int god = fw_god_of_player(w, c->player), fam, r, began;
     FwGod *g = &w->god[god];
     g->alive = 1;
+    if (c->op == C_KEEP_ON && god == 0 && (w->winner || w->pan.over)) {
+        /* the match is decided; the world is still there, and theirs */
+        w->winner = 0;
+        w->pan.over = w->pan.trial = 0;
+        w->pan.length = 0;
+        w->mode = FW_SANDBOX;
+        return;
+    }
     if (w->winner)
         return;                            /* the game is over: a god has ascended */
     if (pan_command(w, c, god))
@@ -1044,12 +1084,21 @@ void apply_command(FwWorld *w, const FwCommand *c)
         FwCreature *t = live(w, w->titan);
         if (!t)
             return;
+        /* it follows the god who called it, and that god's friends */
+        if (w->mode >= FW_ASCENSION && (t->carry_kind & FW_MADE) && (t->carry_kind & 15) != god + 1 && !fw_pact(w, (t->carry_kind & 15) - 1, god))
+            return;
         if (c->op == C_TITAN_MOVE) {
             t->tx = (int16_t)clampi(c->x, 0, w->w - 1);
             t->ty = (int16_t)clampi(c->y, 0, w->h - 1);
             t->task = TASK_HOME;           /* the player leads it */
         } else {
+            int hp = t->hp;
+            if (w->tick < g->window[P_TITAN])
+                return;                    /* it has to lift its foot again */
+            g->window[P_TITAN] = w->tick + 40;
+            t->hp = 65000;                 /* not its own foot */
             hurt_area(w, t->x, t->y, 3, 80);
+            t->hp = (uint16_t)hp;
             for (int dy = -3; dy <= 3; dy++)
                 for (int dx = -3; dx <= 3; dx++)
                     if (fw_in(w, t->x + dx, t->y + dy) && fw_tile(w, t->x + dx, t->y + dy)->building)
@@ -1060,15 +1109,20 @@ void apply_command(FwWorld *w, const FwCommand *c)
         return;
     }
     if (c->op == C_MAGNET_DROP) {
+        int kept = 0;
         for (int i = 0; i < w->ncarried; i++) {
             FwCreature *k = live(w, w->carried[i]);
             if (!k)
                 continue;
+            if (k->x < 0 && -1 - k->ty != god && w->pan.god[(-1 - k->ty) & 7].joined) {
+                w->carried[kept++] = w->carried[i];      /* in another's hand */
+                continue;
+            }
             k->x = k->tx = (int16_t)clampi(c->x + (int)(i % 5) - 2, 0, w->w - 1);
             k->y = k->ty = (int16_t)clampi(c->y + (int)(i / 5 % 5) - 2, 0, w->h - 1);
             hurt(w, k, 5);               /* a fall */
         }
-        w->ncarried = 0;
+        w->ncarried = kept;
         fx(w, FX_DUST, c->x, c->y, 3, 0, 0);
         return;
     }
@@ -1082,7 +1136,7 @@ void apply_command(FwWorld *w, const FwCommand *c)
     }
     if (c->op == C_WAR || c->op == C_PEACE) {
         int a = c->x, b = c->y;
-        if (a >= 1 && b >= 1 && a <= FW_MAX_KINGDOMS && b <= FW_MAX_KINGDOMS && a != b &&
+        if (w->mode < FW_ASCENSION && a >= 1 && b >= 1 && a <= FW_MAX_KINGDOMS && b <= FW_MAX_KINGDOMS && a != b &&
             w->kin[a - 1].alive && w->kin[b - 1].alive) {
             w->rel[a - 1][b - 1] = w->rel[b - 1][a - 1] = c->op == C_WAR ? 1 : 0;
             chronicle(w, c->op == C_WAR ? EV_WAR : EV_PEACE, 0, a, b, 0, 0, 0);
@@ -1096,17 +1150,19 @@ void apply_command(FwWorld *w, const FwCommand *c)
         return;                            /* Ascension: this power is resting */
     if (c->power == P_ARMAGEDDON && w->mode >= FW_ASCENSION && !fw_last_act(w))
         return;                            /* not before the last act */
-    use_power(w, god, c->power);
     r = kRadius[c->brush & 3];
+    gHostile = hostile_land(w, god, c->power, c->x, c->y, r);
+    began = use_power(w, god, c->power);
     {
         /* near the god's prophet its powers reach further, and rest less */
         FwCreature *pr = live(w, g->prophet);
         if (pr && iabs(pr->x - c->x) <= FW_PROPHET_REACH && iabs(pr->y - c->y) <= FW_PROPHET_REACH) {
             r += r ? 1 : 0;
-            if (w->mode >= FW_ASCENSION && g->ready[c->power] > w->tick)
+            if (began && w->mode >= FW_ASCENSION && g->ready[c->power] > w->tick)
                 g->ready[c->power] -= (g->ready[c->power] - w->tick) / 2;
         }
     }
+    pan_event_cast(w, god, c->power, c->x, c->y);       /* before the blow: it may be the last */
     fam = fw_family_of(c->power);
     if (fam != FAM_NONE && g->mastery[fam] < 1000000)
         g->mastery[fam] += w->pan.god[god].deity && fw_deities[w->pan.god[god].deity].family == fam ? 2 : 1;
@@ -1374,6 +1430,7 @@ void apply_command(FwWorld *w, const FwCommand *c)
                 s->level = 10;
                 s->traits |= TR_TOUGH | TR_GIANT | TR_STRONG;
             }
+            if (FW_IS_MONSTER(k)) s->carry_kind = (uint8_t)(FW_MADE | (god + 1));
             if (FW_IS_PERSON(k))
                 s->age = (uint16_t)(16 + fw_rand(w, s->id, 1, 0x36) % 12);   /* grown, ready to work */
             if (clan) {
@@ -1394,7 +1451,8 @@ void apply_command(FwWorld *w, const FwCommand *c)
     }
     }
     witness(w, god, c->power, c->x, c->y, r);
-    pan_cast(w, god, c->power, c->x, c->y, r);
+    pan_cast(w, god, c->power, c->x, c->y, r, gHostile);
+    gHostile = 0;
 }
 
 /* ------------------------------------------------------- parallel parts */
@@ -2152,12 +2210,31 @@ static void compact(FwWorld *w)
     w->ncr = n;
 }
 
+/* who stands where: chains of creatures by cell, for whoever looks for them */
+static void who_is_where(FwWorld *w)
+{
+    compact(w);
+    for (int i = 0; i < GW * GH; i++)
+        gHead[i] = -1;
+    for (int i = w->ncr - 1; i >= 0; i--) {
+        const FwCreature *c = &w->cr[i];
+        int g;
+        if (c->x < 0 || FW_IS_THING(c->kind))
+            continue;
+        g = (c->y / CELL) * GW + c->x / CELL;
+        gNextC[i] = gHead[g];
+        gHead[g] = i;
+    }
+}
+
 void fw_tick(FwWorld *w, int threads)
 {
     int keep = 0, nsheep = 0, nfish = 0, nmon = 0, n;
     int nkind[K_COUNT];
 
-    /* 1. commands for this tick, in order */
+    /* 1. commands for this tick, in order. Some powers look for who is near:
+       what is known of that must be this world's, not what another left behind */
+    if (w->ncmd) who_is_where(w);
     for (int i = 0; i < w->ncmd; i++) {
         if (w->cmd[i].tick <= w->tick)
             apply_command(w, &w->cmd[i]);
@@ -2321,7 +2398,7 @@ void fw_tick(FwWorld *w, int threads)
                         w->god[O->patron - 1].grace += 1;
                     }
                     if (c->kind == K_FORSAKEN && c->carry_kind && FW_IS_PERSON(was)) {
-                        FwGod *G = &w->god[(c->carry_kind - 1) % FW_MAX_GODS];
+                        FwGod *G = &w->god[((c->carry_kind & 15) - 1) & 7];
                         G->grace = G->grace > 4 ? G->grace - 4 : 0;   /* each of its faithful slain costs it */
                         c->level = (uint8_t)(c->level < 20 ? c->level + (c->kills % 8 == 0) : 20);
                     }
@@ -2481,7 +2558,7 @@ void fw_tick(FwWorld *w, int threads)
                        FW_IS_ANIMAL(c->kind) ? (c->kind == K_BEAR || c->kind == K_CAMEL ? 80 : c->kind == K_TURTLE ? 150 :
                                                 c->kind == K_RABBIT || c->kind == K_CHICKEN || c->kind == K_FROG || c->kind == K_SQUIRREL || c->kind == K_LIZARD ||
                                                 c->kind == K_FISH ? 25 : 55) : 400;
-            if (c->traits & TR_LUCKY) life += 20;
+            if (c->traits & (TR_LUCKY | TR_BLESSED)) life += 20;
             c->age++;
             if (FW_IS_PERSON(c->kind))
                 person_year(w, c);
@@ -2497,7 +2574,7 @@ void fw_tick(FwWorld *w, int threads)
             } else if ((kKind[c->kind].role == RO_GRAZER || kKind[c->kind].role == RO_NEUTRAL) &&
                        (is_green(t->terrain) || habitat_ok(c->kind, t)) && nsheep < 250 + w->w * w->h / 70 &&
                        nkind[c->kind] < 20 + w->w * w->h / 3000 &&
-                       fw_rand(w, c->id, 3, 8) % (c->kind == K_RABBIT ? 3 : kKind[c->kind].role == RO_NEUTRAL ? 10 : 6) == 0) {
+                       fw_rand(w, c->id, 3, 8) % ((c->kind == K_RABBIT ? 3 : kKind[c->kind].role == RO_NEUTRAL ? 10 : 6) / (c->food > 150 ? 3 : 1)) == 0) {
                 if (spawn(w, c->kind, c->x, c->y))
                     nsheep++, nkind[c->kind]++;
             } else if (kKind[c->kind].role == RO_PREDATOR && c->food > 90 && prey_count(c->kind, nkind) >= 6 * nkind[c->kind]) {

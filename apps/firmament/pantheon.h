@@ -209,7 +209,8 @@ typedef struct {
     uint32_t held_until, warm_until;     /* remembrances at work */
     uint32_t giant, giant_until;         /* the giant that has got up */
     uint8_t giant_god, dead_out, pad2[2];
-    uint32_t spare[16];
+    uint32_t handled[8];                 /* when each god's hand last counted in the event of the day */
+    uint32_t spare[8];
 } FwPantheon;
 
 struct FwWorld;

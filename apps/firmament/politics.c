@@ -42,11 +42,12 @@ static FwCreature *ruler(FwWorld *w, int k)
 
 static void declare_war(FwWorld *w, int a, int b, int holy)
 {
-    if (a == b || !w->kin[a].alive || !w->kin[b].alive || w->rel[a][b] == 1 || !fw_law(w, LAW_WAR))
+    if (a == b || !w->kin[a].alive || !w->kin[b].alive || w->rel[a][b] == 1 || w->rel[a][b] >= 10 || !fw_law(w, LAW_WAR))
         return;
     w->rel[a][b] = w->rel[b][a] = 1;
     w->stats_wars++;
-    chronicle(w, holy ? EV_HOLY_WAR : EV_WAR, 0, a + 1, b + 1, 0, 0, 0);
+    if (holy != 2)                       /* who follows an ally is in the Inspector, not in the news */
+        chronicle(w, holy ? EV_HOLY_WAR : EV_WAR, 0, a + 1, b + 1, 0, 0, 0);
 }
 
 /* ---------------------------------------------------------- alliances */
@@ -164,7 +165,7 @@ static void alliances(FwWorld *w)
                 for (int b = 0; b < FW_MAX_KINGDOMS; b++)
                     if (b != a && b != e && w->kin[b].alive && w->kin[b].alliance == A->alliance && w->rel[b][e] == 0 &&
                         fw_rand(w, (uint32_t)b, (uint32_t)e, 0x42) % 6 == 0)
-                        declare_war(w, b, e, 0);
+                        declare_war(w, b, e, 2);
     }
     for (int p = 0; p < FW_MAX_ALLIANCES; p++)
         if (w->pact[p].alive && pact_members(w, p) < 2) {
@@ -577,6 +578,17 @@ static void disband(FwWorld *w, int a)
     w->army[a].alive = 0;
 }
 
+/* the end of a kingdom, however it came: its word, its wars and its soldiers go with it */
+void kingdom_falls(FwWorld *w, int k, int x, int y)
+{
+    w->kin[k].alive = 0;
+    leave_pact(w, k);
+    for (int a = 0; a < FW_MAX_ARMIES; a++)
+        if (w->army[a].alive && w->army[a].kingdom == k + 1) disband(w, a);
+    for (int j = 0; j < FW_MAX_KINGDOMS; j++) w->rel[k][j] = w->rel[j][k] = 0;
+    chronicle(w, EV_FALL, 0, k + 1, 0, x, y, 0);
+}
+
 /* every tenth tick: armies and bands move, besiege, raid */
 void armies_step(FwWorld *w)
 {
@@ -642,9 +654,7 @@ void armies_step(FwWorld *w)
                     w->kin[k].villages++;
                     chronicle(w, EV_CONQUER, 0, old, A->kingdom, T->cx, T->cy, A->target);
                     if (!w->kin[old - 1].villages && w->kin[old - 1].alive) {
-                        w->kin[old - 1].alive = 0;
-                        leave_pact(w, old - 1);
-                        chronicle(w, EV_FALL, 0, old, 0, T->cx, T->cy, 0);
+                        kingdom_falls(w, old - 1, T->cx, T->cy);
                     }
                     if (cap->clan) w->clan[cap->clan - 1].prestige += 15;
                     cap->level = (uint8_t)(cap->level < 10 ? cap->level + 1 : 10);
@@ -938,7 +948,7 @@ void politics(FwWorld *w)
             if (c->kind && FW_IS_PERSON(c->kind) && !c->item && iabs(c->x - I->x) <= 2 && iabs(c->y - I->y) <= 2) {
                 I->owner = c->id;
                 c->item = (uint16_t)(i + 1);
-                chronicle(w, EV_ITEM, 1, i + 1, 0, c->x, c->y, c->id);
+                if (I->kills >= 8 || (c->flags & (CF_RULER | CF_PROPHET | CF_HERO))) chronicle(w, EV_ITEM, 1, i + 1, 0, c->x, c->y, c->id);
                 break;
             }
         }

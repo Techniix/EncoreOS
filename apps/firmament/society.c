@@ -40,7 +40,7 @@ static uint8_t gSkiffs[FW_MAX_VILLAGES];
 uint8_t gContact[FW_MAX_KINGDOMS][FW_MAX_KINGDOMS];
 
 enum { TE_HOUSES, TE_FARMS, TE_FERTILE, TE_FOREST, TE_STONE, TE_ORE, TE_GOLD, TE_BURNING, TE_SHORE, TE_TILES,
-       TE_STAR, TE_MOUNTAIN, TE_COUNT };
+       TE_STAR, TE_MOUNTAIN, TE_WET, TE_COUNT };
 static uint16_t gTerr[FW_MAX_VILLAGES][TE_COUNT];
 static uint8_t gHas[FW_MAX_VILLAGES][BL_COUNT];
 
@@ -198,6 +198,7 @@ void person_year(FwWorld *w, FwCreature *c)
         if (V->kingdom && w->war_ticks[V->kingdom - 1]) target -= 10;
         if (V->creed && c->creed && V->creed != c->creed) target -= 10;
         if (V->raided < 300) target -= 15;
+        if (c->x >= 0 && fw_ctile(w, c->x, c->y)->biome == B_BLOSSOM) target += 10;       /* flowers everywhere */
     } else if (!(c->flags & CF_OUTLAW)) {
         target -= 10;
     }
@@ -587,7 +588,7 @@ static uint8_t gNear[FW_MAX_KINGDOMS][FW_MAX_KINGDOMS];       /* 66 less the til
 static void contact(FwWorld *w, int v, int u)
 {
     int a = w->vil[v - 1].kingdom, b = w->vil[u - 1].kingdom, d;
-    if (!a || !b || a == b || (d = dist(w->vil[v - 1].cx, w->vil[v - 1].cy, w->vil[u - 1].cx, w->vil[u - 1].cy)) >= 54)
+    if (!a || !b || a == b || (d = dist(w->vil[v - 1].cx, w->vil[v - 1].cy, w->vil[u - 1].cx, w->vil[u - 1].cy)) >= 66)
         return;
     gContact[a - 1][b - 1] = gContact[b - 1][a - 1] = 1;
     if (66 - d > gNear[a - 1][b - 1]) gNear[a - 1][b - 1] = gNear[b - 1][a - 1] = (uint8_t)(66 - d);
@@ -616,10 +617,7 @@ static void abandon(FwWorld *w, int v)
         FwKingdom *K = &w->kin[V->kingdom - 1];
         if (K->villages) K->villages--;
         if (K->capital == v + 1) K->capital = 0;
-        if (!K->villages && K->alive) {
-            K->alive = 0;
-            chronicle(w, EV_FALL, 0, V->kingdom, 0, V->cx, V->cy, 0);
-        }
+        if (!K->villages && K->alive) kingdom_falls(w, V->kingdom - 1, V->cx, V->cy);
     }
 }
 
@@ -1054,7 +1052,7 @@ void villages(FwWorld *w)
             else if (t->building == BL_HALL) g[TE_HOUSES] += 4;
             else if (t->building == BL_KEEP) g[TE_HOUSES] += 7;
             if (t->building < BL_COUNT && gHas[v - 1][t->building] < 255) gHas[v - 1][t->building]++;
-            if (t->terrain == T_FARM) g[TE_FARMS]++;
+            if (t->terrain == T_FARM) g[TE_FARMS]++, g[TE_WET] = (uint16_t)(g[TE_WET] + (t->wet > 40));
             if (t->terrain == T_GRASS || t->terrain == T_SWAMP) g[TE_FERTILE]++;
             if (t->flags & TF_RIVER) g[TE_FERTILE] += 3;    /* river land is rich */
             if (t->terrain == T_FOREST) g[TE_FOREST]++;
@@ -1102,10 +1100,7 @@ void villages(FwWorld *w)
             V->loyalty = 30;
             w->kin[V->kingdom - 1].villages++;
             chronicle(w, EV_CONQUER, 0, old, V->kingdom, V->cx, V->cy, (uint32_t)(v + 1));
-            if (!w->kin[old - 1].villages && w->kin[old - 1].alive) {
-                w->kin[old - 1].alive = 0;
-                chronicle(w, EV_FALL, 0, old, 0, V->cx, V->cy, 0);
-            }
+            if (!w->kin[old - 1].villages && w->kin[old - 1].alive) kingdom_falls(w, old - 1, V->cx, V->cy);
         }
         /* work, then what it brings in */
         assign_jobs(w, v);
@@ -1115,6 +1110,7 @@ void villages(FwWorld *w)
             /* farms feed most; fishers, foragers (the idle and the young) and wild land the rest */
             const FwRace *R = &fw_races[V->race % FW_RACES];
             int field = (farm * (frost ? 3 : 4) + (J[JOB_FARMER] - farm) * 2) * R->farm / 100;
+            if (g[TE_FARMS]) field += field * g[TE_WET] / g[TE_FARMS] / 4;       /* after a good rain */
             field += field * (gHas[v][BL_MILL] ? 25 : 0) / 100 + (gHas[v][BL_BARN] ? 3 : 0);
             V->res[RES_FOOD] += 3 + field + g[TE_FERTILE] / 20 +
                                 J[JOB_FISHER] * (gHas[v][BL_DOCK] || V->race == K_MER ? 4 : 3) * R->fish / 100 *
@@ -1284,7 +1280,7 @@ void villages(FwWorld *w)
                     b->ty = (int16_t)((q >> 4) % (uint32_t)w->h);
                     V->res[RES_WOOD] -= 30;
                     V->boats_out = 1;
-                    chronicle(w, EV_BOAT, 0, v + 1, 0, x, y, 0);
+                    if ((r >> 24) % 6 == 0) chronicle(w, EV_BOAT, 0, v + 1, 0, x, y, 0);      /* not every sail is news */
                     break;
                 }
             }
@@ -1505,6 +1501,18 @@ static void succession(FwWorld *w, int k)
     }
 }
 
+/* peace, and with it a truce that no one breaks for two days. Those who
+   only came to help go home as well */
+static void make_peace(FwWorld *w, int a, int b)
+{
+    int pa = w->kin[a].alliance, pb = w->kin[b].alliance;
+    chronicle(w, EV_PEACE, 0, a + 1, b + 1, 0, 0, 0);
+    for (int i = 0; i < FW_MAX_KINGDOMS; i++)
+        for (int j = 0; j < FW_MAX_KINGDOMS; j++)
+            if (w->rel[i][j] == 1 && (i == a || (pa && w->kin[i].alliance == pa)) && (j == b || (pb && w->kin[j].alliance == pb)))
+                w->rel[i][j] = w->rel[j][i] = FW_TRUCE;
+}
+
 void kingdoms(FwWorld *w)
 {
     count_societies(w);
@@ -1528,8 +1536,7 @@ void kingdoms(FwWorld *w)
                 if (w->vil[v].kingdom == k + 1)
                     w->vil[v].capital = (uint8_t)(v + 1 == best);
             if (!best) {
-                K->alive = 0;
-                chronicle(w, EV_FALL, 0, k + 1, 0, 0, 0, 0);
+                kingdom_falls(w, k, 0, 0);
                 continue;
             }
         }
@@ -1550,9 +1557,21 @@ void kingdoms(FwWorld *w)
         for (int j = 0; j < FW_MAX_KINGDOMS; j++) {
             FwKingdom *J = &w->kin[j];
             uint32_t q;
-            if (j == k || !J->alive || !gContact[k][j] || !fw_law(w, LAW_WAR))
+            if (j == k || !J->alive)
                 continue;
             q = (uint32_t)fw_mix(r + (uint32_t)j * 77);
+            if (w->rel[k][j] >= 10) {
+                /* a truce runs its days, then it is peace like any other */
+                if (k < j) w->rel[k][j] = w->rel[j][k] = (uint8_t)(w->rel[k][j] == 10 ? 0 : w->rel[k][j] - 1);
+                continue;
+            }
+            /* wars end: the sooner where the two are not even neighbours */
+            if (w->rel[k][j] == 1 && w->war_ticks[k] > 1500 && q % (gContact[k][j] ? 40 : 10) == 0) {
+                make_peace(w, k, j);
+                continue;
+            }
+            if (!gContact[k][j] || !fw_law(w, LAW_WAR))
+                continue;
             if (w->rel[k][j] == 0) {
                 int chance = (K->race != J->race ? 12 : 4) - 5 * fw_race_like[K->race % FW_RACES][J->race % FW_RACES] + (king && (king->traits & TR_GREEDY) ? 10 : 0) -
                              (king && (king->traits & TR_PEACEFUL) ? 8 : 0) +
@@ -1564,8 +1583,8 @@ void kingdoms(FwWorld *w)
                              (w->era == ERA_EMBERS ? 8 : 0);
                 /* peoples who dislike each other and live close: warnings, then war */
                 int like = fw_race_like[K->race % FW_RACES][J->race % FW_RACES];
-                if (like < 0 && gNear[k][j] > 14) {
-                    chance += -like * (gNear[k][j] - 14) / 3;
+                if (like < 0 && gNear[k][j] > 6) {
+                    chance += -like * (gNear[k][j] - 6) / 3;
                     if ((q >> 12) % 24 == 0) {
                         const FwVillage *C = K->capital ? &w->vil[K->capital - 1] : NULL;
                         chronicle(w, EV_BORDER, 0, k + 1, j + 1, C ? C->cx : 0, C ? C->cy : 0, 0);
@@ -1576,9 +1595,6 @@ void kingdoms(FwWorld *w)
                     w->stats_wars++;
                     chronicle(w, EV_WAR, 0, k + 1, j + 1, 0, 0, 0);
                 }
-            } else if (w->rel[k][j] == 1 && w->war_ticks[k] > 1500 && q % 40 == 0) {
-                w->rel[k][j] = w->rel[j][k] = 0;
-                chronicle(w, EV_PEACE, 0, k + 1, j + 1, 0, 0, 0);
             }
         }
         {
@@ -1671,9 +1687,14 @@ void kingdoms(FwWorld *w)
         int nv = 0;
         for (int v = 0; v < FW_MAX_VILLAGES; v++)
             nv += w->vil[v].alive;
+        int gods = 0, share;
+        for (int g = 0; g < FW_MAX_GODS; g++) gods += w->pan.god[g].joined;
+        share = gods == 2 ? FW_ASCEND_SHARE_TWO : FW_ASCEND_SHARE;
         for (int g = 0; g < FW_MAX_GODS; g++) {
             FwGod *G = &w->god[g];
-            if (G->alive && nv && G->followers >= FW_ASCEND_MIN && G->followers * 100 >= (uint32_t)nv * FW_ASCEND_SHARE) {
+            /* not in the first half of a match: there is time yet to turn it */
+            if (G->alive && nv && G->followers >= FW_ASCEND_MIN && G->followers * 100 >= (uint32_t)(nv * share) &&
+                (!w->pan.length || w->tick - w->pan.start >= w->pan.length / 2)) {
                 G->ascend += 50;
                 if (G->ascend >= FW_ASCEND_TICKS) {
                     w->winner = (uint8_t)(g + 1);

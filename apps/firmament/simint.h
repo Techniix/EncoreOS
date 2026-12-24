@@ -116,7 +116,10 @@ void forsaken_check(FwWorld *w, int god, int v);
 
 /* pantheon.c */
 int pan_command(FwWorld *w, const FwCommand *c, int god);    /* 1: it was one of its own */
-void pan_cast(FwWorld *w, int god, int power, int x, int y, int r);  /* a power was used */
+void pan_cast(FwWorld *w, int god, int power, int x, int y, int r, int hostile);  /* a power was used */
+void pan_event_cast(FwWorld *w, int god, int power, int x, int y);     /* the same, before it acts */
+void kingdom_falls(FwWorld *w, int k, int x, int y);
+int truce_or_war(const FwWorld *w, int a, int b);
 void pan_convert(FwWorld *w, int god, int v);                /* a town turned to a god */
 void pan_answer(FwWorld *w, int god, int v);
 void pan_kind(FwWorld *w, int god);

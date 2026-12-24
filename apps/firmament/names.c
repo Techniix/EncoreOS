@@ -73,7 +73,7 @@ const char *const fw_power_help[P_COUNT] = {
     [P_SEED_BLOSSOM] = "Flowering vales. People are happier near them.",
     [P_SEED_BADLANDS] = "Red rock in bands, with metal in it.",
     [P_SEED_FUNGAL] = "Mushrooms as high as trees, and what lives under them.",
-    [P_SEED_CRYSTAL] = "The stone grows and glows. Scholars come to look.",
+    [P_SEED_CRYSTAL] = "Pale stone that grows and glows. Little else does.",
     [P_SEED_CORAL] = "Warm sand, palms, and reefs in the shallows: many fish.",
     [P_RAIN] = "Rain: puts out fires, waters the fields, answers droughts.",
     [P_ACID_RAIN] = "Burning rain that sickens the land and those under it.",
@@ -83,7 +83,7 @@ const char *const fw_power_help[P_COUNT] = {
     [P_METEOR] = "Drop a meteor. Its crater holds star metal.",
     [P_SUNFALL] = "Drop a piece of the sun. Little survives.",
     [P_PLAGUE] = "Release a plague that spreads and changes as it goes.",
-    [P_BLESS] = "Bless: stronger, luckier, longer lived. Earns Grace.",
+    [P_BLESS] = "Bless: stronger, healthier, happier, longer lived. Earns Grace.",
     [P_CURSE] = "Curse: weaker and unlucky. Earns Dread.",
     [P_MADNESS] = "Drive them mad: they turn on anyone near.",
     [P_HEAL] = "Heal wounds and sickness. Earns Grace.",
@@ -102,7 +102,7 @@ const char *const fw_power_help[P_COUNT] = {
     [P_MAGNET] = "Pick up creatures and put them down somewhere else.",
     [P_ERASE] = "Remove creatures where you paint.",
     [P_DRAGON] = "A dragon: it flies, burns and hoards.",
-    [P_VISITOR] = "Star Visitors: they take people up into the sky.",
+    [P_VISITOR] = "Star Visitors: cold lights that burn whoever they find.",
     [P_TITAN] = "A Titan you lead: click to move it, Option-click to stomp.",
     [P_PHOENIX] = "A phoenix: it burns where it flies, and is reborn once.",
 };
@@ -148,10 +148,10 @@ const char *const fw_law_names[LAW_COUNT] = {
     "Plots and schemes", "Kings make war", "Peoples grow", "Monsters breed", "Animals breed",
 };
 const char *const fw_law_help[LAW_COUNT] = {
-    "Quakes, storms and fires come of themselves", "Crowded towns breed sickness",
+    "Storms and fires come of themselves", "Crowded towns breed sickness",
     "The ages of the world turn", "The restless take to the roads",
     "Betrayed faithful turn on their god", "Coups, murders and secessions",
-    "Kingdoms go to war on their own", "Towns grow, found others, build",
+    "Kingdoms go to war on their own", "Children are born and towns grow",
     "Monsters wake and multiply", "The wild breeds and spreads",
 };
 
