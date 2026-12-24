@@ -77,7 +77,7 @@ full list, item by item, with how each one was checked.
 | `bridge/` | Description of the calls between Mac OS and Linux; stubs are generated from it |
 | `os/` | The system image (Buildroot), EncoreOS's Mac programs and control panels, Setup, the Media Creator |
 | `iso/` | Boot loader, startup screens and the bootable image |
-| `sdk/`, `apps/` | SDK for native x86-64 applications, and Firmament, a game made with it |
+| `sdk/`, `apps/` | SDK for native x86-64 applications, and Grace & Dread, a game made with it |
 | `tools/` | Python package `encoreos`: disc readers, installer and updater logic, audit, test machines |
 | `probe/` | Programs that record how real Mac OS behaves, and their results |
 | `docs/`, `research/` | Design notes, clean-room rules, tracker, experiments |

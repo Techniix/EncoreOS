@@ -72,31 +72,31 @@ jobs:
             cmake -S "$s" -B "build/$n" -DCMAKE_TOOLCHAIN_FILE=$PWD/sdk/cmake/encore.toolchain.cmake
             cmake --build "build/$n"
           done
-          # Firmament's rules are deterministic whatever the number of threads
+          # Grace & Dread's rules are deterministic whatever the number of threads
           # and after a save and load; faith and resting powers work
-          build/app-firmament/firmament-simtest 2000
-          build/app-firmament/firmament-matchtest 2 15
-          build/app-firmament/firmament-musictest build/app-firmament/firmament.pack
+          build/app-gracedread/gracedread-simtest 2000
+          build/app-gracedread/gracedread-matchtest 2 15
+          build/app-gracedread/gracedread-musictest build/app-gracedread/gracedread.pack
           # the same match from two compilers, on one thread and on four
-          F=apps/firmament; S="$F/tests/steptest.c $F/sim.c $F/society.c $F/politics.c $F/pantheon.c $F/life.c $F/plan.c $F/names.c $F/world.c"
+          F=apps/gracedread; S="$F/tests/steptest.c $F/sim.c $F/society.c $F/politics.c $F/pantheon.c $F/life.c $F/plan.c $F/names.c $F/world.c"
           gcc -O2 -o /tmp/step-gcc $S -lpthread
           clang -O1 -o /tmp/step-clang $S -lpthread
           /tmp/step-gcc 4 > /tmp/a.txt
           /tmp/step-clang 1 > /tmp/b.txt
           cmp /tmp/a.txt /tmp/b.txt
           # the rules are those that FW_RULES names: two games of different rules never sit down together
-          build/app-firmament/firmament-rulestest
+          build/app-gracedread/gracedread-rulestest
           # and a network game keeps every machine's world identical
-          build/app-firmament/firmament-nettest
+          build/app-gracedread/gracedread-nettest
           # nor when they meet in a game room (relay/), here with the server that runs on Node;
           # the Worker for Cloudflare goes through the same checks in its own runtime
-          (cd apps/firmament/relay && npm ci --no-audit --no-fund && npm test)
-          PORT=8787 HOST=127.0.0.1 KNOCKS=1000 node apps/firmament/relay/server.js &
+          (cd apps/gracedread/relay && npm ci --no-audit --no-fund && npm test)
+          PORT=8787 HOST=127.0.0.1 KNOCKS=1000 node apps/gracedread/relay/server.js &
           sleep 2
-          build/app-firmament/firmament-nettest ws://127.0.0.1:8787
+          build/app-gracedread/gracedread-nettest ws://127.0.0.1:8787
           kill %1
           # and its art draws (images of a world after 300 ticks)
-          build/app-firmament/firmament-rendertest /tmp 300
+          build/app-gracedread/gracedread-rendertest /tmp 300
           ls -la build/*/*.bin
       - name: Samples against a stand-in app host
         run: |

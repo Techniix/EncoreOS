@@ -79,8 +79,8 @@ no special rights:
   application's resource fork). `add_application(... DATA file)` puts a file
   of any size into the data fork, so that the application is still one file;
   `EncoreAppDataSize` and `EncoreReadAppData(offset, buffer, length)` read
-  it, a piece at a time. Firmament carries 38 MB of music and sound so.
-- **The rest.** The network is open (Firmament's network games use it);
+  it, a piece at a time. Grace & Dread carries 38 MB of music and sound so.
+- **The rest.** The network is open (Grace & Dread's network games use it);
   the GPU and sound devices are there; other programs' files and
   processes are not.
 
@@ -374,7 +374,7 @@ add_application(Life life.cpp CREATOR "EnLf" ICON icon.png)
 `sdk/samples/life` is a C++17 example (classes, `std::vector`,
 `std::thread`, `<chrono>`).
 
-**A whole application.** `apps/firmament`, the god game bundled with
+**A whole application.** `apps/gracedread`, the god game bundled with
 EncoreOS, is the largest example: menus, a toolbar drawn in pixels,
 Standard File, documents, a simulation on every core.
 

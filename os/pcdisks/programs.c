@@ -110,6 +110,12 @@ static OSErr FolderIn(short vref, long dir, const char *name, size_t len, Boolea
     return e;
 }
 
+/* Programs that have got another name: one that is there under the old name is
+   renamed, and then brought up to date like any other. */
+static const struct { const char *was, *is; } kRenamed[] = {
+    { "Applications (Mac OS 9):Firmament", "Applications (Mac OS 9):Grace & Dread" },
+};
+
 /* The program's place, noErr when it is there, fnfErr when only the place
    is; folders are made when asked for. */
 static OSErr Locate(const Program *p, Boolean make, FSSpec *spec)
@@ -201,6 +207,8 @@ static void LoadRecord(void)
                 if (!(tab = strchr(l, '\t'))) continue;
                 *tab = 0;
                 if (!strcmp(l, "*icons")) gIconsRead = true;
+                for (i = 0; i < (short)(sizeof kRenamed / sizeof kRenamed[0]); i++)
+                    if (!strcmp(l, kRenamed[i].was)) l = (char *)kRenamed[i].is;
                 for (i = 0; i < gCount; i++)
                     if (!strcmp(gProg[i].path, l)) {
                         gProg[i].kept = strtoul(tab + 1, NULL, 16);
@@ -336,6 +344,18 @@ static void Look(void)
 {
     Program *p = &gProg[gAt];
     OSErr e;
+    short i;
+    for (i = 0; i < (short)(sizeof kRenamed / sizeof kRenamed[0]); i++)
+        if (!strcmp(p->path, kRenamed[i].is) && Locate(p, false, &gTarget) == fnfErr) {
+            Program old = *p;
+            FSSpec was;
+            FInfo info;
+            Str255 name;
+            strcpy(old.path, kRenamed[i].was);
+            wm_pstr(name, strrchr(kRenamed[i].is, ':') + 1);
+            if (Locate(&old, false, &was) == noErr && FSpGetFInfo(&was, &info) == noErr && info.fdCreator == p->creator)
+                FSpRename(&was, name);
+        }
     /* a disk whose programs an older version of this brought over still shows their first icons */
     if (!gIconsRead && (p->flags & 0x2000) && Locate(p, false, &gTarget) == noErr) NewIcons(&gTarget, p->creator);
     if (p->haveKept && p->kept == p->crc) { gAt++; return; }
