@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=51579962094
+          tried=51637398939
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -82,6 +82,10 @@ jobs:
           gh run download "$MC_RUN" -R "$R" -n mediacreator-linux -D lin
           gh run download "$MC_RUN" -R "$R" -n mediacreator-macos-app -D "mac/EncoreOS Media Creator.app"
           gh run download "$APPS_RUN" -R "$R" -n guest-apps -D apps || true
+          # Grace & Dread for Windows and the Mac: the builds of the version in
+          # os/grace-dread.pin (the game's own repository is private)
+          gh run download 51635428019 -R "$R" -n GraceAndDread-Windows -D game
+          gh run download 51635428019 -R "$R" -n GraceAndDread-Mac -D game
           ls -la sys win
       - name: EncoreOS base image from the system image
         run: |
@@ -118,6 +122,7 @@ jobs:
           [ -n "$mc9" ] && cp "$mc9" "out/EncoreOS-Media-Creator-MacOS9.bin"
           # the update bundle installed EncoreOS systems fetch (tools/encoreos/update.py)
           cp encoreos-update.tar out/
+          cp game/GraceAndDread-Windows.zip game/GraceAndDread-Mac.zip out/
           (cd out && sha256sum * > SHA256SUMS)
           ls -la out
       - name: Publish the pre-release
@@ -140,12 +145,13 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20261223-2124-a35ab25**
-          - **Firmament Classic, the alpha.** The bundled god game has its title screen, a soundtrack of 16 pieces, new sounds, six modes (First World, Pantheon, The Long Night, Trials, Free Play, Join a Game) and matches for up to eight gods on a network. It is in *Applications (Mac OS 9)*. Friends who test it: please read [what to try and what to tell us](https://github.com/Techniix/EncoreOS/blob/main/docs/firmament-alpha.md). Playing between two homes needs TCP port 47250 passed on to the host's PC and has not been tried yet.
-          - *Prompter*, in the EncoreOS folder: a terminal for the Linux system inside EncoreOS.
-          - EncoreOS's own messages before Mac OS starts now appear on whatever graphics card has the monitor; on some PCs the screen stayed black.
-          - Programs that EncoreOS brings up to date show their new icons in the Finder.
-          - 3D graphics: panels and other flat pieces that some games draw were missing or in the wrong place on the emulated Radeon.
+          **New since preview-20261224-1332-b154dd0**
+          - **Grace & Dread: The Eightfold Sky.** The bundled god game (it was called Firmament Classic) has its name, a new title, and *joins by a code*: the host's table shows six letters, friends type them, nobody touches a router. A click on the code copies an invitation with a link for Discord or any chat. **It now also runs on Windows 10 and later and on Macs with macOS 11 or later** (\`GraceAndDread-Windows.zip\`, \`GraceAndDread-Mac.zip\` below), and all versions play together. Testers: please read [what to try and what to tell us](https://github.com/Techniix/EncoreOS/blob/main/docs/grace-and-dread-alpha.md).
+          - Mac OS 9 takes about a fifth less processor time when idle.
+          - 3D games that draw mirrors, shadows or other pictures onto surfaces showed black there.
+          - A warning in Mac OS 9 when one of the PC's disks reports that it is about to fail.
+          - *Prompter* takes dropped files, the mouse and AppleScript.
+          - Linux text files show their lines properly in SimpleText.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 
