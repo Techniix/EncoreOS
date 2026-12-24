@@ -29,8 +29,8 @@ const FwDeity fw_deities[D_COUNT] = {
         "She was the sea before the sea had shores, and she is patient with those who drink.",
         FAM_STORM, K_MER, 40, 120, 200 },
     [D_VORR] = { "Vorr", "the Storm",
-        "Watchful Sky", "Lightning finds monsters that come near his towns.",
-        "Thunderhead", "A dark cloud settles where he points and strikes whatever is hostile below. Pointing again moves it.",
+        "Watchful Sky", "Lightning finds monsters that come near his towns, which earns him Grace, and the rain behind it feeds the fields.",
+        "Thunderhead", "A dark cloud settles where he points: rain below it, lightning on whatever is hostile, and a rift hammered shut. Pointing again moves it.",
         "He does not mean to be loud. The sky is simply not big enough for him.",
         FAM_STORM, K_SKY, 110, 90, 190 },
     [D_BRANNOC] = { "Brannoc", "the Stone",
@@ -39,8 +39,8 @@ const FwDeity fw_deities[D_COUNT] = {
         "He has been building the same mountain since the beginning and is nearly happy with it.",
         FAM_EARTH, K_STOUT, 140, 105, 70 },
     [D_YSOLDE] = { "Ysolde", "the Wild",
-        "Friend of Beasts", "No beast hunts her faithful, burnt land near her towns turns green again, and a town among trees gives her Grace.",
-        "The Wild Hunt", "Great bears and boars come out of the trees and fight whatever threatens the land.",
+        "Friend of Beasts", "No beast hunts her faithful, burnt land near her towns turns green again, and a town among trees eats well and gives her Grace.",
+        "The Wild Hunt", "Great bears and boars come out of the trees and fight whatever threatens the land, and roots draw a rift together.",
         "Everything with teeth has eaten from her hand. Some of it was grateful.",
         FAM_HOST, K_SYLVAN, 70, 150, 60 },
     [D_KAZMAR] = { "Kazmar", "the Forge",
@@ -49,7 +49,7 @@ const FwDeity fw_deities[D_COUNT] = {
         "He gave the peoples fire to see what they would do. He is still watching.",
         FAM_FIRE, K_ORC, 215, 95, 30 },
     [D_OMBRINE] = { "Ombrine", "the Shade",
-        "Hidden by Night", "After dark, half of all monsters pass her faithful without seeing them.",
+        "Hidden by Night", "After dark, half of all monsters pass her faithful without seeing them, and prayers whispered in the dark earn her Grace.",
         "Long Shadow", "Monsters caught in it turn on one another; those who worship another god lose heart.",
         "Nobody prays to her out loud, which is how she knows they mean it.",
         FAM_PLAGUE, K_GRIM, 90, 50, 110 },
@@ -1554,6 +1554,7 @@ static void sign(FwWorld *w, int god, int which, int x, int y)
         P->storm_x = (int16_t)x;
         P->storm_y = (int16_t)y;
         P->storm_until = w->tick + 300;
+        witness(w, god, P_RAIN, x, y, 9);             /* it is rain, too: a prayer for it is answered */
         break;
     case D_BRANNOC:
         for (int dy = -8; dy <= 8; dy++)
@@ -1596,6 +1597,9 @@ static void sign(FwWorld *w, int god, int which, int x, int y)
             c->hp = (uint16_t)max_hp(c);
             c->hurt = 6;
         }
+        /* roots take hold of a rift and draw it together */
+        for (int i = 0; i < FW_MAX_RIFTS; i++)
+            if (w->pan.rift[i].alive && dist2(w->pan.rift[i].x, w->pan.rift[i].y, x, y) <= 9) rift_push(w, i, god, 90);
         witness(w, god, P_FOREST, x, y, 6);
         break;
     case D_KAZMAR:
@@ -1658,6 +1662,12 @@ static void gifts_step(FwWorld *w)
                 hurt(w, c, 80);
             }
             if (w->tick % 40 == 0) fx(w, FX_SMOKE, P->storm_x, P->storm_y, 5, 0, 0);
+            /* a rift under the cloud is struck again and again, until it gives */
+            for (int i = 0; i < FW_MAX_RIFTS; i++)
+                if (w->pan.rift[i].alive && dist2(w->pan.rift[i].x, w->pan.rift[i].y, P->storm_x, P->storm_y) <= 9) {
+                    rift_push(w, i, g, 5);
+                    if (w->tick % 30 == 0) fx(w, FX_BOLT, w->pan.rift[i].x, w->pan.rift[i].y, 1, 0, 0);
+                }
         }
     }
     if (w->tick % 50)
@@ -1682,7 +1692,9 @@ static void gifts_step(FwWorld *w)
             if (around(w, V->cx, V->cy, 12, g, 1, hit, 1)) {
                 fx(w, FX_BOLT, w->cr[hit[0]].x, w->cr[hit[0]].y, 1, 0, 0);
                 hurt(w, &w->cr[hit[0]], 60);
+                w->god[g].grace += 2;
             }
+            if (V->res[RES_FOOD] < 300) V->res[RES_FOOD] += 3 + V->pop / 10;
         }
         if (is_a(w, g, D_BRANNOC)) {
             V->res[RES_STONE] += 2;
@@ -1706,8 +1718,12 @@ static void gifts_step(FwWorld *w)
                 if (fw_ctile(w, x, y)->terrain == T_ASH) fw_tile(w, x, y)->terrain = T_GRASS;
                 trees += fw_ctile(w, x, y)->terrain == T_FOREST;
             }
-            if (trees >= 2) w->god[g].grace += 1;
+            if (trees >= 2) {
+                w->god[g].grace += trees >= 4 ? 2 : 1;
+                if (V->res[RES_FOOD] < 300) V->res[RES_FOOD] += 3 + V->pop / 10;
+            }
         }
+        if (is_a(w, g, D_OMBRINE) && fw_is_night(w)) w->god[g].grace += 2;       /* whispered prayers */
         if (is_a(w, g, D_KAZMAR)) {
             if (V->res[RES_WEAPONS] < 40) V->res[RES_WEAPONS]++;
             if (V->res[RES_ARMOR] < 30 && r % 2) V->res[RES_ARMOR]++;
@@ -2447,11 +2463,35 @@ static void ai_step(FwWorld *w, int g)
     if ((r >> 7) % 4 < (uint32_t)lvl)
         for (int i = 0; i < FW_MAX_RIFTS; i++)
             if (w->pan.rift[i].alive && (w->pan.rift[i].state == RA_OPEN || (r >> 21) % 40 == 0)) {
-                if (d == D_SOLENNE && w->tick >= P->sign_ready) ai_do(w, g, C_SIGN, d, w->pan.rift[i].x, w->pan.rift[i].y, 0);
+                if ((d == D_SOLENNE || d == D_VORR || d == D_YSOLDE) && w->tick >= P->sign_ready) ai_do(w, g, C_SIGN, d, w->pan.rift[i].x, w->pan.rift[i].y, 0);
                 else ai_do(w, g, C_POWER, P_RAIN, w->pan.rift[i].x, w->pan.rift[i].y, 1);
                 P->next_think = w->tick + 9 + (uint32_t)(3 - lvl) * 8;
                 return;
             }
+    /* the storm goes to those who pray for rain, or shows itself over a town
+       that could be won; the wild grows where its people live */
+    if (d == D_VORR && lvl >= 2 && w->tick >= P->sign_ready && (r >> 23) % 4 == 0) {
+        int at = -1;
+        for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+            const FwVillage *V = &w->vil[v];
+            if (!V->alive || (V->patron && V->patron != g + 1 && fw_pact(w, V->patron - 1, g))) continue;
+            if (V->prayer == PR_RAIN || (at < 0 && V->patron != g + 1 && V->faith < 40 && home >= 0 && dist2(V->cx, V->cy, w->vil[home].cx, w->vil[home].cy) < 70)) at = v;
+            if (V->prayer == PR_RAIN) break;
+        }
+        if (at >= 0) {
+            ai_do(w, g, C_SIGN, d, w->vil[at].cx, w->vil[at].cy, 0);
+            return;
+        }
+    }
+    if (d == D_YSOLDE && lvl >= 2 && home >= 0 && w->tick >= P->sign_ready && (r >> 23) % 8 == 0) {
+        int at = home;
+        for (int k = 0; k < 12; k++) {
+            int v = (int)((uint32_t)fw_mix(r + (uint32_t)k * 11) % FW_MAX_VILLAGES);
+            if (w->vil[v].alive && w->vil[v].patron == g + 1) at = v;
+        }
+        ai_do(w, g, C_SIGN, d, w->vil[at].cx + 8, w->vil[at].cy + 6, 0);
+        return;
+    }
     /* a prayer: its own towns first, then anyone's it can win */
     for (int pass = 0; pass < (lvl > 1 ? 2 : 1); pass++) {
         best = -1;

@@ -1209,14 +1209,14 @@ Design: [design/games-and-input.md](design/games-and-input.md).
   - [ ] The painted land (owner, 2026-12-23, night, with a picture he keeps coming back to): the same view, drawn as terraces with tall earth faces, steps and waterfalls, winding rivers and paths, clear water with foam and reefs, great mountains, standing crops. His answers: roomier (fewer, smaller towns, more wild land); roofs stay in the kingdom's colour, thatch for a people it suits (Grimlings: round clay huts); streets winding but still planned; all four of cliffs, rivers and paths, water, mountains and plants matter
     - [x] A first version in the game (2026-12-23: `land_tile` in render.c, `art/tools/scenery.py`; rivers by a wandering distance in world.c; buildings level their ground)
     - [x] Roomier worlds (2026-12-23: `settle_gap` 36 to 42 tiles and more between peoples that dislike each other; 22 towns a match before, 15 after)
-    - [ ] The balance looked at again after it
+    - [x] The balance looked at again after it (2026-12-23: 40 matches of four, each god in 20; places 1.9 to 3.0 on average and every god wins; counters added, nothing taken away: Vorr's storm brings rain and hammers rifts shut, Ysolde's towns among trees eat well and her Hunt's roots draw a rift together, Ombrine is whispered to after dark). `firmament-matchtest` prints where each god's Glory comes from. The Long Night with nobody home is lost on night 8, held by two able gods
     - [ ] Streets that bend with the terraces; no house across a face
     - [x] Grimling huts of clay and thatch; plants, props and all fifty kinds of animals and monsters drawn anew (`plants.py`, `beasts.py`), light on the people (2026-12-23)
     - [x] From afar the same land made small (2026-12-23: `far_bake`), woods, houses and mountains as pictures from zoom 4; soft edges between warm and cold water, ice floes
     - [x] Burning land: flames standing on charred ground, its outline free of the tiles (2026-12-23)
     - [x] Mountains drawn anew from trees of ridges, ten shapes in three sizes, great ones inside a range and foothills at its edge (owner, 2026-12-23: "don't look great just yet"; `mountains.py`)
     - [x] Herds spread over their meadow; rivers wind more (2026-12-23)
-    - [ ] Winter and the works buildings (smithy, mine, library and so on) looked at in the new finish
+    - [x] Winter: in the Age of Frost snow lies on fields, trees and roofs, comes and melts in seconds; the works buildings looked at (2026-12-23)
     - [x] Speed: still land painted once, moving water apart (2026-12-23: 14-41 ms a frame on one core at zooms 6-32; a new world seen whole fills in over about a second)
   - [x] A tray along the bottom in place of the palette at the side (owner's GIF; 2026-12-23: `tray.c`): picture tabs, pace and view buttons, faith and age panels, town plates with a card, a town's own page with its kingdom's borders lit; World > Palette at the Side keeps the old one (from the next opening; also used under 760 pixels of width). Seen in Mac OS 9: pace, zoom, plate, card, page, Go there
   - [ ] The tray's remaining buttons, the side palette and both choices kept over a restart, in Mac OS 9

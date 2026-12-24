@@ -386,7 +386,7 @@ static void twice(char *s, int cap)
 {
     char once[16];
     snprintf(once, sizeof once, "%s", s);
-    snprintf(s, (size_t)cap, "%s-%s", once, once);
+    snprintf(s, (size_t)cap, "%.7s-%.7s", once, once);
 }
 
 /* a family's name (16 letters at most) */

@@ -29,7 +29,7 @@ int main(int argc, char **argv)
 {
     int matches = argc > 1 ? atoi(argv[1]) : 2, minutes = argc > 2 ? atoi(argv[2]) : 30, gods = argc > 3 ? atoi(argv[3]) : 4, fail = 0;
     int wins[D_COUNT] = { 0 }, played[D_COUNT] = { 0 }, place[D_COUNT] = { 0 };
-    long glory[D_COUNT] = { 0 }, total[CN_COUNT] = { 0 };
+    long glory[D_COUNT] = { 0 }, total[CN_COUNT] = { 0 }, by[D_COUNT][CN_COUNT + 3] = { { 0 } };
     uint32_t sealed = 0, shut = 0;
     int works[4] = { 0 };
     for (int m = 0; m < matches; m++) {
@@ -74,7 +74,9 @@ int main(int argc, char **argv)
             played[P->deity]++;
             place[P->deity] += k + 1;
             glory[P->deity] += P->glory;
-            for (int j = 0; j < CN_COUNT; j++) total[j] += P->count[j];
+            for (int j = 0; j < CN_COUNT; j++) total[j] += P->count[j], by[P->deity][j] += P->count[j];
+            by[P->deity][CN_COUNT] += (long)w.god[order[k]].followers, by[P->deity][CN_COUNT + 1] += P->wonders;
+            for (int v = 0; v < FW_MAX_VILLAGES; v++) by[P->deity][CN_COUNT + 2] += w.vil[v].alive && w.vil[v].patron == order[k] + 1 ? w.vil[v].pop : 0;
         }
         printf("\n");
         sealed += w.pan.sealed;
@@ -92,6 +94,13 @@ int main(int argc, char **argv)
         if (played[d])
             printf("%-8s played %2d won %2d average place %.1f glory %.0f\n", fw_deities[d].name, played[d], wins[d],
                    (double)place[d] / played[d], (double)glory[d] / played[d]);
+    printf("a match, on average:  answers  kind wrath seals slain convert wards event tasks  lies gifts healed combo | towns works people\n");
+    for (int d = 1; d < D_ALL; d++)
+        if (played[d]) {
+            printf("%-20s", fw_deities[d].name);
+            for (int j = 0; j < CN_COUNT + 3; j++) printf("%s%6.1f", j == CN_COUNT ? " |" : "", (double)by[d][j] / played[d]);
+            printf("\n");
+        }
     if (!total[CN_TASKS] || !total[CN_WARDS] || !total[CN_ANSWERS] || !total[CN_CONVERTS] || !total[CN_EVENTS]) {
         printf("FAIL: something never happened\n");
         fail = 1;

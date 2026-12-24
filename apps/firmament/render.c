@@ -172,6 +172,11 @@ int text_wrap(const Canvas *c, int x, int y, int w, const char *s, uint32_t col)
 
 /* a stamp onto the canvas, its foot at (fx, fy), u pixels a stamp pixel;
    flip faces it left; alpha 255 is solid */
+/* in the Age of Frost snow lies on the land and on whatever stands on it: how
+   much there is (0 to 256, it comes and goes slowly), and how much on the
+   thing that is being drawn */
+static int gSnow, gSnowy;
+
 static void blit(const Canvas *c, const Stamp *s, int fx, int fy, int u, int flip, const int *L, uint32_t tint,
                  int tint_t, int flash, int alpha)
 {
@@ -182,6 +187,11 @@ static void blit(const Canvas *c, const Stamp *s, int fx, int fy, int u, int fli
             if (!a)
                 continue;
             col = s->col[y][x];
+            if (gSnowy && y > s->y0 && !s->emit[y][x] && s->a[y - 1][x]) {
+                /* on what faces the sky, below its outline */
+                int deep = y < 2 || !s->a[y - 2][x] ? 1 : y < 3 || !s->a[y - 3][x] ? 2 : y < 4 || !s->a[y - 4][x] ? 3 : 0;
+                if (deep == 1 || (deep == 2 && gSnowy > 90) || (deep == 3 && gSnowy > 180 && ((x * 7 + y * 3) & 3))) col = mix(col, deep == 3 ? 0xc8d6ea : 0xf2f7fc, 60 + gSnowy * 3 / 4);
+            }
             if (tint_t) col = mix(col, tint, tint_t);
             if (flash) col = mix(col, 0xf02818, 200);
             if (!s->emit[y][x] && L) col = litc(col, L);
@@ -1859,6 +1869,16 @@ static int on_border(const FwWorld *w, int ax, int ay, float px, int *whose)
     return own > 0 && own < px * 1.1f ? 1 : own > 0 && own < px * 2.4f ? 2 : 0;
 }
 
+/* snow over what was green: thick in places, thin in others */
+static inline uint32_t snowed(uint32_t c, int ax, int ay)
+{
+    int r = (int)(c >> 16 & 255), g = (int)(c >> 8 & 255), b = (int)(c & 255), lie, n;
+    if (g < b + 6 || g < r - 14) return c;
+    n = vnoise(ax * 7, ay * 7, 39) + (vnoise(ax * 29, ay * 29, 40) - 128) / 4;
+    lie = n > 104 ? 226 : n > 84 ? 150 : n > 64 ? 80 : 36;
+    return mix(c, shade(0xe2ebf5, (g - 128) / 3), lie * gSnow >> 8);
+}
+
 /* light and cloud shade for four pixels by four */
 typedef struct { int l[3], cloud, y; } Lit4;
 
@@ -1898,6 +1918,7 @@ static void draw_band_hd(const Band *b)
                         (((a0 & 0xff00) + (a1 & 0xff00) + (a2 & 0xff00) + (a3 & 0xff00)) >> 2 & 0xff00);
                 }
                 c &= 0xffffff;
+                if (gSnow && !emit && !is_wet(t->terrain)) c = snowed(c, ax, ay);
                 if (!emit) {
                     /* light and the clouds' shade change slowly: once for four pixels */
                     if ((sx & 3) == 0 || !lit) {
@@ -2120,6 +2141,7 @@ static void draw_band(const Band *b)
                     c = dots[t->building < BL_COUNT ? t->building : 0];
                     if (vl && vl->kingdom && !FW_IS_RUBBLE(t->building)) c = mix(c, kingdom_colour(&w->kin[vl->kingdom - 1]), ly * 2 < z ? 220 : 60);
             }
+            if (gSnow && !emit && !is_wet(t->terrain) && !t->building) c = snowed(c, X >> 4, Y >> 4);
             if (!emit) {
                 Lit4 *q = &soft[(sx >> 2) & 1023];
                 if (((sx & 3) == 0 || !lit) && q->y == sy >> 2) {
@@ -3575,7 +3597,9 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
         }
         if (o->type != OB_CREATURE || (k->kind != K_FISH && k->kind != K_SERPENT && !gPose.sunk))
             cast(c, v, s, o->x, o->y, u, flip, lift > 0 ? lift : 0);
+        gSnowy = o->type == OB_CREATURE ? 0 : gSnow;
         blit(c, s, o->x + shift * u, o->y - lift * u, u, flip, L, tint, tint_t, flash, alpha);
+        gSnowy = 0;
         if (k && z >= 12 && !FW_IS_THING(k->kind) && move_of(k)->lunge >= 0 && move_of(k)->lunge < 0.2f) {
             /* the stroke itself, a white arc before the one who strikes */
             float q = move_of(k)->lunge / 0.2f;
@@ -3819,6 +3843,16 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
     if (!gLatOk)
         lattice_init();
     fwr_colours(w);
+    {
+        /* a few seconds for it to fall, a few to melt */
+        static const FwWorld *seen;
+        static uint64_t seed;
+        static uint32_t at;
+        int want = w->era == ERA_FROST ? 256 : 0;
+        if (seen != w || seed != w->seed) gSnow = want, seen = w, seed = w->seed;
+        else if (frame != at) gSnow += want > gSnow ? 2 : want < gSnow ? -2 : 0;
+        at = frame;
+    }
     compute_sky(w, v);
     compute_light(w, v);
     gHdOn = v->zoom >= 5 && v->w / v->zoom < GT_W - 4 && v->h / v->zoom < GT_H - 4;
