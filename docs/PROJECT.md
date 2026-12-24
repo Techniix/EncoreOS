@@ -70,6 +70,11 @@ part of the work.
   text`); FPSCR[FX] and FI as the architecture has them (macrt 0034). All
   checked on 9.2.2 in the workspace, not yet in an image.
 
+- **2026-12-24, 14:11: preview out:** preview-20261224-1911-05589ef (macrt to
+  0039, Grace & Dread with codes and invitations, its Windows and Mac
+  packages). Started once here without a Mac disc before. 0040 (faster
+  Toolbox calls) is in the next image.
+
 - **2026-12-24, afternoon: Grace & Dread moved** to its own repository
   (Techniix/Grace-Dread). EncoreOS bundles its 1.0 alpha, which also runs on
   Windows, macOS and Linux and joins by a code or an invitation's link. Its
