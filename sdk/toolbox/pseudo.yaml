@@ -66,3 +66,9 @@
 - name: EncoreAsk
   number: 36
   proto: "short EncoreAsk(ConstStr255Param question, ConstStr255Param explanation, ConstStr255Param yes, ConstStr255Param no, ConstStr255Param cancel)"
+- name: EncoreDrawPixels16
+  number: 37
+  proto: "void EncoreDrawPixels16(WindowPtr window, short left, short top, short width, short height, const uint16_t *pixels, long rowPixels)"
+- name: EncoreGetScreenDepth
+  number: 38
+  proto: "short EncoreGetScreenDepth(void)"

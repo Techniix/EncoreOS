@@ -16,7 +16,7 @@ enum {
     kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow, kEncoreDrawPixels,
     kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested,
     kEncoreSetUserItem, kEncoreNextDocument, kEncoreStartupKind,
-    kEncoreGetAppFile, kEncoreAsk
+    kEncoreGetAppFile, kEncoreAsk, kEncoreDrawPixels16, kEncoreGetScreenDepth
 };
 
 /* Appearance Manager (documented; not in Retro68's interfaces) */
@@ -38,7 +38,7 @@ extern pascal void Microseconds(EnWide *t);
 
 /* EncoreDrawPixels' offscreen */
 static GWorldPtr gWorld;
-static short gWorldW, gWorldH;
+static short gWorldW, gWorldH, gWorldDepth;
 
 static void PutRect(AHOut *out, const Rect *r)
 {
@@ -121,9 +121,12 @@ int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out)
         ah_put(out, &p, 4);
         return 0;
     }
-    case kEncoreDrawPixels: {
+    case kEncoreDrawPixels:
+    case kEncoreDrawPixels16: {
+        short depth = fn == kEncoreDrawPixels16 ? 16 : 32;
+        long row;
         /*
-         * Through a 32-bit GWorld kept between calls (recreated when a
+         * Through a 32-bit (or 16-bit) GWorld kept between calls (recreated when a
          * strip is wider or taller), the way classic games put pixels on
          * screen: Mac OS converts to the screen's depth and clips to the
          * window.
@@ -141,23 +144,25 @@ int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out)
         GDHandle saveDev;
         RGBColor black = { 0, 0, 0 }, white = { 0xFFFF, 0xFFFF, 0xFFFF }, saveFore, saveBack;
         if (in->bad || !w || width <= 0 || height <= 0) return -2;
-        px = ah_take(in, (uint32_t)width * height * 4);
+        row = depth == 32 ? (long)width * 4 : (long)((width + 1) & ~1) * 2;
+        px = ah_take(in, (uint32_t)row * (uint32_t)height);
         if (in->bad) return -2;
-        if (!gWorld || width != gWorldW || height > gWorldH) {
+        if (!gWorld || width != gWorldW || height > gWorldH || depth != gWorldDepth) {
             Rect b;
             if (gWorld) DisposeGWorld(gWorld);
             gWorld = NULL;
             SetRect(&b, 0, 0, width, height);
-            if (NewGWorld(&gWorld, 32, &b, NULL, NULL, 0) != noErr || !gWorld) return -3;
+            if (NewGWorld(&gWorld, depth, &b, NULL, NULL, 0) != noErr || !gWorld) return -3;
             gWorldW = width;
             gWorldH = height;
+            gWorldDepth = depth;
         }
         pm = GetGWorldPixMap(gWorld);
         if (!LockPixels(pm)) return -3;
         base = GetPixBaseAddr(pm);
         rb = (**pm).rowBytes & 0x3FFF;
         for (short y = 0; y < height; y++)
-            BlockMoveData(px + (long)y * width * 4, base + y * rb, (long)width * 4);
+            BlockMoveData(px + y * row, base + y * rb, depth == 32 ? (long)width * 4 : (long)width * 2);
         SetRect(&src, 0, 0, width, height);
         SetRect(&dst, left, top, (short)(left + width), (short)(top + height));
         GetGWorld(&savePort, &saveDev);
@@ -192,6 +197,12 @@ int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out)
             SetPort(old);
             if (e) return e < 0 ? e : -9;
         }
+        return 0;
+    }
+    case kEncoreGetScreenDepth: {
+        GDHandle d = GetMainDevice();
+        (void)ah_get32(in);
+        ah_put32(out, (uint32_t)(d && (**d).gdPMap ? (**(**d).gdPMap).pixelSize : 1));
         return 0;
     }
     case kEncoreMacMicroseconds: {

@@ -3393,6 +3393,8 @@ Boolean EncoreNextDocument(FSSpec *spec, Boolean *print);
 short EncoreStartupKind(void);
 OSErr EncoreGetAppFile(FSSpec *spec);
 short EncoreAsk(ConstStr255Param question, ConstStr255Param explanation, ConstStr255Param yes, ConstStr255Param no, ConstStr255Param cancel);
+void EncoreDrawPixels16(WindowPtr window, short left, short top, short width, short height, const uint16_t *pixels, long rowPixels);
+short EncoreGetScreenDepth(void);
 
 /* Callbacks: pass a function of the ProcPtr type. NewXxxUPP and
    DisposeXxxUPP exist so Mac code compiles unchanged; a function is

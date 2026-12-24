@@ -301,9 +301,10 @@ add_application(WordCount wordcount.c CREATOR "EnWc" ICON icon.png OPENS TEXT)
 
 `EncoreDrawPixels(window, left, top, width, height, pixels, rowPixels)`
 puts 32-bit `0xAARRGGBB` pixels from your own memory into a window (alpha
-is ignored). Mac OS converts them to the screen's depth and clips them to
-the window as usual; the data travels in strips, so any size works. This
-is how `fractals` shows its pictures. It costs about 35 ms for 640 x 360
+is ignored), clipped to the window as usual. On a screen of thousands of
+colours or fewer they are dithered to 16 bits before they travel; the data
+travels in strips, so any size works. This is how
+`fractals` shows its pictures. It costs about 35 ms for 640 x 360
 today (section 10), dominated by Mac OS's copy in the emulated machine;
 fine for pictures and modest animation.
 
@@ -404,6 +405,8 @@ EncoreOS's own calls, beside the Toolbox:
 | `EncoreGetMouseInWindow(w, &pt)` | The mouse in a window's coordinates |
 | `EncoreGetHandleData`, `EncoreSetHandleData` | Copy a handle's contents (64 KB per call) |
 | `EncoreDrawPixels(...)` | 32-bit pixels into a window |
+| `EncoreDrawPixels16(...)` | The same with 16-bit pixels (five bits each of red, green and blue) |
+| `EncoreGetScreenDepth()` | Bits a pixel of the main screen: 32, 16, 8... |
 | `EncoreAlert(type, text, explanation)` | A Mac OS alert without resources (0 stop, 1 note, 2 caution) |
 | `EncoreAsk(question, explanation, yes, no, cancel)` | The same with buttons of your own, as in "Save changes?"; 1 yes, 2 cancel, 3 no; an empty string leaves a button out |
 | `EncoreSetCursorID(id)` | A `'CURS'` cursor by ID (4 is the watch), 0 for the arrow |

@@ -10,6 +10,7 @@
 #include "../generated/callbacks.h"
 
 #include <string.h>
+#include <time.h>
 
 enum {
     kGetWindowPort = 16, kSetPortWindowPort, kGetPortBounds, kGetWindowPortBounds,
@@ -17,7 +18,7 @@ enum {
     kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow, kEncoreDrawPixels,
     kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested,
     kEncoreSetUserItem, kEncoreNextDocument, kEncoreStartupKind,
-    kEncoreGetAppFile, kEncoreAsk
+    kEncoreGetAppFile, kEncoreAsk, kEncoreDrawPixels16, kEncoreGetScreenDepth
 };
 
 static void get_rect(Rect *r, const uint8_t *m)
@@ -146,13 +147,89 @@ void EncoreGetMouseInWindow(WindowPtr window, Point *where)
  * converts to the screen's depth and clips to the window as usual. The
  * window's port must be the current port's window or not: it is set for
  * the copy and put back.
+ *
+ * On a screen of 16 bits or fewer they go as 16-bit pixels, made here with
+ * ordered dithering: half as much to carry, and Mac OS has little or nothing
+ * left to convert.
  */
+static short screen_depth(void)
+{
+    static short depth;
+    static struct timespec asked;
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    /* asked again now and then: the person may change it at any time */
+    if (!depth || now.tv_sec - asked.tv_sec > 1 || (now.tv_sec - asked.tv_sec) * 1000 + (now.tv_nsec - asked.tv_nsec) / 1000000 > 500) {
+        depth = EncoreGetScreenDepth();
+        asked = now;
+    }
+    return depth;
+}
+
+short EncoreGetScreenDepth(void)
+{
+    return (short)(int32_t)call1(kEncoreGetScreenDepth, 0);
+}
+
+void EncoreDrawPixels16(WindowPtr window, short left, short top, short width, short height,
+                        const uint16_t *pixels, long rowPixels)
+{
+    int rows_per = width > 0 ? (88 * 1024) / (((width + 1) & ~1) * 2) : 0;
+    if (width <= 0 || height <= 0)
+        return;
+    if (rows_per < 1)
+        rows_per = 1;
+    for (int y = 0; y < height; y += rows_per) {
+        int n = height - y < rows_per ? height - y : rows_per, row = ((width + 1) & ~1) * 2;
+        EncoreCall c;
+        uint8_t *m;
+        encore_begin(&c, kEncoreDrawPixels16, 0);
+        encore_put32(&c, (uint32_t)(uintptr_t)window);
+        encore_put32(&c, (uint32_t)(uint16_t)left << 16 | (uint16_t)(top + y));
+        encore_put32(&c, (uint32_t)(uint16_t)width << 16 | (uint16_t)n);
+        m = encore_space(&c, (uint32_t)row * (uint32_t)n);
+        for (int r = 0; r < n; r++) {
+            const uint16_t *src = pixels + (size_t)(y + r) * (size_t)rowPixels;
+            uint8_t *d = m + (size_t)r * (size_t)row;
+            for (int x = 0; x < width; x++) {
+                d[2 * x] = (uint8_t)(src[x] >> 8);
+                d[2 * x + 1] = (uint8_t)src[x];
+            }
+        }
+        encore_send(&c);
+    }
+}
+
+/* 5 bits a colour, the rounding spread over four by four pixels */
+static void to_16(uint16_t *out, const uint32_t *in, int n, int y)
+{
+    static const uint8_t bayer[4][4] = { { 0, 4, 1, 5 }, { 6, 2, 7, 3 }, { 1, 5, 0, 4 }, { 7, 3, 6, 2 } };
+    const uint8_t *b = bayer[y & 3];
+    for (int x = 0; x < n; x++) {
+        uint32_t p = in[x], d = b[x & 3], r = (p >> 16 & 255) + d, g = (p >> 8 & 255) + d, l = (p & 255) + d;
+        if (r > 255) r = 255;
+        if (g > 255) g = 255;
+        if (l > 255) l = 255;
+        out[x] = (uint16_t)((r >> 3) << 10 | (g >> 3) << 5 | l >> 3);
+    }
+}
+
 void EncoreDrawPixels(WindowPtr window, short left, short top, short width, short height,
                       const uint32_t *pixels, long rowPixels)
 {
     int rows_per;
     if (width <= 0 || height <= 0)
         return;
+    if (width <= 4096 && screen_depth() <= 16) {
+        uint16_t small[44 * 1024];
+        int rows = 44 * 1024 / (width + 1);
+        for (int y = 0; y < height; y += rows) {
+            int n = height - y < rows ? height - y : rows;
+            for (int r = 0; r < n; r++) to_16(small + r * width, pixels + (size_t)(y + r) * (size_t)rowPixels, width, top + y + r);
+            EncoreDrawPixels16(window, left, (short)(top + y), width, (short)n, small, width);
+        }
+        return;
+    }
     if (width > 16384) {
         /* wider than any screen: draw it in two halves */
         EncoreDrawPixels(window, left, top, 16384, height, pixels, rowPixels);
