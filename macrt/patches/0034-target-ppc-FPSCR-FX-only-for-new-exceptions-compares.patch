@@ -1,0 +1,281 @@
+From 0df2e8f3a49ef3077521bd9c925183e00509e7e6 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 07:44:07 -0500
+Subject: [PATCH] target/ppc: FPSCR[FX] only for new exceptions, compares leave
+ FI alone
+
+Two differences from the architecture in the softfloat path, inherited from
+upstream:
+
+* FX was set by every instruction with an exception, also when that
+  exception's sticky bit was set already. The Programming Environments
+  manual sets it when a bit goes from 0 to 1, so a program can clear FX and
+  see whether anything new happened. mtfsb1 of an exception bit counts as
+  such a transition, too; it did not set FX at all.
+* fcmpu and fcmpo cleared FI. They change FPCC (and the invalid operation
+  bits) only.
+
+The fast paths no longer need FX to be set, only XX: programs that clear
+FX and leave XX keep them.
+
+research/ppc-fpu/fpdiff --fxcheck checks both rules, single and in chains.
+---
+ target/ppc/fpu_helper.c            | 77 +++++++++++++++---------------
+ target/ppc/translate/fp-impl.c.inc |  6 +--
+ 2 files changed, 42 insertions(+), 41 deletions(-)
+
+diff --git a/target/ppc/fpu_helper.c b/target/ppc/fpu_helper.c
+index e8128b1..44879b3 100644
+--- a/target/ppc/fpu_helper.c
++++ b/target/ppc/fpu_helper.c
+@@ -169,13 +169,23 @@ COMPUTE_FPRF(float32)
+ COMPUTE_FPRF(float64)
+ COMPUTE_FPRF(float128)
+ 
++/*
++ * A sticky exception bit. FX is set only when the bit goes from 0 to 1
++ * (PowerPC Microprocessor Family: The Programming Environments, FPSCR[FX]):
++ * a program that cleared FX alone sees only new kinds of exception.
++ */
++static inline void set_exception_bit(CPUPPCState *env, target_ulong bit)
++{
++    if (!(env->fpscr & bit)) {
++        env->fpscr |= bit | FP_FX;
++    }
++}
++
+ /* Floating-point invalid operations exception */
+ static void finish_invalid_op_excp(CPUPPCState *env, int op, uintptr_t retaddr)
+ {
+     /* Update the floating-point invalid operation summary */
+     env->fpscr |= FP_VX;
+-    /* Update the floating-point exception summary */
+-    env->fpscr |= FP_FX;
+     if (env->fpscr & FP_VE) {
+         /* Update the floating-point enabled exception summary */
+         env->fpscr |= FP_FEX;
+@@ -202,7 +212,7 @@ static void finish_invalid_op_arith(CPUPPCState *env, int op,
+ /* Signalling NaN */
+ static void float_invalid_op_vxsnan(CPUPPCState *env, uintptr_t retaddr)
+ {
+-    env->fpscr |= FP_VXSNAN;
++    set_exception_bit(env, FP_VXSNAN);
+     finish_invalid_op_excp(env, POWERPC_EXCP_FP_VXSNAN, retaddr);
+ }
+ 
+@@ -210,7 +220,7 @@ static void float_invalid_op_vxsnan(CPUPPCState *env, uintptr_t retaddr)
+ static void float_invalid_op_vxisi(CPUPPCState *env, bool set_fpcc,
+                                    uintptr_t retaddr)
+ {
+-    env->fpscr |= FP_VXISI;
++    set_exception_bit(env, FP_VXISI);
+     finish_invalid_op_arith(env, POWERPC_EXCP_FP_VXISI, set_fpcc, retaddr);
+ }
+ 
+@@ -218,7 +228,7 @@ static void float_invalid_op_vxisi(CPUPPCState *env, bool set_fpcc,
+ static void float_invalid_op_vxidi(CPUPPCState *env, bool set_fpcc,
+                                    uintptr_t retaddr)
+ {
+-    env->fpscr |= FP_VXIDI;
++    set_exception_bit(env, FP_VXIDI);
+     finish_invalid_op_arith(env, POWERPC_EXCP_FP_VXIDI, set_fpcc, retaddr);
+ }
+ 
+@@ -226,7 +236,7 @@ static void float_invalid_op_vxidi(CPUPPCState *env, bool set_fpcc,
+ static void float_invalid_op_vxzdz(CPUPPCState *env, bool set_fpcc,
+                                    uintptr_t retaddr)
+ {
+-    env->fpscr |= FP_VXZDZ;
++    set_exception_bit(env, FP_VXZDZ);
+     finish_invalid_op_arith(env, POWERPC_EXCP_FP_VXZDZ, set_fpcc, retaddr);
+ }
+ 
+@@ -234,7 +244,7 @@ static void float_invalid_op_vxzdz(CPUPPCState *env, bool set_fpcc,
+ static void float_invalid_op_vximz(CPUPPCState *env, bool set_fpcc,
+                                    uintptr_t retaddr)
+ {
+-    env->fpscr |= FP_VXIMZ;
++    set_exception_bit(env, FP_VXIMZ);
+     finish_invalid_op_arith(env, POWERPC_EXCP_FP_VXIMZ, set_fpcc, retaddr);
+ }
+ 
+@@ -242,7 +252,7 @@ static void float_invalid_op_vximz(CPUPPCState *env, bool set_fpcc,
+ static void float_invalid_op_vxsqrt(CPUPPCState *env, bool set_fpcc,
+                                     uintptr_t retaddr)
+ {
+-    env->fpscr |= FP_VXSQRT;
++    set_exception_bit(env, FP_VXSQRT);
+     finish_invalid_op_arith(env, POWERPC_EXCP_FP_VXSQRT, set_fpcc, retaddr);
+ }
+ 
+@@ -250,15 +260,13 @@ static void float_invalid_op_vxsqrt(CPUPPCState *env, bool set_fpcc,
+ static void float_invalid_op_vxvc(CPUPPCState *env, bool set_fpcc,
+                                   uintptr_t retaddr)
+ {
+-    env->fpscr |= FP_VXVC;
++    set_exception_bit(env, FP_VXVC);
+     if (set_fpcc) {
+         env->fpscr &= ~FP_FPCC;
+         env->fpscr |= (FP_C | FP_FU);
+     }
+     /* Update the floating-point invalid operation summary */
+     env->fpscr |= FP_VX;
+-    /* Update the floating-point exception summary */
+-    env->fpscr |= FP_FX;
+     /* We must update the target FPR before raising the exception */
+     if (env->fpscr & FP_VE) {
+         CPUState *cs = env_cpu(env);
+@@ -275,7 +283,7 @@ static void float_invalid_op_vxvc(CPUPPCState *env, bool set_fpcc,
+ static void float_invalid_op_vxcvi(CPUPPCState *env, bool set_fpcc,
+                                    uintptr_t retaddr)
+ {
+-    env->fpscr |= FP_VXCVI;
++    set_exception_bit(env, FP_VXCVI);
+     env->fpscr &= ~(FP_FR | FP_FI);
+     if (!(env->fpscr & FP_VE)) {
+         if (set_fpcc) {
+@@ -288,10 +296,8 @@ static void float_invalid_op_vxcvi(CPUPPCState *env, bool set_fpcc,
+ 
+ static inline void float_zero_divide_excp(CPUPPCState *env, uintptr_t raddr)
+ {
+-    env->fpscr |= FP_ZX;
++    set_exception_bit(env, FP_ZX);
+     env->fpscr &= ~(FP_FR | FP_FI);
+-    /* Update the floating-point exception summary */
+-    env->fpscr |= FP_FX;
+     if (env->fpscr & FP_ZE) {
+         /* Update the floating-point enabled exception summary */
+         env->fpscr |= FP_FEX;
+@@ -307,9 +313,7 @@ static inline int float_overflow_excp(CPUPPCState *env)
+ {
+     CPUState *cs = env_cpu(env);
+ 
+-    env->fpscr |= FP_OX;
+-    /* Update the floating-point exception summary */
+-    env->fpscr |= FP_FX;
++    set_exception_bit(env, FP_OX);
+ 
+     bool overflow_enabled = !!(env->fpscr & FP_OE);
+     if (overflow_enabled) {
+@@ -327,9 +331,7 @@ static inline void float_underflow_excp(CPUPPCState *env)
+ {
+     CPUState *cs = env_cpu(env);
+ 
+-    env->fpscr |= FP_UX;
+-    /* Update the floating-point exception summary */
+-    env->fpscr |= FP_FX;
++    set_exception_bit(env, FP_UX);
+     if (env->fpscr & FP_UE) {
+         /* Update the floating-point enabled exception summary */
+         env->fpscr |= FP_FEX;
+@@ -343,9 +345,7 @@ static inline void float_inexact_excp(CPUPPCState *env)
+ {
+     CPUState *cs = env_cpu(env);
+ 
+-    env->fpscr |= FP_XX;
+-    /* Update the floating-point exception summary */
+-    env->fpscr |= FP_FX;
++    set_exception_bit(env, FP_XX);
+     if (env->fpscr & FP_XE) {
+         /* Update the floating-point enabled exception summary */
+         env->fpscr |= FP_FEX;
+@@ -367,6 +367,10 @@ void helper_fpscr_setbit(CPUPPCState *env, uint32_t bit)
+ {
+     uint32_t mask = 1u << bit;
+     if (!(env->fpscr & mask)) {
++        /* mtfsb1 of an exception bit is a 0 to 1 transition, too */
++        if (mask & (FP_OX | FP_UX | FP_ZX | FP_XX | FPSCR_IX)) {
++            mask |= FP_FX;
++        }
+         ppc_store_fpscr(env, env->fpscr | mask);
+     }
+ }
+@@ -546,7 +550,7 @@ static uint64_t float_invalid_cvt(CPUPPCState *env, int flags,
+      * VXCVI and VXSNAN for an SNaN input.
+      */
+     if (flags & float_flag_invalid_snan) {
+-        env->fpscr |= FP_VXSNAN;
++        set_exception_bit(env, FP_VXSNAN);
+     }
+     float_invalid_op_vxcvi(env, set_fprc, retaddr);
+ 
+@@ -3991,14 +3995,12 @@ static void enc_slow_fr(CPUPPCState *env, int op, float64 a, float64 b,
+ static inline bool enc_fast_ok(CPUPPCState *env)
+ {
+     /*
+-     * No enabled exceptions, RN = nearest, NI = 0, and the sticky XX and
+-     * FX bits already set, so an inexact result changes no sticky bit.
+-     * (Upstream sets FX on every inexact result even when XX was already
+-     * set; the architecture sets it only on a 0->1 exception transition.
+-     * Requiring FX keeps both behaviours identical here.)
++     * No enabled exceptions, RN = nearest, NI = 0, and the sticky XX bit
++     * already set, so an inexact result changes no sticky bit, nor FX,
++     * which only a new exception sets.
+      */
+-    return (env->fpscr & (FP_ENABLES | FP_RN | FP_NI | FP_XX | FP_FX)) ==
+-           (FP_XX | FP_FX) && !encore_compatible;
++    return (env->fpscr & (FP_ENABLES | FP_RN | FP_NI | FP_XX)) == FP_XX &&
++           !encore_compatible;
+ }
+ 
+ /*
+@@ -4143,8 +4145,8 @@ ENC_FMA(FNMSUB, ENC_OP_FNMSUB, 1, 1, NMSUB_FLGS)
+ 
+ /*
+  * Compares. With no NaN operand there is nothing to signal: the result
+- * goes to CR and, lazily, to FPSCR[FPCC]; upstream also clears FI.
+- * (Architecturally fcmpu/fcmpo leave FI alone; see docs/design/ppc-fpu.md.)
++ * goes to CR and, lazily, to FPSCR[FPCC]. FI and FR stay as the last
++ * arithmetic instruction left them.
+  */
+ #define ENC_CMP(NAME, DO)                                                     \
+ void helper_ENC_##NAME(CPUPPCState *env, uint64_t a, uint64_t b, uint32_t bf) \
+@@ -4153,15 +4155,14 @@ void helper_ENC_##NAME(CPUPPCState *env, uint64_t a, uint64_t b, uint32_t bf) \
+     if (likely(!(env->fpscr & FP_ENABLES) && x == x && y == y)) {             \
+         uint32_t c = x < y ? 8 : x > y ? 4 : 2;                               \
+         env->crf[bf] = c;                                                     \
+-        env->fp_lazy_op = (env->fp_lazy_op & ~(ENC_OVR_FPCC | ENC_OVR_FI |    \
+-                                               ENC_FI_VAL | (0xFu << ENC_FPCC_SHIFT))) | \
+-                          ENC_OVR_FPCC | (c << ENC_FPCC_SHIFT) | ENC_OVR_FI;  \
++        env->fp_lazy_op = (env->fp_lazy_op & ~(0xFu << ENC_FPCC_SHIFT)) |     \
++                          ENC_OVR_FPCC | (c << ENC_FPCC_SHIFT);               \
+         return;                                                               \
+     }                                                                         \
+     ppc_fpscr_sync(env);                                                      \
+     set_float_exception_flags(0, &env->fp_status);                            \
+     DO(env, a, b, bf, GETPC());                                               \
+-    do_float_check_status(env, true, GETPC());                                \
++    do_float_check_status(env, false, GETPC());                                \
+ }
+ 
+ ENC_CMP(FCMPU, do_fcmpu)
+diff --git a/target/ppc/translate/fp-impl.c.inc b/target/ppc/translate/fp-impl.c.inc
+index 18d03fd..348a871 100644
+--- a/target/ppc/translate/fp-impl.c.inc
++++ b/target/ppc/translate/fp-impl.c.inc
+@@ -121,19 +121,19 @@ static bool do_helper_fsqrt(DisasContext *ctx, arg_A_tb *a,
+  * With host FP ops available in TCG (x86-64 + AVX, FMA3 for fused forms),
+  * the common case is generated inline: host operation, a check that FPSCR
+  * is in the fast state (no enabled exceptions, round to nearest, NI off,
+- * XX and FX set), a range check on the result (normal, not in the bottom
++ * XX set), a range check on the result (normal, not in the bottom
+  * binade), and the lazy FPSCR record (fpu_helper.c). Anything else
+  * branches to the out-of-line helper, which applies the same rules again
+  * and otherwise runs upstream's softfloat sequence. Without host FP ops
+  * the helper is called directly.
+  */
+-#define ENC_FAST_MASK  (FP_ENABLES | FP_RN | FP_NI | FP_XX | FP_FX)
++#define ENC_FAST_MASK  (FP_ENABLES | FP_RN | FP_NI | FP_XX)
+ 
+ static void gen_enc_check_fpscr(TCGLabel *slow)
+ {
+     TCGv t = tcg_temp_new();
+     tcg_gen_andi_tl(t, cpu_fpscr, ENC_FAST_MASK);
+-    tcg_gen_brcondi_tl(TCG_COND_NE, t, FP_XX | FP_FX, slow);
++    tcg_gen_brcondi_tl(TCG_COND_NE, t, FP_XX, slow);
+ }
+ 
+ /* Branch to slow unless r is a normal double/single not in the bottom binade. */
+-- 
+2.43.0
+

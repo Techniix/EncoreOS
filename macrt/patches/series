@@ -31,3 +31,4 @@
 0031-hw-display-ati-the-colour-cursor-at-256-and-thousand.patch
 0032-hw-display-ati-3D-rectangle-lists-with-the-corner-in.patch
 0033-hw-display-ati-fast-depth-clear-of-the-whole-buffer.patch
+0034-target-ppc-FPSCR-FX-only-for-new-exceptions-compares.patch

@@ -287,8 +287,75 @@ static int frcheck(long cases)
     return bad != 0;
 }
 
+/*
+ * --fxcheck: the sticky exception bits against the architecture's words.
+ * FX is set exactly when an exception bit goes from 0 to 1, and is never
+ * cleared by arithmetic; compares leave FI and FR alone. Every instruction
+ * runs from many combinations of sticky bits, alone and in chains; a chain
+ * must end with the same FPSCR whether or not it is read on the way, so
+ * deferred updates are checked as well.
+ */
+#define EXC_BITS 0x1FF80700u    /* OX UX ZX XX VXSNAN ISI IDI ZDZ IMZ VC, SOFT SQRT CVI */
+#define FI_FR    0x00060000u
+
+static int fxcheck(long cases)
+{
+    long n, checked = 0, bad = 0;
+    unsigned i, k;
+    for (n = 0; n < cases; n++) {
+        double v[4];
+        uint32_t start = (uint32_t)rng() & EXC_BITS & (uint32_t)rng(), at, end;
+        uint64_t picks = rng();
+        unsigned len = 1 + (rng() & 7);
+        if (rng() & 1) start |= 0x02000000;             /* XX: the fast paths */
+        if (rng() & 1) start |= 0x80000000;
+        for (k = 0; k < 4; k++) v[k] = operand();
+        set_fpscr(start);
+        at = (uint32_t)mffs();
+        for (k = 0; k < len; k++) {
+            i = ((picks >> (k * 5)) & 31) % NOPS;
+            const struct opdef *o = &ops[i];
+            double a = v[k & 3], b = v[(k + 1) & 3], c = v[(k + 2) & 3];
+            int cmp = !strncmp(o->name, "fcmp", 4), wrong;
+            uint32_t was = at, want;
+            o->fn(a, b, c);
+            at = (uint32_t)mffs();
+            want = (was & 0x80000000u) | (at & ~was & EXC_BITS ? 0x80000000u : 0);
+            wrong = (at & 0x80000000u) != want || (was & ~at & EXC_BITS) ||
+                    (cmp && ((was ^ at) & FI_FR));
+            if (i == 30) wrong = (was & ~at & (EXC_BITS | 0x80000000u)) != 0;   /* several in one */
+            checked++;
+            if (wrong && bad++ < 20)
+                printf("%s %016llx %016llx %016llx: fpscr %08x -> %08x\n", o->name,
+                       (unsigned long long)(du){.d = a}.u, (unsigned long long)(du){.d = b}.u,
+                       (unsigned long long)(du){.d = c}.u, was, at);
+        }
+        set_fpscr(start);
+        for (k = 0; k < len; k++)
+            ops[((picks >> (k * 5)) & 31) % NOPS].fn(v[k & 3], v[(k + 1) & 3], v[(k + 2) & 3]);
+        end = (uint32_t)mffs();
+        checked++;
+        if (end != at && bad++ < 20)
+            printf("chain %ld of %u: %08x read on the way, %08x not\n", n, len, at, end);
+    }
+#define MTFSB1(bit) do { \
+        uint32_t f, g; \
+        set_fpscr(0); __asm__ volatile("mtfsb1 " #bit); f = (uint32_t)mffs(); \
+        set_fpscr(0x80000000u >> bit); __asm__ volatile("mtfsb1 " #bit); g = (uint32_t)mffs(); \
+        checked += 2; \
+        if (!(f & 0x80000000u) || (g & 0x80000000u)) { bad++; printf("mtfsb1 " #bit ": %08x %08x\n", f, g); } \
+    } while (0)
+    MTFSB1(3); MTFSB1(4); MTFSB1(5); MTFSB1(6); MTFSB1(7); MTFSB1(8); MTFSB1(9);
+    MTFSB1(10); MTFSB1(11); MTFSB1(12); MTFSB1(21); MTFSB1(22); MTFSB1(23);
+    set_fpscr(0);
+    printf("fxcheck: %ld checks, %ld wrong\n", checked, bad);
+    return bad != 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc > 2 && !strcmp(argv[2], "--fxcheck"))
+        return fxcheck(atol(argv[1]));
     if (argc > 2 && !strcmp(argv[2], "--frcheck"))
         return frcheck(atol(argv[1]));
     long cases = argc > 1 ? atol(argv[1]) : 200000;

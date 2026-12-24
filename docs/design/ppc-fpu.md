@@ -269,8 +269,8 @@ deviations found while doing this, with status:
 | # | Upstream behaviour | Real PowerPC | Status |
 |---|---|---|---|
 | 1 | FPSCR[FR] never set | set when rounding increased the magnitude | **fixed** (both paths; verified against the definition on 5.28 M results, 0 mismatches; upstream disagrees on 34%) |
-| 2 | FX set on every inexact result | set only when an exception bit goes 0→1 | logged; fast path is correct by construction; fix the slow path in macrt |
-| 3 | fcmpu/fcmpo clear FI | FI not altered by compares | logged; fix in macrt |
+| 2 | FX set on every inexact result | set only when an exception bit goes 0→1 | **fixed** (2026-12-24, patch 0034; mtfsb1 of an exception bit as well): `fpdiff --fxcheck`, 5.5 M checks, 0 wrong; before, 335 thousand |
+| 3 | fcmpu/fcmpo clear FI | FI not altered by compares | **fixed** (2026-12-24, patch 0034; same check) |
 | 4 | fres/frsqrte return correctly rounded 1/x, 1/√x | hardware estimates (table-based) | needs reference data from real 750/7400/7450 |
 | 5 | fctiw/fctiwz sign-extend into the high word | high word undefined; real parts have a fixed pattern | needs real-hardware data |
 | 6 | fmuls/fmadds with a non-single frC rounded exactly | the 750 family uses a 24/25-bit frC (known from Gekko/Dolphin); G4 behaviour unknown | needs real-hardware data |

@@ -2,14 +2,14 @@
 
 Tools and the prototype behind `docs/design/ppc-fpu.md`.
 
-The QEMU patch itself now lives in `macrt/patches/` (0001–0006)
+The QEMU patch itself now lives in `macrt/patches/` (0001–0006, 0034)
 (host-FP TCG opcodes, inline guarded FP fast paths and lazy FPSCR, inline
 lfs/stfs, AltiVec float and vperm on host SIMD, the inline jump-cache
 probe, the BAT flush threshold and the SMC code-range fast path).
 
 | File | What it is |
 |---|---|
-| `fpdiff.c` | Bit-exact differential test: 28 FP instructions × edge-case operands × 8 FPSCR states, plus random lazy chains; `--frcheck` checks FPSCR[FR] against its definition. |
+| `fpdiff.c` | Bit-exact differential test: 28 FP instructions × edge-case operands × 8 FPSCR states, plus random lazy chains; `--frcheck` checks FPSCR[FR] against its definition, `--fxcheck` when FX is set and that compares leave FI and FR alone. |
 | `fpbench.c` | Throughput kernels shaped like OS 9 workloads (3D transform, matmul, MathLib pattern, mixed, copy). Also builds as a Mac OS 9 app (`probe/fpbench`, adds Apple MathLib sin/cos). |
 | `vfpdiff.c` | AltiVec differential test (float ops and vperm, Java and non-Java mode); `--bench` for throughput. |
 | `fpcount.c` | QEMU TCG plugin: executed FP/AltiVec instructions and FPSCR reads in a running guest. |
