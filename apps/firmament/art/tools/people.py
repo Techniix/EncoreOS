@@ -444,8 +444,44 @@ def person(people, outfit, frame, child=False):
             c.put(x, hy0 - 4, (255, 236, 150), 254)
     if o.get("tool") and not child:
         held(c, o["tool"], hx + aw - 1, hy)
+    finish(c, top, fy - legs, fy)
     c.outline(OUT)
     return c, (fx, fy + 1)
+
+
+def finish(c, top, waist, foot):
+    """the light on a finished figure: from the upper left, dark under the
+    chin and the belt, darkest at its right edge; boots and folds"""
+    src = c.a.copy()
+    for y in range(c.h):
+        xs = [x for x in range(c.w) if src[y, x, 3]]
+        if not xs:
+            continue
+        a, b = xs[0], xs[-1]
+        for x in xs:
+            if src[y, x, 3] == 254:
+                continue
+            col = tuple(int(v) for v in src[y, x, :3])
+            key = col[0] == col[2] and col[0] in (1, 3, 4, 5) and col[1] > 5
+            if not key and sum(col) < 110:             # eyes and lines stay as they are
+                continue
+            f = 1.10 - 0.26 * ((x - a) / max(1, b - a))
+            if y == top + 1:
+                f *= 0.86                              # under the chin
+            if waist < y <= waist + 1:
+                f *= 0.84                              # under the belt
+            if y > foot - 1:
+                f *= 0.9
+            if top + 2 < y < waist and (x * 2 + y) % 7 == 0:
+                f *= 0.90                              # folds in the cloth
+            above = y > 0 and src[y - 1, x, 3]
+            if not above and y < waist:
+                f *= 1.12                              # what faces the sky
+            f = max(0.55, min(1.32, f))
+            if key:                                    # a stand-in colour carries its light in G alone
+                c.put(x, y, (col[0], max(8, min(248, int(col[1] * f))), col[2]))
+            else:
+                c.put(x, y, shade(col, f))
 
 
 def shade_rgb(h):

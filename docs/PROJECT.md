@@ -1210,9 +1210,12 @@ Design: [design/games-and-input.md](design/games-and-input.md).
     - [x] A first version in the game (2026-12-23: `land_tile` in render.c, `art/tools/scenery.py`; rivers by a wandering distance in world.c; buildings level their ground)
     - [ ] Roomier worlds, then the balance looked at again
     - [ ] Streets that bend with the terraces; no house across a face
-    - [ ] Grimling huts of clay and thatch; every sprite brought to the finish of the land
-    - [ ] Speed: the land is dearer to paint; all zooms, night, winter, burning land looked at
+    - [x] Grimling huts of clay and thatch; plants, props and all fifty kinds of animals and monsters drawn anew (`plants.py`, `beasts.py`), light on the people (2026-12-23)
+    - [x] From afar the same land made small (2026-12-23: `far_bake`), woods, houses and mountains as pictures from zoom 4; soft edges between warm and cold water, ice floes
+    - [ ] Winter, burning land and the works buildings (smithy, mine, library and so on) looked at in the new finish
+    - [x] Speed: still land painted once, moving water apart (2026-12-23: 14-41 ms a frame on one core at zooms 6-32; a new world seen whole fills in over about a second)
   - [ ] A tray along the bottom in place of the palette at the side (owner's GIF, 2026-12-23): picture tabs, pace buttons, an age panel, town plates with a card, a town's own page; the palette stays as a choice
+  - [ ] Names of their own for each people (owner, 2026-12-23, "later though"): people, towns and kingdoms named by rules of sound that differ for each of the eight peoples
   - [ ] See the new towns, borders, emblems, fights and temperaments in Mac OS 9 itself
   - [ ] A polish pass over all of it (owner, 2026-12-23), before the rest of the roadmap goes on
   - [x] Balance: many whole matches played by computer gods without a screen, in CI, looking at length, winners and which gods win (2026-12-23: `firmament-matchtest`, in CI)
