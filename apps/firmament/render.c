@@ -2059,6 +2059,7 @@ static FarTile *gFar;
 static int gParts;                                     /* cores at work on the land */
 static int gFarN, gFarOn;
 static uint64_t gFarSeed;
+static int gFarNext;                        /* how far the painting in idle time has come */
 static int64_t gFarUntil;                              /* when the painting of new tiles stops for this frame */
 
 static int64_t now_ms(void)
@@ -2207,6 +2208,9 @@ static void draw_band(const Band *b)
                 }
             } else if (gFarOn && (t->terrain == T_DEEP || t->terrain == T_SHALLOW)) {
                 c = ocean(w, 1, (float)(97 - t->height) / 60, X >> 4, Y >> 4, 0, &emit), emit = 0;
+            } else if (gFarOn) {
+                /* not painted yet: the same ground, only without its shores and steps */
+                c = hd_ground(w, X >> 4, Y >> 4, 0, &emit, NULL, 0), emit = 0;
             } else {
                 c = ground(w, t, X, Y, tx * z + lx, ty * z + ly, z, b->frame, &emit);
             }
@@ -4030,15 +4034,33 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
             if (started[i]) pthread_join(th[i], NULL);
     }
     gFarOn = !gHdOn;
-    if (gFarOn) {
+    if (!v->backdrop || gFarOn) {
         fresh = gFarSeed != w->seed;
         if (gFarN < w->w * w->h || gFarSeed != w->seed) {
             if (gFarN < w->w * w->h) free(gFar), gFarN = w->w * w->h, gFar = malloc(sizeof *gFar * (size_t)gFarN);
             if (gFar) memset(gFar, 0, sizeof *gFar * (size_t)gFarN);
             else gFarN = 0;
             gFarSeed = w->seed;
+            gFarNext = 0;
         }
-        gFarOn = gFar != NULL;
+        gFarOn = gFarOn && gFar != NULL;
+        if (!gFarOn && gFar && gFarNext < w->w * w->h) {
+            /* zoomed in: the land as seen from afar is painted meanwhile, a few
+               thousandths of a second a frame, from here outwards */
+            int64_t until = now_ms() + 5;
+            int cx = v->cam_x + v->w / v->zoom / 2, cy = v->cam_y + v->h / v->zoom / 2;
+            gHdWorld = w;
+            gParts = 1;
+            for (int n = 0; gFarNext < w->w * w->h; gFarNext++) {
+                /* rows and columns taken from the middle to both sides */
+                int i = gFarNext % w->w, j = gFarNext / w->w;
+                int tx = (cx + (i & 1 ? (i + 1) / 2 : -i / 2) + 2 * w->w) % w->w, ty = (cy + (j & 1 ? (j + 1) / 2 : -j / 2) + 2 * w->h) % w->h;
+                FarTile *f = &gFar[ty * w->w + tx];
+                if (f->key) continue;
+                if ((++n & 7) == 0 && now_ms() > until) break;
+                far_bake(w, tx, ty, f, land_key(w, tx, ty));
+            }
+        }
     }
     if (gFarOn) {
         gHdWorld = w;
@@ -5333,10 +5355,25 @@ static void emblem(const Canvas *c, int x, int y, const FwWorld *w, int god, int
             if (kEmblem[d][yy][xx] == '#') fill(c, x + xx * s, y + yy * s, s, s, 0xfffaf0);
 }
 
+/* room for a name: what is already written there is not written over */
+static struct { int16_t x, y, w, h; } gTaken[192];
+static int gNTaken;
+static int name_room(int x, int y, int w, int h)
+{
+    for (int i = 0; i < gNTaken; i++)
+        if (x < gTaken[i].x + gTaken[i].w && gTaken[i].x < x + w && y < gTaken[i].y + gTaken[i].h && gTaken[i].y < y + h) return 0;
+    return 1;
+}
+static void name_take(int x, int y, int w, int h)
+{
+    if (gNTaken < 192) gTaken[gNTaken].x = (int16_t)x, gTaken[gNTaken].y = (int16_t)y, gTaken[gNTaken].w = (int16_t)w, gTaken[gNTaken++].h = (int16_t)h;
+}
+
 static void draw_names(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy, uint32_t frame)
 {
     int z = v->zoom;
     gNPlate = 0;
+    gNTaken = 0;
     if (v->no_names || v->overlay == OV_PLAGUE)
         return;
     if (z >= 3)
@@ -5358,6 +5395,8 @@ static void draw_names(const FwWorld *w, const FwView *v, const Canvas *c, int o
                 wide = 17 + tw + 5 + nw + 7;
                 x0 = sx - wide / 2, y0 = sy;
                 if (x0 < c->x0 - wide || x0 > c->x1 || y0 < c->y0 - 20 || y0 > c->y1) continue;
+                for (int k = 0; k < 3 && !name_room(x0, y0, wide, 15); k++) y0 += 16;
+                name_take(x0, y0, wide, 15);
                 for (int yy = 0; yy < 15; yy++)
                     for (int xx = 0; xx < wide; xx++) {
                         int rim = xx == 0 || yy == 0 || xx == wide - 1 || yy == 14, num_at = xx >= wide - nw - 8;
@@ -5402,7 +5441,11 @@ static void draw_names(const FwWorld *w, const FwView *v, const Canvas *c, int o
         else if (k->flags & (CF_CAPTAIN | CF_CHIEF)) col = 0xff9080;
         {
             int tall = gTop[k->id & 4095].id == k->id ? gTop[k->id & 4095].up : z >= 12 ? 2 * z : 14;
-            text_sh(c, sx - fw_text_width(nm) / 2, sy - tall - 10, nm, col);
+            int wd = fw_text_width(nm), x0 = sx - wd / 2, y0 = sy - tall - 10, k = 0;
+            for (; k < 4 && !name_room(x0, y0, wd, 9); k++) y0 -= 9;
+            if (k == 4 && !sel) continue;                /* a crowd: not everyone's */
+            name_take(x0, y0, wd, 9);
+            text_sh(c, x0, y0, nm, col);
         }
     }
 }

@@ -736,6 +736,100 @@ static uint8_t kind_from3(uint8_t k)
     return k < 5 ? k : (uint8_t)(k < 21 ? k + 4 : k + 11);
 }
 
+/* a world may come from a disk that has aged or from someone who means harm:
+   every number in it that finds a place in a table is within the table, every
+   name ends. 0: it is not one of ours */
+static int sane(FwWorld *t)
+{
+    int total = t->w * t->h;
+#define NAME(s) ((s)[sizeof(s) - 1] = 0)
+#define SPOT(X, Y) ((X) >= 0 && (Y) >= 0 && (X) < t->w && (Y) < t->h)
+    if (t->mode >= FW_MODES || t->era >= ERA_COUNT || t->winner > FW_MAX_GODS || t->size < 0 || t->size >= SZ_COUNT || t->ncarried < 0 || t->ncarried > FW_MAX_CARRIED)
+        return 0;
+    for (int i = 0; i < total; i++) {
+        const FwTile *q = &t->tiles[i];
+        if (q->terrain >= T_COUNT || q->biome >= B_COUNT || q->building >= BL_COUNT || q->village > FW_MAX_VILLAGES) return 0;
+    }
+    for (int i = 0; i < t->ncr; i++) {
+        const FwCreature *c = &t->cr[i];
+        int held = c->x < 0 && c->y < 0;                    /* in a god's hand */
+        if (c->kind >= K_COUNT || (!held && !SPOT(c->x, c->y)) || c->village > FW_MAX_VILLAGES || c->kingdom > FW_MAX_KINGDOMS || c->job >= JOB_COUNT ||
+            c->culture > FW_MAX_CULTURES || c->creed > FW_MAX_CREEDS || c->clan > FW_MAX_CLANS || c->item > FW_MAX_ITEMS || c->army > FW_MAX_ARMIES)
+            return 0;
+        if (i && c->id <= t->cr[i - 1].id) return 0;
+    }
+    for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+        FwVillage *V = &t->vil[v];
+        NAME(V->name);
+        if (V->alive && (!SPOT(V->cx, V->cy) || V->race >= FW_RACES || V->kingdom > FW_MAX_KINGDOMS || V->patron > FW_MAX_GODS || V->prayer >= PR_COUNT ||
+                         V->temple >= BL_COUNT || V->culture > FW_MAX_CULTURES || V->creed > FW_MAX_CREEDS || V->language > FW_MAX_LANGUAGES)) return 0;
+    }
+    for (int k = 0; k < FW_MAX_KINGDOMS; k++) {
+        FwKingdom *K = &t->kin[k];
+        NAME(K->name);
+        if (K->race >= FW_RACES || K->alliance > FW_MAX_ALLIANCES || K->capital > FW_MAX_VILLAGES || K->clan > FW_MAX_CLANS || K->culture > FW_MAX_CULTURES || K->creed > FW_MAX_CREEDS) return 0;
+    }
+    for (int i = 0; i < FW_MAX_VOLCANOES; i++)
+        if (t->volc[i].alive && !SPOT(t->volc[i].x, t->volc[i].y)) return 0;
+    for (int i = 0; i < FW_MAX_CULTURES; i++) {
+        NAME(t->cul[i].name);
+        if (t->cul[i].race >= FW_RACES || t->cul[i].language > FW_MAX_LANGUAGES || t->cul[i].parent > FW_MAX_CULTURES || t->cul[i].origin > FW_MAX_VILLAGES) return 0;
+    }
+    for (int i = 0; i < FW_MAX_LANGUAGES; i++) {
+        NAME(t->lang[i].name);
+        if (t->lang[i].race >= FW_RACES || t->lang[i].parent > FW_MAX_LANGUAGES) return 0;
+    }
+    for (int i = 0; i < FW_MAX_CREEDS; i++) {
+        NAME(t->creed[i].name);
+        if (t->creed[i].god > FW_MAX_GODS || t->creed[i].parent > FW_MAX_CREEDS || t->creed[i].holy > FW_MAX_VILLAGES) return 0;
+    }
+    for (int i = 0; i < FW_MAX_CLANS; i++) {
+        NAME(t->clan[i].name);
+        if (t->clan[i].race >= FW_RACES || t->clan[i].kingdom > FW_MAX_KINGDOMS) return 0;
+    }
+    for (int i = 0; i < FW_MAX_ALLIANCES; i++) {
+        NAME(t->pact[i].name);
+        if (t->pact[i].leader > FW_MAX_KINGDOMS) return 0;
+    }
+    for (int i = 0; i < FW_MAX_PLOTS; i++)
+        if (t->plot[i].alive && (t->plot[i].type >= PL_COUNT || !t->plot[i].kingdom || t->plot[i].kingdom > FW_MAX_KINGDOMS)) return 0;
+    for (int i = 0; i < FW_MAX_ARMIES; i++) {
+        NAME(t->army[i].name);
+        if (t->army[i].alive && (t->army[i].kingdom > FW_MAX_KINGDOMS || t->army[i].target > FW_MAX_VILLAGES || t->army[i].home > FW_MAX_VILLAGES)) return 0;
+    }
+    for (int i = 0; i < FW_MAX_ITEMS; i++) {
+        NAME(t->item[i].name);
+        if (t->item[i].town > FW_MAX_VILLAGES) return 0;
+    }
+    for (int i = 0; i < FW_MAX_STRAINS; i++) NAME(t->strain[i].name);
+    if (t->pan.trial > FW_TRIALS || t->pan.rifts >= RS_COUNT || t->pan.event.kind >= WE_COUNT || (t->pan.event.kind && !SPOT(t->pan.event.x, t->pan.event.y)))
+        return 0;
+    for (int g = 0; g < FW_MAX_GODS; g++) {
+        const FwPanGod *P = &t->pan.god[g];
+        if (P->deity >= D_COUNT || P->ai > 3 || (P->building && !SPOT(P->wonder_x, P->wonder_y))) return 0;
+        for (int k = 0; k < FW_TASKS; k++)
+            if (P->task[k].kind >= TK_COUNT || P->task[k].town > FW_MAX_VILLAGES) return 0;
+        for (int f = 0; f < FAM_COUNT; f++)
+            if (t->god[g].tier[f] > 3) return 0;
+    }
+    for (int i = 0; i < FW_MAX_WARDS; i++) {
+        const FwWard *W = &t->pan.ward[i];
+        if (W->alive && (!W->kind || W->kind >= WD_COUNT || W->god >= FW_MAX_GODS || !W->level || W->level > 3 || !SPOT(W->x, W->y))) return 0;
+    }
+    for (int i = 0; i < FW_MAX_RIFTS; i++) {
+        const FwRift *R = &t->pan.rift[i];
+        if (!R->alive) continue;
+        if (R->state > RA_OPEN || R->flavour >= RF_COUNT || R->town > FW_MAX_VILLAGES || R->boss >= K_COUNT || !SPOT(R->x, R->y)) return 0;
+        for (int k = 0; k < FW_RIFT_KINDS; k++)
+            if (R->kinds[k] >= K_COUNT) return 0;
+    }
+    for (int i = 0; i < FW_MAX_SEALS; i++)
+        if (t->pan.seal[i].alive && (!SPOT(t->pan.seal[i].x, t->pan.seal[i].y) || t->pan.seal[i].kind >= RM_COUNT || t->pan.seal[i].line >= FW_SEAL_LINES)) return 0;
+#undef NAME
+#undef SPOT
+    return 1;
+}
+
 int fw_load(FwWorld *w, const uint8_t *in, size_t len)
 {
     static FwWorld t;                 /* checked whole before it replaces w */
@@ -780,6 +874,8 @@ int fw_load(FwWorld *w, const uint8_t *in, size_t len)
         GET((uint8_t *)&t + TAIL_START, FW_STATE_END - TAIL_START);
     }
 #undef GET
+    if (!sane(&t))
+        return 0;
     memcpy(w, &t, FW_STATE_END);
     w->ncmd = 0;
     w->nfx = 0;

@@ -441,6 +441,8 @@ static int settle_here(const FwWorld *w, int x, int y, int race)
 {
     if (!home_land(w, x, y, race) || fw_ctile(w, x, y)->village)
         return 0;
+    if (x < 9 || y < 9 || x >= w->w - 9 || y >= w->h - 9)
+        return 0;                         /* half a town would lie outside the world */
     for (int v = 0; v < FW_MAX_VILLAGES; v++)
         if (w->vil[v].alive && dist(w->vil[v].cx, w->vil[v].cy, x, y) < settle_gap(race, &w->vil[v])) return 0;
     return 1;

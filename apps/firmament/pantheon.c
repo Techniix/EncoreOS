@@ -2720,6 +2720,13 @@ static void match_step(FwWorld *w)
     uint32_t gone = w->tick - w->pan.start;
     if (w->pan.over)
         return;
+    /* a god without a town: each morning a few who still believe look for a place */
+    if (w->mode == FW_ASCENSION && gone > 1200 && DAY_TICK(w) == 0)
+        for (int g = 0; g < FW_MAX_GODS; g++)
+            if (w->pan.god[g].joined && !w->god[g].followers) {
+                int d = w->pan.god[g].deity;
+                settle(w, 500 + (uint32_t)g + w->tick, fw_deities[d].people ? fw_deities[d].people : K_FOLK, g, 10);
+            }
     /* each day, glory for the towns that hold to a god */
     if (gone && gone % 600 == 0)
         for (int v = 0; v < FW_MAX_VILLAGES; v++) {
