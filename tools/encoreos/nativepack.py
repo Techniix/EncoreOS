@@ -77,15 +77,32 @@ def _is_macbinary(b: bytes) -> bool:
         return False
 
 
+def bound_fragment(cfrg: bytes, length: int) -> bytes:
+    """The app host's 'cfrg' says its code runs to the end of the data fork;
+    with data behind it, it must say where the code ends."""
+    if struct.unpack_from(">I", cfrg, 28)[0] != 1 or struct.unpack_from(">I", cfrg, 32 + 24)[0] != 0:
+        raise ValueError("the app host's 'cfrg' is not one fragment from the start of the data fork")
+    return cfrg[: 32 + 28] + struct.pack(">I", length) + cfrg[32 + 32:]
+
+
+def append_data(host: bytes, data: bytes) -> bytes:
+    """The application's own data (EncoreReadAppData), 16 bytes at the end
+    saying where it lies."""
+    if not data:
+        return host
+    at = (len(host) + 4095) & ~4095
+    return host + bytes(at - len(host)) + data + b"EncoreDT" + struct.pack(">II", at, len(data))
+
+
 def pack(host_bin: bytes, program: bytes, resources: bytes, name: str, creator: bytes,
-         ftype: bytes = b"APPL", icon: str | None = None, opens=()) -> bytes:
+         ftype: bytes = b"APPL", icon: str | None = None, opens=(), data: bytes = b"") -> bytes:
     if program[:4] != b"\x7fELF" or program[4:6] != b"\x02\x01":
         raise ValueError("the program must be a 64-bit little-endian ELF (x86-64)")
     if len(program) > 12 << 20:
         # a resource fork addresses data with 24 bits, and Mac OS loads the
         # program into the application's heap to start it
         raise ValueError("the program is %.1f MB; at most 12 MB fits in an application "
-                         "(strip it, or link fewer libraries statically)" % (len(program) / 1048576))
+                         "(strip it, link fewer libraries statically, or move data out with --data)" % (len(program) / 1048576))
     host = macbinary.decode(host_bin)
     if not host.data:
         raise ValueError("the app host has no data fork (PEF)")
@@ -102,10 +119,14 @@ def pack(host_bin: bytes, program: bytes, resources: bytes, name: str, creator: 
     if icon or opens:
         for r in icon_resources(icon, creator, ftype, name, opens):
             merged.setdefault((r[0], r[1]), r)     # the app's own resources win
+    if data:
+        key = next(k for k in merged if k[0] == "cfrg")
+        t, i, nm, d = merged[key]
+        merged[key] = (t, i, nm, bound_fragment(d, len(host.data)))
     merged[("ELF ", 128)] = ("ELF ", 128, None, program)
     fork = build_resource_fork(sorted(merged.values(), key=lambda x: (x[0], x[1])))
     flags = HAS_BUNDLE if ("BNDL", 128) in merged else 0
-    return macbinary.encode(name, ftype, creator, host.data, fork, finder_flags=flags)
+    return macbinary.encode(name, ftype, creator, append_data(host.data, data), fork, finder_flags=flags)
 
 
 def main(argv=None):
@@ -119,6 +140,7 @@ def main(argv=None):
     ap.add_argument("--icon", help="PNG artwork for the Finder icon (square, 256 px or more)")
     ap.add_argument("--opens", action="append", default=[],
                     help="a document type the application opens (four characters, '****' for any); repeatable")
+    ap.add_argument("--data", help="a file of any size to put inside the application (EncoreReadAppData)")
     ap.add_argument("-o", "--output", required=True)
     a = ap.parse_args(argv)
     creator = a.creator.encode("mac_roman")
@@ -136,7 +158,11 @@ def main(argv=None):
     opens = [t.encode("mac_roman") for t in a.opens]
     if any(len(t) != 4 for t in opens):
         ap.error("document types are four characters")
-    out = pack(host, program, res, a.name, creator, ftype, a.icon, opens)
+    data = b""
+    if a.data:
+        with open(a.data, "rb") as f:
+            data = f.read()
+    out = pack(host, program, res, a.name, creator, ftype, a.icon, opens, data)
     with open(a.output, "wb") as f:
         f.write(out)
     return 0

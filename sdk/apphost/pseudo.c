@@ -15,7 +15,8 @@ enum {
     kEncoreGetScreenBounds, kEncoreSetArrowCursor, kEncoreGetHandleData, kEncoreSetHandleData,
     kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow, kEncoreDrawPixels,
     kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested,
-    kEncoreSetUserItem, kEncoreNextDocument, kEncoreStartupKind
+    kEncoreSetUserItem, kEncoreNextDocument, kEncoreStartupKind,
+    kEncoreGetAppFile
 };
 
 /* Appearance Manager (documented; not in Retro68's interfaces) */
@@ -216,6 +217,22 @@ int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out)
     case kEncoreStartupKind:
         ah_put32(out, (uint32_t)gStartupKind);
         return 0;
+    case kEncoreGetAppFile: {
+        ProcessSerialNumber me = { 0, kCurrentProcess };
+        ProcessInfoRec info;
+        FSSpec f;
+        OSErr e;
+        memset(&f, 0, sizeof f);
+        memset(&info, 0, sizeof info);
+        info.processInfoLength = sizeof info;
+        info.processAppSpec = &f;
+        e = GetProcessInformation(&me, &info);
+        ah_put32(out, (uint32_t)(int32_t)e);
+        ah_put32(out, (uint32_t)(int32_t)f.vRefNum);
+        ah_put32(out, (uint32_t)f.parID);
+        ah_put(out, f.name, 64);
+        return 0;
+    }
     case kEncoreNextDocument: {
         FSSpec f;
         Boolean print;

@@ -1,7 +1,12 @@
 # Firmament: a god game for EncoreOS (docs/design/firmament.md)
 cmake_minimum_required(VERSION 3.13)
 project(Firmament C)
-add_application(Firmament main.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c render.c panview.c pages.c tray.c art.c sheets.c assets.c net.c present.c tones.c music.c sounds.c CREATOR "EnFm" ICON icon.png OPENS FwLd SURFACE)
+# music and sounds: laid together, and put inside the application
+file(GLOB FW_PACKED ${CMAKE_CURRENT_SOURCE_DIR}/music/*.ogg ${CMAKE_CURRENT_SOURCE_DIR}/sounds/*.ogg)
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/firmament.pack
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/pack.py ${CMAKE_CURRENT_BINARY_DIR}/firmament.pack ${FW_PACKED}
+    DEPENDS ${FW_PACKED} ${CMAKE_CURRENT_SOURCE_DIR}/tools/pack.py VERBATIM)
+add_application(Firmament main.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c render.c panview.c pages.c tray.c art.c sheets.c assets.c net.c present.c hearing.c pack.c bank.c music.c sounds.c DATA firmament.pack CREATOR "EnFm" ICON icon.png OPENS FwLd SURFACE)
 target_compile_options(Firmament.program PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter)
 target_link_libraries(Firmament.program PRIVATE m)
 
@@ -38,6 +43,6 @@ target_link_libraries(firmament-matchtest PRIVATE Threads::Threads)
 # the state of a match in numbers: every build must print the same
 add_executable(firmament-steptest tests/steptest.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c)
 target_link_libraries(firmament-steptest PRIVATE Threads::Threads)
-# the music, worked out piece by piece (and written as WAV files)
-add_executable(firmament-musictest tests/musictest.c music.c)
+# the music: every piece unpacks whole, none silent or clipped, and the effects with it
+add_executable(firmament-musictest tests/musictest.c pack.c music.c bank.c)
 target_link_libraries(firmament-musictest PRIVATE m)

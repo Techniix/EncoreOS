@@ -141,6 +141,19 @@ def test_pack():
     assert out.finder_flags & nativepack.HAS_BUNDLE
 
 
+def test_pack_data():
+    """The application's own data lies behind the app host, whose fragment
+    then ends where it ends."""
+    cfrg = bytes(28) + struct.pack(">I", 1) + b"pwpc" + bytes(18) + b"\x01\x01" + struct.pack(">II", 0, 0) + bytes(8)
+    host = macbinary.encode("H", b"APPL", b"EnNA", b"Joy!peffpwpc", build_resource_fork([("cfrg", 0, None, cfrg)]))
+    out = macbinary.decode(nativepack.pack(host, _elf(), b"", "X", b"XXXX", data=b"d" * 5000))
+    at, size = struct.unpack(">II", out.data[-8:])
+    assert out.data[-16:-8] == b"EncoreDT" and (at, size) == (4096, 5000) and out.data[at:at + size] == b"d" * 5000
+    assert out.data.startswith(b"Joy!peffpwpc")
+    got = ResourceFork(out.rsrc).get("cfrg", 0).data
+    assert struct.unpack_from(">II", got, 56) == (0, 12) and len(got) == len(cfrg)
+
+
 def test_pack_refuses():
     host = macbinary.encode("H", b"APPL", b"EnNA", b"pef", b"")
     with pytest.raises(ValueError):

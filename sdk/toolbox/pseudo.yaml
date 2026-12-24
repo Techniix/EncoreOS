@@ -60,3 +60,6 @@
 - name: EncoreStartupKind
   number: 34
   proto: "short EncoreStartupKind(void)"
+- name: EncoreGetAppFile
+  number: 35
+  proto: "OSErr EncoreGetAppFile(FSSpec *spec)"

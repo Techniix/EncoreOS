@@ -76,7 +76,7 @@ jobs:
           # and after a save and load; faith and resting powers work
           build/app-firmament/firmament-simtest 2000
           build/app-firmament/firmament-matchtest 2 15
-          build/app-firmament/firmament-musictest
+          build/app-firmament/firmament-musictest build/app-firmament/firmament.pack
           # the same match from two compilers, on one thread and on four
           F=apps/firmament; S="$F/tests/steptest.c $F/sim.c $F/society.c $F/politics.c $F/pantheon.c $F/life.c $F/plan.c $F/names.c $F/world.c"
           gcc -O2 -o /tmp/step-gcc $S -lpthread

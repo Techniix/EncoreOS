@@ -3391,6 +3391,7 @@ Boolean EncoreQuitRequested(void);
 void EncoreSetUserItem(DialogPtr dialog, short item, UserItemUPP proc);
 Boolean EncoreNextDocument(FSSpec *spec, Boolean *print);
 short EncoreStartupKind(void);
+OSErr EncoreGetAppFile(FSSpec *spec);
 
 /* Callbacks: pass a function of the ProcPtr type. NewXxxUPP and
    DisposeXxxUPP exist so Mac code compiles unchanged; a function is

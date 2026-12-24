@@ -16,7 +16,8 @@ enum {
     kEncoreGetScreenBounds, kEncoreSetArrowCursor, kEncoreGetHandleData, kEncoreSetHandleData,
     kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow, kEncoreDrawPixels,
     kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested,
-    kEncoreSetUserItem, kEncoreNextDocument, kEncoreStartupKind
+    kEncoreSetUserItem, kEncoreNextDocument, kEncoreStartupKind,
+    kEncoreGetAppFile
 };
 
 static void get_rect(Rect *r, const uint8_t *m)
@@ -307,6 +308,59 @@ Boolean EncoreNextDocument(FSSpec *spec, Boolean *print)
     }
     encore_end(&c);
     return got;
+}
+
+OSErr EncoreGetAppFile(FSSpec *spec)
+{
+    EncoreCall c;
+    OSErr e;
+    encore_begin(&c, kEncoreGetAppFile, 1);
+    encore_call(&c);
+    e = (OSErr)(int32_t)encore_get32(&c);
+    spec->vRefNum = (INTEGER)(int32_t)encore_get32(&c);
+    spec->parID = (LONGINT)encore_get32(&c);
+    memcpy(spec->name, encore_take(&c, 64), 64);
+    encore_end(&c);
+    return e;
+}
+
+/* What the packer put behind the app host in the application's own file
+   (add_application's DATA): the last 16 bytes say where it lies. */
+static short gDataRef;
+static long gDataAt, gDataSize = -1;
+
+long EncoreAppDataSize(void)
+{
+    static const unsigned char mark[8] = "EncoreDT";
+    unsigned char t[16];
+    FSSpec f;
+    LONGINT eof = 0, n = 16;
+    if (gDataSize >= 0)
+        return gDataSize;
+    gDataSize = 0;
+    if (EncoreGetAppFile(&f) != noErr || FSpOpenDF(&f, fsRdPerm, &gDataRef) != noErr)
+        return 0;
+    if (GetEOF(gDataRef, &eof) == noErr && eof > 16 && SetFPos(gDataRef, fsFromStart, eof - 16) == noErr &&
+        FSRead(gDataRef, &n, (Ptr)t) == noErr && n == 16 && !memcmp(t, mark, 8)) {
+        gDataAt = (long)((uint32_t)t[8] << 24 | (uint32_t)t[9] << 16 | (uint32_t)t[10] << 8 | t[11]);
+        gDataSize = (long)((uint32_t)t[12] << 24 | (uint32_t)t[13] << 16 | (uint32_t)t[14] << 8 | t[15]);
+        if (gDataAt < 0 || gDataSize < 0 || gDataAt + gDataSize > eof - 16)
+            gDataSize = 0;
+    }
+    return gDataSize;
+}
+
+long EncoreReadAppData(long offset, void *buf, long len)
+{
+    LONGINT n;
+    long size = EncoreAppDataSize();
+    if (offset < 0 || offset >= size || len <= 0)
+        return 0;
+    n = (LONGINT)(len < size - offset ? len : size - offset);
+    if (SetFPos(gDataRef, fsFromStart, (LONGINT)(gDataAt + offset)) != noErr)
+        return 0;
+    FSRead(gDataRef, &n, (Ptr)buf);
+    return n;
 }
 
 short EncoreStartupKind(void)

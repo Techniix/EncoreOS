@@ -1,13 +1,28 @@
 /*
- * The sounds, each a few lines of arithmetic: bells are sums of partials
+ * The sounds that are worked out rather than recorded, written as raw
+ * samples for bake.py, which lays them together with recordings:
+ *
+ *   tones FOLDER       one NAME.raw each, 16 bits, one channel, 22050 Hz
+ *
+ * Each is a few lines of arithmetic: bells are sums of partials
  * that are not quite in tune, stone and thunder are filtered noise, the
  * rifts are glass sliding down. All in one key (D, with the flat second
  * kept for what does not belong), so that they sit together.
  */
-#include "tones.h"
-
 #include <math.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+
+#define TN_RATE 22050
+#define TONES T(TICK) T(NO) T(WARD) T(KIND) T(BOOM) T(THUNDER) T(OMEN) T(RIFT) T(SEALED) T(HEART) T(PRAYER) T(HORN) T(OLD) \
+    T(SAINT) T(JOINT) T(WON) T(LOST) T(SPLASH) T(TALK) T(DAWN) T(DUSK) T(TAKEN) T(BOOM2) T(THUNDER2) T(WAVE) T(WIND) T(FIRE)
+#define T(x) TN_##x,
+enum { TONES TN_COUNT };
+#undef T
+#define T(x) #x,
+static const char *const kName[TN_COUNT] = { TONES };
+#undef T
 
 #define PI2 6.28318530718f
 #define D3 146.83f
@@ -95,9 +110,9 @@ static void glass(Mix *m, float at, float f0, float f1, float v, float len)
 }
 
 static const float kLen[TN_COUNT] = { 0.08f, 0.22f, 0.7f, 1.3f, 1.2f, 1.9f, 2.2f, 2.0f, 2.0f, 0.75f, 1.1f, 1.5f, 2.2f,
-                                      2.2f, 2.2f, 2.8f, 2.6f, 0.7f, 0.18f, 1.9f, 2.0f, 1.7f };
+                                      2.2f, 2.2f, 2.8f, 2.6f, 0.7f, 0.18f, 1.9f, 2.0f, 1.7f, 2.4f, 3.2f, 4.0f, 40, 30 };
 
-int16_t *tone_make(int which, int *n)
+static int16_t *tone_make(int which, int *n)
 {
     Mix mx, *m = &mx;
     int16_t *out;
@@ -134,6 +149,32 @@ int16_t *tone_make(int which, int *n)
     case TN_TALK: bell(m, 0, A5, 0.8f, 0.2f, 0.3f); bell(m, 0.05f, 1174.7f, 0.7f, 0.2f, 0.3f); want = 0.25f; break;
     case TN_DAWN: voices(m, 0, D4, 0.4f, 0.6f, 0.3f, 0.9f, 0.4f); for (int k = 0; k < 7; k++) glass(m, 0.35f + 0.17f * (float)k + (k % 3 == 2 ? 0.08f : 0), 2300 + 260 * (float)(k * 5 % 4), 3100 - 220 * (float)(k * 3 % 5), 0.08f, 0.09f); want = 0.28f; break;
     case TN_DUSK: bell(m, 0, D4, 0.8f, 2, 1); bell(m, 0.6f, A3, 0.8f, 2, 1); want = 0.32f; break;
+    case TN_BOOM2: thud(m, 0, 41, 1.3f, 0.9f); thud(m, 0.13f, 33, 0.7f, 1.1f); rush(m, 0, 1900, 60, 1.5f, 0.004f, 1.9f, 0.5f); want = 0.75f; break;
+    case TN_THUNDER2: rush(m, 0, 7000, 900, 1.0f, 0.001f, 0.1f, 0); rush(m, 0.12f, 5200, 700, 0.9f, 0.001f, 0.16f, 0); rush(m, 0.16f, 700, 45, 1.8f, 0.08f, 2.8f, 0.9f); thud(m, 0.2f, 36, 0.6f, 1.2f); want = 0.7f; break;
+    case TN_WAVE: rush(m, 0, 200, 2600, 1.1f, 1.4f, 2.3f, 0.2f); rush(m, 1.3f, 3800, 260, 1.3f, 0.1f, 2.6f, 0.2f); thud(m, 1.35f, 52, 0.8f, 0.5f); want = 0.7f; break;
+    case TN_WIND: {                       /* a loop: gusts of noise through a narrow band that wanders */
+        float a = 0, b = 0;
+        for (int i = 0; i < m->n; i++) {
+            float t = (float)i / TN_RATE, w = PI2 / 40, g = 0.55f + 0.3f * sinf(3 * w * t) + 0.15f * sinf(7 * w * t + 1), f = 260 + 420 * g + 90 * sinf(11 * w * t), k = 2 * sinf(3.14159f * f / TN_RATE);
+            a += k * b;
+            b += k * (rnd(m) - a - 0.22f * b);
+            m->s[i] = a * g * g;
+        }
+        want = 0.5f;
+        break;
+    }
+    case TN_FIRE: {                       /* a loop: a low roar and crackling */
+        float a = 0, snap = 0;
+        for (int i = 0; i < m->n; i++) {
+            float n = rnd(m), t = (float)i / TN_RATE;
+            a += (n - a) * 0.03f;
+            if (rnd(m) > 0.9992f) snap = 0.3f + 0.7f * fabsf(rnd(m));
+            m->s[i] = a * (1.4f + 0.4f * sinf(PI2 * t * 5 / 30)) + n * snap * snap * 0.8f;
+            snap *= 0.985f;
+        }
+        want = 0.6f;
+        break;
+    }
     case TN_TAKEN: voices(m, 0, 466, 0.5f, 0.5f, 0.2f, 0.9f, 3); glass(m, 0.2f, 700, 180, 0.2f, 1.3f); want = 0.4f; break;
     }
     for (int i = 0; i < m->n; i++) top = fabsf(m->s[i]) > top ? fabsf(m->s[i]) : top;
@@ -146,4 +187,20 @@ int16_t *tone_make(int which, int *n)
     free(m->s);
     *n = m->n;
     return out;
+}
+
+int main(int argc, char **argv)
+{
+    for (int k = 0; k < TN_COUNT && argc > 1; k++) {
+        char path[1024];
+        int n = 0;
+        int16_t *s = tone_make(k, &n);
+        FILE *f;
+        snprintf(path, sizeof path, "%s/%s.raw", argv[1], kName[k]);
+        if (!s || !(f = fopen(path, "wb"))) return 1;
+        fwrite(s, 2, (size_t)n, f);
+        fclose(f);
+        free(s);
+    }
+    return argc < 2;
 }

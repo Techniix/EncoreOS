@@ -22,6 +22,8 @@
 
 #include "net.h"
 #include "pages.h"
+#include "hearing.h"
+#include "pack.h"
 #include "sounds.h"
 #include "present.h"
 #include "render.h"
@@ -37,7 +39,7 @@ enum { mApple = 128, mFile, mWorld, mGods, mBrush };
 enum { iAbout = 1 };
 enum { iNew = 1, iOpen, iClose, iSep1, iSave, iSaveAs, iSep2, iOthers, iJoin, iLeave, iSep6, iQuit };
 enum { iPause = 1, iSep3, iSlow, iNormal, iFast, iFastest, iSep4, iZoomIn, iZoomOut, iSep5,
-       iOvNone, iOvKingdoms, iOvFaith, iOvPlague, iSep7, iMinimap, iNight, iNames, iSep11, iSounds, iListen, iSep13, iMusicOff, iMusicSoft, iMusicFull, iSep12, iSide };
+       iOvNone, iOvKingdoms, iOvFaith, iOvPlague, iSep7, iMinimap, iNight, iNames, iSep11, iSounds, iBeds, iListen, iSep13, iMusicOff, iMusicSoft, iMusicFull, iSep12, iSide };
 enum { iEvolution = 1, iChronicle, iKingdoms, iInspector, iHistory, iLaws, iSep8, iWar, iPeace, iSep9,
        iTasks, iTalk, iStandings, iSep10, iAddGod, iGodsGo };
 
@@ -97,7 +99,7 @@ static struct {
     uint64_t token;
     uint32_t deeds;
     uint16_t trials, gods;
-    uint8_t guided, quiet, side, music;           /* music: 0 none, 1 soft, 2 full */
+    uint8_t guided, quiet, nobeds, side, music;           /* music: 0 none, 1 soft, 2 full */
 } gKept;
 static int gListen;                         /* to what beats beneath the stone */
 
@@ -512,6 +514,8 @@ static void update_menus(void)
     CheckItem(gMenus[2], iNight, !gView.no_night);
     CheckItem(gMenus[2], iNames, !gView.no_names);
     CheckItem(gMenus[2], iSounds, !gKept.quiet);
+    CheckItem(gMenus[2], iBeds, !gKept.quiet && !gKept.nobeds);
+    if (gKept.quiet) DisableItem(gMenus[2], iBeds); else EnableItem(gMenus[2], iBeds);
     CheckItem(gMenus[2], iSide, gKept.side);
     for (int k = 0; k < 3; k++) CheckItem(gMenus[2], (short)(iMusicOff + k), (gKept.music > 2 ? 1 : gKept.music) == k);
     CheckItem(gMenus[2], iListen, gListen);
@@ -564,7 +568,7 @@ static void make_menus(void)
                "Open to Others;Join a Game...;Leave the Network Game;(-;Quit/Q");
     gMenus[2] = NewMenu(mWorld, "\pWorld");
     AppendMenu(gMenus[2], "\pPause/P;(-;Slow;Normal;Fast;Very Fast;(-;Zoom In/=;Zoom Out/-;(-;"
-               "Plain Map;Kingdoms/K;Faith/F;Plagues/L;(-;Minimap/M;Day and Night;Names;(-;Sounds;Listen Beneath the Stone/B;(-;No Music;Soft Music;Full Music;(-;Palette at the Side");
+               "Plain Map;Kingdoms/K;Faith/F;Plagues/L;(-;Minimap/M;Day and Night;Names;(-;Sounds;Nature and Towns;Listen Beneath the Stone/B;(-;No Music;Soft Music;Full Music;(-;Palette at the Side");
     gMenus[3] = NewMenu(mGods, "\pGods");
     AppendMenu(gMenus[3], "\pEvolution.../E;Chronicle/R;Kingdoms/J;Inspector/I;History/Y;World Laws...;(-;"
                "Declare War;Make Peace;(-;Tasks and Standings/H;Talk to the Gods/T;The Standings.../G;(-;"
@@ -685,7 +689,8 @@ static void about(void)
 {
     EncoreAlert(1, "\pFirmament Classic 1.0",
                 "\pA god game for EncoreOS. Its world runs, and is drawn, on every core of the PC's processor "
-                "as x86-64 code, inside Mac OS 9. Open source (MIT), by Techniix.");
+                "as x86-64 code, inside Mac OS 9. By Techniix; the code is open source (MIT). Sounds: \"Oculus Audio Pack 01\" by "
+                "Oculus VR, LLC (CC BY 4.0, changed); Kenney.");
 }
 
 /* --- network games --- */
@@ -762,8 +767,8 @@ static void *keep_read(const char *name, long *len)
 static void keep(void)
 {
     char t[400];
-    int n = snprintf(t, sizeof t, "name=%s\raddress=%s\rtoken=%llu\rdeeds=%u\rtrials=%u\rgods=%u\rguided=%u\rquiet=%u\rside=%u\rmusic=%u\r", gKept.name, gKept.address,
-                     (unsigned long long)gKept.token, gKept.deeds, gKept.trials, gKept.gods, gKept.guided, gKept.quiet, gKept.side, gKept.music);
+    int n = snprintf(t, sizeof t, "name=%s\raddress=%s\rtoken=%llu\rdeeds=%u\rtrials=%u\rgods=%u\rguided=%u\rquiet=%u\rside=%u\rmusic=%u\rnobeds=%u\r", gKept.name, gKept.address,
+                     (unsigned long long)gKept.token, gKept.deeds, gKept.trials, gKept.gods, gKept.guided, gKept.quiet, gKept.side, gKept.music, gKept.nobeds);
     keep_write("Firmament Preferences", 0x70726566u /* 'pref' */, t, n);
 }
 
@@ -784,6 +789,7 @@ static void recall(void)
             else if (!strcmp(p, "gods")) gKept.gods = (uint16_t)atoi(v);
             else if (!strcmp(p, "guided")) gKept.guided = (uint8_t)atoi(v);
             else if (!strcmp(p, "quiet")) gKept.quiet = (uint8_t)atoi(v);
+            else if (!strcmp(p, "nobeds")) gKept.nobeds = (uint8_t)atoi(v);
             else if (!strcmp(p, "side")) gKept.side = (uint8_t)atoi(v);
             else if (!strcmp(p, "music")) gKept.music = (uint8_t)atoi(v);
         }
@@ -1342,7 +1348,10 @@ static void do_menu(long choice)
             gKept.quiet = !gKept.quiet;
             sound_off(gKept.quiet);
             if (gKept.quiet) gListen = 0;
-            else sound_play(TN_TALK, 200, now());
+            else sound_play(SN_TALK, 200, 0, now());
+            keep();
+        } else if (item == iBeds) {
+            gKept.nobeds = !gKept.nobeds;
             keep();
         } else if (item >= iMusicOff && item <= iMusicFull) {
             gKept.music = (uint8_t)(item - iMusicOff);
@@ -1928,55 +1937,6 @@ static void click_kingdoms(EventRecord *ev)
 
 /* ----------------------------------------------------------------- main */
 
-/* how loud something at a place is: by how far it is from the view */
-static int loud(int x, int y)
-{
-    int cx = gView.cam_x + gView.w / gView.zoom / 2, cy = gView.cam_y + gView.h / gView.zoom / 2;
-    int rx = gView.w / gView.zoom / 2 + 1, ry = gView.h / gView.zoom / 2 + 1;
-    int dx = abs(x - cx) * 100 / rx, dy = abs(y - cy) * 100 / ry, d = dx > dy ? dx : dy;
-    return d <= 100 ? 230 - d / 2 : d < 260 ? 180 - (d - 100) : 0;
-}
-
-/* what is heard: what happens in sight, and the news that everyone hears */
-static void hear(double t)
-{
-    static uint32_t heard;
-    int me = my_god();
-    if (gKept.quiet)
-        return;
-    for (int i = 0; i < gW->nfx; i++) {
-        const FwFx *f = &gW->fx[i];
-        int v = f->x >= 0 ? loud(f->x, f->y) : 0, s = -1;
-        switch (f->type) {
-        case FX_BOOM: case FX_SUNFALL: case FX_QUAKE: s = TN_BOOM; if (f->size < 3) v = v * 2 / 3; break;
-        case FX_BOLT: s = TN_THUNDER; break;
-        case FX_SPLASH: s = TN_SPLASH; v = v * 2 / 3; break;
-        case FX_HEAL: case FX_FAITH: s = TN_KIND; if (f->size < 2) v = 0; break;
-        }
-        if (s >= 0) sound_play(s, v, t);
-    }
-    if (heard > gW->nchron || gW->nchron - heard > 40) heard = gW->nchron;      /* another world */
-    for (; heard < gW->nchron; heard++) {
-        const FwEvent *e = &gW->chron[heard % FW_CHRONICLE];
-        int near = e->x > 0 || e->y > 0 ? loud(e->x, e->y) : 150, far = near < 110 ? 110 : near;
-        switch (e->type) {
-        case EV_RIFT: sound_play(TN_RIFT, far, t); break;
-        case EV_OMEN: sound_play(TN_OMEN, far, t); break;
-        case EV_RIFT_SEALED: sound_play(TN_SEALED, far, t); break;
-        case EV_RIFT_SHUT: sound_play(TN_DAWN, 150, t); break;
-        case EV_NIGHTFALL: sound_play(TN_DUSK, 170, t); break;
-        case EV_TAKEN: sound_play(TN_TAKEN, far, t); break;
-        case EV_SEAL: case EV_REMEMBER: case EV_GIANT_LIES: sound_play(TN_OLD, far, t); break;
-        case EV_SAINT: sound_play(TN_SAINT, far, t); break;
-        case EV_JOINT: sound_play(TN_JOINT, 230, t); break;
-        case EV_WONDER: sound_play(e->b == 1 ? TN_WON : e->b == 2 ? TN_LOST : TN_HORN, e->b ? 200 : 120, t); break;
-        case EV_WAR: sound_play(TN_HORN, near < 60 ? 60 : near, t); break;
-        case EV_MATCH_END: case EV_WORLD_WON: sound_play(gW->pan.over == 2 ? TN_LOST : TN_WON, 230, t); break;
-        }
-    }
-    (void)me;
-}
-
 /* The musicians. The title has its own piece. A game begins with the theme of
    the god one plays; after it come pieces that belong to everyone, chosen
    by how the world is, with a little quiet between them, and now and then
@@ -2050,7 +2010,7 @@ static void beat(double t)
         gap += ((int)(r % 100) - 40) / 100.0 * (open > 4 ? 1.6 : 0.4 * open);
         if (r / 100 % 9 < (uint32_t)open) gap += 1.2;            /* one is missed */
     }
-    sound_play(TN_HEART, 200, t);
+    sound_play(SN_HEART, 200, 0, t);
     next = t + gap;
 }
 
@@ -2059,7 +2019,7 @@ static void run_tick(void)
     double a = now();
     fw_tick(gW, gThreads);
     gTickMs = gTickMs * 0.9 + (now() - a) * 1000 * 0.1;
-    hear(now());
+    if (!gKept.quiet) hear_tick(gW, &gView, now());
     fw_render_take_fx(gW);
     gW->nfx = 0;
     if (gNet)
@@ -2080,6 +2040,7 @@ int main(void)
     gThreads = (int)sysconf(_SC_NPROCESSORS_ONLN);
     if (gThreads < 1) gThreads = 1;
     EncoreInitToolbox();
+    pack_read = EncoreReadAppData;
     EncoreSetArrowCursor();
     make_menus();
 
@@ -2327,6 +2288,7 @@ int main(void)
         }
         beat(t);
         conduct(t);
+        if (!gKept.quiet) hear_view(gW, &gView, !gKept.nobeds, t);
         /* the guide goes on when a step is done */
         if (gView.coach && gPlaying && fw_coach_done(gW, my_god(), gView.coach - 1)) {
             gView.coach++;

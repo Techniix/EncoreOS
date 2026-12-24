@@ -54,6 +54,13 @@ void StringToNum(const unsigned char *s, long *n);
    EncoreNextDocument). */
 short EncoreStartupKind(void);
 
+/* The application's own data: a file of any size that add_application's
+   DATA put inside the application (its data fork, behind the app host; the
+   program itself is limited to 12 MB). Read in pieces: the number of bytes
+   got is returned, 0 at the end or when there is none. */
+long EncoreAppDataSize(void);
+long EncoreReadAppData(long offset, void *buf, long len);
+
 /* --- classic code that compiles unchanged ---
 
    Mac OS's managers are set up by the app host and memory is the

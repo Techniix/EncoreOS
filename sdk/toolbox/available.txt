@@ -842,3 +842,4 @@ Encore EncoreQuitRequested
 Encore EncoreSetUserItem
 Encore EncoreNextDocument
 Encore EncoreStartupKind
+Encore EncoreGetAppFile

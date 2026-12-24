@@ -75,6 +75,11 @@ no special rights:
   runs and private to it; the rest of the system is read-only; `/tmp`
   is empty at each start. Mac disks are reached through the File Manager
   (section 7), not by path.
+- **Large data.** The program itself can be 12 MB at most (it lies in the
+  application's resource fork). `add_application(... DATA file)` puts a file
+  of any size into the data fork, so that the application is still one file;
+  `EncoreAppDataSize` and `EncoreReadAppData(offset, buffer, length)` read
+  it, a piece at a time. Firmament carries 38 MB of music and sound so.
 - **The rest.** The network is open (Firmament's network games use it);
   the GPU and sound devices are there; other programs' files and
   processes are not.
