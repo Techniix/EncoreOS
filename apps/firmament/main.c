@@ -908,6 +908,8 @@ static void play(void)
         gPal.tab = TAB_CREATURES;
         gPal.power = P_FOLK;
     }
+    /* begin close up, over one's own people */
+    if (gW->mode >= FW_ASCENSION) gView.zoom = gPres ? 16 : 12;
     /* begin over one's own people */
     for (int v = 0; v < FW_MAX_VILLAGES; v++)
         if (gW->vil[v].alive && gW->vil[v].patron == my_god() + 1) {

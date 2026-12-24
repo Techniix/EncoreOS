@@ -983,7 +983,7 @@ static void people_power(FwWorld *w, const FwCommand *c, int r, int god)
                 if (fw_in(w, c->x + dx, c->y + dy)) {
                     FwTile *t = fw_tile(w, c->x + dx, c->y + dy);
                     if (t->village && t->terrain == T_GRASS && !t->building && !(t->flags & TF_ROAD) &&
-                        (dx + dy) % 2 == 0)
+                        plan_strip(&w->vil[t->village - 1], c->x + dx, c->y + dy))
                         t->terrain = T_FARM;
                 }
     }
@@ -2357,7 +2357,7 @@ void fw_tick(FwWorld *w, int threads)
             if (c->hp < max_hp(c)) c->hp = (uint16_t)(c->hp + 2 > max_hp(c) ? max_hp(c) : c->hp + 2);
             break;
         case K_TREANT:                    /* the forest follows the treant */
-            if ((t->terrain == T_GRASS || t->terrain == T_ASH) && !t->building && fw_rand(w, c->id, 12, 0x53) % 8 == 0)
+            if ((t->terrain == T_GRASS || t->terrain == T_ASH) && !t->building && !(t->flags & TF_ROAD) && fw_rand(w, c->id, 12, 0x53) % 8 == 0)
                 t->terrain = T_FOREST;
             t->fire = 0;
             break;

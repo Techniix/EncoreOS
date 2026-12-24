@@ -4,10 +4,8 @@
  *
  *   - eight peoples, each with its own appetite, pace, working day, hours
  *     of sleep and taste for company;
- *   - town planning: every building has the room its picture takes, so
- *     that none stands on another; a square before the hall is kept free;
- *     one of each public building to a town, more only as it grows and
- *     then in another quarter; fields lie together in blocks;
+ *   - every building has the room its picture takes, so that none stands
+ *     on another (where each one goes is planned in plan.c);
  *   - days: people go to their work, work there, carry what they made to
  *     where it is kept, rest, meet by the fire or at the tavern in the
  *     evening, and sleep at home; children play; the Grimlings' day is
@@ -63,7 +61,7 @@ static const struct { uint8_t l, r, up; } kRoom[BL_COUNT] = {
 };
 #define REACH 4      /* no building's room goes further than this many tiles */
 
-static int clash(int ax, int ay, int a, int bx, int by, int b)
+int room_clash(int ax, int ay, int a, int bx, int by, int b)
 {
     int dx = (bx - ax) * 16, dy = (by - ay) * 16;
     if (dx >= 0 ? kRoom[a].r + kRoom[b].l <= dx : kRoom[a].l + kRoom[b].r <= -dx)
@@ -84,15 +82,15 @@ int site_free(const FwWorld *w, int x, int y, int building)
                 continue;
             t = fw_ctile(w, x + dx, y + dy);
             o = t->building == BL_HUT ? BL_HOUSE : t->building;
-            if (o && o != BL_RUIN && !(o == BL_WALL && b == BL_WALL) && clash(x, y, b, x + dx, y + dy, o))
+            if (o && o != BL_RUIN && !(o == BL_WALL && b == BL_WALL) && room_clash(x, y, b, x + dx, y + dy, o))
                 return 0;
             /* nor on a road's edge */
-            if ((t->flags & TF_ROAD) && !dy && iabs(dx) <= 1 && b != BL_WALL && b != BL_WELL)
+            if ((t->flags & TF_ROAD) && !dy && iabs(dx) <= 1 && b != BL_WALL && b != BL_WELL && b != BL_MONUMENT)
                 return 0;
         }
     for (int i = 0; i < FW_MAX_WARDS; i++) {
         const FwWard *W = &w->pan.ward[i];
-        if (W->alive && iabs(W->x - x) <= REACH && iabs(W->y - y) <= REACH && clash(x, y, b, W->x, W->y, BL_SHRINE))
+        if (W->alive && iabs(W->x - x) <= REACH && iabs(W->y - y) <= REACH && room_clash(x, y, b, W->x, W->y, BL_SHRINE))
             return 0;
     }
     for (int i = 0; i < FW_MAX_SEALS; i++)
@@ -115,7 +113,7 @@ int make_room(FwWorld *w, int v, uint32_t r, int building, int *ox, int *oy)
             uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k * 59);
             int x = pass ? bx : V->cx + (int)(q % 21) - 10, y = pass ? by : V->cy + (int)((q >> 8) % 21) - 10, n = 0, bad = 0;
             const FwTile *t;
-            if (!fw_in(w, x, y) || (!pass && clash(x, y, building, V->cx, V->cy, BL_HALL)))
+            if (!fw_in(w, x, y) || (!pass && room_clash(x, y, building, V->cx, V->cy, BL_HALL)))
                 continue;
             t = fw_ctile(w, x, y);
             if (t->village != v + 1 || is_water(t->terrain) || t->terrain == T_LAVA || (t->flags & (TF_ROAD | TF_RIVER)) || !ground_for(w, x, y, V->race))
@@ -124,7 +122,7 @@ int make_room(FwWorld *w, int v, uint32_t r, int building, int *ox, int *oy)
                 for (int dx = -REACH; dx <= REACH; dx++) {
                     FwTile *o;
                     if (!fw_in(w, x + dx, y + dy) || !(o = fw_tile(w, x + dx, y + dy))->building || o->building == BL_RUIN ||
-                        ((dx || dy) && !clash(x, y, building, x + dx, y + dy, o->building == BL_HUT ? BL_HOUSE : o->building)))
+                        ((dx || dy) && !room_clash(x, y, building, x + dx, y + dy, o->building == BL_HUT ? BL_HOUSE : o->building)))
                         continue;
                     if (o->building == BL_HUT || o->building == BL_HOUSE || o->building == BL_WALL || o->building == BL_TOWER) {
                         n++;
@@ -136,7 +134,7 @@ int make_room(FwWorld *w, int v, uint32_t r, int building, int *ox, int *oy)
                 }
             for (int i = 0; i < FW_MAX_WARDS && !bad; i++)
                 bad = w->pan.ward[i].alive && iabs(w->pan.ward[i].x - x) <= REACH && iabs(w->pan.ward[i].y - y) <= REACH &&
-                      clash(x, y, building, w->pan.ward[i].x, w->pan.ward[i].y, BL_SHRINE);
+                      room_clash(x, y, building, w->pan.ward[i].x, w->pan.ward[i].y, BL_SHRINE);
             if (!pass && !bad && n < best) best = n, bx = x, by = y;
             if (pass) {
                 *ox = x, *oy = y;
@@ -178,6 +176,9 @@ void raise_building(FwWorld *w, int x, int y, int building)
             if (t->building == BL_RUIN) t->building = BL_NONE;
         }
     fw_tile(w, x, y)->building = (uint8_t)building;
+    /* a path from its door */
+    if (building != BL_WALL && building != BL_SCAFFOLD && fw_ctile(w, x, y)->village && fw_in(w, x, y + 1))
+        plan_path(w, fw_ctile(w, x, y)->village - 1, x, y + 1);
 }
 
 int ground_for(const FwWorld *w, int x, int y, int race)
@@ -187,101 +188,6 @@ int ground_for(const FwWorld *w, int x, int y, int race)
         return 1;
     return (race == K_MER && t == T_SHALLOW) || ((race == K_OGRE || race == K_SKY) && t == T_SNOW) || (race == K_SKY && t == T_MOUNTAIN) ||
            (race == K_ORC && t == T_ASH);
-}
-
-/* how far from the middle of the town each building would like to be */
-static int wants(int b)
-{
-    switch (b) {
-    case BL_WELL: case BL_MONUMENT: return 3;
-    case BL_MARKET: case BL_TAVERN: return 4;
-    case BL_SHRINE: case BL_TEMPLE: case BL_CATHEDRAL: case BL_HEALER: case BL_LIBRARY: return 5;
-    case BL_GRANARY: case BL_SMITHY: return 6;
-    case BL_BARN: case BL_MILL: case BL_BARRACKS: return 9;
-    case BL_TOWER: return 10;
-    case BL_WONDER: return 6;
-    }
-    return 7;
-}
-
-/* the best free place in a town for a building, or NULL */
-FwTile *site(FwWorld *w, int v, uint32_t r, int b, int (*ok)(const FwWorld *, int, int), int *ox, int *oy)
-{
-    const FwVillage *V = &w->vil[v];
-    int rad = clampi(5 + V->houses / 3, 5, 12), best = 1 << 30, bx = 0, by = 0;
-    if (b == BL_LUMBER || b == BL_MINE || b == BL_DOCK || b == BL_FISHERY) rad = 13;
-    for (int k = 0; k < (b == BL_WONDER ? 600 : 48); k++) {
-        uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k * 131);
-        int x = V->cx + (int)(q % (uint32_t)(2 * rad + 1)) - rad, y = V->cy + (int)((q >> 8) % (uint32_t)(2 * rad + 1)) - rad;
-        int d, s, home = b == BL_HUT, near = 0;
-        const FwTile *t;
-        if (!fw_in(w, x, y) || (x == V->cx && y == V->cy))
-            continue;
-        t = fw_ctile(w, x, y);
-        if (t->village != v + 1 || (t->building && t->building != BL_RUIN) || t->fire || (t->flags & (TF_ROAD | TF_RIVER)) ||
-            !ground_for(w, x, y, V->race) || (ok && !ok(w, x, y)))
-            continue;
-        /* the Merfolk live in the water, but a mill or a barn wants dry ground */
-        if (is_water(t->terrain) && b != BL_HUT && b != BL_SHRINE && b != BL_TEMPLE && b != BL_CATHEDRAL && b != BL_MONUMENT)
-            continue;
-        /* the square: the hall's own room and what lies before it */
-        if (clash(x, y, b, V->cx, V->cy, BL_HALL) || (iabs(x - V->cx) <= 2 && y > V->cy && y <= V->cy + 2))
-            continue;
-        d = iabs(x - V->cx) > iabs(y - V->cy) ? iabs(x - V->cx) : iabs(y - V->cy);
-        s = home ? d * 4 : iabs(d - wants(b)) * 8;
-        s += (int)(q >> 16 & 7) + (t->terrain == T_FARM ? 6 : 0) + (t->terrain == T_FOREST ? 3 : 0);
-        if (s >= best || !site_free(w, x, y, b))
-            continue;
-        /* never two of a kind side by side, homes apart */
-        if (!home)
-            for (int dy = -7; dy <= 7 && !near; dy++)
-                for (int dx = -7; dx <= 7 && !near; dx++)
-                    near = fw_in(w, x + dx, y + dy) && fw_ctile(w, x + dx, y + dy)->building == b;
-        /* mills stand in the wind over the fields, barns beside them */
-        if (b == BL_MILL || b == BL_BARN) {
-            int fields = 0;
-            for (int dy = -3; dy <= 3; dy++)
-                for (int dx = -3; dx <= 3; dx++)
-                    fields += fw_in(w, x + dx, y + dy) && fw_ctile(w, x + dx, y + dy)->terrain == T_FARM;
-            s -= fields * 6;
-        }
-        if (near || s >= best)
-            continue;
-        best = s, bx = x, by = y;
-    }
-    if (best == 1 << 30)
-        return NULL;
-    if (ox) *ox = bx;
-    if (oy) *oy = by;
-    return fw_tile(w, bx, by);
-}
-
-/* a new field: beside the ones there are, clear of every roof and road */
-FwTile *field_site(FwWorld *w, int v, uint32_t r)
-{
-    const FwVillage *V = &w->vil[v];
-    int rad = clampi(6 + V->houses / 3, 6, 13), best = -1;
-    FwTile *f = NULL;
-    for (int k = 0; k < 40; k++) {
-        uint32_t q = (uint32_t)fw_mix(r + 5000 + (uint32_t)k * 37);
-        int x = V->cx + (int)(q % (uint32_t)(2 * rad + 1)) - rad, y = V->cy + (int)((q >> 8) % (uint32_t)(2 * rad + 1)) - rad, s = 1;
-        FwTile *t;
-        if (!fw_in(w, x, y))
-            continue;
-        t = fw_tile(w, x, y);
-        if (t->village != v + 1 || t->terrain != T_GRASS || t->building || t->fire || (t->flags & (TF_ROAD | TF_RIVER)) ||
-            iabs(x - V->cx) + iabs(y - V->cy) < 5)
-            continue;
-        for (int dy = -1; dy <= 1; dy++)
-            for (int dx = -1; dx <= 1; dx++)
-                if ((dx || dy) && fw_in(w, x + dx, y + dy)) {
-                    const FwTile *o = fw_ctile(w, x + dx, y + dy);
-                    s += o->terrain == T_FARM ? (dx && dy ? 3 : 8) : o->building == BL_BARN || o->building == BL_MILL ? 4 : 0;
-                }
-        if (iabs(x - V->cx) + iabs(y - V->cy) > 7) s += 2;
-        if (s > best && !under_building(w, x, y)) best = s, f = t;
-    }
-    return f;
 }
 
 /* ------------------------------------------------------------------ days */

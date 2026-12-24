@@ -465,9 +465,12 @@ int found_village(FwWorld *w, FwCreature *c)
     return 0;
 }
 
-static void road_step(FwWorld *w, int x0, int y0, int x1, int y1)
+static void road_step(FwWorld *w, int v, int u)
 {
-    /* the first tile without a road on the line from (x0,y0) to (x1,y1) */
+    /* the first tile without a road on the line from one town to the other;
+       at each town's edge the road joins the streets there (plan.c) */
+    int x0 = w->vil[v].cx, y0 = w->vil[v].cy, x1 = w->vil[u].cx, y1 = w->vil[u].cy, xs = x0, ys = y0;
+    int in = clampi(dist(x0, y0, x1, y1) / 2 - 2, 4, 11);
     int dx = iabs(x1 - x0), dy = -iabs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
     for (int n = 0; n < 200; n++) {
         FwTile *t;
@@ -477,11 +480,17 @@ static void road_step(FwWorld *w, int x0, int y0, int x1, int y1)
         t = fw_tile(w, x0, y0);
         if (is_water(t->terrain) || t->terrain == T_LAVA || t->terrain == T_MOUNTAIN)
             return;                       /* roads stop at water and peaks */
-        if (t->building && !(t->flags & TF_ROAD)) {
+        if (iabs(x0 - xs) < in && iabs(y0 - ys) < in) {
+            /* its own streets */
+        } else if (iabs(x0 - x1) < in && iabs(y0 - y1) < in) {
+            return;
+        } else if (t->building && !(t->flags & TF_ROAD)) {
             /* a road goes round behind a house rather than through it: this tile stays unpaved */
         } else if (!(t->flags & TF_ROAD)) {
             t->flags |= TF_ROAD;
             if (t->terrain == T_FOREST || t->terrain == T_FARM) t->terrain = T_GRASS;
+            if (iabs(x0 - xs) <= in && iabs(y0 - ys) <= in) plan_path(w, v, x0, y0);
+            if (iabs(x0 - x1) <= in && iabs(y0 - y1) <= in) plan_path(w, u, x0, y0);
             return;
         }
         if (x0 == x1 && y0 == y1)
@@ -894,17 +903,11 @@ works:
     }
     /* walls: one ring at the edge of a large town's land, with gates for its roads */
     if (V->pop >= 40 && V->houses >= 20 && (culture_has(w, V->culture, CT_BUILDERS) || V->raided < 800 || war) && V->res[RES_STONE] >= 60) {
-        for (int k = 0; k < 6; k++) {
-            uint32_t q = (uint32_t)fw_mix(r + 900 + (uint32_t)k);
-            int a = (int)(q % 96), wr = 12;
-            int wx = V->cx + (a < 24 ? a - 12 : a < 48 ? wr : a < 72 ? 60 - a : -wr);
-            int wy = V->cy + (a < 24 ? -wr : a < 48 ? a - 36 : a < 72 ? wr : 84 - a);
-            if (fw_in(w, wx, wy) && fw_ctile(w, wx, wy)->village == v + 1 && !fw_ctile(w, wx, wy)->building &&
-                !(fw_ctile(w, wx, wy)->flags & TF_ROAD) && iabs(wx - V->cx) > 1 && iabs(wy - V->cy) > 1 && ground_for(w, wx, wy, V->race) &&
-                !is_water(fw_ctile(w, wx, wy)->terrain) && site_free(w, wx, wy, BL_WALL) && pay(V, 0, 6, 0)) {
-                fw_tile(w, wx, wy)->building = BL_WALL;
-                return 1;
-            }
+        FwTile *t = plan_wall(w, v);
+        if (t && pay(V, 0, 6, 0)) {
+            if (t->terrain == T_FOREST || t->terrain == T_FARM) t->terrain = T_GRASS;
+            t->building = BL_WALL;
+            return 1;
         }
     }
     return 0;
@@ -1084,6 +1087,7 @@ void villages(FwWorld *w)
                 V->res[RES_STONE] -= 40;
             }
         }
+        if (gHas[v][BL_HALL] && (r >> 9) % 4 == 0) plan_square(w, v);
         /* builders put up the town's works; more builders, more often */
         if ((r >> 10) % 8 < 2 + (unsigned)J[JOB_BUILDER] + (w->era == ERA_WONDERS ? 2 : 0)) {
             int b = build(w, v, r >> 3);
@@ -1170,7 +1174,7 @@ void villages(FwWorld *w)
         if (V->kingdom && !V->capital && w->kin[V->kingdom - 1].capital) {
             const FwVillage *C = &w->vil[w->kin[V->kingdom - 1].capital - 1];
             if (C->alive && dist(C->cx, C->cy, V->cx, V->cy) < 90)
-                road_step(w, V->cx, V->cy, C->cx, C->cy);
+                road_step(w, v, w->kin[V->kingdom - 1].capital - 1);
         }
         /* faith: it fades without a place of worship; the troubled pray */
         if (V->faith && !V->temple && (r >> 28) % 15 == 0 && !--V->faith)

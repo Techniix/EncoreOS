@@ -23,6 +23,13 @@ int ground_for(const FwWorld *w, int x, int y, int race);
 int site_free(const FwWorld *w, int x, int y, int building);             /* nothing overlaps it */
 int make_room(FwWorld *w, int v, uint32_t r, int building, int *ox, int *oy);
 int under_building(const FwWorld *w, int x, int y);                      /* a roof or a wall covers the tile */
+int room_clash(int ax, int ay, int a, int bx, int by, int b);            /* two buildings' rooms meet */
+
+/* plan.c: squares, streets, lots and fields */
+void plan_path(FwWorld *w, int v, int x, int y);
+FwTile *plan_wall(FwWorld *w, int v);
+int plan_square(FwWorld *w, int v);
+int plan_strip(const FwVillage *V, int x, int y);
 FwTile *site(FwWorld *w, int v, uint32_t r, int building, int (*ok)(const FwWorld *, int, int), int *ox, int *oy);
 void raise_building(FwWorld *w, int x, int y, int building);
 FwTile *field_site(FwWorld *w, int v, uint32_t r);

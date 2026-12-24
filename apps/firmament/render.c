@@ -804,7 +804,7 @@ static uint32_t ground(const FwWorld *w, const FwTile *t, int X, int Y, int px, 
     if (z >= 4 && (t->flags & (TF_ORE | TF_GOLD | TF_STAR)) && fh(px, py, 71) % 37 == 0)
         c = t->flags & TF_STAR ? 0x9adcff : t->flags & TF_GOLD ? 0xffd700 : 0xb0b8c8;
     if (t->wet) c = mix(c, 0x2a4a80, t->wet / 5);
-    if (t->acid) c = mix(c, 0x80d020, t->acid / 4);
+    if (t->acid) c = mix(c, 0x80d020, (t->acid & 0xf8) / 4);
     return c;
 }
 
@@ -862,33 +862,63 @@ static const FwTile *hd_tile(const FwWorld *w, int ax, int ay)
 
 /* is (ax, ay) on a path or a river? both run between the centres of the
    tiles that carry them (rivers also into the sea) */
+/* the point of a tile a river runs through, off its middle by its own hash,
+   so that a river bends from tile to tile instead of turning corners */
+static void hd_bend(const FwWorld *w, int tx, int ty, int flag, int *bx, int *by)
+{
+    uint32_t h;
+    *bx = *by = 128;
+    if (flag != TF_RIVER || !fw_in(w, tx, ty) || is_wet(fw_ctile(w, tx, ty)->terrain))
+        return;
+    h = fh(tx, ty, 0x51e);
+    *bx += (int)(h & 127) - 64;
+    *by += (int)(h >> 8 & 127) - 64;
+}
+
 static int hd_link(const FwWorld *w, int ax, int ay, int flag, int width, int *edge)
 {
     int tx = ax >> 4, ty = ay >> 4, best = 1 << 20, any = 0;
     int px = (ax & 15) * 16 + 8, py = (ay & 15) * 16 + 8;          /* 1/16 art pixel inside the tile */
-    for (int dy = -1; dy <= 1; dy++)
-        for (int dx = -1; dx <= 1; dx++) {
-            int nx = tx + dx, ny = ty + dy, d;
-            if ((!dx && !dy) || !fw_in(w, nx, ny))
+    int river = flag == TF_RIVER, reach = river ? 1 : 0;
+    if (river) {
+        /* the bank itself wanders a little */
+        px += (vnoise(ax * 14, ay * 14, 91) - 128) / 3, py += (vnoise(ax * 14, ay * 14, 92) - 128) / 3;
+    }
+    /* rivers may bend out of their own tile, so their neighbours' stretches count too */
+    for (int oy = -reach; oy <= reach; oy++)
+        for (int ox = -reach; ox <= reach; ox++) {
+            int cx0, cy0, qx, qy;
+            if (!fw_in(w, tx + ox, ty + oy) || (river && !(fw_ctile(w, tx + ox, ty + oy)->flags & TF_RIVER)))
                 continue;
-            if (flag == TF_RIVER) {
-                const FwTile *n = fw_ctile(w, nx, ny);
-                if ((dx && dy) || !((n->flags & TF_RIVER) || is_wet(n->terrain)))
-                    continue;
-            } else if (!(fw_ctile(w, nx, ny)->flags & flag)) {
-                continue;
-            }
-            {
-                /* distance from the segment centre -> neighbour centre, in 1/16 px */
-                int ex = dx * 256, ey = dy * 256, qx = px - 128, qy = py - 128;
-                int len2 = ex * ex + ey * ey, t = clampi((qx * ex + qy * ey) * 256 / len2, 0, 128);
-                int cx = ex * t / 256, cy = ey * t / 256;
-                d = (qx - cx) * (qx - cx) + (qy - cy) * (qy - cy);
-            }
-            any = 1;
-            if (d < best) best = d;
+            hd_bend(w, tx + ox, ty + oy, flag, &cx0, &cy0);
+            cx0 += ox * 256, cy0 += oy * 256;
+            qx = px - cx0, qy = py - cy0;
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++) {
+                    int nx = tx + ox + dx, ny = ty + oy + dy, d, ex, ey, len2, t, sx, sy;
+                    if ((!dx && !dy) || !fw_in(w, nx, ny))
+                        continue;
+                    if (river) {
+                        const FwTile *n = fw_ctile(w, nx, ny);
+                        if ((dx && dy) || !((n->flags & TF_RIVER) || is_wet(n->terrain)))
+                            continue;
+                    } else if (!(fw_ctile(w, nx, ny)->flags & flag)) {
+                        continue;
+                    } else if (dx && dy && ((fw_ctile(w, nx, ty + oy)->flags | fw_ctile(w, tx + ox, ny)->flags) & flag)) {
+                        continue;                    /* round the corner, not across it */
+                    }
+                    hd_bend(w, nx, ny, flag, &ex, &ey);
+                    ex += (ox + dx) * 256 - cx0, ey += (oy + dy) * 256 - cy0;
+                    len2 = ex * ex + ey * ey;
+                    if (!len2) continue;
+                    t = clampi((int)((int64_t)(qx * ex + qy * ey) * 256 / len2), 0, river ? 256 : 128);
+                    sx = ex * t / 256, sy = ey * t / 256;
+                    d = (qx - sx) * (qx - sx) + (qy - sy) * (qy - sy);
+                    any = 1;
+                    if (d < best) best = d;
+                }
         }
-    if (!any) {
+    if (!any && (!river || (fw_ctile(w, tx, ty)->flags & TF_RIVER))) {
         int qx = px - 128, qy = py - 128;
         best = qx * qx + qy * qy;
     }
@@ -920,6 +950,14 @@ static inline int hd_height(int ax, int ay)
     return 97 + 1;
 }
 
+static int hd_river_near(const FwWorld *w, int tx, int ty)
+{
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+            if (fw_in(w, tx + dx, ty + dy) && (fw_ctile(w, tx + dx, ty + dy)->flags & TF_RIVER)) return 1;
+    return 0;
+}
+
 /* lv: the terrace level at (ax, ay) in a table of levels, whose rows are
    stride apart (lv[-k * stride] is k art pixels up), or NULL to work them out */
 static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int *emit, const int8_t *lv, int stride)
@@ -941,8 +979,25 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
     if (t->terrain == T_FARM) tw = t;
     if ((t->building || (t->flags & TF_ROAD)) && hd_is_water(tw->terrain) && !hd_is_water(t->terrain)) tw = t;
     *emit = 0;
+    if (hd_is_water(tw->terrain) || tw->terrain == T_ICE) {
+        /* a frozen sea: floes with rounded, broken edges, not squares */
+        int qx = wx - 8, qy = wy - 8, fx = qx & 15, fy = qy & 15, k;
+        k = (hd_tile(w, qx, qy)->terrain == T_ICE) * (16 - fx) * (16 - fy) + (hd_tile(w, qx + 16, qy)->terrain == T_ICE) * fx * (16 - fy) +
+            (hd_tile(w, qx, qy + 16)->terrain == T_ICE) * (16 - fx) * fy + (hd_tile(w, qx + 16, qy + 16)->terrain == T_ICE) * fx * fy;
+        if (k) {
+            k += (vnoise(ax * 34, ay * 34, 57) - 128) * 3 / 4;
+            if (k > 116) {
+                c = patch < 120 ? 0xbfdcea : 0xd4e8f2;
+                if (k < 134) c = 0xf0f8fc;                                   /* the lit rim */
+                else if (abs(vnoise(ax * 9, ay * 9, 58) - 128) < 3) c = 0x9cc4d8;   /* a crack */
+                else if (h % 31 == 0) c = 0xe8f4fa;
+                return c;
+            }
+            if (k > 100) return 0x2c6c92;                                    /* the dark water under its edge */
+        }
+    }
     switch (tw->terrain) {
-    case T_DEEP: case T_SHALLOW: {
+    case T_ICE: case T_DEEP: case T_SHALLOW: {
         int hgt = height_at(X, Y), band, foam = 9;
         static const uint32_t water[5] = { 0x24608a, 0x2e7c9c, 0x3b96aa, 0x51a8aa, 0x6cbcb4 };
         static const uint32_t warm[5] = { 0x24608a, 0x2e86a4, 0x34a8b8, 0x44c4c0, 0x74dccc };
@@ -1001,9 +1056,8 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
         else if (h % 29 == 0) c = shade(c, 14);
         if (t->biome == B_DESERT && ((ay + (int)(vnoise(ax * 8, ay * 8, 47) / 40)) % 7) == 0) c = 0xd4b884;   /* dunes */
         break;
-    case T_SNOW: case T_ICE:
+    case T_SNOW:
         c = patch < 120 ? 0xdde6ea : 0xebeceb;
-        if (tw->terrain == T_ICE) c = patch < 120 ? 0xbfdcea : 0xd4e8f2;
         if (h % 31 == 0) c = 0xcfdfdc;
         if (h % 211 == 0 && gSky.day > 100) { c = 0xffffff; *emit = 1; }
         break;
@@ -1079,7 +1133,7 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
     }
     }
     /* paths */
-    if ((t->flags & TF_RIVER) && !hd_is_water(t->terrain)) {
+    if (!hd_is_water(t->terrain) && hd_river_near(w, ax >> 4, ay >> 4)) {
         int re = 0;
         if (hd_link(w, ax, ay, TF_RIVER, 84, &re)) {
             int fl = ((ax * 3 + ay * 5 - (int)frame * 2) / 4) % 9;
@@ -1091,7 +1145,12 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
         }
     }
     if (t->flags & TF_ROAD) {
-        if (hd_link(w, ax, ay, TF_ROAD, 56, &edge)) {
+        /* a square is paved right across, not only from middle to middle */
+        int qx = (ax & 15) < 8 ? -1 : 1, qy = (ay & 15) < 8 ? -1 : 1, paved = 1;
+#define ROAD(X, Y) (fw_in(w, X, Y) && (fw_ctile(w, X, Y)->flags & TF_ROAD))
+        paved = ROAD((ax >> 4) + qx, ay >> 4) && ROAD(ax >> 4, (ay >> 4) + qy) && ROAD((ax >> 4) + qx, (ay >> 4) + qy);
+#undef ROAD
+        if (paved ? (edge = 0, 1) : hd_link(w, ax, ay, TF_ROAD, 56, &edge)) {
             c = edge ? 0xc8ac78 : ((h % 13 == 0) ? 0xb78d52 : (h % 7 == 0) ? 0xebddb3 : 0xdcc08c);
             if (river)   /* a bridge of planks */
                 c = edge ? HD_OUTLINE : ((ax + ay) % 3 == 0 ? 0x6e4a2c : (ay & 1) ? 0xa87a48 : 0x9a6a3c);
@@ -1100,14 +1159,14 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
         }
     }
     /* terraces: a cliff where the land just above stands a level higher */
-    if (!hd_is_water(tw->terrain) && tw->terrain != T_ICE && !t->building) {
+    if (!hd_is_water(tw->terrain) && tw->terrain != T_ICE && !t->building && !(t->flags & TF_ROAD)) {   /* a road is its own ramp */
         int l0 = lv ? lv[0] : hd_level(hd_height(ax, ay)), hit = 0, dl = 0;
-        for (int k = 1; k <= 12 && !hit; k++) {
+        for (int k = 1; k <= 18 && !hit; k++) {
             int lu = lv ? lv[-k * stride] : hd_level(hd_height(ax, ay - k));
             if (lu > l0) hit = k, dl = lu - l0;
         }
-        if (hit && hit <= 2 + 5 * (dl > 1 ? 2 : 1)) {
-            int depth = 2 + 5 * (dl > 1 ? 2 : 1);
+        if (hit && hit <= 2 + 8 * (dl > 1 ? 2 : 1)) {
+            int depth = 2 + 8 * (dl > 1 ? 2 : 1);
             const FwTile *up = hd_tile(w, wx, wy - hit);
             int desert = up->biome == B_DESERT || up->biome == B_SAVANNA || up->biome == B_BADLANDS, stone = up->terrain == T_MOUNTAIN;
             static const uint32_t earth[5] = { 0x4f4434, 0x70513c, 0x7d5e47, 0x906f53, 0xa88466 };
@@ -1128,7 +1187,7 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
             }
             *emit = 0;
         } else if (!hit && lv && (lv[-1] < l0 || lv[1] < l0)) {
-            c = HD_OUTLINE;                                              /* the plateau's side edge */
+            c = mix(c, 0x2c2418, 110);                                   /* the plateau's side edge */
         } else if (!hit) {
             /* the grass lip over a cliff below is lit */
             int ld = lv ? lv[stride] : hd_level(hd_height(ax, ay + 1));
@@ -1141,8 +1200,8 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
         c = f > 3 ? 0xffe060 : f > 1 ? 0xff9020 : 0xd03010;
         *emit = 1;
     }
-    if (t->wet && !hd_is_water(tw->terrain)) c = mix(c, 0x3a5a90, t->wet / 6);
-    if (t->acid) c = mix(c, 0x80d020, t->acid / 4);
+    if (t->wet && !hd_is_water(tw->terrain)) c = mix(c, 0x3a5a90, (t->wet & 0xf0) / 6);
+    if (t->acid) c = mix(c, 0x80d020, (t->acid & 0xf8) / 4);
     return c;
 }
 
@@ -1208,15 +1267,15 @@ typedef struct { uint64_t key; uint32_t col[256]; } GroundTile;     /* the top b
 #define GT_W 256
 #define GT_H 160
 static GroundTile *gGround;       /* by place */
-static int gHdOn;
+static int gHdOn, gHdSlow;      /* gHdSlow: seen from afar the water may move in fewer steps */
 
 static void ground_tile(const FwWorld *w, int tx, int ty, uint32_t frame)
 {
     GroundTile *g = &gGround[(ty % GT_H) * GT_W + tx % GT_W];
     uint64_t key = fw_mix(((uint64_t)tx << 32) ^ (uint64_t)ty ^ w->seed);
     int moves = 0;
-    int8_t lv[(16 + 13 + 1) * 18];
-    for (int dy = -2; dy <= 2; dy++)
+    int8_t lv[(16 + 19 + 1) * 18];
+    for (int dy = -3; dy <= 2; dy++)
         for (int dx = -2; dx <= 2; dx++) {
             const FwTile *t = fw_ctile(w, clampi(tx + dx, 0, w->w - 1), clampi(ty + dy, 0, w->h - 1));
             key = (key ^ ((uint64_t)t->terrain | (uint64_t)t->height << 8 | (uint64_t)t->biome << 16 | (uint64_t)t->flags << 24 |
@@ -1226,17 +1285,22 @@ static void ground_tile(const FwWorld *w, int tx, int ty, uint32_t frame)
                 moves |= is_wet(t->terrain) || t->terrain == T_LAVA || (t->flags & TF_RIVER) ||
                          ((t->terrain == T_SNOW || t->terrain == T_ICE) && gSky.day > 100);
         }
-    if (moves) key ^= fw_mix((uint64_t)(frame / 4) + 1);
+    {
+        const FwTile *t = fw_ctile(w, tx, ty);
+        key ^= fw_mix(((uint64_t)(t->wet >> 4) << 8 | (uint64_t)(t->acid >> 3) << 16 | (uint64_t)(t->fire != 0)) + 0x77);
+        moves |= t->fire != 0;
+    }
+    if (moves) key ^= fw_mix((uint64_t)((frame + (gHdSlow > 4 ? fh(tx, ty, 5) % (uint32_t)gHdSlow : 0)) / (uint32_t)gHdSlow) + 1);
     key |= 1;
     if (g->key == key)
         return;
     g->key = key;
-    for (int y = 0; y < 30; y++)
-        for (int x = 0; x < 18; x++) lv[y * 18 + x] = (int8_t)hd_level(hd_height(tx * 16 + x - 1, ty * 16 + y - 12));
+    for (int y = 0; y < 36; y++)
+        for (int x = 0; x < 18; x++) lv[y * 18 + x] = (int8_t)hd_level(hd_height(tx * 16 + x - 1, ty * 16 + y - 18));
     for (int y = 0; y < 16; y++)
         for (int x = 0; x < 16; x++) {
             int emit;
-            g->col[y * 16 + x] = hd_ground(w, tx * 16 + x, ty * 16 + y, frame, &emit, &lv[(y + 12) * 18 + x + 1], 18) & 0xffffff;
+            g->col[y * 16 + x] = hd_ground(w, tx * 16 + x, ty * 16 + y, frame, &emit, &lv[(y + 18) * 18 + x + 1], 18) & 0xffffff;
             if (emit) g->col[y * 16 + x] |= 0x01000000;
         }
 }
@@ -1276,6 +1340,14 @@ static void draw_band_hd(const Band *b)
                 const GroundTile *g = &gGround[(ty % GT_H) * GT_W + tx % GT_W];
                 c = g->col[(ay & 15) * 16 + (ax & 15)];
                 emit = (int)(c >> 24);
+                if (z < 16) {
+                    /* several art pixels to one of the screen's: their mean, not one of them */
+                    int x1 = (ax & 15) < 15 ? 1 : 0, y1 = (ay & 15) < 15 ? 16 : 0;
+                    const uint32_t *q = &g->col[(ay & 15) * 16 + (ax & 15)];
+                    uint32_t a0 = q[0] & 0xffffff, a1 = q[x1] & 0xffffff, a2 = q[y1] & 0xffffff, a3 = q[x1 + y1] & 0xffffff;
+                    c = (((a0 & 0xff00ff) + (a1 & 0xff00ff) + (a2 & 0xff00ff) + (a3 & 0xff00ff)) >> 2 & 0xff00ff) |
+                        (((a0 & 0xff00) + (a1 & 0xff00) + (a2 & 0xff00) + (a3 & 0xff00)) >> 2 & 0xff00);
+                }
                 c &= 0xffffff;
                 if (!emit) {
                     light_at(ax * 16 + 8, ay * 16 + 8, L);
@@ -1557,15 +1629,19 @@ static int decor_at(const FwWorld *w, int tx, int ty)
 {
     const FwTile *t = fw_ctile(w, tx, ty);
     uint32_t h = hash2(tx, ty, 0xdec);
+    /* the fire on the square, where the town meets */
+    if (t->village && !t->building && tx == w->vil[t->village - 1].cx && ty == w->vil[t->village - 1].cy + 2 && !is_wet(t->terrain)) return DE_CAMPFIRE;
     if (t->building || (t->flags & TF_ROAD) || t->fire || is_wet(t->terrain) || t->terrain == T_LAVA)
         return DE_NONE;
     if (t->village) {
         const FwVillage *V = &w->vil[t->village - 1];
-        /* the fire on the square, where the town meets */
-        if (tx == V->cx && ty == V->cy + 2) return DE_CAMPFIRE;
         if (iabs2(tx - V->cx) <= 2 && ty >= V->cy && ty <= V->cy + 2) return DE_NONE;
         if (t->terrain == T_FARM) return h % 11 == 0 && !under_building(w, tx, ty) ? DE_HAY : DE_NONE;
-        if (h % 29 == 1 && !under_building(w, tx, ty)) return DE_BARREL;
+        /* barrels by the doors of those who fill or empty them */
+        for (int dx = -2; dx <= 2; dx += 4) {
+            int b = fw_in(w, tx + dx, ty) ? fw_ctile(w, tx + dx, ty)->building : 0;
+            if ((b == BL_TAVERN || b == BL_GRANARY || b == BL_SMITHY || b == BL_MARKET || b == BL_FISHERY || b == BL_BARRACKS) && !under_building(w, tx, ty)) return DE_BARREL;
+        }
         if (h % 23 == 2 && !under_building(w, tx, ty)) return DE_BUSH;
         return DE_NONE;
     }
@@ -2499,23 +2575,35 @@ static void draw_villages(const FwWorld *w, const FwView *v, const Canvas *c, in
         if (V->capital && V->kingdom) {
             const FwKingdom *K = &w->kin[V->kingdom - 1];
             uint32_t c1 = (uint32_t)(K->r << 16 | K->g << 8 | K->b), c2 = (uint32_t)(K->r2 << 16 | K->g2 << 8 | K->b2);
-            int pole = 6 + z * 2, fw = 4 + z, fh = 3 + z / 2;
-            fill(c, sx + z / 2, sy - pole, 1, pole, 0x5a3a20);
-            for (int yy = 0; yy < fh; yy++)
-                for (int xx = 0; xx < fw; xx++) {
-                    int wave = (int)(sinf((float)xx * 0.6f + (float)frame * 0.3f) * 1.5f);
+            /* a swallow-tailed banner in art pixels: outlined, its folds running
+               from the pole to the tips and lit as they turn */
+            int u = clampi(z / 16, 1, 8), fw = z < 8 ? 6 : 12, fh = z < 8 ? 5 : 8, pole = z < 8 ? 6 + z * 2 : 26 * u;
+            int px = sx, top = sy - pole;
+            fill(c, px - u, top - u, 3 * u, pole + u, HD_OUTLINE);
+            fill(c, px, top, u, pole, 0x9a6a3c);
+            fill(c, px - u, top - 2 * u, 3 * u, 2 * u, 0xf0c848);
+            for (int xx = 0; xx <= fw; xx++) {
+                int ph = (int)frame * 10 - xx * 34;
+                int wave = xx * (tri(ph) - 128) / (fw * 80), lit = (tri(ph + 60) - 128) / 6;
+                int notch = xx > fw - fh / 2 ? xx - (fw - fh / 2) : 0;       /* the cut between its tails */
+                for (int yy = -1; yy <= fh; yy++) {
+                    int in = xx < fw && yy >= 0 && yy < fh && !(notch && abs(2 * yy - fh + 1) < 2 * notch - 1);
+                    int rim = !in && (yy < 0 || yy >= fh || xx == fw || abs(2 * yy - fh + 1) < 2 * notch + 1);
                     uint32_t col = c1;
+                    if (!in && !(rim && (yy < 0 || yy >= fh || abs(2 * yy - fh + 1) >= 2 * notch - 3)))
+                        continue;
                     switch (K->flag) {
                     case 1: col = yy < fh / 2 ? c1 : c2; break;
                     case 2: col = xx < fw / 2 ? c1 : c2; break;
-                    case 3: col = (xx + yy) % 4 < 2 ? c1 : c2; break;
-                    case 4: col = yy == fh / 2 || xx == fw / 3 ? c2 : c1; break;
-                    case 5: col = abs(xx - fw / 2) + abs(yy - fh / 2) < fh / 2 ? c2 : c1; break;
-                    case 6: col = yy % 2 ? c2 : c1; break;
-                    case 7: col = xx == yy || xx == fw - 1 - yy ? c2 : c1; break;
+                    case 3: col = (xx / 2 + yy / 2) % 2 ? c1 : c2; break;
+                    case 4: col = yy / 2 == fh / 4 || xx / 2 == fw / 6 ? c2 : c1; break;
+                    case 5: col = abs(xx - fw / 3) + abs(yy - fh / 2) < fh / 2 ? c2 : c1; break;
+                    case 6: col = yy / 2 % 2 ? c2 : c1; break;
+                    case 7: col = abs(xx * fh - yy * fw) < fw || abs((fw - 1 - xx) * fh - yy * fw) < fw ? c2 : c1; break;
                     }
-                    put(c, sx + z / 2 + 1 + xx, sy - pole + yy + wave * xx / fw, col);
+                    fill(c, px + 2 * u + xx * u, top + (yy + wave) * u, u, u, in ? shade(col, lit) : HD_OUTLINE);
                 }
+            }
         }
         if (V->prayer && v->overlay != OV_PLAGUE) {
             /* a column of soft light rising from the praying town */
@@ -2677,9 +2765,10 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
     fwr_colours(w);
     compute_sky(w, v);
     compute_light(w, v);
-    gHdOn = v->zoom >= 8 && v->w / v->zoom < GT_W - 4 && v->h / v->zoom < GT_H - 4;
+    gHdOn = v->zoom >= 5 && v->w / v->zoom < GT_W - 4 && v->h / v->zoom < GT_H - 4;
     if (gHdOn && !gGround) gGround = calloc((size_t)GT_W * GT_H, sizeof *gGround);
     gHdOn = gHdOn && gGround;
+    gHdSlow = v->zoom >= 12 ? 4 : v->zoom >= 8 ? 8 : 24;
     if (gHdOn) {
         gHdWorld = w;
         gParts = k;
@@ -3937,7 +4026,7 @@ static void draw_names(const FwWorld *w, const FwView *v, const Canvas *c, int o
             if (!V->alive || (z < 8 && V->pop < 30 && !V->capital) || (z < 5 && !V->capital))
                 continue;
             to_screen(v, V->cx + 0.5f, V->cy + 0.5f, ox, oy, &sx, &sy);
-            sy += z + 6;
+            sy += z >= 12 ? z * 3 : z + 6;          /* below the square, not over it */
             tw = fw_text_width(V->name);
             x0 = sx - tw / 2 - 4;
             y0 = sy;
@@ -3954,6 +4043,8 @@ static void draw_names(const FwWorld *w, const FwView *v, const Canvas *c, int o
             if (V->kingdom) {
                 fill(c, x0 + 2, y0 + 3, 2, 6, kingdom_colour(&w->kin[V->kingdom - 1]));
             }
+            /* one's own faithful are marked in the god's colour */
+            if (V->patron && w->pan.god[V->patron - 1].joined) fill(c, x0 + tw + 4, y0 + 3, 2, 6, fw_god_colour[(V->patron - 1) % FW_MAX_GODS]);
             text_c(c, x0 + 5, y0 + 3, V->name, V->capital ? 0x6a1010 : 0x2a1c0c);
             if (V->capital) text_c(c, x0 + 6, y0 + 3, V->name, 0x6a1010);
         }
@@ -3966,7 +4057,13 @@ static void draw_names(const FwWorld *w, const FwView *v, const Canvas *c, int o
         if (!k->kind || (!sel && (z < 12 || (!(k->flags & (CF_RULER | CF_CAPTAIN | CF_HERO | CF_PROPHET | CF_CHIEF)) &&
                                              k->kind != K_FORSAKEN && !FW_IS_GREAT(k->kind)))))
             continue;
-        to_screen(v, k->x + 0.5f, k->y + 0.5f, ox, oy, &sx, &sy);
+        if (z >= 4 && !FW_IS_THING(k->kind) && k->x >= v->cam_x - 12 && k->y >= v->cam_y - 12 && k->x <= v->cam_x + v->w / z + 12 && k->y <= v->cam_y + v->h / z + 16) {
+            const Mover *m = move_of(k);
+            if (k->task == TASK_SLEEP && at_place(k) && !sel) continue;
+            to_screen(v, m->x, m->y, ox, oy, &sx, &sy);
+        } else {
+            to_screen(v, k->x + 0.5f, k->y + 0.5f, ox, oy, &sx, &sy);
+        }
         if (sx < c->x0 - 60 || sx > c->x1 + 60 || sy < c->y0 || sy > c->y1 + 40)
             continue;
         if (sel) {

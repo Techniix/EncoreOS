@@ -1584,7 +1584,7 @@ static void sign(FwWorld *w, int god, int which, int x, int y)
             for (int dx = -5; dx <= 5; dx++)
                 if (fw_in(w, x + dx, y + dy) && ((dx * 7 + dy * 5) & 3) == 0) {
                     FwTile *t = fw_tile(w, x + dx, y + dy);
-                    if ((t->terrain == T_GRASS || t->terrain == T_ASH) && !t->building) t->terrain = T_FOREST;
+                    if ((t->terrain == T_GRASS || t->terrain == T_ASH) && !t->building && !(t->flags & TF_ROAD)) t->terrain = T_FOREST;
                 }
         for (int k = 0; k < 8; k++) {
             FwCreature *c = spawn(w, k < 5 ? K_BEAR : K_BOAR, x + k % 3 - 1, y + k / 3 - 1);
