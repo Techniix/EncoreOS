@@ -135,6 +135,9 @@ int fw_inspect_hit(const FwWorld *w, const FwSelection *s, int x, int y);
    fw_render_take_fx); a click on one gives the place it happened */
 void fw_render_events(const FwWorld *w);
 /* words from another god (or the game), and a mark on the map */
+/* how long, in thousandths of a second, a frame may take over land that has not
+   been painted yet; what is left is shown roughly and painted in the next ones */
+extern int fw_render_patience;
 void fw_render_say(const char *who, const char *text, uint32_t colour, int x, int y);
 int fw_toast_hit(const FwView *v, int px, int py, int *tx, int *ty);
 

@@ -1031,7 +1031,7 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
     *emit = 0;
     if ((tw->terrain == T_GRASS || tw->terrain == T_FOREST || tw->terrain == T_HILLS) && hd_wet_near(w, ax >> 4, ay >> 4)) {
         /* a rim of sand along the water, with a crisp edge over it */
-        static FwTile sand[2];
+        static _Thread_local FwTile sand[2];
         int at = 9;
         for (int d = 1; d <= 5 && at == 9; d++)
             if (hd_is_water(hd_tile(w, wx + d, wy)->terrain) || hd_is_water(hd_tile(w, wx - d, wy)->terrain) || hd_is_water(hd_tile(w, wx, wy + d)->terrain) ||
@@ -1299,7 +1299,8 @@ typedef struct {
     uint64_t key, turn;            /* what it was painted from; when its water was */
     uint32_t col[256];             /* bit 24: it gives its own light */
     uint8_t mv[256], p[256], q[256];
-    uint8_t moving;
+    uint8_t moving, whole;         /* it was painted, not only coloured in */
+    int16_t x, y;                  /* whose picture it is */
 } GroundTile;     /* the top byte: gives off light */
 #define FAR_OBJECTS 3       /* from this zoom up things have pictures of their own */
 #define GT_W 256
@@ -1866,6 +1867,31 @@ static void land_moves(const FwWorld *w, int tx, int ty, uint32_t frame, GroundT
     }
 }
 
+/* ---- from far away: every tile of the painted land made small, four art
+   pixels to a side, once, and again when the tile changes */
+typedef struct {
+    uint64_t key;
+    uint8_t c[16][3], half[4][3], whole[3];
+} FarTile;
+
+#define ROUGH 2                                        /* a key: not painted yet, known by a few points; the real ones are odd */
+static FarTile *gFar;
+static int gParts;                                     /* cores at work on the land */
+static int gFarN, gFarOn;
+static uint64_t gFarSeed;
+static int gFarNext;                        /* how far the painting in idle time has come */
+static int64_t gFarUntil;                              /* when the painting of new tiles stops for this frame */
+
+static int64_t now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static uint64_t gGroundSeed;                           /* the world whose land is kept */
+static int64_t gGroundUntil;
+
 static void land_tile(const FwWorld *w, int tx, int ty, GroundTile *g, int step);
 static void land_moves(const FwWorld *w, int tx, int ty, uint32_t frame, GroundTile *g);
 
@@ -1877,20 +1903,56 @@ static uint64_t land_key(const FwWorld *w, int tx, int ty)
     for (int dy = -4; dy <= 2; dy++)
         for (int dx = -2; dx <= 2; dx++) {
             const FwTile *t = fw_ctile(w, clampi(tx + dx, 0, w->w - 1), clampi(ty + dy, 0, w->h - 1));
-            key = (key ^ ((uint64_t)t->terrain | (uint64_t)soft_height(w, clampi(tx + dx, 0, w->w - 1), clampi(ty + dy, 0, w->h - 1)) << 8 | (uint64_t)t->biome << 16 | (uint64_t)(t->flags & (TF_ROAD | TF_RIVER)) << 24 | (uint64_t)(t->fire != 0) << 40)) * 0x9e3779b97f4a7c15ull;
+            key = (key ^ ((uint64_t)t->terrain | (uint64_t)soft_height(w, clampi(tx + dx, 0, w->w - 1), clampi(ty + dy, 0, w->h - 1)) << 8 | (uint64_t)t->biome << 16 | (uint64_t)(t->flags & (TF_ROAD | TF_RIVER)) << 24 | (uint64_t)(t->fire != 0 && dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1) << 40)) * 0x9e3779b97f4a7c15ull;
             key ^= key >> 29;
         }
     key ^= fw_mix(((uint64_t)(t0->wet >> 4) << 8 | (uint64_t)(t0->acid >> 3) << 16 | (uint64_t)(t0->fire != 0)) + 0x77);
     return key | 1;
 }
 
-static void ground_tile(const FwWorld *w, int tx, int ty, uint32_t frame)
+int fw_render_patience = 16;                /* thousandths of a second a frame for painting new land */
+
+/* the height at an art pixel, between the middles of the four tiles round it (height_at knows only what is in view) */
+static float sea_floor(const FwWorld *w, int ax, int ay)
+{
+    int x = fdiv(ax - 8, 16), y = fdiv(ay - 8, 16);
+    float fx = ((float)(ax - 8 - x * 16) + 0.5f) / 16, fy = ((float)(ay - 8 - y * 16) + 0.5f) / 16, h[2];
+    for (int j = 0; j < 2; j++) {
+        float a = fw_ctile(w, clampi(x, 0, w->w - 1), clampi(y + j, 0, w->h - 1))->height, b = fw_ctile(w, clampi(x + 1, 0, w->w - 1), clampi(y + j, 0, w->h - 1))->height;
+        h[j] = a + (b - a) * fx;
+    }
+    return h[0] + (h[1] - h[0]) * fy;
+}
+
+/* a tile whose turn has not come: as it is from afar, a point in sixteen */
+static void rough_tile(const FwWorld *w, int tx, int ty, GroundTile *g)
+{
+    const FwTile *t = fw_ctile(w, tx, ty);
+    const FarTile *f = gFar && gFarSeed == w->seed && gFarN >= w->w * w->h ? &gFar[ty * w->w + tx] : NULL;
+    uint32_t c[16];
+    for (int k = 0; k < 16; k++) {
+        int ax = tx * 16 + (k & 3) * 4 + 2, ay = ty * 16 + (k >> 2) * 4 + 2, emit = 0;
+        if (f && f->key > ROUGH) c[k] = (uint32_t)(f->c[k][0] << 16 | f->c[k][1] << 8 | f->c[k][2]);
+        else if (t->terrain == T_DEEP || t->terrain == T_SHALLOW) c[k] = ocean(w, 1, (97 - sea_floor(w, ax, ay)) / 60, ax, ay, 0, &emit);
+        else c[k] = hd_ground(w, ax, ay, 0, &emit, NULL, 0);
+        c[k] &= 0xffffff;
+    }
+    for (int k = 0; k < 256; k++) g->col[k] = c[(k >> 6) * 4 + (k >> 2 & 3)];
+    g->key = 0, g->turn = 0, g->moving = 0, g->whole = 0;
+}
+
+static void ground_tile(const FwWorld *w, int tx, int ty, uint32_t frame, int64_t until)
 {
     GroundTile *g = &gGround[(ty % GT_H) * GT_W + tx % GT_W];
     uint64_t key = land_key(w, tx, ty), turn;
     if (g->key != key) {
-        g->key = key, g->turn = 0;
-        land_tile(w, tx, ty, g, 1);
+        if (now_ms() < until) {
+            g->key = key, g->turn = 0, g->whole = 1;
+            land_tile(w, tx, ty, g, 1);
+        } else if (!g->key || g->x != tx || g->y != ty || gGroundSeed != w->seed) {
+            if (g->whole || g->x != tx || g->y != ty) rough_tile(w, tx, ty, g);
+        }                                                   /* else: as it was, for a few frames more */
+        g->x = (int16_t)tx, g->y = (int16_t)ty;
     }
     if (!g->moving)
         return;
@@ -1905,10 +1967,15 @@ static void ground_tile(const FwWorld *w, int tx, int ty, uint32_t frame)
 static void ground_rows(const Band *b, int part, int parts)
 {
     const FwView *v = b->v;
-    int z = v->zoom, rows = v->h / z + 3;
-    for (int ty = v->cam_y - 1 + rows * part / parts; ty < v->cam_y - 1 + rows * (part + 1) / parts; ty++)
-        for (int tx = v->cam_x - 1; tx <= v->cam_x + v->w / z + 1; tx++)
-            if (fw_in(b->w, tx, ty)) ground_tile(b->w, tx, ty, b->frame);
+    int z = v->zoom, rows = v->h / z + 3, cols = v->w / z + 3;
+    /* from the middle outwards, so that what is looked at comes first */
+    for (int n = part; n < rows; n += parts) {
+        int ty = v->cam_y - 1 + (n & 1 ? rows / 2 - 1 - n / 2 : rows / 2 + n / 2);
+        for (int i = 0; i < cols; i++) {
+            int tx = v->cam_x - 1 + (i & 1 ? cols / 2 - 1 - i / 2 : cols / 2 + i / 2);
+            if (fw_in(b->w, tx, ty)) ground_tile(b->w, tx, ty, b->frame, gGroundUntil);
+        }
+    }
 }
 
 static uint32_t kingdom_colour(const FwKingdom *K);
@@ -2051,27 +2118,6 @@ static void draw_band_hd(const Band *b)
 static const char *const kBiomeNames[B_COUNT] = { "temperate", "desert", "tundra", "jungle", "savanna", "corrupt",
                                                 "boreal", "autumn", "blossom", "badlands", "fungal", "crystal", "coral" };
 
-/* ---- from far away: every tile of the painted land made small, four art
-   pixels to a side, once, and again when the tile changes */
-typedef struct {
-    uint64_t key;
-    uint8_t c[16][3], half[4][3], whole[3];
-} FarTile;
-
-static FarTile *gFar;
-static int gParts;                                     /* cores at work on the land */
-static int gFarN, gFarOn;
-static uint64_t gFarSeed;
-static int gFarNext;                        /* how far the painting in idle time has come */
-static int64_t gFarUntil;                              /* when the painting of new tiles stops for this frame */
-
-static int64_t now_ms(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
-
 static void far_bake(const FwWorld *w, int tx, int ty, FarTile *f, uint64_t key)
 {
     static __thread GroundTile g;
@@ -2086,7 +2132,7 @@ static void far_bake(const FwWorld *w, int tx, int ty, FarTile *f, uint64_t key)
         int emit = 0;
         for (int k = 0; k < 16; k++) {
             int ax = tx * 16 + (k & 3) * 4 + 2, ay = ty * 16 + (k >> 2) * 4 + 2;
-            uint32_t c = ocean(w, 1, (float)(97 * 256 - height_at(ax * 16, ay * 16) * 256) / (60 * 256), ax, ay, 0, &emit);
+            uint32_t c = ocean(w, 1, (97 - sea_floor(w, ax, ay)) / 60, ax, ay, 0, &emit);
             for (int y = 1; y < 4; y += 2)
                 for (int x = 1; x < 4; x += 2) g.col[((k >> 2) * 4 + y) * 16 + (k & 3) * 4 + x] = c;
         }
@@ -2114,12 +2160,35 @@ static void far_bake(const FwWorld *w, int tx, int ty, FarTile *f, uint64_t key)
     f->key = key;
 }
 
+/* until then it is known only roughly: a few points of it, without shores and steps */
+static void far_rough(const FwWorld *w, int tx, int ty, FarTile *f, int z)
+{
+    const FwTile *t = fw_ctile(w, tx, ty);
+    int n = z < 3 ? 2 : 4, sum[3] = { 0 };
+    uint8_t p[4][4][3];
+    for (int j = 0; j < n; j++)
+        for (int i = 0; i < n; i++) {
+            int ax = tx * 16 + (i * 2 + 1) * 8 / n, ay = ty * 16 + (j * 2 + 1) * 8 / n, emit = 0;
+            uint32_t c = t->terrain == T_DEEP || t->terrain == T_SHALLOW ? ocean(w, 1, (97 - sea_floor(w, ax, ay)) / 60, ax, ay, 0, &emit) : hd_ground(w, ax, ay, 0, &emit, NULL, 0);
+            for (int q = 0; q < 3; q++) p[j][i][q] = (uint8_t)(c >> (16 - q * 8)), sum[q] += p[j][i][q];
+        }
+    for (int q = 0; q < 3; q++) {
+        for (int k = 0; k < 16; k++) f->c[k][q] = p[(k >> 2) * n / 4][(k & 3) * n / 4][q];
+        for (int k = 0; k < 4; k++) f->half[k][q] = p[(k >> 1) * n / 2][(k & 1) * n / 2][q];
+        f->whole[q] = (uint8_t)(sum[q] / (n * n));
+    }
+    f->key = ROUGH;
+}
+
 static void *far_main(void *arg)
 {
     const Band *b = arg;
     const FwWorld *w = b->w;
     const FwView *v = b->v;
     int z = v->zoom, tw = v->w / z + 2, th = v->h / z + 2, n = 0;
+    for (int ty = v->cam_y; ty <= v->cam_y + th; ty++)
+        for (int tx = v->cam_x; tx <= v->cam_x + tw; tx++)
+            if (fw_in(w, tx, ty) && (int)((hash2(tx >> 3, ty >> 3, 0xfa4) >> 3) % (uint32_t)gParts) == b->y0 && !gFar[ty * w->w + tx].key) far_rough(w, tx, ty, &gFar[ty * w->w + tx], z);
     /* in blocks, in a scattered order, so that nothing is seen to be wiped on */
     for (int pass = 0; pass < 8; pass++)
         for (int by = v->cam_y >> 3; by <= (v->cam_y + th) >> 3; by++)
@@ -2131,7 +2200,7 @@ static void *far_main(void *arg)
                         FarTile *f;
                         if (!fw_in(w, tx, ty)) continue;
                         f = &gFar[ty * w->w + tx];
-                        if (f->key) {
+                        if (f->key > ROUGH) {
                             uint64_t key;
                             if ((hash2(tx, ty, 9) + b->frame) % 48) continue;
                             key = land_key(w, tx, ty);
@@ -2209,11 +2278,6 @@ static void draw_band(const Band *b)
                         c = shade(t->height > 215 ? 0xdcc4ec : 0x9474b8, clampi(ridge, -60, 60));
                     }
                 }
-            } else if (gFarOn && (t->terrain == T_DEEP || t->terrain == T_SHALLOW)) {
-                c = ocean(w, 1, (float)(97 - t->height) / 60, X >> 4, Y >> 4, 0, &emit), emit = 0;
-            } else if (gFarOn) {
-                /* not painted yet: the same ground, only without its shores and steps */
-                c = hd_ground(w, X >> 4, Y >> 4, 0, &emit, NULL, 0), emit = 0;
             } else {
                 c = ground(w, t, X, Y, tx * z + lx, ty * z + ly, z, b->frame, &emit);
             }
@@ -2329,7 +2393,7 @@ static uint32_t strain_colour(int s)
 
 /* ---------------------------------------------------- things on the land */
 
-enum { OB_CREATURE, OB_BUILDING, OB_TREE, OB_PEAK, OB_SPRITE, OB_WARD, OB_GROWTH, OB_MASSIF };
+enum { OB_CREATURE, OB_BUILDING, OB_SPRITE, OB_WARD, OB_GROWTH, OB_MASSIF };
 typedef struct {
     int y, x;            /* the foot, on the screen */
     int idx;             /* creature index, or tile x | y << 16 */
@@ -2338,7 +2402,8 @@ typedef struct {
 } Obj;
 static Obj *gObj;
 static int gNObj, gObjCap;
-static uint32_t *gMask, gSerial;
+static uint32_t *gMask, gMaskFrom;
+static _Thread_local uint32_t gSerial;
 static int gMaskN;
 
 static void add_obj(int type, int x, int y, int idx, int var)
@@ -2394,9 +2459,7 @@ static void cast(const Canvas *c, const FwView *v, const Stamp *s, int fx, int f
         }
 }
 
-static Stamp gSt;
-static Stamp gTreeCache[B_COUNT][8][2], gBurntCache[8], gPeakCache[8][2];
-static uint8_t gTreeOk[B_COUNT][8][2], gBurntOk[8], gPeakOk[8][2];
+static _Thread_local Stamp gSt;
 
 /* small things about towns and the wild, decided by place: campfires,
    wells, haystacks, bushes, rocks and flowers */
@@ -2500,7 +2563,7 @@ static void sprite_stamp_ctx(Stamp *s, const FwSprite *sp, const SpriteCtx *k)
    it covers, so the same art serves every zoom */
 static void stamp_shrink(Stamp *s, int num)
 {
-    static Stamp t;
+    static _Thread_local Stamp t;
     int x0 = s->x0, y0 = s->y0, x1 = s->x1, y1 = s->y1;
     if (num >= 16 || x1 < 0)
         return;
@@ -2648,7 +2711,7 @@ static const char *building_sprite(int b, int race)
     if (b == BL_LIGHTHOUSE && (gFrameNow / 24 & 1)) return "lighthouse1";
     if (b == BL_HUT || b == BL_HOUSE || b == BL_HALL || b == BL_MANOR || b == BL_KEEP) {
         static const char *const who[FW_RACES] = { "folk", "folk", "sylvan", "stout", "grim", "orc", "ogre", "sky", "mer" };
-        static char nm[32];
+        static _Thread_local char nm[32];
         snprintf(nm, sizeof nm, "%s_%s_0", names[b], who[race > 0 && race < FW_RACES ? race : 0]);
         return nm;
     }
@@ -3047,8 +3110,8 @@ typedef struct {
     int middle;                          /* turns about its middle, not its feet */
     int asleep;
 } Pose;
-static Pose gPose;
-static int gFlip;
+static _Thread_local Pose gPose;
+static _Thread_local int gFlip;
 
 static int at_place(const FwCreature *k) { return k->x == k->tx && k->y == k->ty; }
 
@@ -3222,8 +3285,8 @@ static Pose pose_of(const FwWorld *w, const FwCreature *k, const Mover *m, uint3
 /* a creature's picture leaned, narrowed and stretched as its pose has it */
 static void stamp_pose(Stamp *s, const Pose *p)
 {
-    static Stamp o;
-    float sn = sinf(p->tilt), cs = cosf(p->tilt), px = (float)s->fx, py = (float)s->fy, reach;
+    static _Thread_local Stamp o;
+    float sn = sinf(p->tilt), cs = cosf(p->tilt), px = (float)s->fx, py = (float)s->fy, lx = 1e9f, hx = -1e9f, ly = 1e9f, hy = -1e9f;
     int x0, x1, y0, y1;
     if (fabsf(p->tilt) < 0.02f && fabsf(p->wide - 1) < 0.04f && fabsf(p->tall - 1) < 0.025f)
         return;
@@ -3236,9 +3299,14 @@ static void stamp_pose(Stamp *s, const Pose *p)
         memset(&s->a[y][s->x0], 0, n);
     }
     o.x0 = s->x0, o.x1 = s->x1, o.y0 = s->y0, o.y1 = s->y1;
-    reach = (float)((o.x1 - o.x0) + (o.y1 - o.y0)) + 3;
-    x0 = clampi((int)(px - reach), 0, ST_W - 1), x1 = clampi((int)(px + reach), 0, ST_W - 1);
-    y0 = clampi((int)(py - reach), 0, ST_H - 1), y1 = clampi((int)(py + reach), 0, ST_H - 1);
+    /* only where its four corners go */
+    for (int k = 0; k < 4; k++) {
+        float ux = (float)(k & 1 ? o.x1 : o.x0) - px, uy = ((float)(k & 2 ? o.y1 : o.y0) - py) * p->tall;
+        float dx = (ux * cs - uy * sn) * p->wide, dy = ux * sn + uy * cs;
+        lx = dx < lx ? dx : lx, hx = dx > hx ? dx : hx, ly = dy < ly ? dy : ly, hy = dy > hy ? dy : hy;
+    }
+    x0 = clampi((int)floorf(px + lx) - 2, 0, ST_W - 1), x1 = clampi((int)ceilf(px + hx) + 2, 0, ST_W - 1);
+    y0 = clampi((int)floorf(py + ly) - 2, 0, ST_H - 1), y1 = clampi((int)ceilf(py + hy) + 2, 0, ST_H - 1);
     s->x0 = ST_W, s->x1 = -1, s->y0 = ST_H, s->y1 = -1;
     for (int y = y0; y <= y1; y++)
         for (int x = x0; x <= x1; x++) {
@@ -3308,7 +3376,7 @@ static void draw_emote(const Canvas *c, int x, int y, int which, int u)
 }
 
 /* what someone carries, the line they fish with, and what is on their mind */
-static void draw_doings(const FwWorld *w, const Canvas *c, const FwCreature *k, int x, int y, int top, int z, const int *L, uint32_t frame)
+static void draw_doings(const FwWorld *w, const Canvas *c, const FwCreature *k, int x, int y, int top, int z, const int *L)
 {
     const FwVillage *V = k->village ? &w->vil[k->village - 1] : NULL;
     double t = gMoveAt + (double)(k->id % 977) * 0.37;
@@ -3363,12 +3431,6 @@ static void draw_doings(const FwWorld *w, const Canvas *c, const FwCreature *k, 
             }
             break;
         }
-    }
-    /* strokes throw chips */
-    if (gPose.frame == 4 && (frame + k->id) % 24 == 0 && gNP < MAX_PARTICLES - 100) {
-        uint32_t col = k->job == JOB_WOODCUTTER ? 0xc89a60 : k->job == JOB_MINER ? 0xc8c4bc : k->job == JOB_SMITH ? 0xffc050 : 0xa08050;
-        const Mover *m = move_of(k);
-        burst(k->job == JOB_SMITH ? PT_SPARK : PT_DUST, m->x + (gFlip ? -0.5f : 0.5f), m->y + 0.2f, 3, 0.04f, 0.12f, 16, col);
     }
     /* thoughts: seldom, and not all at once */
     turn = hash2((int)k->id, (int)(t / 2.5), 0xe307);
@@ -3559,14 +3621,117 @@ static void draw_falling(const Canvas *c, int sx, int sy, int z, const FwCreatur
         }
 }
 
-static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy, uint32_t frame)
+/* what is worked out once for a thing before several cores draw it, each in
+   its own strip of the picture: everything that is kept from frame to frame */
+typedef struct {
+    const Stamp *s;                 /* its picture, if that is kept */
+    const FwSprite *sp;             /* or what a building's is made from */
+    uint32_t roof, god, flag;
+    Pose pose;
+    int up, down;                   /* how far from its foot it may reach */
+    uint8_t flip;
+} Ready;
+static Ready *gReadyObj;
+static int gReadyCap;
+
+/* buildings by day, in the size they are shown; the glow of a god's changes */
+#define KEPT 256
+static struct { const FwSprite *sp; uint32_t flag, used; int num; Stamp *st; } gHouse[KEPT];
+
+static const Stamp *house_kept(const FwSprite *sp, uint32_t flag, uint32_t god, int night, uint32_t frame, int num)
 {
-    int z = v->zoom, ub = z / 6 < 1 ? 1 : z / 6, night = 256 - gSky.day;
+    unsigned h = (unsigned)hash2((int)((uintptr_t)sp >> 4), (int)flag, 1) % KEPT;
+    if (night > 64) return NULL;
+    if (gHouse[h].st && gHouse[h].sp == sp && gHouse[h].flag == flag && gHouse[h].num == num) {
+        gHouse[h].used = frame;
+        return gHouse[h].st;
+    }
+    if (gHouse[h].st && gHouse[h].used == frame) return NULL;       /* another stands on its place in this picture */
+    for (int y = 0; y < sp->h; y++)
+        for (int x = 0; x < sp->w; x++) {
+            uint32_t q = sp->px[(size_t)y * (size_t)sp->stride + x];
+            if ((q >> 24) >= 128 && (q >> 16 & 255) == 1 && (q & 255) == 1) return NULL;
+        }
+    if (!gHouse[h].st && !(gHouse[h].st = calloc(1, sizeof(Stamp)))) return NULL;
+    gHouse[h].sp = sp, gHouse[h].flag = flag, gHouse[h].num = num, gHouse[h].used = frame;
+    sprite_stamp(gHouse[h].st, sp, flag, god, night, frame);
+    stamp_shrink(gHouse[h].st, num);
+    return gHouse[h].st;
+}
+
+static void make_ready(const FwWorld *w, const FwView *v, const Obj *o, Ready *R, uint32_t frame, int night)
+{
+    int z = v->zoom, u = z / 16 < 1 ? 1 : z / 16, num = z < 16 ? z : 16, flip = 0;
+    static int folk;
+    memset(R, 0, sizeof *R);
+    R->up = R->down = 1 << 20;
+    switch (o->type) {
+    case OB_SPRITE: R->s = sprite_cached(o->spr); break;
+    case OB_BUILDING: {
+        int tx = o->idx & 0xffff, ty = o->idx >> 16 & 0x7fff;
+        const FwTile *t = fw_ctile(w, tx, ty);
+        R->roof = kRoofs[0], R->god = 0xffd040, R->flag = 0xc03030;
+        if (t->village) {
+            const FwVillage *vl = &w->vil[t->village - 1];
+            R->roof = kRoofs[vl->race < FW_RACES ? vl->race : 0];
+            if (vl->patron) R->god = fw_god_colour[(vl->patron - 1) % FW_MAX_GODS];
+            if (vl->kingdom) {
+                const FwKingdom *K = &w->kin[vl->kingdom - 1];
+                R->flag = (uint32_t)(K->r << 16 | K->g << 8 | K->b);
+                R->roof = mix(R->roof, R->flag, 60);
+            }
+        }
+        R->sp = building_at(w, tx, ty, &flip);
+        R->flip = (uint8_t)flip;
+        if (R->sp) R->s = house_kept(R->sp, R->flag, R->god, night, frame, num);
+        if (R->sp) R->up = R->down = (R->sp->h + 4) * num / 16 * u + 4;
+        break;
+    }
+    case OB_CREATURE: {
+        const FwCreature *k = &w->cr[o->idx];
+        const Mover *m;
+        if (z < 4 || k->kind == K_TORNADO || k->kind == K_METEOR || k->kind == K_SUNFALL) return;
+        if (!folk) folk = fw_sprite_tallest("person_");
+        m = move_of(k);
+        R->pose = pose_of(w, k, m, frame);
+        /* strokes throw chips */
+        if (z >= 12 && FW_IS_PERSON(k->kind) && R->pose.frame == 4 && (frame + k->id) % 24 == 0 && gNP < MAX_PARTICLES - 100) {
+            uint32_t col = k->job == JOB_WOODCUTTER ? 0xc89a60 : k->job == JOB_MINER ? 0xc8c4bc : k->job == JOB_SMITH ? 0xffc050 : 0xa08050;
+            burst(k->job == JOB_SMITH ? PT_SPARK : PT_DUST, m->x + (R->pose.right ? 0.5f : -0.5f), m->y + 0.2f, 3, 0.04f, 0.12f, 16, col);
+        }
+        if (FW_IS_PERSON(k->kind) && !(k->traits & TR_GIANT) && k->id != w->pan.giant) R->up = R->down = ((folk + 8 + abs(R->pose.lift)) * num / 16 + 18) * u + z * 2;
+        break;
+    }
+    }
+    if (R->s) R->up = R->down = (R->s->fy - R->s->y0 > R->s->y1 - R->s->fy ? R->s->fy - R->s->y0 : R->s->y1 - R->s->fy) * u + 4;
+}
+
+typedef struct {
+    const FwWorld *w;
+    const FwView *v;
+    Canvas c;
+    uint32_t frame;
+} Strip;
+
+static void draw_strip(const FwWorld *w, const FwView *v, const Canvas *c, uint32_t frame);
+static void *strip_main(void *arg)
+{
+    const Strip *s = arg;
+    draw_strip(s->w, s->v, &s->c, s->frame);
+    return NULL;
+}
+
+static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy, uint32_t frame, int k)
+{
+    int z = v->zoom, night = 256 - gSky.day;
+    pthread_t th[32];
+    Strip strip[32];
+    int started[32];
     if (gMaskN < v->w * v->h) {
         gMaskN = v->w * v->h;
         gMask = realloc(gMask, sizeof *gMask * (size_t)gMaskN);
         memset(gMask, 0, sizeof *gMask * (size_t)gMaskN);
-        gSerial = 0;
+        gMaskFrom = 0;
     }
     gFrameNow = frame;
     gZoomNow = z;
@@ -3574,12 +3739,44 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
     draw_fallen(w, v, c, ox, oy, frame, night);
     collect(w, v, c, ox, oy);
     qsort(gObj, (size_t)gNObj, sizeof *gObj, obj_cmp);
+    if (gReadyCap < gNObj) {
+        free(gReadyObj);
+        gReadyCap = gNObj + gNObj / 2;
+        gReadyObj = malloc(sizeof *gReadyObj * (size_t)gReadyCap);
+        if (!gReadyObj) {
+            gReadyCap = 0;
+            return;
+        }
+    }
+    for (int n = 0; n < gNObj; n++) make_ready(w, v, &gObj[n], &gReadyObj[n], frame, night);
+    /* each core draws all of it, but only in its own strip, as many things to one as to another */
+    if (gNObj < 60) k = 1;
+    for (int i = 0; i < k; i++) {
+        strip[i] = (Strip){ w, v, *c, frame };
+        if (i) strip[i].c.y0 = clampi(gObj[gNObj * i / k].y - z / 2, strip[i - 1].c.y0, c->y1), strip[i - 1].c.y1 = strip[i].c.y0;
+    }
+    for (int i = 0; i < k; i++) {
+        started[i] = i < k - 1 && pthread_create(&th[i], NULL, strip_main, &strip[i]) == 0;
+        if (!started[i]) strip_main(&strip[i]);
+    }
+    for (int i = 0; i < k - 1; i++)
+        if (started[i]) pthread_join(th[i], NULL);
+    gMaskFrom += (uint32_t)gNObj + 1;
+}
+
+static void draw_strip(const FwWorld *w, const FwView *v, const Canvas *c, uint32_t frame)
+{
+    int z = v->zoom, ub = z / 6 < 1 ? 1 : z / 6, night = 256 - gSky.day;
+    if (c->y0 >= c->y1) return;
     for (int n = 0; n < gNObj; n++) {
         const Obj *o = &gObj[n];
+        const Ready *R = &gReadyObj[n];
         const Stamp *s = &gSt;
         int L[3], tx, ty, u = ub, flip = 0, lift = 0, shift = 0, tint_t = 0, alpha = 255, flash = 0;
         uint32_t tint = 0;
         const FwCreature *k = NULL;
+        if (o->y + R->down < c->y0 || o->y - R->up >= c->y1) continue;
+        gSerial = gMaskFrom + (uint32_t)n;
         if (o->type == OB_CREATURE) {
             k = &w->cr[o->idx];
             tx = k->x;
@@ -3613,57 +3810,24 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
         }
         switch (o->type) {
         case OB_SPRITE:
-            s = sprite_cached(o->spr);
+            s = R->s;
             if (!s)
                 continue;
             u = z / 16 < 1 ? 1 : z / 16;
             flip = (int)(hash2(o->idx, 0, 0xf11) & 1) && o->spr->w < 32;
             break;
-        case OB_TREE: {
-            const FwTile *t = fw_ctile(w, clampi(tx, 0, w->w - 1), clampi(ty, 0, w->h - 1));
-            uint32_t h = hash2(o->idx, 0, 0x7e1);
-            int var = (int)(h & 7), sway = tri((int)frame * 2 + (int)(h >> 3 & 511)) > 210, bi = t->biome % B_COUNT;
-            if (o->var) {
-                if (!gBurntOk[var]) art_tree(&gBurntCache[var], bi, (uint32_t)var, 0, 1), gBurntOk[var] = 1;
-                s = &gBurntCache[var];
-            } else {
-                if (!gTreeOk[bi][var][sway]) art_tree(&gTreeCache[bi][var][sway], bi, (uint32_t)var * 977u + (uint32_t)bi, sway, 0), gTreeOk[bi][var][sway] = 1;
-                s = &gTreeCache[bi][var][sway];
-            }
-            flip = (int)(h >> 12 & 1);
-            break;
-        }
-        case OB_PEAK: {
-            const FwTile *t = fw_ctile(w, tx, ty);
-            uint32_t h = hash2(tx, ty, 0x9ea);
-            int var = (int)(h & 7), snow = t->biome == B_TUNDRA || t->height > 215 || (h >> 5) % 4 == 0;
-            if (!gPeakOk[var][snow]) art_peak(&gPeakCache[var][snow], (uint32_t)var, snow), gPeakOk[var][snow] = 1;
-            s = &gPeakCache[var][snow];
-            flip = (int)(h >> 9 & 1);
-            break;
-        }
         case OB_BUILDING: {
             const FwTile *t = fw_ctile(w, tx, ty);
-            uint32_t roof = kRoofs[0], gc = 0xffd040, flag = 0xc03030;
-            if (t->village) {
-                const FwVillage *vl = &w->vil[t->village - 1];
-                roof = kRoofs[vl->race < FW_RACES ? vl->race : 0];
-                if (vl->patron) gc = fw_god_colour[(vl->patron - 1) % FW_MAX_GODS];
-                if (vl->kingdom) {
-                    const FwKingdom *K = &w->kin[vl->kingdom - 1];
-                    flag = (uint32_t)(K->r << 16 | K->g << 8 | K->b);
-                    roof = mix(roof, flag, 60);
-                }
-            }
-            {
-                const FwSprite *sp = building_at(w, tx, ty, &flip);
-                if (sp) {
-                    sprite_stamp(&gSt, sp, flag, gc, night, frame + (uint32_t)(tx * 7 + ty * 3));
+            flip = R->flip;
+            if (R->sp) {
+                if (R->s) s = R->s;
+                else {
+                    sprite_stamp(&gSt, R->sp, R->flag, R->god, night, frame + (uint32_t)(tx * 7 + ty * 3));
                     stamp_shrink(&gSt, z);
-                    u = z / 16 < 1 ? 1 : z / 16;
-                } else {
-                    art_building(&gSt, o->var, roof, gc, flag, frame + (uint32_t)(tx * 7 + ty * 3), night);
                 }
+                u = z / 16 < 1 ? 1 : z / 16;
+            } else {
+                art_building(&gSt, o->var, R->roof, R->god, R->flag, frame + (uint32_t)(tx * 7 + ty * 3), night);
             }
             if (t->fire) tint = 0x301008, tint_t = 120;
             break;
@@ -3695,8 +3859,7 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
                 continue;
             }
             {
-                const Mover *m = move_of(k);
-                Pose p = pose_of(w, k, m, frame);
+                Pose p = R->pose;
                 int got;
                 u = z / 16 < 1 ? 1 : z / 16;
                 if (k->kind == K_BOAT || k->kind == K_SKIFF) {
@@ -3767,8 +3930,8 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
                     for (int xx = 0; xx < 2 * u; xx++) blend(c, ax + xx, ay + yy, 0xffffff, 235 - a * 15);
             }
         }
-        if (k) gTop[k->id & 4095].id = k->id, gTop[k->id & 4095].up = lift * u + (s->fy - s->y0) * u;
-        if (k && z >= 8 && !FW_IS_THING(k->kind)) draw_doings(w, c, k, o->x, o->y, o->y - lift * u - (s->fy - s->y0) * u, z, L, frame);
+        if (k && o->y >= c->y0 && o->y < c->y1) gTop[k->id & 4095].id = k->id, gTop[k->id & 4095].up = lift * u + (s->fy - s->y0) * u;
+        if (k && z >= 8 && !FW_IS_THING(k->kind)) draw_doings(w, c, k, o->x, o->y, o->y - lift * u - (s->fy - s->y0) * u, z, L);
         if (k && z >= 4) {
             int top = o->y - lift * u - (s->fy - s->y0) * u;
             if (k->flags & CF_PROPHET)
@@ -4033,6 +4196,10 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
     if (gHdOn) {
         gHdWorld = w;
         gParts = k;
+        gGroundUntil = now_ms() + (gGroundSeed != w->seed && fw_render_patience < 260 ? 260 : fw_render_patience);      /* a new world: most of it at once */
+        if (gGroundSeed != w->seed)
+            for (int i = 0; i < GT_W * GT_H; i++) gGround[i].key = 0, gGround[i].x = -1;
+        gGroundSeed = w->seed;
         for (int i = 0; i < k; i++) {
             bands[i] = (Band){ w, v, px, stride, i, 0, ox, oy, frame };
             started[i] = i < k - 1 && pthread_create(&th[i], NULL, ground_main, &bands[i]) == 0;
@@ -4064,7 +4231,7 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
                 int i = gFarNext % w->w, j = gFarNext / w->w;
                 int tx = (cx + (i & 1 ? (i + 1) / 2 : -i / 2) + 2 * w->w) % w->w, ty = (cy + (j & 1 ? (j + 1) / 2 : -j / 2) + 2 * w->h) % w->h;
                 FarTile *f = &gFar[ty * w->w + tx];
-                if (f->key) continue;
+                if (f->key > ROUGH) continue;
                 if ((++n & 7) == 0 && now_ms() > until) break;
                 far_bake(w, tx, ty, f, land_key(w, tx, ty));
             }
@@ -4073,7 +4240,7 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
     if (gFarOn) {
         gHdWorld = w;
         gParts = k;
-        gFarUntil = now_ms() + (fresh ? 260 : 45);           /* a new world: most of it at once */
+        gFarUntil = now_ms() + (fresh ? 260 : fw_render_patience);           /* a new world: most of it at once */
         for (int i = 0; i < B_COUNT; i++) far_tree(i);
         for (int i = 0; i < k; i++) {
             bands[i] = (Band){ w, v, px, stride, i, 0, ox, oy, frame };
@@ -4131,7 +4298,7 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
     }
 
     pv_ground(w, v, &c, ox, oy, frame);
-    draw_objects(w, v, &c, ox, oy, frame);
+    draw_objects(w, v, &c, ox, oy, frame, k);
     draw_villages(w, v, &c, ox, oy, frame);
     pv_over_map(w, v, &c, ox, oy, frame);
     draw_names(w, v, &c, ox, oy, frame);

@@ -618,7 +618,8 @@ typedef struct FwWorld {
    same commands could come out differently (tests/steptest.sum tells) */
 #define FW_RULES 5
 #define FW_BUILD 100                  /* 1.0.0 */
-#define FW_VERSION 4                  /* fw_load also opens 3, which had no pantheon */
+#define FW_VERSION 4                  /* fw_load also opens 3, which had no pantheon. Raise it whenever the
+                                         size or meaning of the state changes, and teach fw_load the old one */
 
 static inline FwTile *fw_tile(FwWorld *w, int x, int y) { return &w->tiles[y * w->w + x]; }
 static inline const FwTile *fw_ctile(const FwWorld *w, int x, int y) { return &w->tiles[y * w->w + x]; }
@@ -637,6 +638,9 @@ const FwCreature *fw_find(const FwWorld *w, uint32_t id);
 size_t fw_save(const FwWorld *w, uint8_t *out, size_t cap);   /* 0 if it did not fit */
 int fw_load(FwWorld *w, const uint8_t *in, size_t len);       /* 0 if not a world */
 size_t fw_save_bound(void);
+/* why fw_load refused */
+enum { FWL_FINE, FWL_NOT, FWL_OLDER, FWL_NEWER, FWL_DAMAGED };
+extern int fw_load_why;
 
 typedef struct {
     int creatures, people, animals, monsters, villages, kingdoms, burning, wars;

@@ -1258,7 +1258,7 @@ Design: [design/games-and-input.md](design/games-and-input.md).
       - [ ] A saved world's own icon in the Finder, seen on a new installation
       - [x] History: lines that share a scale, and not through the legend (2026-12-24)
     - [x] Names and texts (2026-12-24): twenty findings; syllables, half a hundred sentences, descriptions that the rules did not keep
-    - [ ] Speed, memory, saved worlds
+    - [x] Speed, memory, saved worlds (2026-12-24): twelve findings; land is painted within a time limit a frame (a jump of the view cost 160 to 1,800 ms, now under 45), things on the map are drawn on every core, saved worlds carry a sum and say what is wrong with them, the kept world and preferences are never deleted before the new ones are written. 18 ms a picture in Mac OS 9 on two cores at 1024 by 768. Left: a real 4K screen with many cores, an old laptop, a full disk
     - [x] Sound and music (2026-12-24): twenty findings; what is small makes room for what matters, defeat sounds like defeat, the night's music ends with the night, what one does is heard. Left: a real listen by the owner; three sliders and towns that sound like their people are ideas for later
     - [ ] Balance
   - [ ] Scrutiny pass (owner, 2026-12-23): after the review and apart from it; the reviewed game gone through again critically, the fixes included

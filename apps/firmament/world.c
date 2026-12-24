@@ -703,7 +703,21 @@ const FwCreature *fw_find(const FwWorld *w, uint32_t id)
 size_t fw_save_bound(void)
 {
     return 64 + (size_t)FW_MAX_W * FW_MAX_H * (sizeof(FwTile) + 2) + sizeof(FwCreature) * FW_MAX_CREATURES +
-           (FW_STATE_END - TAIL_START) + 16;
+           (FW_STATE_END - TAIL_START) + 32;
+}
+
+/* bytes in one number, to know them again */
+static uint64_t sum_of(const uint8_t *p, size_t n)
+{
+    uint64_t h = 0x9e3779b97f4a7c15ULL ^ n;
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        uint64_t v;
+        memcpy(&v, p + i, 8);
+        h = fw_mix(h ^ v);
+    }
+    for (; i < n; i++) h = fw_mix(h ^ p[i]);
+    return h;
 }
 
 size_t fw_save(const FwWorld *w, uint8_t *out, size_t cap)
@@ -723,6 +737,14 @@ size_t fw_save(const FwWorld *w, uint8_t *out, size_t cap)
     PUT(&w->ncr, 4);
     PUT(w->cr, sizeof(FwCreature) * (size_t)w->ncr);
     PUT((const uint8_t *)w + TAIL_START, FW_STATE_END - TAIL_START);
+    {
+        /* last, how large the state is and a sum over all of the above */
+        uint32_t size = (uint32_t)FW_STATE_END;
+        uint64_t sum = sum_of(out, n);
+        PUT("FWS1", 4);
+        PUT(&size, 4);
+        PUT(&sum, 8);
+    }
 #undef PUT
     return n;
 }
@@ -756,7 +778,7 @@ static int sane(FwWorld *t)
         if (c->kind >= K_COUNT || (!held && !SPOT(c->x, c->y)) || c->village > FW_MAX_VILLAGES || c->kingdom > FW_MAX_KINGDOMS || c->job >= JOB_COUNT ||
             c->culture > FW_MAX_CULTURES || c->creed > FW_MAX_CREEDS || c->clan > FW_MAX_CLANS || c->item > FW_MAX_ITEMS || c->army > FW_MAX_ARMIES)
             return 0;
-        if (i && c->id <= t->cr[i - 1].id) return 0;
+        if ((i && c->id <= t->cr[i - 1].id) || c->id >= t->next_id) return 0;     /* fw_find halves the list */
     }
     for (int v = 0; v < FW_MAX_VILLAGES; v++) {
         FwVillage *V = &t->vil[v];
@@ -830,14 +852,31 @@ static int sane(FwWorld *t)
     return 1;
 }
 
+int fw_load_why;
+
 int fw_load(FwWorld *w, const uint8_t *in, size_t len)
 {
     static FwWorld t;                 /* checked whole before it replaces w */
     size_t n = 0;
     int total;
 #define GET(p, l) do { if (n + (l) > len) return 0; memcpy((p), in + n, (l)); n += (l); } while (0)
+    fw_load_why = FWL_NOT;
     memset(&t, 0, FW_STATE_END);
+    if (len < offsetof(FwWorld, tiles)) return 0;
     GET(&t, offsetof(FwWorld, tiles));
+    if (t.magic == FW_MAGIC) fw_load_why = t.version > FW_VERSION ? FWL_NEWER : t.version < 3 ? FWL_OLDER : FWL_DAMAGED;
+    if (fw_load_why == FWL_DAMAGED && len > 16 && !memcmp(in + len - 16, "FWS1", 4)) {
+        uint32_t size;
+        uint64_t sum;
+        memcpy(&size, in + len - 12, 4);
+        memcpy(&sum, in + len - 8, 8);
+        len -= 16;
+        if (sum != sum_of(in, len)) return 0;
+        if (t.version == FW_VERSION && size != (uint32_t)FW_STATE_END) {
+            fw_load_why = FWL_OLDER;                       /* between two versions */
+            return 0;
+        }
+    }
     if (t.magic != FW_MAGIC || (t.version != FW_VERSION && t.version != 3) || t.w < 16 || t.h < 16 || t.w > FW_MAX_W || t.h > FW_MAX_H)
         return 0;
     total = t.w * t.h;
@@ -874,11 +913,13 @@ int fw_load(FwWorld *w, const uint8_t *in, size_t len)
         GET((uint8_t *)&t + TAIL_START, FW_STATE_END - TAIL_START);
     }
 #undef GET
+    if (n != len) return 0;                                /* and nothing after it */
     if (!sane(&t))
         return 0;
     memcpy(w, &t, FW_STATE_END);
     w->ncmd = 0;
     w->nfx = 0;
+    fw_load_why = FWL_FINE;
     return 1;
 }
 

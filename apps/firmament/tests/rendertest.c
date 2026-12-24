@@ -96,6 +96,7 @@ int main(int argc, char **argv)
     v.cam_y = fy - v.h / v.zoom / 2;
     v.minimap = 1;
     v.threads = 4;
+    fw_render_patience = 100000;           /* every picture whole */
     for (int t = 0; t < 9; t++) {
         fw_tick(&w, 4);
         fw_render_take_fx(&w);

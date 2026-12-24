@@ -177,6 +177,14 @@ const FwSprite *fw_sprite(const char *name)
     return NULL;
 }
 
+int fw_sprite_tallest(const char *prefix)
+{
+    int most = 0;
+    for (int i = 0; fw_sheets_init() && i < gNNamed; i++)
+        if (!strncmp(gNamed[i].name, prefix, strlen(prefix)) && gNamed[i].s.h > most) most = gNamed[i].s.h;
+    return most;
+}
+
 const FwSprite *fw_spritef(const char *name, int n)
 {
     char buf[40];

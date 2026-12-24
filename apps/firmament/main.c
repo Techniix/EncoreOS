@@ -75,7 +75,7 @@ static double gCoachAt;                     /* when its step last changed */
 static double gBriefUntil;                  /* the card at the start goes away by itself */
 static struct { uint64_t token; char name[24]; } gSat[FW_MAX_GODS];      /* who sat where, kept with the world */
 static char gInfo[240];
-static double gTickMs;
+static double gTickMs, gDrawMs, gDrawMost;            /* a picture takes so long; the slowest lately */
 static FwNet *gNet;               /* a network game, hosted or joined */
 static int gEvoHover[3] = { -1, 0, 0 };
 static int gKingSel[2] = { 0, 0 };          /* kingdoms chosen in the Kingdoms window (+ 1) */
@@ -246,12 +246,12 @@ static void draw_status(void)
     if (gInfo[0])
         snprintf(line, sizeof line, "%s", gInfo);
     else if (gNet)
-        snprintf(line, sizeof line, "%s - year %u - people %d, towns %d, kingdoms %d, sick %d - %.1f ms a tick",
-                 fwn_status(gNet), gW->tick / 100, st.people, st.villages, st.kingdoms, st.sick, gTickMs);
+        snprintf(line, sizeof line, "%s - year %u - people %d, towns %d, kingdoms %d, sick %d - %.1f ms a tick, %.0f a picture (most %.0f)",
+                 fwn_status(gNet), gW->tick / 100, st.people, st.villages, st.kingdoms, st.sick, gTickMs, gDrawMs, gDrawMost);
     else
         snprintf(line, sizeof line, "%s%s - year %u - people %d, towns %d, kingdoms %d, wars %d, sick %d, "
-                 "praying %d - %d cores, %.1f ms a tick", gPaused ? "Paused" : speeds[gSpeed], gPaused ? "" : " speed",
-                 gW->tick / 100, st.people, st.villages, st.kingdoms, st.wars, st.sick, st.prayers, gThreads, gTickMs);
+                 "praying %d - %d cores, %.1f ms a tick, %.0f a picture (most %.0f)", gPaused ? "Paused" : speeds[gSpeed], gPaused ? "" : " speed",
+                 gW->tick / 100, st.people, st.villages, st.kingdoms, st.wars, st.sick, st.prayers, gThreads, gTickMs, gDrawMs, gDrawMost);
     pstr(s, line);
     SetPortWindowPort(gWin);
     SetRect(&r, 0, (short)(gCH - STATUS_H), (short)gCW, (short)gCH);
@@ -387,8 +387,14 @@ static void draw_world(uint32_t frame)
     }
     if (gSide) fw_render_toolbar(gW, &gView, &gPal, gPx, gCW, gCH - STATUS_H, frame);
     else draw_tray(frame);
-    fw_render_map(gW, &gView, gPx, gCW, frame);
-    EncoreDrawPixels(gWin, 0, 0, (short)gCW, (short)(gCH - STATUS_H), gPx, gCW);
+    {
+        double a = now(), ms;
+        fw_render_map(gW, &gView, gPx, gCW, frame);
+        EncoreDrawPixels(gWin, 0, 0, (short)gCW, (short)(gCH - STATUS_H), gPx, gCW);
+        ms = (now() - a) * 1000;
+        gDrawMs = gDrawMs * 0.95 + ms * 0.05;
+        gDrawMost = ms > gDrawMost ? ms : gDrawMost * 0.99;          /* half forgotten in three seconds */
+    }
 }
 
 /* --------------------------------------------------- the other windows */
@@ -728,29 +734,26 @@ static int world_from(const uint8_t *buf, size_t n)
     return 1;
 }
 
-static int save_to(const FSSpec *spec)
+/* a file written beside the old one first, then put in its place: a full disk
+   or a crash must not cost both */
+static OSErr put_file(const FSSpec *spec, OSType type, const void *data, long len)
 {
+    FSSpec part = *spec;
+    FInfo info;
     short ref;
-    LONGINT n;
+    LONGINT n = (LONGINT)len;
     OSErr e;
-    size_t len;
-    FSSpec part;
-    len = world_bytes();
-    n = (LONGINT)len;
-    /* beside the old one first: a full disk must not cost both */
-    part = *spec;
     memcpy(part.name, "\pFirmament (saving)", 19);
     FSpDelete(&part);
-    e = len ? FSpCreate(&part, CREATOR, FILE_TYPE, smSystemScript) : memFullErr;
+    e = FSpCreate(&part, CREATOR, type, smSystemScript);
     if (e == noErr)
         e = FSpOpenDF(&part, fsRdWrPerm, &ref);
     if (e == noErr) {
-        e = FSWrite(ref, &n, gSaveBuf);
+        e = FSWrite(ref, &n, (Ptr)data);
         if (e == noErr) e = SetEOF(ref, n);
         FSClose(ref);
     }
     if (e == noErr) {
-        FInfo info;
         if (FSpGetFInfo((FSSpecPtr)spec, &info) == noErr) {
             e = FSpExchangeFiles(&part, (FSSpecPtr)spec);
             if (e != noErr) e = FSpDelete((FSSpecPtr)spec), e = e == noErr ? FSpRename(&part, (StringPtr)spec->name) : e;   /* a disk that cannot exchange */
@@ -760,6 +763,13 @@ static int save_to(const FSSpec *spec)
         }
     }
     if (e != noErr) FSpDelete(&part);
+    return e;
+}
+
+static int save_to(const FSSpec *spec)
+{
+    size_t len = world_bytes();
+    OSErr e = len ? put_file(spec, FILE_TYPE, gSaveBuf, (long)len) : memFullErr;
     if (e != noErr) {
         EncoreAlert(0, "\pThe world could not be saved.", "\pCheck that the disk has room and is not locked.");
         return 0;
@@ -849,8 +859,12 @@ static void open_spec(const FSSpec *spec)
     }
     free(buf);
     if (!ok) {
-        EncoreAlert(0, "\pThis is not a Firmament world, or it was made by another version.",
-                    "\pFirmament 1.0 opens worlds saved by Firmament 0.3 and later.");
+        switch (fw_load_why) {
+        case FWL_NEWER: EncoreAlert(0, "\pThis world was saved by a newer Firmament.", "\pIt opens in the version that saved it, or a later one."); break;
+        case FWL_OLDER: EncoreAlert(0, "\pThis world was saved by a Firmament that is too old.", "\pFirmament 1.0 opens worlds saved by version 0.3 and later."); break;
+        case FWL_DAMAGED: EncoreAlert(0, "\pThis world is damaged and could not be opened.", "\pIf there is a copy of it, try that."); break;
+        default: EncoreAlert(0, "\pThis is not a Firmament world.", "\p"); break;
+        }
         return;
     }
     gFile = *spec;
@@ -926,17 +940,9 @@ static OSErr kept_file(const char *name, FSSpec *spec)
 static void keep_write(const char *name, OSType type, const void *data, long len)
 {
     FSSpec spec;
-    short ref;
-    LONGINT n = (LONGINT)len;
     OSErr e = kept_file(name, &spec);
-    if (e != noErr && e != fnfErr)
-        return;
-    if (e == noErr) FSpDelete(&spec);
-    if (FSpCreate(&spec, CREATOR, type, smSystemScript) == noErr && FSpOpenDF(&spec, fsRdWrPerm, &ref) == noErr) {
-        FSWrite(ref, &n, (Ptr)data);
-        SetEOF(ref, n);
-        FSClose(ref);
-    }
+    if (e == noErr || e == fnfErr)
+        put_file(&spec, type, data, len);
 }
 
 static void *keep_read(const char *name, long *len)
@@ -972,6 +978,8 @@ static void recall(void)
 {
     long len = 0;
     char *t = keep_read("Firmament Preferences", &len);
+    for (long i = 0; t && i < len; i++)
+        if (!t[i]) t[i] = '\r';                             /* damage costs a line, not all that follow */
     for (char *p = t; p && *p;) {
         char *e = strchr(p, '\r'), *v;
         if (e) *e = 0;
@@ -993,6 +1001,7 @@ static void recall(void)
         p = e ? e + 1 : NULL;
     }
     free(t);
+    gKept.deeds &= (1u << FW_DEEDS) - 1, gKept.trials &= (1u << FW_TRIALS) - 1, gKept.gods &= (1u << D_COUNT) - 1;
     if (!gKept.name[0]) snprintf(gKept.name, sizeof gKept.name, "A god");
     if (!gKept.token) gKept.token = fw_mix((uint64_t)time(NULL) ^ ((uint64_t)getpid() << 32) ^ (uint64_t)(now() * 1e9)) | 1;
 }
@@ -1523,7 +1532,14 @@ static void page_button(int b)
                 gView.coach = gView.brief = 0;
                 play();
                 if (file_again(&gFile)) gHaveFile = 1, set_title();
-            } else gPg.can_continue = 0;
+            } else {
+                /* it is put aside, not written over by the next */
+                FSSpec bad;
+                gPg.can_continue = 0;
+                if (kept_file("Firmament World (damaged)", &bad) == noErr) FSpDelete(&bad);
+                if (kept_file("Firmament World", &bad) == noErr) FSpRename(&bad, "\pFirmament World (damaged)");
+                EncoreAlert(0, "\pThe world that was kept could not be opened.", "\pIt was put aside in the Preferences folder. A world you saved yourself is not affected.");
+            }
             free(buf);
         } else {
             hide_page();

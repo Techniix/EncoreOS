@@ -84,7 +84,7 @@ static void vline(Stamp *s, int x, int y0, int y1, uint32_t col)
 /* a dark line round the shape, so it reads against any ground */
 void art_outline(Stamp *s, uint32_t colour)
 {
-    static uint8_t m[ST_H][ST_W];
+    static _Thread_local uint8_t m[ST_H][ST_W];
     int x0 = s->x0 > 0 ? s->x0 - 1 : 0, x1 = s->x1 < ST_W - 1 ? s->x1 + 1 : ST_W - 1;
     int y0 = s->y0 > 0 ? s->y0 - 1 : 0, y1 = s->y1 < ST_H - 1 ? s->y1 + 1 : ST_H - 1;
     if (s->x1 < 0)

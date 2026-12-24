@@ -31,5 +31,7 @@ int fw_sheets_init(void);
 const FwSprite *fw_sprite(const char *name);
 /* the same, with a number appended ("tree_temperate" 3 -> "tree_temperate3") */
 const FwSprite *fw_spritef(const char *name, int n);
+/* how tall the tallest of those is whose names begin so */
+int fw_sprite_tallest(const char *prefix);
 
 #endif
