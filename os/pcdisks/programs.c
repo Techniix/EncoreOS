@@ -53,6 +53,7 @@ static FSSpec gTarget, gTemp;
 static Boolean gExists;
 static short gChanged, gAdded;
 static Boolean gRestart;        /* something that is loaded at start changed */
+static Boolean gIconsRead;      /* the icons of all of them were put in the desktop database once (recorded) */
 static char gPiece[kPiece];
 
 static unsigned long Crc(unsigned long crc, const unsigned char *p, long n)
@@ -199,6 +200,7 @@ static void LoadRecord(void)
                 if (next) *next++ = 0; else next = l + strlen(l);
                 if (!(tab = strchr(l, '\t'))) continue;
                 *tab = 0;
+                if (!strcmp(l, "*icons")) gIconsRead = true;
                 for (i = 0; i < gCount; i++)
                     if (!strcmp(gProg[i].path, l)) {
                         gProg[i].kept = strtoul(tab + 1, NULL, 16);
@@ -221,6 +223,10 @@ static void SaveRecord(void)
     if (e == fnfErr) e = FSpCreate(&spec, 'EnDk', 'pref', smSystemScript);
     if (e != noErr || FSpOpenDF(&spec, fsRdWrPerm, &ref) != noErr) return;
     SetEOF(ref, 0);
+    if (gIconsRead) {
+        n = snprintf(line, sizeof line, "*icons\t00000001\r");
+        FSWrite(ref, &n, line);
+    }
     for (i = 0; i < gCount; i++) {
         if (!gProg[i].haveKept) continue;
         n = snprintf(line, sizeof line, "%s\t%08lx\r", gProg[i].path, gProg[i].kept);
@@ -324,10 +330,14 @@ static void StartCopy(void)
     gState = kCopy;
 }
 
+static void NewIcons(FSSpec *app, OSType creator);
+
 static void Look(void)
 {
     Program *p = &gProg[gAt];
     OSErr e;
+    /* a disk whose programs an older version of this brought over still shows their first icons */
+    if (!gIconsRead && (p->flags & 0x2000) && Locate(p, false, &gTarget) == noErr) NewIcons(&gTarget, p->creator);
     if (p->haveKept && p->kept == p->crc) { gAt++; return; }
     e = Locate(p, false, &gTarget);
     gExists = e == noErr;
@@ -367,6 +377,77 @@ static void Compare(void)
     }
 }
 
+/* --- its icons ------------------------------------------------------------------- */
+
+/* The Finder keeps the icons of a program and its documents in the disk's
+   desktop database and does not look again when the program is replaced, so
+   the new ones are put there here: what the Finder itself would read from
+   the program's 'BNDL'. It shows them after the next start. */
+
+static short LocalToId(const unsigned char *b, long len, OSType want, short local)
+{
+    long at = 8;                                /* after the signature, its ID and the count */
+    short types = (short)((b[6] << 8 | b[7]) + 1);
+    while (types-- > 0 && at + 6 <= len) {
+        OSType t = (OSType)b[at] << 24 | (OSType)b[at + 1] << 16 | (OSType)b[at + 2] << 8 | b[at + 3];
+        short n = (short)((b[at + 4] << 8 | b[at + 5]) + 1);
+        for (at += 6; n-- > 0 && at + 4 <= len; at += 4)
+            if (t == want && (short)(b[at] << 8 | b[at + 1]) == local) return (short)(b[at + 2] << 8 | b[at + 3]);
+    }
+    return 0;
+}
+
+static void PutIcons(short dt, OSType creator, OSType type, short id)
+{
+    static const struct { OSType res; char kind; } kIcons[] = {
+        { 'ICN#', 1 }, { 'icl4', 2 }, { 'icl8', 3 }, { 'ics#', 4 }, { 'ics4', 5 }, { 'ics8', 6 },
+        { 'icns', (char)239 },                  /* the whole family, Mac OS 8.5 and later */
+    };
+    short k;
+    for (k = 0; k < (short)(sizeof kIcons / sizeof kIcons[0]); k++) {
+        Handle h = Get1Resource(kIcons[k].res, id);
+        DTPBRec pb;
+        if (!h) continue;
+        HLock(h);
+        memset(&pb, 0, sizeof pb);
+        pb.ioDTRefNum = dt;
+        pb.ioDTBuffer = *h;
+        pb.ioDTReqCount = GetHandleSize(h);
+        pb.ioIconType = kIcons[k].kind;
+        pb.ioFileCreator = creator;
+        pb.ioFileType = type;
+        PBDTAddIconSync(&pb);
+        ReleaseResource(h);
+    }
+}
+
+static void NewIcons(FSSpec *app, OSType creator)
+{
+    short old = CurResFile(), ref = FSpOpenResFile(app, fsRdPerm), i, n;
+    Handle bndl;
+    DTPBRec dt;
+    if (ref == -1) return;
+    UseResFile(ref);
+    memset(&dt, 0, sizeof dt);
+    dt.ioVRefNum = app->vRefNum;
+    if ((bndl = Get1IndResource('BNDL', 1)) != NULL && GetHandleSize(bndl) >= 8 && PBDTGetPath(&dt) == noErr) {
+        HLock(bndl);
+        n = Count1Resources('FREF');
+        for (i = 1; i <= n; i++) {
+            Handle f = Get1IndResource('FREF', i);
+            const unsigned char *b;
+            short id;
+            if (!f || GetHandleSize(f) < 6) continue;
+            b = (const unsigned char *)*f;
+            id = LocalToId((const unsigned char *)*bndl, GetHandleSize(bndl), 'ICN#', (short)(b[4] << 8 | b[5]));
+            if (id) PutIcons(dt.ioDTRefNum, creator, (OSType)b[0] << 24 | (OSType)b[1] << 16 | (OSType)b[2] << 8 | b[3], id);
+        }
+        PBDTFlushSync(&dt);
+    }
+    CloseResFile(ref);
+    UseResFile(old);
+}
+
 /* The new file is whole: into its place. */
 static void PutInPlace(void)
 {
@@ -400,6 +481,7 @@ static void PutInPlace(void)
         fi.fdFlags = (short)((fi.fdFlags & 0x000E) | (p->flags & 0x7400));
         FSpSetFInfo(&gTarget, &fi);
     }
+    if (gExists && (p->flags & 0x2000)) NewIcons(&gTarget, p->creator);     /* it has a bundle */
     if (!strncmp(p->path, "System Folder:", 14)) gRestart = true;
     Settled();
     SaveRecord();
@@ -458,6 +540,7 @@ Boolean ProgramsStep(wm_bridge *b, void (*notify)(const char *))
         break;
     case kNext:
         if (gAt < gCount) { Look(); break; }
+        gIconsRead = true;
         SaveRecord();
         if (gProg) DisposePtr((Ptr)gProg);
         gProg = NULL;
