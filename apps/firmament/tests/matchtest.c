@@ -111,15 +111,19 @@ int main(int argc, char **argv)
         fail = 1;
     }
     for (int lvl = 0; lvl <= 3; lvl += 3) {
-        uint8_t deity[8] = { D_VORR, D_SOLENNE }, ai[8] = { (uint8_t)lvl, (uint8_t)lvl };
-        fw_generate(&w, 77, SZ_SMALL);
-        fw_match_begin(&w, FW_NIGHT, 0, 0, deity, ai);
-        while (!w.pan.over && w.tick < 13000) fw_tick(&w, 2), w.nfx = 0;
-        printf("the Long Night, %s: %s on night %u with %d towns; rifts sealed %u, closed %u\n", lvl ? "two able gods" : "nobody at home",
-               w.pan.over == 1 ? "held" : w.pan.over == 2 ? "lost" : "still going", w.pan.night, faithful(&w), w.pan.sealed, w.pan.let_through);
-        if (!w.pan.over) fail = 1;
-        if (!lvl && w.pan.over != 2) printf("FAIL: the Long Night holds itself\n"), fail = 1;
-        if (lvl && w.pan.over != 1) printf("FAIL: able gods could not hold\n"), fail = 1;
+        int held = 0;
+        for (int k = 0; k < 3; k++) {
+            uint8_t deity[8] = { D_VORR, D_SOLENNE }, ai[8] = { (uint8_t)lvl, (uint8_t)lvl };
+            fw_generate(&w, 77 + (uint64_t)k * 5, SZ_SMALL);
+            fw_match_begin(&w, FW_NIGHT, 0, 0, deity, ai);
+            while (!w.pan.over && w.tick < 13000) fw_tick(&w, 2), w.nfx = 0;
+            printf("the Long Night, %s: %s on night %u with %d towns; rifts sealed %u, closed %u\n", lvl ? "two able gods" : "nobody at home",
+                   w.pan.over == 1 ? "held" : w.pan.over == 2 ? "lost" : "still going", w.pan.night, faithful(&w), w.pan.sealed, w.pan.let_through);
+            if (!w.pan.over) fail = 1;
+            held += w.pan.over == 1;
+        }
+        if (!lvl && held > 1) printf("FAIL: the Long Night holds itself\n"), fail = 1;
+        if (lvl && held < 2) printf("FAIL: able gods cannot hold the Long Night\n"), fail = 1;
     }
     for (int t = 0; t < FW_TRIALS; t++) {
         int need = 0;

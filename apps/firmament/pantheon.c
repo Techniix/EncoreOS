@@ -1102,7 +1102,7 @@ static void nightfall(FwWorld *w)
         for (int j = 0; j < FW_MAX_RIFTS; j++)
             if (w->pan.rift[j].alive && w->pan.rift[j].state == RA_ASLEEP && fw_rand(w, (uint32_t)j, (uint32_t)k, 0xa2) % (uint32_t)++c == 0) i = j;
         /* the long nights look for the faithful, wherever they are */
-        if (w->mode == FW_NIGHT && w->pan.night >= 4 && k % 2 == 0) {
+        if (w->mode == FW_NIGHT && w->pan.night >= 4 && (k % 2 == 0 || w->pan.night >= 7)) {
             uint32_t q = fw_rand(w, day, (uint32_t)k, 0xa3);
             int at = -1, m = 0, j;
             for (int v = 0; v < FW_MAX_VILLAGES; v++)
@@ -1113,9 +1113,16 @@ static void nightfall(FwWorld *w)
                     if (w->pan.rift[j].alive && w->pan.rift[j].state == RA_ASLEEP && dist2(w->pan.rift[j].x, w->pan.rift[j].y, w->vil[at].cx, w->vil[at].cy) < 30) break;
                 if (j < FW_MAX_RIFTS) i = j;
                 else {
-                    int x = w->vil[at].cx + (q >> 8 & 1 ? 19 : -19), y = w->vil[at].cy + (int)(q >> 9 & 15) - 8;
-                    if (x > 4 && y > 4 && x < w->w - 5 && y < w->h - 5 && !is_water(fw_ctile(w, x, y)->terrain) &&
-                        (j = rift_tear(w, day * 16 + 8 + (uint32_t)k, x, y)) >= 0) i = j;
+                    /* on one side of it or another: a town by the sea is found too */
+                    static const int8_t side[8][2] = { { 19, -4 }, { -19, 5 }, { 3, 17 }, { -5, -17 }, { 15, 12 }, { -15, -12 }, { 14, -13 }, { -14, 13 } };
+                    for (int d = 0; d < 8; d++) {
+                        int x = w->vil[at].cx + side[(d + (q >> 8)) & 7][0], y = w->vil[at].cy + side[(d + (q >> 8)) & 7][1];
+                        if (x > 4 && y > 4 && x < w->w - 5 && y < w->h - 5 && !is_water(fw_ctile(w, x, y)->terrain) &&
+                            (j = rift_tear(w, day * 16 + 8 + (uint32_t)k, x, y)) >= 0) {
+                            i = j;
+                            break;
+                        }
+                    }
                 }
             }
         }
