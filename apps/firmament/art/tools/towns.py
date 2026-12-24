@@ -1060,7 +1060,7 @@ def wall_piece(kind, stone):
             else:
                 k = (x - cx + 8) % 4
                 h = 12 + hsh((x - cx + 8) // 4, 5) % 3
-                c.vline(x, yb - h + (k in (0, 3)), yb, t[3 if k == 0 else 2 if k < 3 else 0])
+                c.vline(x, yb - h + (k in (0, 3)), yb, t[3 if k == 0 else 2 if k < 3 else 1])
                 if k == 1:
                     c.put(x, yb - h - 1, t[3])
                 c.put(x, yb - 6, t[0] if k != 3 else t[1])
@@ -1090,6 +1090,10 @@ def wall_piece(kind, stone):
                     c.rect(x, top - 4, x, top - 2, t[3 if x < cx else 1])
             c.rect(cx - 1, top + 5, cx, top + 8, WINDOW)
     c.outline(OUTLINE)
+    if kind == "h":
+        # the next piece goes on where this one ends: no line between them
+        c.a[:, :cx - 8, 3] = 0
+        c.a[:, cx + 8:, 3] = 0
     return c, (cx, yb)
 
 
