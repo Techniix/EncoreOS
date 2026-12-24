@@ -146,6 +146,16 @@ def room(x, wet, rng=np.random.default_rng(5)):
     return y + tail * wet * .55
 
 
+def bite(x):
+    """overtones for small loudspeakers, which have nothing below 200 Hz: the
+    low part driven hard, what that makes above it laid over the whole"""
+    b, a = sig.butter(2, 260 / (RATE / 2))
+    low = sig.filtfilt(b, a, x)
+    y = np.tanh(low / (abs(low).max() + 1e-9) * 5 + .6) - math.tanh(.6)
+    y = sig.lfilter(*sig.butter(2, [170 / (RATE / 2), 1500 / (RATE / 2)], "band"), y)
+    return x + y * math.sqrt((x ** 2).max()) / (abs(y).max() + 1e-9) * .8
+
+
 def loudest(x, sec=.25):
     m = np.convolve(x ** 2, np.ones(int(RATE * sec)) / int(RATE * sec), "same") if len(x) > RATE * sec else np.array([(x ** 2).mean()])
     return math.sqrt(m.max()) + 1e-9
@@ -177,6 +187,8 @@ for name, (level, wet, takes) in SOUNDS.items():
                 mix = np.pad(mix, (0, s + len(x) - len(mix)))
             mix[s: s + len(x)] += x
         y = room(mix, wet)
+        if name in ("HEART", "PICK") or (name == "HIT" and k == 3):
+            y = bite(y)
         y = y / loudest(y) * 10 ** (level / 20)
         y = np.tanh(y / .8) * .8                           # no peak beyond what fits
         keep = np.flatnonzero(abs(y) > 10 ** (level / 20) * .012)

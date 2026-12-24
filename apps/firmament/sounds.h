@@ -7,6 +7,9 @@
 /* volume 0 to 255, pan -100 (left) to 100; the same sound is not repeated
    within a quarter of a second */
 void sound_play(int which, int volume, int pan, double t);
+/* the small sounds of daily life: on half the channels at most, never in place
+   of another, and the first to make room for what matters */
+void sound_small(int which, int volume, int pan, double t);
 void sound_off(int off);        /* 1: nothing is played */
 void sound_close(void);
 

@@ -29,62 +29,131 @@ static int loud(const FwView *v, int x, int y, int *pan)
     return d <= 100 ? 230 - d / 2 : d < 260 ? 180 - (d - 100) : 0;
 }
 
-/* small sounds carry less the higher one is, and only so many at once */
+/* small sounds carry less the higher one is, and only so many at once; each
+   has a rest of its own, so that no trade drowns the others */
 static double gSmall;
 
 static void small(const FwView *v, int which, int x, int y, int share, double t)
 {
+    static double rest[SN_COUNT];
     int pan, l = loud(v, x, y, &pan);
-    if (v->zoom < 6 || t < gSmall || l < 100) return;
-    l = l * share / 100 * (v->zoom >= 24 ? 100 : v->zoom >= 12 ? 78 : 50) / 100;
-    sound_play(which, l, pan, t);
+    if (v->zoom < 6 || t < gSmall || t < rest[which] || l < 100) return;
+    l = l * share / 100 * (v->zoom >= 24 ? 100 : v->zoom >= 12 ? 82 : 58) / 100;
+    sound_small(which, l, pan, t);
     gSmall = t + 0.16;
+    rest[which] = t + (which == SN_SPLASH ? 6 : which == SN_BLADE || which == SN_HIT ? 1.1 : which == SN_THUNDER ? 1 : 1.4) + (rand() % 100) * 0.005;
 }
 
-static void happens(const FwView *v, const FwFx *f, double t)
+/* who strikes (the low half of its id): steel, a fist, or teeth */
+static int blow_of(const FwWorld *w, int who)
 {
-    int pan = 0, l = f->x >= 0 ? loud(v, f->x, f->y, &pan) : 0;
+    /* of those whose low half this is the youngest that lives */
+    uint32_t id = (w->next_id & ~0xffffu) | (uint32_t)(who & 0xffff);
+    for (int k = 0; id && k < 4; id -= 65536, k++) {
+        const FwCreature *c = id < w->next_id ? fw_find(w, id) : NULL;
+        if (c) return FW_IS_PERSON(c->kind) ? (c->weapon ? SN_BLADE : SN_HIT) : FW_IS_ANIMAL(c->kind) ? -1 : SN_HIT;
+        if (id < 65536) break;
+    }
+    return SN_HIT;
+}
+
+static void happens(const FwWorld *w, const FwView *v, const FwFx *f, double t)
+{
+    int pan = 0, l = f->x >= 0 ? loud(v, f->x, f->y, &pan) : 0, s;
     switch (f->type) {
     case FX_BOOM: case FX_QUAKE: sound_play(SN_BOOM, f->size < 3 ? l * 2 / 3 : l, pan, t); break;
     case FX_SUNFALL: sound_play(SN_BOOM, 230, pan, t); break;
-    case FX_BOLT: sound_play(SN_THUNDER, l, pan, t); break;
-    case FX_SPLASH: if (f->size >= 5) sound_play(SN_WAVE, l, pan, t); else small(v, SN_SPLASH, f->x, f->y, 90, t); break;
+    /* a ward's lightning is not the sky's */
+    case FX_BOLT: if (f->size <= 1) small(v, SN_THUNDER, f->x, f->y, 34, t); else sound_play(SN_THUNDER, l, pan, t); break;
+    case FX_SPLASH: if (f->size >= 5) sound_play(SN_WAVE, l * 3 / 4, pan, t); else small(v, SN_SPLASH, f->x, f->y, 90, t); break;
     case FX_HEAL: case FX_FAITH: if (f->size >= 2) sound_play(SN_KIND, l * 3 / 4, pan, t); break;
     case FX_MAGIC: case FX_BEAM: if (f->size >= 2) sound_play(SN_MAGIC, l * 3 / 4, pan, t); break;
     case FX_EVOLVE: sound_play(SN_EVOLVE, l * 3 / 4, pan, t); break;
-    case FX_BREATH: sound_play(SN_ROAR, l, pan, t); break;
-    case FX_CLASH: case FX_BLOW: small(v, rand() % 3 ? SN_BLADE : SN_HIT, f->x, f->y, 80, t); break;
+    case FX_BREATH: if (f->size <= 1) small(v, SN_MAGIC, f->x, f->y, 40, t); else sound_play(SN_ROAR, l, pan, t); break;
+    case FX_CLASH: small(v, rand() % 3 ? SN_BLADE : SN_HIT, f->x, f->y, 80, t); break;
+    case FX_BLOW: if ((s = blow_of(w, f->x2)) >= 0) small(v, s, f->x, f->y, 80, t); break;
     case FX_FALL: small(v, FW_IS_PERSON(f->size) ? SN_FALL : SN_BEASTFALL, f->x, f->y, FW_IS_ANIMAL(f->size) ? 0 : 85, t); break;
     case FX_PRAYER: small(v, SN_PRAYER, f->x, f->y, 90, t); break;
-    case FX_BUILD: small(v, SN_HAMMER, f->x, f->y, 90, t); break;
+    case FX_BUILD: small(v, SN_HAMMER, f->x, f->y, 100, t); break;
     }
 }
 
-void hear_tick(const FwWorld *w, const FwView *v, double t)
+void hear_no(double t)
+{
+    static double said;
+    if (t - said > 0.6) sound_play(SN_NO, 170, 0, t), said = t;
+}
+
+void hear_act(const FwWorld *w, const FwView *v, const FwCommand *c, double t)
+{
+    static double dug;
+    int pan = 0, l;
+    (void)w;
+    if (c->x < 0) return;
+    l = loud(v, c->x, c->y, &pan);
+    if (c->op == C_WARD || c->op == C_WARD_UP) { sound_play(SN_WARD, l, pan, t); return; }
+    if (c->op != C_POWER || t < dug) return;
+    switch (c->power) {
+    case P_RAISE: case P_LOWER: case P_FLATTEN: case P_SAND: sound_play(rand() % 3 ? SN_PICK : SN_HIT, l, pan, t); dug = t + 0.4; break;
+    case P_WATER: sound_play(SN_SPLASH, l, pan, t); dug = t + 1.2; break;
+    case P_LAVA: case P_FIRE: case P_ACID_RAIN: sound_play(SN_MAGIC, l / 2, pan, t); dug = t + 1.2; break;
+    case P_TORNADO: sound_play(SN_THUNDER, l * 2 / 3, pan, t); break;
+    case P_ANOINT: sound_play(SN_SAINT, l, pan, t); break;
+    case P_DISCORD: sound_play(SN_OMEN, l * 2 / 3, pan, t); break;
+    default:
+        if ((c->power >= P_SEED_TEMPERATE && c->power <= P_SEED_CORAL) || c->power == P_FOREST) sound_play(SN_MAGIC, l / 2, pan, t), dug = t + 1.2;
+    }
+}
+
+/* do a kingdom's towns follow this god? */
+static int follows(const FwWorld *w, int k, int me)
+{
+    return k >= 1 && k <= FW_MAX_KINGDOMS && w->kin[k - 1].capital && w->vil[w->kin[k - 1].capital - 1].patron == me + 1;
+}
+
+void hear_tick(const FwWorld *w, const FwView *v, int me, double t)
 {
     static uint32_t heard;
-    for (int i = 0; i < w->nfx; i++) happens(v, &w->fx[i], t);
+    static double horn;
+    for (int i = 0; i < w->nfx; i++) happens(w, v, &w->fx[i], t);
     if (heard > w->nchron || w->nchron - heard > 40) heard = w->nchron;      /* another world */
     for (; heard < w->nchron; heard++) {
         const FwEvent *e = &w->chron[heard % FW_CHRONICLE];
-        int pan = 0, near = e->x > 0 || e->y > 0 ? loud(v, e->x, e->y, &pan) : 150, far = near < 110 ? 110 : near;
+        int pan = 0, near = e->x > 0 || e->y > 0 ? loud(v, e->x, e->y, &pan) : 150, far = near < 110 ? 110 : near, mine = e->a8 == me;
         switch (e->type) {
         case EV_RIFT: sound_play(SN_RIFT, far, pan, t); break;
         case EV_OMEN: sound_play(SN_OMEN, far, pan, t); break;
         case EV_RIFT_SEALED: sound_play(SN_SEALED, far, pan, t); break;
-        case EV_RIFT_SHUT: case EV_NIGHT_END: sound_play(SN_DAWN, 200, 0, t); break;
+        case EV_RIFT_SHUT: sound_play(SN_DAWN, 200, 0, t); break;
+        case EV_NIGHT_END: sound_play(e->b ? SN_WON : SN_LOST, 230, 0, t); break;
         case EV_NIGHTFALL: sound_play(SN_DUSK, 190, 0, t); break;
         case EV_TAKEN: sound_play(SN_TAKEN, far, pan, t); break;
         case EV_SEAL: case EV_REMEMBER: sound_play(SN_OLD, far, pan, t); break;
         case EV_GIANT_LIES: sound_play(SN_GIANT, far, pan, t); break;
         case EV_SAINT: sound_play(SN_SAINT, far, pan, t); break;
         case EV_JOINT: sound_play(SN_JOINT, 230, 0, t); break;
-        case EV_ERA: case EV_LAST_ACT: case EV_ASCENDING: sound_play(SN_ERA, 200, 0, t); break;
+        case EV_ERA: sound_play(SN_ERA, 200, 0, t); break;
+        case EV_LAST_ACT: sound_play(SN_OLD, 230, 0, t), sound_play(SN_ERA, 150, 0, t); break;
+        case EV_ASCENDING: sound_play(SN_HORN, 210, 0, t), sound_play(SN_OMEN, 210, 0, t); break;
         case EV_MONSTER: sound_play(SN_ROAR, near, pan, t); break;
         case EV_ITEM: case EV_GODS_GIFT: sound_play(SN_COIN, near, pan, t); break;
-        case EV_WONDER: sound_play(e->b == 1 ? SN_WON : e->b == 2 ? SN_LOST : SN_HORN, e->b ? 200 : 120, pan, t); break;
-        case EV_WAR: case EV_SIEGE: sound_play(SN_HORN, near < 60 ? 60 : near, pan, t); break;
-        case EV_MATCH_END: case EV_WORLD_WON: sound_play(w->pan.over == 2 ? SN_LOST : SN_WON, 230, 0, t); break;
+        case EV_SIGN: sound_play(e->a == D_SOLENNE || e->a == D_YSOLDE || e->a == D_PIM ? SN_SAINT : e->a == D_OMBRINE || e->a == D_VORR ? SN_OMEN : SN_ERA, far * 3 / 4, pan, t); break;
+        /* a great work: one's own, or a rival's */
+        case EV_WONDER: if (mine) sound_play(e->b == 1 ? SN_WON : e->b == 2 ? SN_LOST : SN_HAMMER, 200, pan, t); else if (e->b == 1) sound_play(SN_HORN, 110, pan, t); break;
+        case EV_WAR: case EV_HOLY_WAR:
+            if (t < horn) break;
+            horn = t + 20;
+            sound_play(SN_HORN, follows(w, e->a, me) || follows(w, e->b, me) ? 180 : 50, 0, t);
+            break;
+        case EV_SIEGE: sound_play(SN_HORN, near < 40 ? 40 : near, pan, t); break;
+        case EV_FORSAKEN: sound_play(SN_OMEN, far, pan, t); break;
+        case EV_WARD_LOST: if (e->a8 == me) sound_play(SN_HORN, 150, pan, t); break;
+        case EV_TASK: if (mine) sound_play(SN_COIN, 200, 0, t); break;
+        case EV_GODS_PACT: sound_play(SN_KIND, 170, 0, t); break;
+        case EV_GODS_BREAK: sound_play(SN_HORN, 190, 0, t); break;
+        case EV_WORLD_WON: if (mine) sound_play(SN_COIN, 210, 0, t), sound_play(SN_ERA, 160, 0, t); break;
+        case EV_TRIAL: sound_play(e->a == 1 ? SN_WON : SN_LOST, 230, 0, t); break;
+        case EV_MATCH_END: case EV_ASCEND: sound_play(mine ? SN_WON : SN_LOST, 230, 0, t); break;
         }
     }
 }
@@ -134,12 +203,12 @@ static uint8_t bed(float share, float most)
     return (uint8_t)(l > 255 ? 255 : l < 6 ? 0 : l);
 }
 
-void hear_view(const FwWorld *w, const FwView *v, int beds, double t)
+void hear_view(const FwWorld *w, const FwView *v, int beds, int running, double t)
 {
     static double next;
     uint8_t want[BED_COUNT] = { 0 };
     int n = 0, wood = 0, sea = 0, brook = 0, farm = 0, town = 0, cold = 0, high = 0, fire = 0, night = fw_is_night(w), open = 0, rain = 0;
-    life(w, v, t);
+    if (running && beds) life(w, v, t);
     if (t >= next) {
         int tw = v->w / v->zoom, th = v->h / v->zoom;
         float near = v->zoom >= 24 ? 1 : v->zoom >= 12 ? .85f : v->zoom >= 6 ? .6f : .35f, far = v->zoom <= 4 ? 1 : v->zoom <= 8 ? .5f : 0, k;
@@ -177,6 +246,7 @@ void hear_view(const FwWorld *w, const FwView *v, int beds, double t)
             want[BED_RAIN] = bed(rain ? near : 0, 230);
             want[BED_BELOW] = bed(open ? .3f + .12f * (float)open : 0, 200);
         }
+        if (!running) for (int k2 = 0; k2 < BED_COUNT; k2++) want[k2] = (uint8_t)(want[k2] * 6 / 10);
         beds_want(want);
     }
     beds_tick(t);

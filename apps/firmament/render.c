@@ -306,6 +306,9 @@ void fw_render_take_fx(const FwWorld *w)
             if (gFlash < 0.5f + f->size * 0.12f) gFlash = 0.5f + f->size * 0.12f;
             break;
         case FX_SPLASH:
+            if (f->size >= 5)                    /* a wave: rings that go out one after the other */
+                for (int k = 0; k < 3; k++)
+                    if ((p = spawn(PT_RING, x, y, 26 + (float)k * 9, k == 1 ? 0xffffff : 0x70d0f0))) p->size = f->size;
             burst(PT_DROP, x, y, 12, 0.1f, 0.4f, 20, 0x80b0f0);
             break;
         case FX_SMOKE:
@@ -2930,6 +2933,11 @@ static const Mover *move_of(const FwCreature *k)
     if (m->id == k->id && m->frame == gFrameNow)
         return m;
     if (person > 2 && water_at(w, tx, ty) != water_at(w, (float)k->x + 0.5f, (float)k->y + 0.5f)) tx = (float)k->x + 0.5f, ty = (float)k->y + 0.5f;
+    if (person > 2 && fw_in(w, (int)tx, (int)ty)) {
+        /* beasts go round a house, not over its roof */
+        int b = fw_ctile(w, (int)tx, (int)ty)->building;
+        if (b && b != BL_RUIN && b != BL_GARDEN && b != BL_WALL && b != BL_GATE) ty = floorf(ty) + 1.3f, tx += h & 512 ? 0.9f : -0.9f;
+    }
     dx = tx - m->x, dy = ty - m->y, d = sqrtf(dx * dx + dy * dy);
     if (m->id != k->id || gFrameNow - m->frame > 90 || d > 9) {
         memset(m, 0, sizeof *m);

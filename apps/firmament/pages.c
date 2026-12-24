@@ -488,7 +488,13 @@ static void help(const Canvas *c)
           "Click with a power to use it; hold the button and draw with most of them.\n \nCommand-drag or the arrow keys move the map. "
           "+ and - zoom. 1 to 4 choose the brush. Tab goes to the next page of powers. Space pauses. I inspects.",
           "K, F and L show kingdoms, faith and plagues. M hides the small map, H the panel of tasks. T talks to the other gods, and "
-          "Option-click puts a mark on the map that they all see. The round marks at the edge of the map lead to rifts and events: click one to go there." },
+          "Option-click puts a mark on the map that they all see. The round marks at the edge of the map lead to rifts, events and towns that pray: click one to go there." },
+        { "Who made what",
+          "Firmament Classic is by Techniix; its code is open source under the MIT licence. The music is by Techniix, made with Suno, and is not under the MIT licence.\n \n"
+          "The letters of the title were drawn after Cinzel Decorative (SIL Open Font License).",
+          "Sounds: \"Oculus Audio Pack 01\" by Oculus VR, LLC, from developers.meta.com/vr/downloads/package/oculus-audio-pack-1, licensed under CC BY 4.0 "
+          "(creativecommons.org/licenses/by/4.0) and changed for this game: cut, slowed or quickened, laid together with others.\n \n"
+          "More sounds by Kenney (kenney.nl, CC0). The sound decoder is stb_vorbis by Sean Barrett." },
     };
     int n = (int)(sizeof t / sizeof t[0]), i = gP->help % n, y = 56;
     char s[32];

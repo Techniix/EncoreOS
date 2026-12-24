@@ -112,6 +112,7 @@ static struct {
     uint16_t trials, gods;
     uint8_t guided, quiet, nobeds, side, music;           /* music: 0 none, 1 soft, 2 full */
 } gKept;
+static int gMusicAnew;                      /* music was switched on: from the beginning */
 static int gListen;                         /* to what beats beneath the stone */
 
 static const uint8_t kMusic[3] = { 0, 90, 190 };
@@ -893,6 +894,7 @@ static void send(FwCommand *c)
         fwn_command(gNet, gW, c);
     else
         fw_command(gW, c);
+    if (!gKept.quiet) hear_act(gW, &gView, c, now());
     gDirty = 1;
 }
 
@@ -1728,6 +1730,7 @@ static void do_menu(long choice)
         } else if (item >= iMusicOff && item <= iMusicFull) {
             gKept.music = (uint8_t)(item - iMusicOff);
             music_volume(kMusic[gKept.music]);
+            gMusicAnew = 1;
             keep();
         } else if (item == iSide) {
             gKept.side = !gKept.side;
@@ -1845,6 +1848,7 @@ static void use_power(int tx, int ty, int option)
             c.power = (uint8_t)(p - PP_WARD);
             if (why) {
                 snprintf(gInfo, sizeof gInfo, "%s.", fw_ward_why[why]);
+                hear_no(now());
                 return;
             }
         } else if (p > PP_SIGN && p < PP_SIGN + D_ALL) {
@@ -1852,6 +1856,7 @@ static void use_power(int tx, int ty, int option)
             c.power = (uint8_t)(p - PP_SIGN);
             if (rest) {
                 snprintf(gInfo, sizeof gInfo, "%s is resting: %d seconds more.", fw_deities[p - PP_SIGN].sign, rest / kTicksPerSecond[gSpeed] + 1);
+                hear_no(now());
                 return;
             }
         } else if (p == PP_UP || p == PP_SELL) {
@@ -1864,6 +1869,7 @@ static void use_power(int tx, int ty, int option)
             c.op = C_WONDER;
             if (why) {
                 snprintf(gInfo, sizeof gInfo, "%s.", fw_wonder_why[why]);
+                hear_no(now());
                 return;
             }
         } else if (p == PP_CRACK) {
@@ -1876,6 +1882,7 @@ static void use_power(int tx, int ty, int option)
     }
     if (gPal.power == P_ARMAGEDDON && gW->mode >= FW_ASCENSION && !fw_last_act(gW)) {
         snprintf(gInfo, sizeof gInfo, "Not before the last act of a match.");
+        hear_no(now());
         return;
     }
     if (gPal.power >= P_FOLK && gPal.power <= P_SQUIRREL && !fw_walkable(gW, tx, ty, K_FOLK + (gPal.power - P_FOLK))) {
@@ -1884,7 +1891,7 @@ static void use_power(int tx, int ty, int option)
         int kind = K_FOLK + (gPal.power - P_FOLK), wet = kind == K_MER || kind == K_FISH;
         snprintf(t, sizeof t, "%s cannot live there: %s.", FW_IS_PERSON(kind) ? "They" : "It", wet ? "they need water" : "find dry, open ground");
         snprintf(gInfo, sizeof gInfo, "%s", t);
-        if (now() - said > 3) fw_render_say("", t, 0xffb060, -1, -1), said = now(), sound_play(SN_TICK, 200, 0, said);
+        if (now() - said > 3) fw_render_say("", t, 0xffb060, -1, -1), said = now(), hear_no(said);
         return;
     }
     memset(&c, 0, sizeof c);
@@ -2208,6 +2215,7 @@ static void click_world(EventRecord *ev, int *painting, int *last_tx, int *last_
             if (gW->god[my_god()].grace < 50) {
                 snprintf(gInfo, sizeof gInfo, "You have less than 50 Grace to give.");
                 fw_render_say("", gInfo, 0xffb060, -1, -1);
+                hear_no(now());
                 return;
             }
             c.op = C_GIFT; c.y = 50; send(&c); return;
@@ -2410,11 +2418,13 @@ static void click_kingdoms(EventRecord *ev)
    the theme again. An open rift near the end of a day cuts in. */
 static void conduct(double t)
 {
-    static int was = -1, title = -1, common, since, alarmed;
-    static double quiet;
+    static int was = -1, title = -1, common, since, alarmed, over, last = -1;
+    static double quiet, calm;
     static uint32_t world;
     int now_playing = music_tick(t), want = -1, me, deity, open = 0;
     if (!gKept.music) return;
+    if (gMusicAnew) gMusicAnew = 0, title = -1;
+    if (now_playing >= 0) last = now_playing;
     if (now_playing != was) {
         if (now_playing >= 0 && !gInfo[0]) snprintf(gInfo, sizeof gInfo, "Music: %s", music_names[now_playing]);
         if (now_playing < 0) quiet = t + (gPlaying ? 9 : 5);
@@ -2427,16 +2437,30 @@ static void conduct(double t)
     }
     me = my_god(), deity = gW->mode >= FW_ASCENSION || gW->pan.god[me].joined ? gW->pan.god[me].deity : D_NONE;
     if (title != 0 || world != (uint32_t)gW->seed) {
-        title = 0, world = (uint32_t)gW->seed, common = (int)(fw_mix(gW->seed) % 4), since = 0, alarmed = 0;
+        title = 0, over = gW->pan.over, world = (uint32_t)gW->seed, common = (int)(fw_mix(gW->seed) % 4), since = 0, alarmed = 0;
         music_play(deity > D_NONE && deity < D_ALL ? MU_MAREN + deity - 1 : MU_FIELDS, t);
         return;
     }
     for (int i = 0; i < FW_MAX_RIFTS; i++) open += gW->pan.rift[i].alive && gW->pan.rift[i].state == RA_OPEN;
+    if (gW->pan.over && !over) {
+        /* it is decided: what follows is the game's own song, at once */
+        over = 1;
+        music_play(MU_TITLE, t);
+        return;
+    }
+    if (!gW->pan.over) over = 0;
+    /* day has come and nothing stands open: the night's music goes with it */
+    if (open || fw_is_night(gW)) calm = t;
+    if (now_playing == MU_NIGHT && t - calm > 5) {
+        music_stop(t);
+        quiet = 0;
+        return;
+    }
     if (!open && !fw_is_night(gW)) alarmed = 0;
     if (open && !alarmed && (gW->mode == FW_NIGHT || open > 1) && now_playing != MU_NIGHT) {
         /* once a night, and without waiting for the piece to end */
         alarmed = 1;
-        music_play(MU_NIGHT, t);
+        music_play(gW->mode != FW_NIGHT || gW->pan.night % 3 == 1 ? MU_NIGHT : gW->pan.night % 3 == 2 ? MU_EMBERS : deity > D_NONE && deity < D_ALL ? MU_MAREN + deity - 1 : MU_NIGHT, t);
         return;
     }
     if (now_playing >= 0 || t < quiet) return;
@@ -2455,6 +2479,8 @@ static void conduct(double t)
         else if (since % 2 && gW->era == ERA_WONDERS) want = MU_FESTIVAL;
         else if (since % 2 && (gW->era == ERA_FAITH || gW->era == ERA_TWILIGHT || gW->era == ERA_PLAGUES)) want = MU_STONES;
         else want = pool[common++ % 4];
+        if (want == last) want = pool[common++ % 4];              /* never the same twice running */
+        if (want == last) want = pool[common++ % 4];
         music_play(want, t);
     }
 }
@@ -2486,7 +2512,7 @@ static void run_tick(void)
     double a = now();
     fw_tick(gW, gThreads);
     gTickMs = gTickMs * 0.9 + (now() - a) * 1000 * 0.1;
-    if (!gKept.quiet) hear_tick(gW, &gView, now());
+    hear_tick(gW, &gView, my_god(), now());      /* when sounds are off it only keeps up with the news */
     fw_render_take_fx(gW);
     gW->nfx = 0;
     if (gNet)
@@ -2751,6 +2777,7 @@ int main(void)
                 const FwChatLine *l = fwn_chat(gNet, &n);
                 for (; gChatSeen < n; gChatSeen++) {
                     const FwChatLine *k = &l[gChatSeen % FW_CHAT_LINES];
+                    if (k->from != fwn_player(gNet)) sound_play(SN_TALK, 200, 0, now());
                     if (gPlaying && !gPageShown)
                         fw_render_say(k->from < FW_MAX_GODS ? fwn_table(gNet)->seat[k->from].name : "", k->text,
                                       k->from < FW_MAX_GODS ? fw_god_colour[k->from] : 0xc0c0c0, k->x, k->y);
@@ -2809,8 +2836,8 @@ int main(void)
         conduct(t);
         if (!gKept.quiet) {
             FwView stage;
-            if (gTitle && gStage && fw_title_view(&stage)) hear_view(gStage, &stage, !gKept.nobeds, t);
-            else hear_view(gW, &gView, !gKept.nobeds, t);
+            if (gTitle && gStage && fw_title_view(&stage)) hear_view(gStage, &stage, !gKept.nobeds, 1, t);
+            else hear_view(gW, &gView, !gKept.nobeds, !gPaused && !gPageShown, t);
         }
         /* the guide goes on when a step is done */
         if (gView.coach && gPlaying && fw_coach_done(gW, my_god(), gView.coach - 1)) {

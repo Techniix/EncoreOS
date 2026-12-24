@@ -1558,6 +1558,7 @@ static void sign(FwWorld *w, int god, int which, int x, int y)
     joint(w, god, x, y);
     switch (d) {
     case D_MAREN:
+        fx(w, FX_SPLASH, x, y, 9, 0, 0);
         n = around(w, x, y, 9, god, 1, hit, 24);
         for (int k = 0; k < n; k++) {
             FwCreature *c = &w->cr[hit[k]];

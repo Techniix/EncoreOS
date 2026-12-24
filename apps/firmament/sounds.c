@@ -21,8 +21,8 @@
 #define volumeCmd 46              /* Sound Manager 3's, not in Multiversal Interfaces */
 #define HEAD (20 + 64)
 
-static struct { Handle h[TAKES]; int n[TAKES]; double used[TAKES], last; uint8_t tried[TAKES], turn; } gSnd[SN_COUNT];
-static struct { SndChannelPtr c; double until; } gCh[CHANNELS];
+static struct { Handle h[TAKES]; int n[TAKES]; double used[TAKES], last, again[TAKES]; uint8_t turn; } gSnd[SN_COUNT];
+static struct { SndChannelPtr c; double until; int small; } gCh[CHANNELS];
 static int gOff, gBroken;
 static long gKept;
 
@@ -78,7 +78,7 @@ static void sweep(double t)
         if (bw < 0) return;
         DisposeHandle(gSnd[bw].h[bk]);
         gKept -= HEAD + (long)gSnd[bw].n[bk] * 2;
-        gSnd[bw].h[bk] = NULL, gSnd[bw].tried[bk] = 0;
+        gSnd[bw].h[bk] = NULL, gSnd[bw].again[bk] = 0;
     }
 }
 
@@ -88,9 +88,9 @@ static Handle load(int which, int take, double t)
     int16_t *s;
     uint8_t *b;
     Handle h = NULL;
-    if (gSnd[which].tried[take])
+    if (gSnd[which].h[take] || t < gSnd[which].again[take])
         return gSnd[which].h[take];
-    gSnd[which].tried[take] = 1;
+    gSnd[which].again[take] = t + 30;    /* no room for it now: not asked again at once */
     sweep(t);
     s = bank_sound(which, take, &n);
     b = s ? malloc(HEAD + (size_t)n * 2) : NULL;
@@ -120,20 +120,33 @@ static void now_do(SndChannelPtr c, int cmd, long p2)
     SndDoImmediate(c, &k);
 }
 
-void sound_play(int which, int volume, int pan, double t)
+static void play(int which, int volume, int pan, double t, int small)
 {
-    int best = 0, take, n, l, r;
+    int best = -1, busy = 0, take, n, l, r;
     Handle h;
     if (gOff || gBroken || which < 0 || which >= SN_COUNT || t - gSnd[which].last < 0.25 || volume < 8)
         return;
     n = bank_takes(which) < TAKES ? bank_takes(which) : TAKES;
     take = gSnd[which].turn % n;
-    if (!(h = load(which, take, t)))
+    if (!(h = load(which, take, t))) {
+        gSnd[which].turn++;
         return;
-    for (int k = 1; k < CHANNELS; k++)
-        if (gCh[k].until < gCh[best].until) best = k;
-    if (gCh[best].until > t && gSnd[which].n[take] < BANK_RATE * 3 / 2)
+    }
+    for (int k = 0; k < CHANNELS; k++) busy += gCh[k].small && gCh[k].until > t;
+    if (small && busy >= CHANNELS / 2)
+        return;
+    for (int k = 0; k < CHANNELS && best < 0; k++)
+        if (gCh[k].until <= t) best = k;
+    if (best < 0 && small)
         return;                          /* all are busy: a small sound can be spared */
+    /* in place of a small one; or else of what is over first */
+    for (int k = 0; k < CHANNELS && best < 0; k++)
+        if (gCh[k].small) best = k;
+    if (best < 0) {
+        best = 0;
+        for (int k = 1; k < CHANNELS; k++)
+            if (gCh[k].until < gCh[best].until) best = k;
+    }
     if (!gCh[best].c && SndNewChannel(&gCh[best].c, sampledSynth, 0x80 /* mono */, NULL) != noErr) {
         gCh[best].c = NULL;
         gBroken = best == 0;             /* no sound here at all: do not ask again */
@@ -151,12 +164,16 @@ void sound_play(int which, int volume, int pan, double t)
     if (SndPlay(gCh[best].c, h, true) == noErr) {
         gSnd[which].last = gSnd[which].used[take] = t;
         gCh[best].until = t + (double)gSnd[which].n[take] / BANK_RATE;
+        gCh[best].small = small;
     }
 }
 
+void sound_play(int which, int volume, int pan, double t) { play(which, volume, pan, t, 0); }
+void sound_small(int which, int volume, int pan, double t) { play(which, volume, pan, t, 1); }
+
 /* --------------------------------------------------------------- streams */
 
-#define RING 4
+#define RING 8                             /* so much is ready that a menu can be held open for a while */
 #define MOST (BANK_RATE * 2)              /* frames in the largest buffer */
 
 typedef struct {
