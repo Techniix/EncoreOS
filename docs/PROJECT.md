@@ -1139,6 +1139,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Printers (CUPS) through Mac OS's desktop printers (2026-12-21, see M7)
   - [ ] Scanners for Linux apps
   - [x] SMART health of the PC's disks (2026-12-24): About EncoreOS says for each built-in disk whether it is healthy, worn, damaged or failing (smartmontools; not asked over USB, a sleeping disk is let sleep). Checked with recorded output and on 9.2.2; a real disk with the next image
+  - [x] A warning when one of them says that it is failing (2026-12-24): EncoreOS Disks asks once, a minute and a half after Mac OS starts, and names the disk in a notice (`disks.failing`). Checked on 9.2.2 with a recorded verdict; not yet with a disk that really fails
   - [x] Startup Disk lists Windows and EncoreOS installs and sets the boot default (2026-12-20: "Startup System" in the Control Panels folder, laid out like Startup Disk: each system the firmware can start with a disk icon, its kind and the one running now; selecting one makes it the default at once (front of BootOrder); Restart… restarts into it through the Finder so documents are saved first; BIOS PCs get an explanation pointing to the Option-key chooser. Checked on 9.2.2 with a stand-in UEFI list: EncoreOS, Windows, ubuntu listed; selecting ubuntu gave BootOrder 4,3,0,1; Restart set BootNext 4 and Mac OS shut down)
   - [ ] Firmware updates (fwupd); a sign that an update is waiting (system images: done)
   - [ ] Linux app permissions (files, camera, mic, network); camera/mic in-use indicator (storage: done 2026-12-20)
@@ -1411,7 +1412,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | MacOS9-Airport-Extreme d47e48a (GPL-2) | Wi-Fi control panel and Control Strip UI over a Bridge wifi service | Audited 2026-12-18 | B4 with M10 |
 | AgentBridge 26b0305 (GPL-3) | Structured UI introspection for CI tests | Audited 2026-12-18 | B5, test tool only |
 | macQJS (MIT), macMAKE (proprietary, no source), MacSurf (no source published), MacOS9-USB2-EHCI (contains Apple libraries), RetroBoot (no licence) | — | Audited 2026-12-18 | Not used now; see the audit for why |
-| smartmontools (GPL-2.0-or-later) | What the PC's disks say about their health | Buildroot's version; `smartctl -H -A` read by encored | Self-tests and a warning in Mac OS when a disk starts to fail |
+| smartmontools (GPL-2.0-or-later) | What the PC's disks say about their health | Buildroot's version; `smartctl -H -A` read by encored | Self-tests; the warning in Mac OS is there (2026-12-24) |
 | WebOne 0.19.1 (BSD-3) | Old-browser HTTPS gateway (`docs/design/secure-networking.md`) | Prototype built in CI: 15 MB self-contained, ready in 0.73 s, 52 MB RSS, HTTP->HTTPS works | Package into the image; test with Mac OS 9 browsers; Protoweb routing |
 | Mbed TLS 3.6 LTS (as in KernelExEx) | Fallback guest-side TLS for Mac OS 9 without the Bridge | Planned, later | Same config and tests as KernelExEx |
 | MacintoshPi (GPL-2) | Planned boot/launcher approach | Not used yet | Adopt the launcher and boot-service design in M6 |

@@ -67,6 +67,10 @@ doc = "The PC's own disks for the Finder: mounts what is new, lets go of what is
 args = {}
 returns = { volumes = "array<text>" }
 
+[services.disks.methods.failing]
+doc = "Built-in disks that say themselves that they are about to fail (SMART): their models. EncoreOS Disks asks once after Mac OS starts and warns"
+args = {}
+returns = { models = "array<text>" }
 [services.disks.methods.eject]
 doc = "The person put away a removable PC disk's volume (dragged it to the Trash): the PC unmounts the disk and powers it down so it can be pulled out; refused for internal disks and for disks with other volumes still shown. Returns the disk let go"
 args = { name = "text" }

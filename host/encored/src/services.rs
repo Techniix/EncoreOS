@@ -18,7 +18,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("prefs", 1, &["get", "set"]),
     ("icons", 1, &["for_app"]),
     ("programs", 1, &["list", "read"]),
-    ("disks", 1, &["eject", "list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
+    ("disks", 1, &["failing", "eject", "list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
     ("network", 1, &["list", "set", "change", "vpns", "vpn_add", "vpn_switch", "vpn_remove", "airplane", "set_airplane"]),
     ("wifi", 1, &["status", "scan", "join", "join_enterprise", "forget", "power", "saved", "prefer", "portal"]),
     ("bluetooth", 1, &["status", "devices", "scan", "power", "pair", "answer", "connect", "forget"]),
@@ -259,6 +259,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             }
         }
         "disks.list" => reply_ok(&id, map(vec![("disks", Value::Array(crate::disks::list(&st.sysfs).iter().map(|d| text(d)).collect()))])),
+        "disks.failing" => reply_ok(&id, map(vec![("models", Value::Array(crate::hardware::failing(&st.sysfs).iter().map(|d| text(d)).collect()))])),
         "disks.info" => match get(args, "disk") {
             Some(Value::Text(d)) => match crate::disks::info(&st.sysfs, &st.dev, d) {
                 Some(i) => reply_ok(&id, map(vec![

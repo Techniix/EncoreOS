@@ -299,6 +299,26 @@ int eb_disks_pc(eb_conn *c, void (*volumes_each)(void *user, const char *item), 
     return EB_OK;
 }
 
+int eb_disks_failing(eb_conn *c, void (*models_each)(void *user, const char *item), void *models_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "disks.failing", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "models", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (models_each) models_each(models_user, k);
+        }
+    }
+    return EB_OK;
+}
+
 struct eb_disks_eject_args {
     const char *name;
 };

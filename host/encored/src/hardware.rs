@@ -118,7 +118,7 @@ fn disk_health(text: &str) -> Option<String> {
         l.strip_prefix("SMART overall-health self-assessment test result:").or_else(|| l.strip_prefix("SMART Health Status:"))
     })?.trim();
     if !verdict.starts_with("PASSED") && verdict != "OK" {
-        return Some("FAILING: back it up now".into());
+        return Some(FAILING.into());
     }
     // NVMe: "Percentage Used: 3%", "Media and Data Integrity Errors: 0"
     let field = |name: &str| -> Option<u64> {
@@ -143,6 +143,47 @@ fn disk_health(text: &str) -> Option<String> {
     }
     Some(s)
 }
+
+struct Disk {
+    model: String,
+    sectors: u64,
+    kind: &'static str,
+    health: Option<String>,
+}
+
+/// The PC's disks of a gigabyte and more.
+fn disks(sys: &Path) -> Vec<Disk> {
+    let mut out = Vec::new();
+    let Ok(rd) = fs::read_dir(sys.join("block")) else { return out };
+    let mut names: Vec<_> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    for n in names {
+        if ["loop", "ram", "zram", "sr", "dm-", "md"].iter().any(|p| n.starts_with(p)) {
+            continue;
+        }
+        let base = sys.join("block").join(&n);
+        let sectors: u64 = read(base.join("size")).parse().unwrap_or(0);
+        if sectors < 2 * 1024 * 1024 {
+            continue;
+        }
+        let model = read(base.join("device/model"));
+        let removable = read(base.join("removable")) == "1";
+        let kind = if n.starts_with("nvme") { "NVMe SSD" } else if removable { "removable" }
+            else if read(base.join("queue/rotational")) == "1" { "hard disk" } else { "SSD" };
+        // a disk behind USB may answer slowly or not at all: not asked
+        let usb = fs::canonicalize(&base).is_ok_and(|p| p.to_string_lossy().contains("/usb"));
+        let health = if removable || usb { None } else { smartctl(&n).and_then(|t| disk_health(&t)) };
+        out.push(Disk { model: if model.is_empty() { n } else { model }, sectors, kind, health });
+    }
+    out
+}
+
+/// The disks that say themselves that they are about to fail.
+pub fn failing(sys: &Path) -> Vec<String> {
+    disks(sys).into_iter().filter(|d| d.health.as_deref() == Some(FAILING)).map(|d| d.model).collect()
+}
+
+const FAILING: &str = "FAILING: back it up now";
 
 pub fn about(sys: &Path) -> Vec<String> {
     let mut out = Vec::new();
@@ -240,32 +281,9 @@ pub fn about(sys: &Path) -> Vec<String> {
             }
         }
     }
-    // storage
-    if let Ok(rd) = fs::read_dir(sys.join("block")) {
-        let mut names: Vec<_> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-        names.sort();
-        for n in names {
-            if n.starts_with("loop") || n.starts_with("ram") || n.starts_with("zram") || n.starts_with("sr")
-                || n.starts_with("dm-") || n.starts_with("md") {
-                continue;
-            }
-            let base = sys.join("block").join(&n);
-            let sectors: u64 = read(base.join("size")).parse().unwrap_or(0);
-            if sectors < 2 * 1024 * 1024 {
-                continue;
-            }
-            let model = read(base.join("device/model"));
-            let removable = read(base.join("removable")) == "1";
-            let rot = read(base.join("queue/rotational")) == "1";
-            let kind = if n.starts_with("nvme") { "NVMe SSD" } else if removable { "removable" }
-                else if rot { "hard disk" } else { "SSD" };
-            let model = if model.is_empty() { n.clone() } else { model };
-            // a disk behind USB may answer slowly or not at all: not asked
-            let usb = fs::canonicalize(&base).is_ok_and(|p| p.to_string_lossy().contains("/usb"));
-            let state = if removable || usb { None } else { smartctl(&n).and_then(|t| disk_health(&t)) };
-            let state = state.map_or(String::new(), |s| format!(", {s}"));
-            out.push(format!("Storage\t{model}, {} ({kind}){state}", human_bytes(sectors * 512)));
-        }
+    for d in disks(sys) {
+        let state = d.health.map_or(String::new(), |s| format!(", {s}"));
+        out.push(format!("Storage\t{}, {} ({}){state}", d.model, human_bytes(d.sectors * 512), d.kind));
     }
     for n in &nets {
         out.push(format!("Network\t{n}"));

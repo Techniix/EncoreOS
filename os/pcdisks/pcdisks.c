@@ -322,6 +322,28 @@ static void Notify(const char *msg)
     gNmUp = NMInstall(&gNm) == noErr;
 }
 
+/* A disk of the PC that says it is about to fail: told once each time Mac OS
+ * starts, when the start-up is over. */
+static void FailingDisk(void *user, const char *model)
+{
+    char *mac = user;
+    if (!mac[0]) wc_utf8_to_mac(model, mac, 64);
+}
+
+static void CheckFailing(void)
+{
+    static Boolean asked;
+    char model[64] = "", msg[256];
+    eb_conn *c;
+    if (asked || TickCount() < 90 * 60) return;
+    if (!(c = wm_conn(&gBridge)) || wm_done(&gBridge, eb_disks_failing(c, FailingDisk, model)) != EB_OK) return;
+    asked = true;
+    if (!model[0]) return;
+    snprintf(msg, sizeof msg, "A disk of this PC says that it is about to fail: %s. Copy what you need to another "
+             "disk now (Restore Points can back up Macintosh HD). About EncoreOS shows its state.", model);
+    Notify(msg);
+}
+
 /* Infinite HD downloads in the background on the PC once turned on in the
  * EncoreOS control panel; say when it is ready (or why not), once. */
 static void CheckInfiniteHD(void)
@@ -1024,6 +1046,7 @@ int main(void)
         if (TickCount() >= next) {
             Check();
             CheckInfiniteHD();
+            CheckFailing();
             KeepLinuxWindows();
             next = TickCount() + kEvery;
         }
