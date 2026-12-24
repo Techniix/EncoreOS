@@ -195,3 +195,17 @@ def test_qemu_args_startup_keys(tmp_path, monkeypatch):
     args = qemu.qemu_args(tmp_path / "b.img", None, tmp_path / "q.sock")
     assert args[args.index("-fw_cfg") + 1] == "name=opt/encoreos/startup-keys,string=shift"
     assert "virtio-keyboard-pci" in args
+
+
+def test_install_says_which_disc_cannot_start(tmp_path):
+    from encoreos.oracle import install
+
+    install.check_disc(_donor(tmp_path))
+    bare = tmp_path / "bare.hfs"
+    bare.write_bytes(build_image("Bare", []))
+    with pytest.raises(RuntimeError, match="mkboot"):
+        install.check_disc(bare)
+    empty = tmp_path / "empty.img"
+    empty.write_bytes(bytes(8192))
+    with pytest.raises(RuntimeError, match="no Mac OS volume"):
+        install.check_disc(empty)

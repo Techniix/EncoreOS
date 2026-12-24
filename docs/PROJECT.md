@@ -834,7 +834,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Speed of the software 3D path measured again now that everything is drawn (Quake III 17 to 25 fps on llvmpipe, two cores)
   - [ ] Radeon, GL_ADD's alpha on the second texture unit: ATI's driver programs `PP_TXABLEND = 0x00800691` (A = 1 the current alpha, B = 9, C = 6 texture 1's alpha, operation A * B + C). Source 9 is not in the public register list and the shader reads it as 0. Whatever it is, A * B + C cannot be the product OpenGL asks for, so the driver may be wrong on a real card as well; needs a real R100 to settle
   - [ ] Radeon, 24 bits of depth and a stencil: at 32 bits a pixel `aglChoosePixelFormat` refuses accelerated formats with a stencil and gives 16 bits of depth for 24. Find out whether a real card's driver does the same or reads something the emulation leaves out
-  - [ ] `encoreos oracle install` stops on `mac99` with the ndrvloader of preview-20261223-2124: OpenBIOS stays at "Trying cd:" until the tool gives up after five minutes; `paravirt` with the disc on virtio-blk works
+  - [x] `encoreos oracle install` stopping on `mac99` at "Trying cd:" (2026-12-24): not the driver loader; the disc given was the bare 9.2.2 CD volume, which mac99's firmware cannot start from. The tool now says so at once and names `oracle mkboot`. The same loader starts the image `mkboot` makes in 40 seconds
   - [ ] Screen shaders through librashader: built-in CRT, Scan lines, LCD presets (EncoreOS's own) and any RetroArch preset file (Advanced)
   - [ ] 3D resolution 1x–4x and MSAA 2x–8x in ati_gl (Advanced; needs zero-copy presentation)
   - [ ] Vertical sync, frame-rate limit, frame-time overlay; renderer choice GPU/software (Advanced)

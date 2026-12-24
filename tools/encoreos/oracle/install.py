@@ -33,6 +33,7 @@ import time
 from pathlib import Path
 
 from . import qemu
+from .boot import layout_of
 from .qemu import QMP
 from .screen import Screen, find
 
@@ -158,9 +159,21 @@ def run_installer(scr: Screen, agree_license: bool | str) -> None:
     scr.click(pos[0] + 10, pos[1])
 
 
+def check_disc(disc: Path) -> None:
+    """Say at once what would otherwise be five minutes at "Trying cd:"."""
+    layout = layout_of(disc)
+    if layout.hfs_start is None:
+        raise RuntimeError(f"{disc} has no Mac OS volume")
+    if not layout.has_drivers:
+        raise RuntimeError(
+            f"{disc} has no driver partitions, so mac99's firmware cannot start from it. "
+            "Make a bootable image of it first: encoreos oracle mkboot DISC OUT --drivers-from OTHER_DISC")
+
+
 def install(disc: Path, out: Path, loader: Path, size_mb: int = 2048,
             agree_license: bool = False, keep_setup_assistant: bool = False) -> None:
     """Install Mac OS from ``disc`` onto a new HFS image ``out``."""
+    check_disc(disc)
     tmp = Path(tempfile.mkdtemp(prefix="encoreos-install-"))
     target = tmp / "target.hfs"
     qmp_path = tmp / "qmp.sock"
