@@ -23,9 +23,12 @@
 #include <time.h>
 #include <unistd.h>
 
-enum { M_HELLO = 1, M_WORLD, M_CMD, M_ALLOW, M_HASH, M_BYE, M_TABLE, M_WANT, M_CHAT, M_PAUSE };
+enum { M_HELLO = 1, M_WORLD, M_CMD, M_ALLOW, M_HASH, M_BYE, M_TABLE, M_WANT, M_CHAT, M_PAUSE, M_PING };
 
-typedef struct { uint32_t version, pad; uint64_t token; char name[24]; } Hello;
+/* the first 16 bytes are the same for ever */
+typedef struct { char magic[4]; uint32_t net, rules, build; uint64_t token; char name[24]; } Hello;
+typedef struct { char magic[4]; uint32_t net, rules, build; int32_t seat; } Welcome;     /* seat 0: none left, -1: another version */
+typedef struct { uint32_t tick; uint8_t busy, pad[3]; } Ping;
 typedef struct { uint8_t deity, ready; } Want;
 typedef struct { int16_t x, y; uint8_t from; char text[120]; } Talk;
 typedef struct { char magic[4]; uint32_t version, id; char name[32]; uint8_t people, seats, mode, started; } Beacon;
@@ -38,6 +41,11 @@ typedef struct {
     size_t outlen, outcap;
     int seat;             /* the host: which seat it has, 0 none yet */
     int joined;           /* the host: it has the world, and gets the commands */
+    double since, heard;  /* when it came to the door; when it was last heard of */
+    int busy;             /* it said it would be away for a moment */
+    uint32_t tick;        /* the host: how far its world has come */
+    uint32_t sent_tick;   /* the host: the world it was last given, and when */
+    double sent_at;
 } Peer;
 
 struct FwNet {
@@ -55,6 +63,13 @@ struct FwNet {
     uint64_t token[FW_MAX_GODS];  /* the host: who has sat where */
     FwChatLine chat[FW_CHAT_LINES];
     int nchat;
+    double away_at[FW_MAX_GODS];  /* the host: when a seat was left */
+    uint16_t ncmds[FW_MAX_GODS];  /* the host: commands of this tick, by player */
+    FwCommand *due;               /* the others: commands for ticks to come, in order */
+    int ndue, capdue;
+    int busy;
+    double pinged_at;
+    char waiting[64];
     int came, paused, beacon_fd;
     double beacon_at;
     uint32_t id;                  /* tells its beacon apart, whatever address it comes from */
@@ -171,6 +186,7 @@ FwNet *fwn_host(int port, const FwTable *t, char *err, int errcap)
 
 /* read until a whole message of the given type is in; blocking, with a
    time limit (joining only) */
+/* 1: it is there; 0: something else came; -1: nothing in time; -2: the line was cut */
 static int wait_message(Peer *p, int want, uint8_t **payload, uint32_t *len, int ms)
 {
     for (;;) {
@@ -195,20 +211,44 @@ static int wait_message(Peer *p, int want, uint8_t **payload, uint32_t *len, int
             p->incap = cap;
         }
         if (poll(&pf, 1, ms) <= 0)
-            return 0;
+            return -1;
         {
             ssize_t k = recv(p->fd, p->in + p->inlen, p->incap - p->inlen, 0);
             if (k <= 0)
-                return 0;
+                return -2;
             p->inlen += (size_t)k;
         }
     }
+}
+
+static void greeting(char *magic, uint32_t *net, uint32_t *rules, uint32_t *build)
+{
+    memcpy(magic, "FWHI", 4);
+    *net = FW_NET_VERSION, *rules = FW_RULES, *build = FW_BUILD;
 }
 
 static void consume(Peer *p, uint32_t len)
 {
     memmove(p->in, p->in + 5 + len, p->inlen - 5 - len);
     p->inlen -= 5 + (size_t)len;
+}
+
+/* what comes from outside is held to what a table can be */
+static void table_sane(FwTable *t)
+{
+    for (int g = 0; g < FW_MAX_GODS; g++) {
+        FwSeat *s = &t->seat[g];
+        if (s->kind > SEAT_AWAY) s->kind = SEAT_CLOSED;
+        if (s->deity > D_ALL) s->deity = 0;
+        if (s->level > 3) s->level = 3;
+        s->name[sizeof s->name - 1] = 0;
+        for (char *p = s->name; *p; p++)
+            if ((unsigned char)*p < 32 || (unsigned char)*p > 126) *p = '?';
+    }
+    if (t->mode > FW_TRIAL) t->mode = FW_SANDBOX;
+    if (t->size >= SZ_COUNT) t->size = SZ_SMALL;
+    if (t->rifts >= RS_COUNT) t->rifts = RS_OFF;
+    t->game[sizeof t->game - 1] = 0;
 }
 
 FwNet *fwn_join(const char *host, int port, const char *name, uint64_t token, char *err, int errcap)
@@ -220,6 +260,7 @@ FwNet *fwn_join(const char *host, int port, const char *name, uint64_t token, ch
     uint32_t len;
     Hello hello;
     Peer *p;
+    int got;
     if (!n)
         return NULL;
     for (int i = 0; i < FW_MAX_PEERS; i++)
@@ -256,32 +297,56 @@ FwNet *fwn_join(const char *host, int port, const char *name, uint64_t token, ch
     }
     freeaddrinfo(res);
     memset(&hello, 0, sizeof hello);
-    hello.version = FW_NET_VERSION;
+    greeting(hello.magic, &hello.net, &hello.rules, &hello.build);
     hello.token = token;
     snprintf(hello.name, sizeof hello.name, "%s", name);
     put(p, M_HELLO, &hello, sizeof hello);
     flush(p);
     /* the host's hello: its version and which seat this is */
-    if (!wait_message(p, M_HELLO, &pl, &len, 5000) || len < 8 || memcmp(pl, &hello.version, 4) != 0) {
-        snprintf(err, (size_t)errcap, "The game at %s is another version of Firmament.", where);
+    got = wait_message(p, M_HELLO, &pl, &len, 8000);
+    if (got <= 0) {
+        snprintf(err, (size_t)errcap, got == -1 ? "%s does not answer. Its Firmament may be busy with a menu or a dialog: try again in a moment." :
+                 got == -2 ? "%s hung up. Its table may be full, or its Firmament an older one." : "What answers at %s is not a Firmament game.", where);
         fwn_close(n);
         return NULL;
     }
-    n->player = pl[4];
+    if (len < 16 || memcmp(pl, "FWHI", 4) != 0) {
+        snprintf(err, (size_t)errcap, "The game at %s is an older Firmament than yours: both need the same one.", where);
+        fwn_close(n);
+        return NULL;
+    }
+    {
+        uint32_t v[3];
+        memcpy(v, pl + 4, 12);
+        if (v[0] != FW_NET_VERSION || v[1] != FW_RULES || len < sizeof(Welcome)) {
+            int newer = v[2] != FW_BUILD ? v[2] > FW_BUILD : v[0] != FW_NET_VERSION ? v[0] > FW_NET_VERSION : v[1] > FW_RULES;
+            snprintf(err, (size_t)errcap, "The game at %s is %s Firmament than yours (%u.%u.%u; yours is %u.%u.%u): both need the same one.", where,
+                     newer ? "a newer" : "an older", v[2] / 100 % 100, v[2] / 10 % 10, v[2] % 10, FW_BUILD / 100, FW_BUILD / 10 % 10, FW_BUILD % 10);
+            fwn_close(n);
+            return NULL;
+        }
+    }
+    {
+        Welcome wl;
+        memcpy(&wl, pl, sizeof wl);
+        n->player = wl.seat;
+    }
     consume(p, len);
     if (n->player < 1 || n->player >= FW_MAX_GODS) {
         snprintf(err, (size_t)errcap, "The game at %s has no seat left.", where);
         fwn_close(n);
         return NULL;
     }
-    if (!wait_message(p, M_TABLE, &pl, &len, 5000) || len != sizeof n->table) {
+    if (wait_message(p, M_TABLE, &pl, &len, 8000) != 1 || len != sizeof n->table) {
         snprintf(err, (size_t)errcap, "The table did not arrive from %s.", where);
         fwn_close(n);
         return NULL;
     }
     memcpy(&n->table, pl, sizeof n->table);
     consume(p, len);
+    table_sane(&n->table);
     setup_fd(p->fd);
+    p->heard = p->since = wall();
     snprintf(n->address, sizeof n->address, "%s", where);
     return n;
 }
@@ -304,6 +369,7 @@ void fwn_close(FwNet *n)
         close(n->listen_fd);
     if (n->beacon_fd >= 0)
         close(n->beacon_fd);
+    free(n->due);
     free(n);
 }
 
@@ -324,8 +390,10 @@ const char *fwn_status(const FwNet *n)
     FwNet *m = (FwNet *)n;
     if (n->host)
         snprintf(m->status, sizeof m->status, "Hosting at %s: %d player%s", n->address, players(n), players(n) == 1 ? "" : "s");
+    else if (fwn_waiting(n))
+        snprintf(m->status, sizeof m->status, "Waiting for %s...", fwn_waiting(n));
     else
-        snprintf(m->status, sizeof m->status, "In %s's world%s", n->table.game[0] ? n->table.game : n->address,
+        snprintf(m->status, sizeof m->status, "In %s%s", n->table.game[0] ? n->table.game : n->address,
                  n->paused ? ", paused by the host" : "");
     return m->status;
 }
@@ -333,6 +401,10 @@ const char *fwn_status(const FwNet *n)
 /* the host: send c, with its tick, to everyone, and keep it */
 static void broadcast_command(FwNet *n, FwWorld *w, FwCommand c, int player)
 {
+    /* no one needs more in a tenth of a second, and there is room for no more */
+    if (n->ncmds[player & 7] >= 40)
+        return;
+    n->ncmds[player & 7]++;
     c.tick = w->tick;            /* the host's next tick */
     c.player = (uint8_t)player;
     for (int i = 0; i < FW_MAX_PEERS; i++)
@@ -431,6 +503,10 @@ static void send_world(Peer *p, FwWorld *w)
 {
     static uint8_t *snap;
     size_t len;
+    if (p->outlen > (64u << 20)) {
+        drop(p);                     /* it takes nothing any more */
+        return;
+    }
     if (!snap)
         snap = malloc(fw_save_bound());
     len = snap ? fw_save(w, snap, fw_save_bound()) : 0;
@@ -442,6 +518,8 @@ static void send_world(Peer *p, FwWorld *w)
     for (int k = 0; k < w->ncmd; k++)
         put(p, M_CMD, &w->cmd[k], sizeof w->cmd[k]);
     p->joined = 1;
+    p->tick = p->sent_tick = w->tick;
+    p->sent_at = wall();
 }
 
 void fwn_start(FwNet *n, FwWorld *w)
@@ -466,6 +544,7 @@ static void left(FwNet *n, FwWorld *w, int seat)
     snprintf(t, sizeof t, "%s has left.", s->name);
     if (n->table.started) {
         s->kind = SEAT_AWAY;
+        n->away_at[seat] = wall();
         if (w->mode >= FW_ASCENSION) {
             FwCommand c = { 0, 0, 0, 0, C_AI, (int16_t)seat, 2, 0, 0 };
             broadcast_command(n, w, c, 0);
@@ -495,11 +574,15 @@ static void seat_them(FwNet *n, FwWorld *w, int i, const uint8_t *pl, uint32_t l
     Peer *p = &n->peer[i];
     Hello h;
     int seat = 0, back = 0;
-    uint32_t reply[2] = { FW_NET_VERSION, 0 };
+    Welcome reply;
     char t[96];
-    if (len >= 4) memcpy(&h.version, pl, 4);
-    if (len != sizeof h || h.version != FW_NET_VERSION) {
-        put(p, M_HELLO, reply, 8);
+    memset(&reply, 0, sizeof reply);
+    greeting(reply.magic, &reply.net, &reply.rules, &reply.build);
+    memset(&h, 0, sizeof h);
+    if (len >= 16) memcpy(&h, pl, 16);
+    if (len != sizeof h || memcmp(h.magic, "FWHI", 4) != 0 || h.net != FW_NET_VERSION || h.rules != FW_RULES) {
+        reply.seat = -1;
+        put(p, M_HELLO, &reply, sizeof reply);
         flush(p);
         drop(p);
         return;
@@ -507,14 +590,22 @@ static void seat_them(FwNet *n, FwWorld *w, int i, const uint8_t *pl, uint32_t l
     memcpy(&h, pl, sizeof h);
     h.name[sizeof h.name - 1] = 0;
     for (int g = 1; g < FW_MAX_GODS && !seat; g++)
-        if (h.token && n->token[g] == h.token && n->table.seat[g].kind == SEAT_AWAY) seat = g, back = 1;
+        if (h.token && n->token[g] == h.token && (n->table.seat[g].kind == SEAT_AWAY || n->table.seat[g].kind == SEAT_PERSON)) {
+            /* theirs, even if we had not noticed yet that they were gone */
+            for (int k = 0; k < FW_MAX_PEERS; k++)
+                if (k != i && n->peer[k].fd >= 0 && n->peer[k].seat == g) drop(&n->peer[k]);
+            seat = g, back = 1;
+        }
     for (int g = 1; g < FW_MAX_GODS && !seat; g++)
         if (n->table.seat[g].kind == SEAT_OPEN) seat = g;
     /* a match under way: a seat the computer has had from the start can be taken over */
     for (int g = 1; g < FW_MAX_GODS && !seat && n->table.started; g++)
-        if (n->table.seat[g].kind == SEAT_COMPUTER) seat = g, back = 1;
-    reply[1] = (uint32_t)seat;
-    put(p, M_HELLO, reply, 8);
+        if (n->table.seat[g].kind == SEAT_COMPUTER) seat = g;
+    /* or that of one who went home and has not been seen for a while */
+    for (int g = 1; g < FW_MAX_GODS && !seat && n->table.started; g++)
+        if (n->table.seat[g].kind == SEAT_AWAY && (!n->token[g] || wall() - n->away_at[g] > 120)) seat = g;
+    reply.seat = seat;
+    put(p, M_HELLO, &reply, sizeof reply);
     if (!seat) {
         flush(p);
         drop(p);
@@ -530,7 +621,7 @@ static void seat_them(FwNet *n, FwWorld *w, int i, const uint8_t *pl, uint32_t l
         if (!s->deity)
             for (int d = D_MAREN; d < D_ALL && !s->deity; d++)
                 if (god_free(&n->table, seat, d)) s->deity = (uint8_t)d;
-        snprintf(t, sizeof t, "%s %s.", s->name, back ? "takes a seat again" : "sits down");
+        snprintf(t, sizeof t, "%s %s.", s->name, back ? "is back" : "sits down");
     }
     n->token[seat] = h.token;
     p->seat = seat;
@@ -589,13 +680,21 @@ static void handle(FwNet *n, FwWorld *w, int i, int type, uint8_t *pl, uint32_t 
             FwCommand c;
             memcpy(&c, pl, sizeof c);
             /* the world's terms are the host's */
-            if (c.op != C_LAW && c.op != C_RIFTS && c.op != C_AI)
+            if (c.op != C_LAW && c.op != C_RIFTS && c.op != C_AI && c.op != C_KEEP_ON)
                 broadcast_command(n, w, c, p->seat);
+        } else if (type == M_PING && len == sizeof(Ping)) {
+            Ping q;
+            memcpy(&q, pl, sizeof q);
+            p->busy = q.busy;
+            if (q.tick > p->tick) p->tick = q.tick;
         } else if (type == M_HASH && len == 12 && p->joined) {
             uint32_t t;
             uint64_t h;
             memcpy(&t, pl, 4);
             memcpy(&h, pl + 4, 8);
+            /* what it says of a time before the world it was sent says nothing */
+            if (t <= p->sent_tick || wall() - p->sent_at < 0.3)
+                return;
             for (int k = 0; k < 16; k++)
                 if (n->hash_ticks[k] == t && n->hashes[k] != h) {
                     /* out of step: it gets the world as it is */
@@ -608,10 +707,17 @@ static void handle(FwNet *n, FwWorld *w, int i, int type, uint8_t *pl, uint32_t 
     if (type == M_CMD && len == sizeof(FwCommand)) {
         FwCommand c;
         memcpy(&c, pl, sizeof c);
-        fw_command(w, &c);
+        if (n->ndue == n->capdue) {
+            int cap = n->capdue ? n->capdue * 2 : 256;
+            FwCommand *q = realloc(n->due, sizeof *q * (size_t)cap);
+            if (!q) return;
+            n->due = q, n->capdue = cap;
+        }
+        n->due[n->ndue++] = c;
     } else if (type == M_ALLOW && len == 4) {
         memcpy(&n->allowed, pl, 4);
     } else if (type == M_WORLD) {
+        n->ndue = 0;                 /* what is still to come follows it */
         if (fw_load(w, pl, len)) {
             n->allowed = w->tick;
             n->came = 1;
@@ -620,8 +726,7 @@ static void handle(FwNet *n, FwWorld *w, int i, int type, uint8_t *pl, uint32_t 
         }
     } else if (type == M_TABLE && len == sizeof n->table) {
         memcpy(&n->table, pl, sizeof n->table);
-        for (int g = 0; g < FW_MAX_GODS; g++) n->table.seat[g].name[sizeof n->table.seat[g].name - 1] = 0;
-        n->table.game[sizeof n->table.game - 1] = 0;
+        table_sane(&n->table);
     } else if (type == M_CHAT && len == sizeof(Talk)) {
         Talk t;
         memcpy(&t, pl, sizeof t);
@@ -629,8 +734,68 @@ static void handle(FwNet *n, FwWorld *w, int i, int type, uint8_t *pl, uint32_t 
         chat_line(n, t.from, t.x, t.y, t.text);
     } else if (type == M_PAUSE && len == 1) {
         n->paused = pl[0];
+    } else if (type == M_PING && len == sizeof(Ping)) {
+        Ping q;
+        memcpy(&q, pl, sizeof q);
+        p->busy = q.busy;
     }
 }
+
+/* the others: the commands whose tick has come go into the world */
+static void feed(FwNet *n, FwWorld *w)
+{
+    int k = 0, kept = 0;
+    if (n->host) return;
+    for (; k < n->ndue; k++) {
+        if (n->due[k].tick <= w->tick) fw_command(w, &n->due[k]);
+        else n->due[kept++] = n->due[k];
+    }
+    n->ndue = kept;
+}
+
+static void ping(FwNet *n, const FwWorld *w)
+{
+    Ping q = { w->tick, (uint8_t)n->busy, { 0 } };
+    n->pinged_at = wall();
+    for (int i = 0; i < FW_MAX_PEERS; i++)
+        if (n->peer[i].fd >= 0 && (!n->host || n->peer[i].seat)) put(&n->peer[i], M_PING, &q, sizeof q);
+}
+
+void fwn_busy(FwNet *n, int busy)
+{
+    static FwWorld none;
+    if (!n || n->busy == (busy != 0)) return;
+    n->busy = busy != 0;
+    ping(n, &none);
+    for (int i = 0; i < FW_MAX_PEERS; i++) flush(&n->peer[i]);
+}
+
+const char *fwn_waiting(const FwNet *n)
+{
+    FwNet *m = (FwNet *)n;
+    double t = wall();
+    for (int i = 0; i < FW_MAX_PEERS; i++) {
+        const Peer *p = &n->peer[i];
+        if (p->fd < 0 || (n->host && !p->seat) || t - p->heard < 3) continue;
+        snprintf(m->waiting, sizeof m->waiting, "%s%s", n->table.seat[n->host ? p->seat : 0].name, p->busy ? " (busy)" : "");
+        return n->waiting;
+    }
+    return NULL;
+}
+
+int fwn_hold(const FwNet *n, const FwWorld *w)
+{
+    double t = wall();
+    for (int i = 0; n->host && i < FW_MAX_PEERS; i++) {
+        const Peer *p = &n->peer[i];
+        /* only for those who are there and working on it */
+        if (p->fd >= 0 && p->joined && t - p->heard < 3 && w->tick > p->tick + 40) return p->seat;
+    }
+    return 0;
+}
+
+uint64_t fwn_token(const FwNet *n, int seat) { return n->token[seat & 7]; }
+void fwn_know(FwNet *n, int seat, uint64_t token) { n->token[seat & 7] = token; }
 
 /* the host: this table is here */
 static void beacon(FwNet *n)
@@ -643,7 +808,7 @@ static void beacon(FwNet *n)
     n->beacon_at = t;
     memset(&b, 0, sizeof b);
     memcpy(b.magic, "FWLN", 4);
-    b.version = FW_NET_VERSION;
+    b.version = FW_NET_VERSION * 1000 + FW_RULES;
     b.id = n->id;
     snprintf(b.name, sizeof b.name, "%s", n->table.game);
     for (int g = 0; g < FW_MAX_GODS; g++) {
@@ -702,7 +867,7 @@ int fwn_look(FwFound *out, int max)
         ssize_t got = gLook < 0 ? -1 : recvfrom(gLook, &b, sizeof b, MSG_DONTWAIT, (struct sockaddr *)&from, &fl);
         if (got < 0)
             break;
-        if (got != sizeof b || memcmp(b.magic, "FWLN", 4) != 0 || b.version != FW_NET_VERSION)
+        if (got != sizeof b || memcmp(b.magic, "FWLN", 4) != 0)
             continue;
         inet_ntop(AF_INET, &from.sin_addr, ad, sizeof ad);
         for (int i = 0; i < nf; i++)
@@ -724,6 +889,7 @@ int fwn_look(FwFound *out, int max)
         f[at].seats = b.seats;
         f[at].mode = b.mode;
         f[at].started = b.started;
+        f[at].other = b.version != FW_NET_VERSION * 1000 + FW_RULES;
         f[at].seen = t;
     }
     /* gone quiet: gone */
@@ -742,6 +908,8 @@ void fwn_look_end(void)
 
 void fwn_poll(FwNet *n, FwWorld *w)
 {
+    double t = wall();
+    if (t - n->pinged_at >= 1) ping(n, w);
     if (n->host) {
         int fd;
         beacon(n);
@@ -753,7 +921,8 @@ void fwn_poll(FwNet *n, FwWorld *w)
                     n->peer[i].fd = fd;
                     n->peer[i].inlen = n->peer[i].outlen = 0;
                     n->peer[i].joined = 0;
-                    n->peer[i].seat = 0;
+                    n->peer[i].seat = n->peer[i].busy = 0;
+                    n->peer[i].since = n->peer[i].heard = t;
                     placed = 1;
                 }
             if (!placed)
@@ -783,7 +952,10 @@ void fwn_poll(FwNet *n, FwWorld *w)
             if (k < 0)
                 break;
             p->inlen += (size_t)k;
+            p->heard = t;
         }
+        /* gone without a word; or never said who it was */
+        if (t - p->heard > (p->busy ? 600 : 60) || (n->host && !p->seat && t - p->since > 8)) over = 1;
         while (p->fd >= 0 && p->inlen >= 5) {
             uint32_t len;
             memcpy(&len, p->in + 1, 4);
@@ -806,10 +978,14 @@ void fwn_poll(FwNet *n, FwWorld *w)
         flush(p);
         if (p->fd < 0 && seat && n->host) left(n, w, seat);
     }
+    feed(n, w);
 }
 
 void fwn_ticked(FwNet *n, FwWorld *w)
 {
+    memset(n->ncmds, 0, sizeof n->ncmds);
+    feed(n, w);
+    if (!n->host && w->tick % 8 == 0) ping(n, w);
     if (n->host) {
         uint32_t t = w->tick;
         if (t % 64 == 0) {

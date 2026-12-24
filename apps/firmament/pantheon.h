@@ -247,6 +247,7 @@ uint32_t fw_deeds(const struct FwWorld *w, int god);      /* DE_TRIALS and DE_GO
 typedef struct { const char *name, *text, *teaches; } FwTrial;
 extern const FwTrial fw_trials[FW_TRIALS];
 void fw_trial_begin(struct FwWorld *w, int trial, int threads);
+void fw_trial_terms(int trial, int *deity, int *minutes);  /* whom one plays, and how long (0: no limit) */
 int fw_trial_have(const struct FwWorld *w, int *need);    /* how far along */
 
 /* a match (or a Long Night): call after fw_generate. deity[g] D_NONE: that

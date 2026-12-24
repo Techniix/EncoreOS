@@ -53,7 +53,7 @@ const char *const fw_power_help[P_COUNT] = {
     [P_INSPIRE] = "Lift the hearts of a town: less unrest, more loyalty.",
     [P_DISCORD] = "Stir a town against its rulers: unrest grows, plots ripen.",
     [P_BOUNTY] = "Fill a town's granary and spread its fields.",
-    [P_ARMAGEDDON] = "The last battle: every people marches to your mark.",
+    [P_ARMAGEDDON] = "The last battle: every people marches to your mark. In a match, only in the last act.",
     [P_RAISE] = "Lift the land: shallows become shore, hills become mountains.",
     [P_LOWER] = "Sink the land, until the sea comes in.",
     [P_WATER] = "Pour water: lakes and seas where you paint.",
@@ -83,7 +83,7 @@ const char *const fw_power_help[P_COUNT] = {
     [P_METEOR] = "Drop a meteor. Its crater holds star metal.",
     [P_SUNFALL] = "Drop a piece of the sun. Little survives.",
     [P_PLAGUE] = "Release a plague that spreads and changes as it goes.",
-    [P_BLESS] = "Bless: stronger, healthier, happier, longer lived. Earns Grace.",
+    [P_BLESS] = "Bless: stronger, happier, and they live longer. Earns Grace.",
     [P_CURSE] = "Curse: weaker and unlucky. Earns Dread.",
     [P_MADNESS] = "Drive them mad: they turn on anyone near.",
     [P_HEAL] = "Heal wounds and sickness. Earns Grace.",
@@ -91,16 +91,17 @@ const char *const fw_power_help[P_COUNT] = {
     [P_SYLVAN] = "Place the Sylvan: long lived, at home in forests.",
     [P_STOUT] = "Place the Stoutkin: miners and smiths of the hills.",
     [P_GRIM] = "Place the Grimlings: fierce, warlike, many.",
-    [P_ORC] = "Place the Orcs: strong and proud, poor farmers. They love a storm and a won battle.",
-    [P_OGRE] = "Place the Ogres: few, slow and enormous. They eat for three and carry for ten.",
+    [P_ORC] = "Place the Orcs: strong, proud, poor farmers.",
+    [P_OGRE] = "Place the Ogres: few, slow, enormous, hungry.",
     [P_SKY] = "Place the Skyborn: winged, light and few, at home on the heights.",
-    [P_MER] = "Place the Merfolk: at home in the shallows, slow on land. Set them by the sea.",
+    [P_MER] = "Place the Merfolk: set them by the sea.",
     [P_HORSE] = "They run in herds over open country.", [P_GOAT] = "They climb where nothing else goes.",
     [P_ELK] = "For cold woods.", [P_LIZARD] = "They lie in the sun until something moves.",
     [P_TURTLE] = "In no hurry, on sand or in shallow water.", [P_SNAIL] = "As big as a dog. Slower.",
     [P_SQUIRREL] = "Quick, red, and never where you looked.",
     [P_MAGNET] = "Pick up creatures and put them down somewhere else.",
     [P_ERASE] = "Remove creatures where you paint.",
+    [P_SANDWORM] = "A sandworm: it hunts under the desert.", [P_SERPENT] = "A sea serpent: keep your boats at home.",
     [P_DRAGON] = "A dragon: it flies, burns and hoards.",
     [P_VISITOR] = "Star Visitors: cold lights that burn whoever they find.",
     [P_TITAN] = "A Titan you lead: click to move it, Option-click to stomp.",
@@ -162,13 +163,13 @@ const char *const fw_family_names[FAM_COUNT] = {
 };
 
 const char *const fw_evolution_names[FAM_COUNT][3][2] = {
-    { { "Fault Lines", "Gentle Hands" }, { "Living Peak", "Deep Veins" }, { "Rift", "Island Birth" } },
+    { { "Fault Lines", "Gentle Hands" }, { "Living Peak", "Deep Veins" }, { "Sundering", "Island Birth" } },
     { { "Chain Bolts", "Monsoon" }, { "Twin Funnels", "Calm Eye" }, { "Tempest", "Healing Rain" } },
     { { "Wildfire", "Purging Flame" }, { "Firestorm", "Ember Seeds" }, { "Hellmouth", "Forge Fire" } },
     { { "Meteor Shower", "Iron Star" }, { "Falling Sky", "Star Gift" }, { "Second Sun", "Clean Sun" } },
-    { { "Airborne", "Waterborne" }, { "Virulent", "Lingering" }, { "Risen Dead", "Fever" } },
+    { { "Airborne", "Waterborne" }, { "Virulent", "Lingering" }, { "Risen Dead", "Raving" } },
     { { "Birthright", "Miracle Cure" }, { "Prophets", "Creeping Curse" }, { "Golden Age", "Discord" } },
-    { { "Champions", "Wild Hearts" }, { "Legions", "Apex" }, { "Chosen People", "Leviathan" } },
+    { { "Champions", "Wild Hearts" }, { "Legions", "Apex" }, { "Chosen People", "Colossus" } },
 };
 
 const char *const fw_evolution_text[FAM_COUNT][3][2] = {
@@ -181,7 +182,7 @@ const char *const fw_evolution_text[FAM_COUNT][3][2] = {
     { { "Lightning leaps to three more creatures.",
         "Rain falls twice as wide and greens burnt ground." },
       { "Every tornado comes as a pair.",
-        "Your tornadoes spare the villages that worship you." },
+        "Your tornadoes spare the towns that worship you." },
       { "Tornadoes throw lightning as they go.",
         "Rain heals the living and can cure the plague." } },
     { { "Fire burns longer and spreads from a wider brush.",
@@ -197,7 +198,7 @@ const char *const fw_evolution_text[FAM_COUNT][3][2] = {
       { "The Sunfall burns half again as wide.",
         "The Sunfall leaves no fallout." } },
     { { "Your plagues reach two tiles.",
-        "Your plagues spread through a village's wells." },
+        "Your plagues spread through a town's wells." },
       { "Your plagues are far deadlier.",
         "Your plagues last longer and spread more easily." },
       { "Those your plagues kill rise as zombies.",
@@ -269,33 +270,33 @@ static const char *const kPool[FW_RACES][FW_SYLLABLE_POOL] = {
       "ben", "bry", "cas", "del", "el", "fen", "gil", "hen", "ivo", "kel", "lan", "mer", "nor", "per", "rod", "sam",
       "tad", "ulf", "ver", "wil", "ash", "bel", "cot", "dun", "est", "ford", "ham", "ley", "mon", "ton", "wick", "by" },
     /* Sylvans: long and soft */
-    { "ae", "lith", "ien", "sar", "thal", "wen", "ys", "lor", "mir", "nae", "riel", "sil", "van", "ela", "fin", "or",
+    { "ae", "lith", "ien", "sar", "thal", "wen", "ys", "lir", "mir", "nae", "riel", "sil", "van", "ela", "fin", "or",
       "aer", "bel", "cae", "dhel", "ea", "fael", "gal", "hir", "ith", "lae", "mel", "nim", "oth", "quel", "rin", "sae",
       "tir", "ui", "vae", "wyl", "ael", "ion", "eth", "ira", "lune", "myr", "nia", "ora", "sel", "thae", "via", "yr" },
     /* Stoutkin: hard and short */
     { "dur", "gim", "thor", "bal", "kaz", "brom", "dum", "grun", "hild", "mok", "rin", "dak", "orm", "zul", "bor", "tak",
-      "bar", "dim", "dor", "frak", "gar", "gol", "hrom", "kar", "khaz", "lok", "mor", "nar", "rok", "skar", "thrain", "ulf",
+      "bar", "dim", "dor", "frak", "gar", "gol", "hrom", "kar", "khaz", "lok", "marn", "nar", "rok", "skar", "throm", "ulf",
       "von", "baz", "durn", "grim", "hak", "krag", "mund", "nok", "rag", "storm", "tor", "ug", "vrak", "zar", "drum", "gund" },
     /* Grimlings: harsh */
     { "gra", "zug", "mog", "kra", "ruk", "gor", "snag", "urk", "bash", "drok", "lug", "nar", "skra", "tuk", "vor", "zag",
-      "ak", "bog", "dag", "fug", "ghaz", "grub", "hruk", "jag", "krug", "mak", "nog", "ogg", "rak", "shag", "thrag", "uzg",
-      "vug", "wak", "yag", "zog", "blug", "dregg", "gash", "hurg", "krak", "lurg", "murk", "nurg", "rot", "skul", "trog", "gul" },
+      "ak", "bog", "dag", "splug", "ghaz", "grub", "hruk", "jag", "krug", "mak", "nog", "ogg", "rak", "skab", "thrag", "uzg",
+      "vug", "wak", "yag", "zog", "blug", "dregg", "gnash", "hurg", "krak", "lurg", "murk", "nurg", "rot", "skul", "trog", "gul" },
     /* Orcs: from the chest */
-    { "ar", "gash", "hor", "kur", "mar", "tar", "vol", "dur", "gan", "ro", "sha", "thok", "ur", "var", "zor", "bra",
+    { "ar", "garsh", "hor", "kur", "mar", "tar", "vol", "dur", "gan", "ro", "sha", "thok", "ur", "var", "zor", "bra",
       "dra", "kar", "ghor", "lak", "mur", "nag", "org", "rukh", "sar", "tor", "ukh", "vash", "yar", "gul", "hak", "jor",
-      "kesh", "lor", "mok", "neth", "osh", "rag", "sul", "tash", "uth", "wor", "zan", "bol", "dakh", "grom", "khar", "rend" },
+      "kesh", "lor", "mok", "neth", "osh", "rag", "sul", "tash", "uth", "wor", "zan", "bol", "dakh", "gorm", "khar", "rend" },
     /* Ogres: few sounds, said twice */
-    { "bo", "ba", "bub", "dum", "dob", "gog", "gum", "gob", "hum", "hob", "lum", "lob", "mog", "mum", "mub", "nob",
+    { "bo", "ba", "bub", "dum", "dob", "gog", "gum", "gob", "hum", "hob", "lum", "lob", "mog", "mum", "mub", "bob",
       "og", "om", "olo", "pum", "pog", "rum", "rob", "tum", "tog", "ub", "ug", "um", "wom", "wub", "bog", "bom",
-      "du", "dugg", "gub", "ho", "lug", "mo", "mugg", "nog", "ob", "pob", "rugg", "thum", "tub", "umba", "wog", "zub" },
+      "du", "dugg", "gub", "hoom", "lug", "mo", "mugg", "nog", "omp", "pob", "rugg", "thum", "tub", "umba", "bam", "zub" },
     /* Skyborn: high, with air in them */
-    { "ai", "ke", "ri", "shi", "wi", "ya", "ze", "phi", "si", "ti", "hi", "iri", "aia", "kiri", "swee", "whi",
+    { "ai", "mei", "ri", "sha", "wi", "ya", "ze", "phi", "si", "tia", "hi", "iri", "aia", "kiri", "swee", "whi",
       "ae", "cir", "el", "eya", "fae", "hae", "ila", "ki", "lii", "nai", "oui", "pii", "qui", "rii", "sia", "tsi",
       "uia", "vi", "wai", "xi", "yri", "zeph", "alae", "cie", "ei", "fli", "isk", "kae", "lys", "ni", "seri", "tee" },
     /* Merfolk: round, like something said under water */
     { "blu", "olo", "mua", "loa", "nalu", "ula", "wa", "moa", "lulu", "oro", "nui", "ama", "kai", "lua", "mele", "noa",
-      "ohe", "pua", "sho", "ulu", "wel", "alo", "bay", "coro", "dula", "ebb", "fal", "glo", "hoo", "ino", "jua", "kelo",
-      "lagu", "maru", "nemo", "ola", "pelu", "rolo", "sola", "tua", "undu", "vola", "wave", "yolu", "zula", "aqua", "delu", "meri" },
+      "ohe", "pua", "sho", "ulu", "wel", "alo", "bay", "cala", "dula", "ebb", "fal", "glo", "hoo", "ino", "jua", "kelo",
+      "lagu", "maru", "neru", "ola", "pelu", "rolo", "sola", "tua", "undu", "vola", "wave", "yolu", "zula", "aqua", "delu", "meri" },
 };
 
 void fw_word(const FwWorld *w, int language, int race, uint32_t r, int syllables, char *out, int cap)
@@ -392,12 +393,21 @@ static void twice(char *s, int cap)
 }
 
 /* a family's name (16 letters at most) */
+/* two parts as one word, never with the same letter thrice */
+static void joined(const char *head, const char *tail, char *out, int cap)
+{
+    size_t n = strlen(head);
+    char h = n ? head[n - 1] : 0;
+    int run = tail[0] == h && (tail[0] == tail[1] || (n > 1 && head[n - 2] == h));
+    snprintf(out, (size_t)cap, "%s%s", head, run ? tail + 1 : tail);
+}
+
 void fw_family_name(uint32_t r, int race, char *out, int cap)
 {
     race = race > 0 && race < FW_RACES ? race : 1;
     const char *head = kHead[race][next(&r) % 12], *tail = kTail[race][next(&r) % 10];
-    /* never the same letter thrice */
-    snprintf(out, (size_t)cap, "%s%s", head, head[strlen(head) - 1] == tail[0] && tail[0] == tail[1] ? tail + 1 : tail);
+    for (int k = 0; k < 6 && !strcasecmp(head, tail); k++) tail = kTail[race][next(&r) % 10];       /* not Songsong */
+    joined(head, tail, out, cap);
 }
 
 static void first_name(const FwWorld *w, int lang, int race, uint32_t r, char *out, int cap)
@@ -459,21 +469,21 @@ void fw_creature_name(const FwWorld *w, const FwCreature *c, char *out, int cap)
         mend(n, 2);
         snprintf(out, (size_t)cap, "%s the %s", n, fw_kind_names[c->kind]);
     } else {
-        snprintf(out, (size_t)cap, "a %s", fw_kind_names[c->kind]);
+        snprintf(out, (size_t)cap, "%s %s", strchr("aeiouAEIOU", fw_kind_names[c->kind][0]) ? "an" : "a", fw_kind_names[c->kind]);
     }
 }
 
 /* a town's name, 15 letters at most */
 void fw_place_name(const FwWorld *w, uint32_t r, int race, int language, char *out, int cap)
 {
-    static const char *const folk[20] = { "Ash", "Oak", "Mill", "Fen", "Marl", "Thorn", "Elder", "Hazel", "Brook", "Alder", "Heath", "Barley", "Swan", "Crow",
+    static const char *const folk[20] = { "Ash", "Oak", "Mill", "Fen", "Marsh", "Thorn", "Elder", "Hazel", "Brook", "Alder", "Heath", "Barley", "Swan", "Crow",
                                           "Long", "Whit", "Cold", "Hart", "Rowan", "Down" };
     static const char *const folk2[16] = { "ford", "by", "wick", "ton", "ham", "bury", "mere", "stead", "ley", " Bridge", "field", "worth", "den", "cott", " Cross", " Green" };
     static const char *const sylvan[10] = { "Moon", "Silver", "Fern", "Star", "Willow", "Mist", "Dew", "Birch", "Lark", "Evening" };
     static const char *const sylvan2[10] = { "mere", "glade", "dell", "wood", "bower", "shade", "song", "hollow", "water", "leaf" };
     static const char *const stout[10] = { "hold", "deep", "forge", "helm", "gate", "delve", "vault", "hall", "hammer", "stair" };
     static const char *const grim[14] = { "Muck", "Rot", "Grub", "Snag", "Bog", "Filth", "Soot", "Toad", "Rat", "Slag", "Gutter", "Sludge", "Stink", "Lurk" };
-    static const char *const grim2[10] = { "hole", "pit", "gash", "heap", "warren", "ditch", "den", "burrow", "skull", "sump" };
+    static const char *const grim2[10] = { "hole", "pit", "gulch", "heap", "warren", "ditch", "den", "burrow", "skull", "sump" };
     static const char *const orc[8] = { "Red ", "Black ", "Iron ", "High ", "Old ", "Burnt ", "Broken ", "Grey " };
     static const char *const orc2[8] = { "gar", "tusk", "dun", "krag", "rukh", "gath", "mor", "thok" };
     static const char *const ogre[8] = { "Big", "Old", "Flat", "Fat", "Far", "Wet", "Good", "Our" };
@@ -488,17 +498,21 @@ void fw_place_name(const FwWorld *w, uint32_t r, int race, int language, char *o
     p = next(&r), q = next(&r);
     switch (race) {
     case K_FOLK:
-        if (how < 7) snprintf(out, (size_t)cap, "%s%s", folk[p % 20], folk2[q % 16]);
+        if (how < 7) joined(folk[p % 20], folk2[q % 16], out, cap);
         else word_of(w, language, race, &r, 1, a, sizeof a), snprintf(out, (size_t)cap, "%s%s", a, folk2[q % 9]);
         return;
     case K_SYLVAN:
-        if (how < 5) snprintf(out, (size_t)cap, "%s%s", sylvan[p % 10], sylvan2[q % 10]);
+        if (how < 5) joined(sylvan[p % 10], sylvan2[q % 10], out, cap);
         else word_of(w, language, race, &r, 2 + how % 2, out, cap);
         return;
     case K_STOUT:
         word_of(w, language, race, &r, 1, a, sizeof a);
         if (how < 8) snprintf(out, (size_t)cap, "%s%s", a, stout[p % 10]);
-        else word_of(w, language, race, &r, 1, b, sizeof b), snprintf(out, (size_t)cap, "%s %s", a, b);
+        else {
+            word_of(w, language, race, &r, 1, b, sizeof b);
+            for (int k = 0; k < 6 && !strcmp(a, b); k++) word_of(w, language, race, &r, 1, b, sizeof b);
+            snprintf(out, (size_t)cap, "%s %s", a, b);
+        }
         return;
     case K_GRIM:
         snprintf(out, (size_t)cap, "%s%s", grim[p % 14], grim2[q % 10]);
@@ -531,7 +545,7 @@ void fw_realm_name(const FwWorld *w, uint32_t r, int race, int language, char *o
 {
     static const char *const end[FW_RACES][4] = {
         { "", "", "", "" }, { "shire", "mark", "land", "reach" }, { "avel", "ondel", "enwood", "aris" }, { "heim", "gard", "krath", "mount" },
-        { "murk", "grot", "muck", "snatch" }, { "ghar", "mokh", "uk", "azh" }, { "land", "mound", "place", "lump" }, { "aile", " Heights", "essa", " Skies" }, { "nui", " Deeps", "moana", " Waters" },
+        { "murk", "grot", "muck", "scrap" }, { "ghar", "mokh", "uk", "azh" }, { "land", "mound", "place", "lump" }, { "aile", " Heights", "essa", " Skies" }, { "nui", " Deeps", "mere", " Waters" },
     };
     char a[24];
     race = race > 0 && race < FW_RACES ? race : 1;
@@ -540,23 +554,22 @@ void fw_realm_name(const FwWorld *w, uint32_t r, int race, int language, char *o
         const char *e = end[race][next(&r) % 4];
         size_t n = strlen(a);
         /* two sounds that would run together become one */
-        if (n > 1 && (a[n - 1] == e[0] || (a[n - 1] == 'h' && e[0] == 's'))) a[n - 1] = 0;
+        if (n > 1 && a[n - 1] == 'h' && !strcmp(e, "shire")) e = "mark";
+        else if (n > 1 && (a[n - 1] == e[0] || (a[n - 1] == 'h' && e[0] == 's'))) a[n - 1] = 0;
         snprintf(out, (size_t)cap, "%s%s", a, e);
     }
 }
 
 void fw_creed_name(const FwWorld *w, uint32_t r, int god, int language, char *out, int cap)
 {
-    static const char *const colour[FW_MAX_GODS] = { "Gold", "Azure", "Crimson", "Verdant", "Violet", "Ivory",
-                                                     "Amber", "Slate" };
     char word[20];
     fw_word(w, language, 0, r >> 3, 2, word, sizeof word);
     switch (r % 6) {
     case 0: snprintf(out, (size_t)cap, "The Way of %s", word); break;
-    case 1: snprintf(out, (size_t)cap, "The %s Covenant", colour[god % FW_MAX_GODS]); break;
-    case 2: snprintf(out, (size_t)cap, "Church of the %s", colour[god % FW_MAX_GODS]); break;
+    case 1: snprintf(out, (size_t)cap, "The Covenant of %s", fw_deity_name(w, god)); break;
+    case 2: snprintf(out, (size_t)cap, "Church of %s", fw_deity_name(w, god)); break;
     case 3: snprintf(out, (size_t)cap, "The %s Faith", word); break;
-    case 4: snprintf(out, (size_t)cap, "Children of %s", word); break;
+    case 4: snprintf(out, (size_t)cap, "The House of %s", word); break;
     default: snprintf(out, (size_t)cap, "The Order of %s", word); break;
     }
 }

@@ -303,7 +303,7 @@ static void faith_panel(const FwWorld *w, const FwView *v, const Canvas *c, cons
     y += 21;
     snprintf(s, sizeof s, "%u town%s worship%s", g->followers, g->followers == 1 ? "" : "s", g->followers == 1 ? "s" : ""), text_c(c, x, y, s, kCream);
     y += 11;
-    if (w->mode == FW_ASCENSION && g->ascend) gauge(c, x, y, wd, 6, (int)g->ascend, FW_ASCEND_TICKS, fw_god_colour[god]);
+    if (w->mode == FW_ASCENSION && g->ascend) gauge(c, x, y, wd, 9, (int)g->ascend, FW_ASCEND_TICKS, fw_god_colour[god]), text_c(c, x + (wd - 60) / 2, y + 1, "Ascending", kCream);
     for (int f = 0; f < FAM_COUNT && !ready; f++)
         for (int b = 0; b < 2 && !ready; b++) ready = g->tier[f] < 3 && fw_can_evolve(w, god, f, g->tier[f] + 1, b) == EVO_OK;
     pressing(c, x, H - 30, wd, 19, "Evolution...", ready, fw_god_colour[god], frame);

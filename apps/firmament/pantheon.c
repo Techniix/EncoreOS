@@ -30,7 +30,7 @@ const FwDeity fw_deities[D_COUNT] = {
         FAM_STORM, K_MER, 40, 120, 200 },
     [D_VORR] = { "Vorr", "the Storm",
         "Watchful Sky", "Lightning finds monsters near his towns and earns him Grace; the rain behind it feeds the fields.",
-        "Thunderhead", "A cloud settles where he points, and moves when he points again: rain, lightning on what is hostile, a rift hammered shut.",
+        "Thunderhead", "A cloud settles where he points: rain, lightning on what is hostile, a rift hammered shut. Point again to move it.",
         "He does not mean to be loud. The sky is simply not big enough for him.",
         FAM_STORM, K_SKY, 110, 90, 190 },
     [D_BRANNOC] = { "Brannoc", "the Stone",
@@ -39,7 +39,7 @@ const FwDeity fw_deities[D_COUNT] = {
         "He has been building the same mountain since the beginning and is nearly happy with it.",
         FAM_EARTH, K_STOUT, 140, 105, 70 },
     [D_YSOLDE] = { "Ysolde", "the Wild",
-        "Friend of Beasts", "No beast hunts her faithful, burnt land near her towns turns green again, and a town among trees eats well and gives her Grace.",
+        "Friend of Beasts", "No beast hunts her faithful, burnt land turns green, and towns among trees eat well and give her Grace.",
         "The Wild Hunt", "Great bears and boars come out of the trees and fight whatever threatens the land, and roots draw a rift together.",
         "Everything with teeth has eaten from her hand. Some of it was grateful.",
         FAM_HOST, K_SYLVAN, 70, 150, 60 },
@@ -49,7 +49,7 @@ const FwDeity fw_deities[D_COUNT] = {
         "He gave the peoples fire to see what they would do. He is still watching.",
         FAM_FIRE, K_ORC, 215, 95, 30 },
     [D_OMBRINE] = { "Ombrine", "the Shade",
-        "Hidden by Night", "After dark, half of all monsters pass her faithful without seeing them, and prayers whispered in the dark earn her Grace.",
+        "Hidden by Night", "After dark, monsters do not see half of her faithful, and whispered prayers earn her Grace.",
         "Long Shadow", "Monsters caught in it turn on one another; those who worship another god lose heart.",
         "Nobody prays to her out loud, which is how she knows they mean it.",
         FAM_PLAGUE, K_GRIM, 90, 50, 110 },
@@ -98,7 +98,7 @@ const FwWardKind fw_wards[WD_COUNT] = {
     [WD_PIPER] = { "Will o' Lights", "Enemies follow the lights to it and away from town.", TG_CHANCE, 14, 20, 0, 600, 40 },
 };
 
-const char *const fw_combo_names[CB_COUNT] = { "Live Water", "Firestorm", "Steam", "Garden", "Magma", "Eclipse",
+const char *const fw_combo_names[CB_COUNT] = { "Live Water", "Fanned Flames", "Steam", "Garden", "Magma", "Half-Light",
                                                "Overgrowth", "Haunted Wood", "Fortune" };
 const char *const fw_combo_help[CB_COUNT] = {
     "Storm beside water: a strike shocks everything hostile around the one it hits.",
@@ -153,11 +153,11 @@ const char *const fw_relic_help[RL_COUNT] = {
 const char *const fw_wevent_names[WE_COUNT] = { "", "A Falling Star", "The Wandering Oracle", "The Great Festival", "The Leviathan",
                                                 "The Eclipse" };
 const char *const fw_wevent_text[WE_COUNT] = {
-    "", "Star metal has come down. Whoever's hand is seen there most will own the legend.",
-    "An oracle is on the road and remembers who was kind to them.",
-    "The towns are celebrating. Blessings and good harvests count for more until it ends.",
-    "Something very large is in the sea. The god who does most to bring it down will be sung about.",
-    "The sun has gone out and the sky is thin. Whoever closes the cracks will be remembered.",
+    "", "Use powers where it lies: the busiest hand keeps it.",
+    "Rain, heal or bless beside it: it remembers.",
+    "Until it ends, every kindness counts twice.",
+    "Strike it: whoever does most gets the song.",
+    "Rifts have opened. Seal them, and be remembered.",
 };
 const char *const fw_ward_why[6] = { "", "Not enough Grace", "Wards stand on open ground near your towns", "No room for more wards",
                                      "That ward is another god's", "It is as strong as it gets" };
@@ -1797,7 +1797,7 @@ static void gifts_step(FwWorld *w)
 
 /* ------------------------------------------------------------ great works */
 
-const char *const fw_wonder_why[5] = { "", "Not enough Grace", "A great work needs a town of your own with twenty people",
+const char *const fw_wonder_why[5] = { "", "Not enough Grace", "A great work needs a town of your own with twenty people, or eight Ogres",
                                        "One is under way, or stands here already", "This town has no room for it" };
 
 const char *fw_wonder_name(int deity)
@@ -1984,19 +1984,19 @@ void fw_task_text(const FwWorld *w, const FwTask *t, char *out, int cap)
     const char *s = t->need == 1 ? "" : "s";
     switch (t->kind) {
     case TK_ANSWER: snprintf(out, (size_t)cap, "Answer %d prayer%s", t->need, s); break;
-    case TK_KIND: snprintf(out, (size_t)cap, "Be kind where people can see it, %d times", t->need); break;
+    case TK_KIND: snprintf(out, (size_t)cap, "Be seen being kind, %d times", t->need); break;
     case TK_CONVERT: snprintf(out, (size_t)cap, "Win over %d town%s", t->need, s); break;
     case TK_SEAL: snprintf(out, (size_t)cap, "Seal %d rift%s", t->need, s); break;
     case TK_SLAY: snprintf(out, (size_t)cap, "See %d monster%s slain on your ground", t->need, s); break;
     case TK_WARD: snprintf(out, (size_t)cap, "Raise %d ward%s", t->need, s); break;
-    case TK_COMBO: snprintf(out, (size_t)cap, "Place wards that combine, %d time%s", t->need, s); break;
-    case TK_FOLLOW: snprintf(out, (size_t)cap, "Hold the faith of %d towns", t->need); break;
+    case TK_COMBO: snprintf(out, (size_t)cap, t->need == 1 ? "Set wards so that they combine" : "Set wards so that they combine, %d times", t->need); break;
+    case TK_FOLLOW: snprintf(out, (size_t)cap, "Hold the faith of %d town%s", t->need, s); break;
     case TK_TEMPLE: snprintf(out, (size_t)cap, "See %d temple%s raised to you", t->need, s); break;
     case TK_CURE: snprintf(out, (size_t)cap, "Cure %d of the sick", t->need); break;
     case TK_RESCUE: snprintf(out, (size_t)cap, "Answer the prayer of %s", town); break;
     case TK_COURT: snprintf(out, (size_t)cap, "Win the hearts of %s", town); break;
     case TK_HERO: snprintf(out, (size_t)cap, "Anoint a prophet"); break;
-    case TK_EVOLVE: snprintf(out, (size_t)cap, "Evolve %d of your powers", t->need); break;
+    case TK_EVOLVE: snprintf(out, (size_t)cap, t->need == 1 ? "Evolve one of your powers" : "Evolve %d of your powers", t->need); break;
     case TK_FEAR: snprintf(out, (size_t)cap, "Show your wrath, %d time%s", t->need, s); break;
     default: snprintf(out, (size_t)cap, " ");
     }
@@ -2796,10 +2796,10 @@ static const struct {
     { D_ALL, GO_COUNT, CN_SEALS, 8, RS_RELENTLESS, 0, 0, SZ_MEDIUM, 2212 },
 };
 const FwTrial fw_trials[FW_TRIALS] = {
-    { "Morning Service", "Answer three prayers before the day is out.", "Prayers show above a town. Rain for hunger and fire, healing for sickness, lightning for monsters." },
+    { "Morning Service", "Answer three prayers in twelve minutes.", "Prayers show above a town. Rain for hunger and fire, healing for sickness, lightning for monsters." },
     { "A Net Cast Wide", "Hold the faith of fourteen towns.", "Kindness seen by a town wins it, a little at a time." },
     { "The First Crack", "A rift will open at nightfall. Seal it.", "Any power used on a rift pushes it shut. Wards near it help." },
-    { "Good Neighbours", "Set wards side by side so that they combine, five times.", "Wards within four tiles of each other combine by what they are made of." },
+    { "Good Neighbours", "Set five pairs of wards that combine.", "Wards within four tiles of each other combine by what they are made of." },
     { "Stone by Stone", "Last three nights, and seal two rifts.", "Ramparts turn a crowd into a queue." },
     { "Fever", "Cure thirty of the sick.", "A plague is loose. Healing works best where the sick stand close together." },
     { "The Hungry Country", "Raise a people of six hundred.", "Food first, then room to grow. New towns grow faster than old ones." },
@@ -2807,8 +2807,14 @@ const FwTrial fw_trials[FW_TRIALS] = {
     { "Poached", "Win three towns from another god.", "A rival's town holds on to its faith. Find the ones that waver." },
     { "Long Odds", "Last two relentless nights, and seal two rifts.", "Sometimes the plan is luck." },
     { "Two Crowns", "Finish ahead of a rival in twenty minutes.", "Tasks and events are worth more than waiting." },
-    { "The Whole Firmament", "Every god, every ward: seal eight rifts before your last town falls.", "Everything you have learned." },
+    { "The Whole Firmament", "Seal eight rifts before your last town falls.", "Every god and every ward is yours. Everything you have learned." },
 };
+
+void fw_trial_terms(int trial, int *deity, int *minutes)
+{
+    *deity = kTrial[clampi(trial, 0, FW_TRIALS - 1)].deity;
+    *minutes = kTrial[clampi(trial, 0, FW_TRIALS - 1)].minutes;
+}
 
 int fw_trial_have(const FwWorld *w, int *need)
 {
@@ -2897,16 +2903,16 @@ int fw_awards(const FwWorld *w, FwAward out[10])
 }
 
 const char *const fw_deed_names[FW_DEEDS] = {
-    "First Kindness", "Gatekeeper", "Good Neighbours", "A Voice on Earth", "Collector", "Full Shelf", "A Hundred Prayers",
-    "A Thousand Souls", "Until Dawn", "Alone in the Dark", "First Among Gods", "Against the Odds", "Oathkeeper",
-    "Oathbreaker", "Bigger Boat", "Examined", "Every Face", "Fortress",
+    "First Kindness", "Gatekeeper", "Side by Side", "A Voice on Earth", "Collector", "Full Shelf", "A Hundred Prayers",
+    "A Thousand Souls", "Still Standing", "Nobody Else Awake", "First Among Gods", "Against the Odds", "Oathkeeper",
+    "Oathbreaker", "The One That Got Caught", "Examined", "Every Face", "Fortress",
 };
 const char *const fw_deed_help[FW_DEEDS] = {
     "Answer a prayer.", "Seal a rift.", "Set two wards that combine.", "Anoint a prophet.", "Hold four relics at once.",
     "Hold all eight relics at once.", "Answer a hundred prayers in one world.", "Be worshipped by a thousand people.",
     "Bring a town through the Long Night.", "Do it with no other god beside you.", "Win a match of the Pantheon.",
-    "Win one against three able rivals.", "Win one with a pact still standing.", "Win one after breaking a pact.",
-    "Have the greatest part in bringing down the Leviathan.", "Pass all twelve trials.", "Play as each of the eight gods.",
+    "Win one against three relentless rivals.", "Win one with a pact still standing.", "Win one after breaking a pact.",
+    "Do the most to bring down the Leviathan.", "Pass all twelve trials.", "Play as each of the eight gods.",
     "Have twenty wards standing at once.",
 };
 

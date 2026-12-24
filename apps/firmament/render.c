@@ -4911,18 +4911,18 @@ void fw_render_inspect(const FwWorld *w, const FwSelection *s, int following, ui
         v[0] = 0;
         if (k->flags & CF_RULER && home && home->kingdom) snprintf(v, sizeof v, "Ruler of %s", w->kin[home->kingdom - 1].name);
         else if ((k->flags & (CF_CAPTAIN | CF_CHIEF)) && k->army) snprintf(v, sizeof v, "%s of %s", k->flags & CF_CHIEF ? "Chief" : "Captain", w->army[k->army - 1].name);
-        else if (k->flags & CF_PROPHET) snprintf(v, sizeof v, "Prophet of %s", look.god && k->creed ? fw_god_name(w->creed[k->creed - 1].god - 1) : "a god");
+        else if (k->flags & CF_PROPHET) snprintf(v, sizeof v, "Prophet of %s", look.god && k->creed ? fw_deity_name(w, w->creed[k->creed - 1].god - 1) : "a god");
         else if (k->flags & CF_OUTLAW) snprintf(v, sizeof v, "Outlaw");
         else if (k->flags & CF_MISSION) snprintf(v, sizeof v, "Missionary");
         else if (FW_IS_PERSON(k->kind) && k->age < 6) snprintf(v, sizeof v, "Child");
         else if (k->job) caps(v, sizeof v, fw_job_names[k->job]);
-        if (k->flags & CF_HERO) snprintf(v + strlen(v), sizeof v - strlen(v), "%sa hero", v[0] ? ", " : "A hero, ");
+        if (k->flags & CF_HERO) snprintf(v + strlen(v), sizeof v - strlen(v), "%s", v[0] ? ", a hero" : "A hero");
         if (v[0]) text_c(&c, 118, 40, v, 0x000080);
         if (FW_IS_PERSON(k->kind)) {
             caps(v, sizeof v, kTemper[temper_of(k)]);
-            snprintf(v + strlen(v), sizeof v - strlen(v), k->kills ? "; level %u, %u kills" : "; level %u", k->level, k->kills);
+            snprintf(v + strlen(v), sizeof v - strlen(v), k->kills ? "; level %u, %u kill%s" : "; level %u", k->level, k->kills, k->kills == 1 ? "" : "s");
         } else {
-            snprintf(v, sizeof v, "Level %u, %u kills", k->level, k->kills);
+            snprintf(v, sizeof v, "Level %u, %u kill%s", k->level, k->kills, k->kills == 1 ? "" : "s");
         }
         text_c(&c, 118, 52, v, 0x303030);
         if (home) {
@@ -4959,7 +4959,7 @@ void fw_render_inspect(const FwWorld *w, const FwSelection *s, int following, ui
         if (k->armor) y += row_text(&c, 12, y, "Armour", fw_material_names[(k->armor - 1) % MAT_COUNT], 0x000000);
         if (k->item && w->item[k->item - 1].alive) {
             const FwItem *I = &w->item[k->item - 1];
-            snprintf(line, sizeof line, "%s, %u kills", I->name, I->kills);
+            snprintf(line, sizeof line, "%s, %u kill%s", I->name, I->kills, I->kills == 1 ? "" : "s");
             y += row_text(&c, 12, y, "Carries", line, 0x806000);
         }
         if (k->army && w->army[k->army - 1].alive) y += row_text(&c, 12, y, "Army", w->army[k->army - 1].name, 0x800000);
@@ -4971,7 +4971,7 @@ void fw_render_inspect(const FwWorld *w, const FwSelection *s, int following, ui
         if (k->culture && w->cul[k->culture - 1].alive) y += row_text(&c, 12, y, "Culture", w->cul[k->culture - 1].name, 0x000000);
         if (k->creed && w->creed[k->creed - 1].alive) {
             const FwCreed *C = &w->creed[k->creed - 1];
-            snprintf(line, sizeof line, "%s%s%s", C->name, C->god ? ", of " : "", C->god ? fw_god_name(C->god - 1) : "");
+            snprintf(line, sizeof line, "%s%s%s", C->name, C->god ? ", of " : "", C->god ? fw_deity_name(w, C->god - 1) : "");
             y += row_text(&c, 12, y, "Faith", line, C->god ? fw_god_colour[(C->god - 1) % FW_MAX_GODS] == 0xf0f0f0 ? 0x606060 : shade(fw_god_colour[(C->god - 1) % FW_MAX_GODS], -60) : 0);
         }
         if (k->strain && w->strain[k->strain - 1].alive) y += row_text(&c, 12, y, "Sick with", w->strain[k->strain - 1].name, 0x407010);
@@ -5034,7 +5034,7 @@ void fw_render_inspect(const FwWorld *w, const FwSelection *s, int following, ui
         if (V->patron) {
             text_c(&c, 12, y, "Faith", 0x303030);
             bar(&c, 70, y, 150, 8, V->faith, 100, fw_god_colour[(V->patron - 1) % FW_MAX_GODS]);
-            text_c(&c, 226, y, fw_god_name(V->patron - 1), 0x303030);
+            text_c(&c, 226, y, fw_deity_name(w, V->patron - 1), 0x303030);
             y += 13;
         }
         if (V->culture && w->cul[V->culture - 1].alive) y += row_text(&c, 12, y, "Culture", w->cul[V->culture - 1].name, 0);
@@ -5063,7 +5063,7 @@ void fw_render_inspect(const FwWorld *w, const FwSelection *s, int following, ui
         well(&c, 10, 10, 64, 46, 0x303030);
         banner(&c, 16, 14, 52, 36, K, frame);
         text_bold(&c, 84, 14, K->name, 0x000000);
-        snprintf(v, sizeof v, "The %s, %u people in %u towns", fw_race_plural[K->race < FW_RACES ? K->race : 0], K->pop, K->villages);
+        snprintf(v, sizeof v, "The %s, %u people in %u town%s", fw_race_plural[K->race < FW_RACES ? K->race : 0], K->pop, K->villages, K->villages == 1 ? "" : "s");
         text_wrap(&c, 84, 28, FW_INSPECT_W - 96, v, 0x303030);
         y = 66;
         if (K->king) {
@@ -5140,7 +5140,7 @@ static int worth_telling(const FwEvent *e)
     case EV_FORSAKEN: case EV_FORSAKEN_END: case EV_ERA: case EV_ITEM: case EV_HOLY_WAR: case EV_CREED:
     case EV_PLAGUE: case EV_TEMPLE:
     case EV_GOD: case EV_RIFT: case EV_RIFT_SEALED: case EV_RIFT_SHUT: case EV_WARD_LOST: case EV_TASK: case EV_WORLD:
-    case EV_WORLD_WON: case EV_GODS_PACT: case EV_GODS_BREAK: case EV_GODS_GIFT: case EV_LAST_ACT: case EV_MATCH_END:
+    case EV_WORLD_WON: case EV_GODS_PACT: case EV_GODS_BREAK: case EV_GODS_GIFT: case EV_LAST_ACT: case EV_ASCENDING: case EV_MATCH_END:
     case EV_NIGHTFALL: case EV_NIGHT_END: case EV_TRIAL:
     case EV_OMEN: case EV_TAKEN: case EV_SEAL: case EV_REMEMBER: case EV_SAINT: case EV_JOINT: case EV_GIANT_LIES: case EV_WONDER:
         return 1;
@@ -5538,7 +5538,7 @@ void fw_render_laws(const FwWorld *w, int hover, uint32_t *px, int stride, uint3
         disc(&c, 18, ry + 10, 6, w->pan.rifts || w->mode == FW_NIGHT ? 0x9040d0 : 0xa0a0a0, 255, 0);
         snprintf(s, sizeof s, "Rifts: %s", w->mode == FW_NIGHT ? "every night, and worse" : fw_rift_settings[w->pan.rifts % RS_COUNT]);
         text_bold(&c, 32, ry + 3, s, fixed ? 0x707070 : 0x000000);
-        text_c(&c, 32, ry + 13, "Cracks in the firmament, after dark. Click to change.", 0x505050);
+        text_c(&c, 32, ry + 13, fixed ? "Cracks in the firmament, after dark." : "Cracks in the firmament, after dark. Click to change.", 0x505050);
     }
     y = LAW_TOP + (LAW_COUNT + 1) * LAW_ROW + 8;
     fill(&c, 8, y, FW_LAWS_W - 16, 1, 0x888888);

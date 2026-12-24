@@ -248,7 +248,14 @@ static int new_creed(FwWorld *w, int god, int village, int parent)
                 C->doctrines = (uint8_t)(((r >> 3) % 3 ? pool & -pool : pool & (pool - 1)) | (1 << (r % FW_DOCTRINES)));
             }
             if (C->doctrines & DO_PACIFIST) C->doctrines &= (uint8_t)~DO_ZEALOUS;
-            fw_creed_name(w, r >> 5, god - 1, V->language, C->name, sizeof C->name);
+            for (int again = 0, same = 1; again < 12 && same; again++) {
+                /* a name of its own; the god's name only for the first of a faith */
+                uint32_t q = (r >> 5) + (uint32_t)again * 7919u;
+                if (parent && (q % 6 == 1 || q % 6 == 2)) q += 2;
+                same = 0;
+                fw_creed_name(w, q, god - 1, V->language, C->name, sizeof C->name);
+                for (int o = 0; o < FW_MAX_CREEDS && !same; o++) same = o != k && w->creed[o].alive && !strcmp(w->creed[o].name, C->name);
+            }
             chronicle(w, parent ? EV_SCHISM : EV_CREED, god - 1, k + 1, parent, V->cx, V->cy, C->founder);
             return k + 1;
         }
@@ -716,8 +723,8 @@ static void forge_legend(FwWorld *w, int v, uint32_t r)
     if (!hero || slot < 0)
         return;
     {
-        static const char *const title[12] = { "Dawnbringer", "the Red", "Oathkeeper", "Widowmaker", "the Last Word",
-                                                "Stormcaller", "the Unbroken", "Heartseeker", "Kingsbane",
+        static const char *const title[12] = { "Early Riser", "the Red", "Kept Promise", "the Argument", "the Last Word",
+                                                "Stormcaller", "the Unbroken", "Heartseeker", "Crownbiter",
                                                 "the Patient", "Ashmaker", "Godspeaker" };
         FwItem *I = &w->item[slot];
         char word[16];
@@ -1695,6 +1702,7 @@ void kingdoms(FwWorld *w)
             /* not in the first half of a match: there is time yet to turn it */
             if (G->alive && nv && G->followers >= FW_ASCEND_MIN && G->followers * 100 >= (uint32_t)(nv * share) &&
                 (!w->pan.length || w->tick - w->pan.start >= w->pan.length / 2)) {
+                if (!G->ascend) chronicle(w, EV_ASCENDING, g, (int)G->followers, nv, 0, 0, 0);
                 G->ascend += 50;
                 if (G->ascend >= FW_ASCEND_TICKS) {
                     w->winner = (uint8_t)(g + 1);

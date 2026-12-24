@@ -34,7 +34,7 @@ typedef struct {
 typedef struct { uint8_t from; int16_t x, y; char text[120]; double when; } FwChatLine;   /* x -1: no place */
 
 /* games found on the local network */
-typedef struct { char address[48], name[32]; uint8_t people, seats, mode, started; double seen; } FwFound;
+typedef struct { char address[48], name[32]; uint8_t people, seats, mode, started, other; double seen; } FwFound;    /* other: another version's */
 #define FW_MAX_FOUND 8
 
 enum { PG_TITLE, PG_TABLE, PG_JOIN, PG_TRIALS, PG_CLOSING, PG_DEEDS, PG_HELP };

@@ -79,7 +79,7 @@ void hear_tick(const FwWorld *w, const FwView *v, double t)
         case EV_GIANT_LIES: sound_play(SN_GIANT, far, pan, t); break;
         case EV_SAINT: sound_play(SN_SAINT, far, pan, t); break;
         case EV_JOINT: sound_play(SN_JOINT, 230, 0, t); break;
-        case EV_ERA: case EV_LAST_ACT: sound_play(SN_ERA, 200, 0, t); break;
+        case EV_ERA: case EV_LAST_ACT: case EV_ASCENDING: sound_play(SN_ERA, 200, 0, t); break;
         case EV_MONSTER: sound_play(SN_ROAR, near, pan, t); break;
         case EV_ITEM: case EV_GODS_GIFT: sound_play(SN_COIN, near, pan, t); break;
         case EV_WONDER: sound_play(e->b == 1 ? SN_WON : e->b == 2 ? SN_LOST : SN_HORN, e->b ? 200 : 120, pan, t); break;

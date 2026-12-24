@@ -371,7 +371,7 @@ static uint32_t event_colour(int type)
     case EV_PLAGUE: case EV_STRAIN: case EV_MUTATE: case EV_ENDEMIC: case EV_GONE: return 0x407010;
     case EV_DISASTER: case EV_MONSTER: case EV_WARD_LOST: case EV_GODS_BREAK: return 0x802040;
     case EV_RIFT: case EV_RIFT_SEALED: case EV_RIFT_SHUT: case EV_NIGHTFALL: case EV_OMEN: case EV_TAKEN: return 0x602080;
-    case EV_TASK: case EV_WORLD: case EV_WORLD_WON: case EV_GOD: case EV_SIGN: case EV_LAST_ACT: case EV_MATCH_END:
+    case EV_TASK: case EV_WORLD: case EV_WORLD_WON: case EV_GOD: case EV_SIGN: case EV_LAST_ACT: case EV_ASCENDING: case EV_MATCH_END:
     case EV_SEAL: case EV_REMEMBER: case EV_SAINT: case EV_JOINT: case EV_GIANT_LIES: case EV_WONDER: return 0x806000;
     }
     return 0x000000;
@@ -448,7 +448,7 @@ static void draw_kingdoms(void)
                 strncat(wars, gW->kin[j].name, sizeof wars - strlen(wars) - 1);
                 n++;
             }
-        snprintf(line, sizeof line, "%s (%s): %u people, %u towns%s", K->name, fw_race_plural[K->race < FW_RACES ? K->race : 0],
+        snprintf(line, sizeof line, "%s (%s): population %u, towns %u%s", K->name, fw_race_plural[K->race < FW_RACES ? K->race : 0],
                  K->pop, K->villages, wars);
         pstr(s, line);
         MoveTo(34, (short)(y + 13));
@@ -741,7 +741,7 @@ static void about(void)
     EncoreAlert(1, "\pFirmament Classic 1.0",
                 "\pA god game for EncoreOS. Its world runs, and is drawn, on every core of the PC's processor "
                 "as x86-64 code, inside Mac OS 9. By Techniix; the code is open source (MIT). Sounds: \"Oculus Audio Pack 01\" by "
-                "Oculus VR, LLC (CC BY 4.0, changed); Kenney.");
+                "Oculus VR, LLC (CC BY 4.0, changed); Kenney. Music by Techniix, made with Suno; it is not under the MIT licence.");
 }
 
 /* --- network games --- */
@@ -910,7 +910,7 @@ static void draw_page(uint32_t frame)
 static void show_page(int page)
 {
     Rect screen;
-    static const char *const names[] = { "Firmament", "The Table", "Join a Game", "Trials", "How It Ended", "Deeds", "How to Play" };
+    static const char *const names[] = { "Firmament", "The Table", "Join a Game", "Trials", "Standings", "Deeds", "How to Play" };
     unsigned char t[64];
     if (!gPagePx) gPagePx = calloc((size_t)FW_PAGE_W * FW_PAGE_H, sizeof *gPagePx);
     EncoreGetScreenBounds(&screen);
@@ -1559,6 +1559,10 @@ static void use_power(int tx, int ty, int option)
             return;
         }
         send(&c);
+        return;
+    }
+    if (gPal.power == P_ARMAGEDDON && gW->mode >= FW_ASCENSION && !fw_last_act(gW)) {
+        snprintf(gInfo, sizeof gInfo, "Not before the last act of a match.");
         return;
     }
     memset(&c, 0, sizeof c);

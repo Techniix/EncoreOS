@@ -290,7 +290,7 @@ void fw_describe(const FwWorld *w, int x, int y, char *out, int cap)
                           c->flags & CF_PROPHET ? ", prophet" : c->flags & CF_RULER ? ", ruler" :
                           c->flags & CF_OUTLAW ? ", outlaw" : c->job ? ", " : "",
                           c->flags & (CF_PROPHET | CF_RULER | CF_OUTLAW) ? "" : fw_job_names[c->job < JOB_COUNT ? c->job : 0],
-                          c->age, c->level + 1, tr);
+                          c->age, c->level, tr);
             if (c->strain && n < cap)
                 snprintf(out + n, (size_t)(cap - n), ", sick with the %s", w->strain[c->strain - 1].name);
             break;
@@ -375,7 +375,7 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
                  e->id && e->id <= FW_MAX_VILLAGES ? w->vil[e->id - 1].name : "a town");
         break;
     case EV_LEGEND:
-        snprintf(out, (size_t)cap, "%s%s becomes a legend: %u foes fallen.", year, name, e->b);
+        snprintf(out, (size_t)cap, e->b ? "%s%s becomes a legend: %u foe%s fallen." : "%s%s becomes a legend.", year, name, e->b, e->b == 1 ? "" : "s");
         break;
     case EV_PRAYER:
         snprintf(out, (size_t)cap, "%s%s prays for %s.", year, va ? va->name : "A town",
@@ -414,8 +414,8 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
                  e->a && e->a <= FW_MAX_STRAINS ? w->strain[e->a - 1].name : "plague", e->id);
         break;
     case EV_GONE:
-        snprintf(out, (size_t)cap, "%sThe %s dies out, after %u deaths.", year,
-                 e->a && e->a <= FW_MAX_STRAINS ? w->strain[e->a - 1].name : "plague", e->id);
+        snprintf(out, (size_t)cap, e->id ? "%sThe %s dies out, after %u death%s." : "%sThe %s dies out and takes no one.", year,
+                 e->a && e->a <= FW_MAX_STRAINS ? w->strain[e->a - 1].name : "plague", e->id, e->id == 1 ? "" : "s");
         break;
     case EV_CULTURE:
         if (e->b)
@@ -476,8 +476,8 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         }
         break;
     case EV_PLOT_FAIL:
-        snprintf(out, (size_t)cap, "%s%s's plot against the ruler of %s is uncovered; the plotter is put to death.", year,
-                 name, ka ? ka->name : "?");
+        snprintf(out, (size_t)cap, "%sA plot against the ruler of %s is uncovered; the plotter is put to death.", year,
+                 ka ? ka->name : "?");
         break;
     case EV_HOLY_WAR:
         snprintf(out, (size_t)cap, "%sHoly war! %s marches on the unbelievers of %s.", year, ka ? ka->name : "?",
@@ -534,7 +534,7 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
     }
     case EV_SIGN: {
         const FwDeity *d = &fw_deities[e->a < D_COUNT ? e->a : 0];
-        snprintf(out, (size_t)cap, "%s%s: %s, by %s.", year, d->sign, fw_deity_name(w, e->a8), town(w, e->x, e->y));
+        snprintf(out, (size_t)cap, "%s%s uses %s near %s.", year, fw_deity_name(w, e->a8), d->sign, town(w, e->x, e->y));
         break;
     }
     case EV_RIFT:
@@ -543,8 +543,8 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         break;
     case EV_RIFT_SEALED:
         if (e->a && e->a <= RL_COUNT)
-            snprintf(out, (size_t)cap, "%s%s closes a rift for good, and finds %s where it was.", year, fw_deity_name(w, e->a8),
-                     fw_relic_names[e->a - 1]);
+            snprintf(out, (size_t)cap, "%s%s closes a rift for good and finds %s. %s", year, fw_deity_name(w, e->a8),
+                     fw_relic_names[e->a - 1], fw_relic_help[e->a - 1]);
         else
             snprintf(out, (size_t)cap, "%s%s closes a rift for good.", year, fw_deity_name(w, e->a8));
         break;
@@ -615,6 +615,9 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         break;
     case EV_GODS_GIFT:
         snprintf(out, (size_t)cap, "%s%s gives %s %u Grace.", year, fw_deity_name(w, e->a8), fw_deity_name(w, e->a), e->b);
+        break;
+    case EV_ASCENDING:
+        snprintf(out, (size_t)cap, "%s%s holds %u of %u towns. Win one over within three minutes, or it is over.", year, fw_deity_name(w, e->a8), e->a, e->b);
         break;
     case EV_LAST_ACT:
         snprintf(out, (size_t)cap, "%sThe last act begins. Glory counts double.", year);

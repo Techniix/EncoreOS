@@ -265,8 +265,8 @@ static void table(const Canvas *c, uint32_t frame)
         push(c, 20, 346, 150, "Open to others", PB_HOST);
         tx_wrap(c, 0, 180, 346, W - 200, T->mode == FW_SANDBOX ?
                 "Others on your network can then join as gods of their own, now or later." :
-                "Others on your network, or anywhere they can reach this address, can take the open seats. Seats still open when it "
-                "begins are played by the computer.", DIM);
+                T->mode == FW_NIGHT ? "Others can then take the open seats, from your network or over the internet. Seats nobody takes stay empty." :
+                "Others can then take the open seats, from your network or over the internet. The computer plays what is still open when you begin.", DIM);
     }
     push(c, 20, 434, 90, gP->online && !host ? "Leave" : "Back", PB_BACK);
     snprintf(s, sizeof s, "You are \"%s\"", gP->name);
@@ -337,6 +337,15 @@ static void trials(const Canvas *c)
     tx(c, 2, 34, 300, T->name, 0x4a2410);
     tx_wrap(c, 1, 34, 324, W - 68, T->text, INK);
     tx_wrap(c, 0, 34, 356, W - 68, T->teaches, DIM);
+    {
+        /* who one is, how long there is, and when it is lost */
+        char s[160];
+        int deity, minutes;
+        fw_trial_terms(gP->trial, &deity, &minutes);
+        if (minutes) snprintf(s, sizeof s, "You are %s. %d minutes. It is lost when your last town is.", deity == D_ALL ? "every god at once" : fw_deities[deity].name, minutes);
+        else snprintf(s, sizeof s, "You are %s. No limit of time. It is lost when your last town is.", deity == D_ALL ? "every god at once" : fw_deities[deity].name);
+        tx(c, 0, 34, 400, s, INK);
+    }
     push(c, 20, 434, 90, "Back", PB_BACK);
     push(c, W - 160, 434, 140, "Begin", PB_BEGIN);
 }
@@ -433,11 +442,11 @@ static void help(const Canvas *c)
     static const char *const t[][3] = {
         { "The idea",
           "You are a god. You cannot give orders: you change the land, the weather and the odds, and the peoples decide what it means.\n \n"
-          "People who see kindness turn to you and give Grace. People who see wrath give Dread. Grace pays for wards, and both pay for "
-          "the evolution of your powers.",
-          "Light standing over a town is a prayer. Rain answers hunger and fire, healing answers sickness, lightning answers "
-          "monsters, a blessing answers war. An answered prayer is worth more than anything else you can do.\n \n"
-          "Each people has its own taste. Folk love life and rain, Sylvans the storm, Stoutkin the earth, Grimlings fire." },
+          "People who see kindness (Rain, Forest, Blessing, Healing Light, Harvest Bounty) turn to you and give Grace; a town thanks you once in "
+          "ten seconds. People who see wrath give Dread. Grace pays for wards, and both pay for the evolution of your powers.",
+          "Light standing over a town is a prayer, and it waits forty seconds. Rain answers hunger and fire, healing answers sickness, lightning "
+          "answers monsters, a blessing answers war and everything but monsters. Missed, it costs faith.\n \n"
+          "Folk and Merfolk love life and rain, Sylvans, Orcs and Skyborn the storm, Stoutkin and Ogres the earth, Grimlings fire." },
         { "Nights, rifts and wards",
           "The old scars in the ground are rifts asleep. At dusk the sky darkens over one, and you see what is coming and which town "
           "it will walk to; in the dark it opens. Any power used on it pushes it shut, by day too, though a sleeping one gives half as "
@@ -445,7 +454,7 @@ static void help(const Canvas *c)
           "One left alone sleeps again at dawn, wider and stronger, and spoils the country round it.",
           "Wards stand near your towns and act by themselves. Each god has three. Within four tiles of each other they combine by what they "
           "are made of: storm beside water shocks a crowd, fire beside storm spreads, life beside earth mends itself, chance beside "
-          "anything might do anything. The page of each ward names its combinations when the mouse is on it." },
+          "anything might do anything. Point at a ward to read its combinations." },
         { "What was here before",
           "Someone was here before the peoples, and left seals: rings of worn stones. When enough people linger about one it is lit, and "
           "a remembrance is given to their god. It waits in the Pantheon tab until it is called on, once: a hill gets up, a road comes "
@@ -456,12 +465,13 @@ static void help(const Canvas *c)
           "Two gods with a pact who use their greatest powers on one place, within a few seconds, make a joint miracle that "
           "neither can make alone." },
         { "Glory",
-          "Tasks give Glory, three at a time, fitted to the world as it is. So do answered prayers, sealed rifts, towns won over, great "
-          "works, and each day a town stays faithful: more, the longer it has held to you. Every few minutes something happens that every god wants a part in: a falling star, an oracle, a "
+          "Tasks give Glory, three at a time. So do answered prayers, sealed rifts, towns won over, great "
+          "works, and every minute a town stays faithful: more, the longer it has held to you. Every few minutes something happens that every god wants a part in: a falling star, an oracle, a "
           "festival, a leviathan, an eclipse.",
-          "In a match the god with the most Glory wins when time runs out, and in the last act it counts double. Holding the faith of "
-          "six towns in ten for long enough wins at once. The gods who are behind are given a little Grace each day. Gods may swear pacts: their wards and towns leave each other be, and their "
-          "wards combine. Breaking one costs Glory and Grace, and it is remembered on the last page." },
+          "The most Glory wins when time runs out; in the last tenth it counts double. From half time on, a god who holds six towns in ten (three in "
+          "four, between two gods) for about three minutes wins at once. Those behind are given a little Grace every minute.\n \n"
+          "Click a god in the standings to offer a pact: your wards and towns then leave each other be, and your wards combine. Breaking one costs "
+          "20 Glory and a quarter of your Grace, and it is remembered on the last page." },
         { "Hands and keys",
           "Click with a power to use it; hold the button and draw with most of them.\n \nCommand-drag or the arrow keys move the map. "
           "+ and - zoom. 1 to 4 choose the brush. Tab goes to the next page of powers. Space pauses. I inspects.",

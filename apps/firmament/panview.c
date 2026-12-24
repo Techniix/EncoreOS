@@ -822,16 +822,16 @@ void fw_pal_help(const FwWorld *w, int god, int p, char *out, int cap)
         else snprintf(out, (size_t)cap, "%s", fw_wards[p - PP_WARD].help);
     } else if (p == PP_UP) snprintf(out, (size_t)cap, "Makes a ward stronger, twice. %s", limited ? "It costs what the ward did, and then twice that." : "");
     else if (p == PP_WONDER) {
-        int n = snprintf(out, (size_t)cap, "The %s, in a town of yours with twenty people. It takes a minute and a half, and everyone will know. "
+        int n = snprintf(out, (size_t)cap, "The %s, in a town of yours with twenty people, or eight Ogres. It takes a minute and a half, and everyone will know. "
                          "Glory when it stands, and every day to whoever holds the town.", fw_wonder_name(w->pan.god[god % FW_MAX_GODS].deity));
         if (limited && n < cap) snprintf(out + n, (size_t)(cap - n), " Costs %d Grace.", fw_wonder_cost(w, god % FW_MAX_GODS));
-    } else if (p == PP_SELL) snprintf(out, (size_t)cap, "Takes one of your wards down%s", limited ? ", for half its Grace." : ".");
+    } else if (p == PP_SELL) snprintf(out, (size_t)cap, "Takes one of your wards down%s", limited ? ", for part of its Grace." : ".");
     else if (p >= PP_REMEMBER && p < PP_REMEMBER + RM_COUNT) {
         int have = w->pan.god[god % FW_MAX_GODS].remember[p - PP_REMEMBER];
         if (limited) snprintf(out, (size_t)cap, "%s You can call on it %d time%s.", fw_remember_help[p - PP_REMEMBER], have, have == 1 ? "" : "s");
         else snprintf(out, (size_t)cap, "%s", fw_remember_help[p - PP_REMEMBER]);
     } else if (p == PP_CRACK) snprintf(out, (size_t)cap, "Opens a rift where you click, whatever the hour. See what your wards make of it.");
-    else if (p > PP_DEITY && p <= PP_DEITY + D_ALL) snprintf(out, (size_t)cap, "%s, %s. Her or his powers and wards.", fw_deities[p - PP_DEITY].name, fw_deities[p - PP_DEITY].title);
+    else if (p > PP_DEITY && p <= PP_DEITY + D_ALL) snprintf(out, (size_t)cap, "%s, %s. Choose this god's powers and wards.", fw_deities[p - PP_DEITY].name, fw_deities[p - PP_DEITY].title);
 }
 
 void pv_icon(const FwWorld *w, const FwView *v, uint32_t *px, int stride, int x, int y, int p, uint32_t frame)
@@ -930,7 +930,7 @@ static int hud_rows(const FwWorld *w, int g, char out[][100], uint32_t *col, int
         col[n++] = 0xf4f0e4;
     }
     if (w->pan.event.kind) {
-        snprintf(out[n], 100, "%s: %u of your hand in it", fw_wevent_names[w->pan.event.kind], w->pan.event.favour[g]);
+        snprintf(out[n], 100, "%s: your part so far %u", fw_wevent_names[w->pan.event.kind], w->pan.event.favour[g]);
         col[n++] = 0xffd070;
     }
     return n;
@@ -944,7 +944,7 @@ static const char *const kCoach[FW_COACH_STEPS][2] = {
     { "And another beside it", "Wards within four tiles of each other can combine. Choose the Conduit and move it close to the first: when the label at the mouse says Combines, click." },
     { "What does not belong", "A rift is opening. The trail shows which way they will walk. Use any power on it, again and again, to push it shut, while your wards deal with what comes out." },
     { "Your signature", "The face in the sun, in the Pantheon tab, is your god's own power. Use it wherever you like." },
-    { "That is all there is to it", "Prayers show as light above a town: answer them. The Inspector tells you about anyone you click. The rest is yours to find." },
+    { "That is all there is to it", "Prayers show as light above a town: answer them. Press I and click anyone to read about them. The rest is yours to find." },
 };
 
 int fw_coach_done(const FwWorld *w, int god, int step)
@@ -1041,8 +1041,13 @@ void pv_hud(const FwWorld *w, const FwView *v, const Canvas *c, uint32_t frame)
         tx_sh(c, 1, gHudX + 44, gHudY + 6, fw_deity_name(w, g), fw_god_colour[g]);
         tx_sh(c, 1, gHudX + 44, gHudY + 21, row[0], col[0]);
         /* relics, small, at the right */
+        relic = -1;
         for (int r = 0, k = 0; r < RL_COUNT; r++)
-            if (w->pan.god[g].relics >> r & 1) spr_draw(c, fw_spritef("relic", r), gHudX + HUD_W - 20 - 16 * k++, gHudY + 3, 1, 1, 0, 0, NULL, 255);
+            if (w->pan.god[g].relics >> r & 1) {
+                int x = gHudX + HUD_W - 20 - 16 * k++;
+                spr_draw(c, fw_spritef("relic", r), x, gHudY + 3, 1, 1, 0, 0, NULL, 255);
+                if (v->mouse_x >= x && v->mouse_x < x + 16 && v->mouse_y >= gHudY + 3 && v->mouse_y < gHudY + 19) relic = r;
+            }
         if (!v->no_hud) {
             y = gHudY + 42;
             for (int i = head; i < n; i++) {
@@ -1050,6 +1055,16 @@ void pv_hud(const FwWorld *w, const FwView *v, const Canvas *c, uint32_t frame)
                 y += tx_wrap(c, 0, gHudX + 16, y, HUD_W - 22, row[i], col[i]) + 3;
             }
             ht = y - gHudY + 3 > ht ? y - gHudY + 3 : ht;
+        }
+        if (relic >= 0) {
+            /* what the thing under the mouse is, and does */
+            char s[120];
+            int wd;
+            snprintf(s, sizeof s, "%s. %s", fw_relic_names[relic], fw_relic_help[relic]);
+            wd = tx_w(0, s) + 12;
+            for (int yy = 0; yy < 18; yy++)
+                for (int xx = 0; xx < wd; xx++) blend(c, gHudX + 40 + xx, gHudY + 40 + yy, 0x100c18, 235);
+            tx(c, 0, gHudX + 46, gHudY + 42, s, 0xffe08a);
         }
         gHudH = ht;
         /* the others, in a match */
@@ -1114,7 +1129,7 @@ void pv_hud(const FwWorld *w, const FwView *v, const Canvas *c, uint32_t frame)
     /* the guide */
     if (v->coach > 0 && v->coach <= FW_COACH_STEPS) {
         int st = v->coach - 1, wd = 380, x0 = v->x + (v->w - wd) / 2, y0 = v->y + v->h - 108;
-        const char *b = st == 1 || st == FW_COACH_STEPS - 1 ? (st == 1 ? "Go on" : "Begin") : "Skip the guide";
+        const char *b = st == 1 || st == FW_COACH_STEPS - 1 ? (st == 1 ? "Go on" : "Done") : "Skip the guide";
         for (int yy = 0; yy < 92; yy++)
             for (int xx = 0; xx < wd; xx++) {
                 int e = xx < 2 || yy < 2 || xx >= wd - 2 || yy >= 90;

@@ -23,8 +23,15 @@
  * broadcast each second (port 47251).
  *
  * Messages: type (1 byte), length (4, little-endian), payload. The world
- * itself is sent as it is in memory: every player is an x86-64 EncoreOS
- * machine running the same Firmament.
+ * itself is sent as it is in memory: its layout is the same for every
+ * 64-bit little-endian machine that we know of (sim.h checks), so a build
+ * for another system can sit at the same table if its rules are the same.
+ * The first 16 bytes of a greeting never change: "FWHI", the version of
+ * this protocol, that of the rules, and the program's.
+ *
+ * Both sides say something at least once a second. Three seconds of
+ * silence and the others are told whom they wait for; after a minute it
+ * counts as gone (ten minutes if it said that it would be busy).
  *
  * Copyright (c) 2026 Techniix
  * SPDX-License-Identifier: MIT
@@ -37,7 +44,7 @@
 
 #define FW_PORT 47250
 #define FW_LOOK_PORT 47251
-#define FW_NET_VERSION 3      /* 3: the table, talk, coming back; the pantheon */
+#define FW_NET_VERSION 4      /* 4: a greeting that every later version can read; pings; who waits for whom */
 #define FW_MAX_PEERS (FW_MAX_GODS - 1)   /* the host and seven others: a god each */
 
 typedef struct FwNet FwNet;
@@ -70,6 +77,16 @@ const FwChatLine *fwn_chat(const FwNet *n, int *count);   /* ring of FW_CHAT_LIN
 /* the host's pause, as the others see it */
 void fwn_pause(FwNet *n, int paused);
 int fwn_paused(const FwNet *n);
+
+/* this machine will not be heard of for a while (a menu, a dialog): 1; it is back: 0 */
+void fwn_busy(FwNet *n, int busy);
+/* whom the game waits for, or NULL */
+const char *fwn_waiting(const FwNet *n);
+/* the host: 1 while someone's machine is so far behind that the world should stand still */
+int fwn_hold(const FwNet *n, const FwWorld *w);
+/* the host: who sits in a seat, to be kept with the world, and told again when it is opened anew */
+uint64_t fwn_token(const FwNet *n, int seat);
+void fwn_know(FwNet *n, int seat, uint64_t token);
 
 /* read and write what is waiting; on the host also take new players */
 void fwn_poll(FwNet *n, FwWorld *w);
