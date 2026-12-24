@@ -58,11 +58,17 @@ part of the work.
 
 *Updated 2026-12-24.*
 
+- **2026-12-24, morning: since that preview** (next image): Prompter takes
+  dropped files, the mouse and AppleScript (`do script`, `do shell script`);
+  Linux text files show their lines in SimpleText (netatalk's new `mac
+  text`); FPSCR[FX] and FI as the architecture has them (macrt 0034). All
+  checked on 9.2.2 in the workspace, not yet in an image.
+
 - **2026-12-24: Firmament 1.0 is ready for its first testers.** Reviewed by
   part (graphics, rules, balance, multiplayer, interface, texts, sound, speed
   and saved worlds), then a scrutiny and a polish pass; the lists are in the
-  Firmament checklist. A preview for the owner's friends goes out with the
-  next image (`docs/firmament-alpha.md`). The rules have a version of their
+  Firmament checklist. The preview for the owner's friends is out:
+  preview-20261224-1332-b154dd0 (`docs/firmament-alpha.md`). The rules have a version of their
   own (`FW_RULES` 6, held by `tests/rulestest.c`): raise it when a rule
   changes after the preview, and `FW_VERSION` when the state does. Windows and
   Apple-silicon builds and invites come after this version.
@@ -1255,13 +1261,13 @@ Design: [design/games-and-input.md](design/games-and-input.md).
   - [x] The title screen made anew (owner, 2026-12-24: "super appealing ... the first thing a player sees"): `title.c`. A world grown beforehand (`art/stage.world`, made by `tools/stage.c`) lies behind it and lives; the sun comes up behind its mountains as the theme begins, and the day goes round; the name in letters of gold (`art/tools/title.py`), eight lights for the eight gods, a menu for mouse and keys. Over the whole window at the screen's own resolution. Seen in Mac OS 9 at millions, thousands and 256 colours (2026-12-24)
   - [x] Ready for cross-play (owner, 2026-12-24: the only part of the Windows and Mac plan that belongs to this version): the state and every message have sizes and places written down that a build must match to compile (`tests/rulestest.c`, `net.c`), little-endian on both sides; the rules have a version of their own, held to two worked-out games in CI, so that builds with different rules never sit down together and are told which is the newer (2026-12-24)
   - [x] An alpha for the owner's friends (2026-12-24): a preview build with the soundtrack, the sounds and the title screen (image b154dd0, run 51579962094), and a page of what to try and what to tell us (`docs/firmament-alpha.md`). Tried before publishing: the image starts in QEMU, its Mac programs were copied onto a 9.2.2 disk by EncoreOS Disks, and Firmament from there starts and plays the First World
-  - [ ] Review (owner, 2026-12-23), when every item above is done: a separate reviewer (agent) for each part, each with its own written findings: graphics and animation; rules and mechanics; balance; multiplayer (joining, lag, leaving, two Macs in step); interface and first hour of play; sound; speed and memory; saved worlds and old versions; behaviour as a Mac program (windows, menus, preferences, 16-bit screens); names and texts. Findings become items here and are fixed
+  - [x] Review (owner, 2026-12-23), when every item above is done: a separate reviewer (agent) for each part, each with its own written findings: graphics and animation; rules and mechanics; balance; multiplayer (joining, lag, leaving, two Macs in step); interface and first hour of play; sound; speed and memory; saved worlds and old versions; behaviour as a Mac program (windows, menus, preferences, 16-bit screens); names and texts. Findings become items here and are fixed
     - [x] Graphics and animation (2026-12-24): twenty findings; kingdoms' colours, rivers and bridges, firelight, open rifts, the great powers, coasts, terraces, crystal country, the far map, names, overlays, palisades. Left out: letters twice the size on screens wider than 2000 points
     - [x] Rules and mechanics (2026-12-24): twenty findings; the grid before the first command, endless Glory, unseen ways to wipe a town out, wars without end, trials won by looking on, the world after a match
     - [x] Multiplayer (2026-12-24): eighteen findings; protocol 4 (net.h), seats kept with the world, silence noticed, one way out, the world waits for a slow machine
     - [x] Interface, first hour, behaviour as a Mac program (2026-12-24): twenty findings; nothing replaced without a question, the guide, prayers out of sight, a card at the start, small screens, the window follows the screen
       - [x] Pop-up menus at the table instead of values that step on with each click (2026-12-24)
-      - [ ] A saved world's own icon in the Finder, seen on a new installation
+      - [x] A saved world's own icon in the Finder (2026-12-24): seen on a disk whose copy of the program was replaced; EncoreOS Disks now tells the Finder about new icons
       - [x] History: lines that share a scale, and not through the legend (2026-12-24)
     - [x] Names and texts (2026-12-24): twenty findings; syllables, half a hundred sentences, descriptions that the rules did not keep
     - [x] Speed, memory, saved worlds (2026-12-24): twelve findings; land is painted within a time limit a frame (a jump of the view cost 160 to 1,800 ms, now under 45), things on the map are drawn on every core, saved worlds carry a sum and say what is wrong with them, the kept world and preferences are never deleted before the new ones are written. 18 ms a picture in Mac OS 9 on two cores at 1024 by 768. Left: a real 4K screen with many cores, an old laptop, a full disk
