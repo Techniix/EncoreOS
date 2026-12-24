@@ -303,7 +303,8 @@ them under GPL-2.0-or-later.
 - GPL-3 (AgentBridge): only as a separate tool; not linked with GPL-2-only
   code.
 - No reuse: macMAKE (proprietary), MacSurf (no source published),
-  RetroBoot (no licence), EHCI's Apple libraries, Ptolemy's bundled 3dfx
+  RetroBoot's own programs (no licence; its emulator patches are
+  GPL-2.0-or-later like QEMU, see the note of 2026-12-24), EHCI's Apple libraries, Ptolemy's bundled 3dfx
   drivers.
 
 ## Proposed order
@@ -316,3 +317,24 @@ them under GPL-2.0-or-later.
 6. B3 display modes/cursor/gamma from Ptolemy's NDRV.
 7. B4 Wi-Fi panel/strip UI on a Bridge `wifi` service; B5 AgentBridge in CI.
 8. Later: B2 Radeon 9000/9700, B6 macQJS, MacSurf if its source appears.
+
+## Looked at again on 2026-12-24
+
+RetroBoot at c115b8b (7.7.1), ClassicMac at 980eb68 (6.0.1).
+
+RetroBoot still has no licence for the whole. Its `emulator/` folder carries
+QEMU's GPL (`COPYING.QEMU`), its new device files say GPL-2.0-or-later, and
+ClassicMac ships the PowerPC and Radeon patches as GPL-2.0-or-later and the
+classicvirtio ones in its MIT repository. Those may be used with credit;
+the launcher, presenter and web parts may not.
+
+| Part | Taken | Why |
+|---|---|---|
+| Address-space contexts | macrt 0038 | 22 % less idle processor time, faster calls |
+| Cheaper guarded store | macrt 0037 | Same bits, fewer atomic operations |
+| Render to texture | macrt 0039 | Ours sampled stale memory: their test failed here |
+| Hot data pages | no | Our icbi mode (0007) removes those traps altogether |
+| Radeon read-back, 2D range, retire, presentation, texture alpha | had them | From ClassicMac on 2026-12-18 and after |
+| classicvirtio 9P (folder moves, dates, names, cache) | no | We share files through netatalk; 9P is for tests only |
+| Branch cache, return-address stack, FP fast paths | not yet | Overlap with ours (0002, 0003, 0035); to be measured |
+| Voodoo 2, Windows 98 Radeon, 68k, G5, Pippin, Wi-Fi cards | no | Not Mac OS 9 on a PC |

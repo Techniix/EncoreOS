@@ -34,3 +34,6 @@
 0034-target-ppc-FPSCR-FX-only-for-new-exceptions-compares.patch
 0035-target-ppc-no-FPSCR-record-for-an-FP-instruction-the.patch
 0036-target-ppc-more-AltiVec-on-the-host-s-SIMD-vexptefp-.patch
+0037-accel-tcg-a-cheaper-store-into-pages-that-still-hold-code.patch
+0038-target-ppc-keep-the-translations-of-the-last-five-address-spaces.patch
+0039-hw-display-ati-textures-sampled-from-what-the-card-has-drawn.patch

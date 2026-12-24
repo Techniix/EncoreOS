@@ -58,6 +58,12 @@ part of the work.
 
 *Updated 2026-12-24.*
 
+- **2026-12-24, midday: from RetroBoot and ClassicMac** (macrt 0037 to
+  0039, next image): Mac OS 9 idles on about 22 % less processor time, calls
+  and jump tables are faster, and a 3D program that draws into a texture
+  (mirrors, shadows) no longer gets black. Every earlier speed patch stays;
+  479/479 probes and the benchmarks' check values are unchanged.
+
 - **2026-12-24, morning: since that preview** (next image): Prompter takes
   dropped files, the mouse and AppleScript (`do script`, `do shell script`);
   Linux text files show their lines in SimpleText (netatalk's new `mac
@@ -550,6 +556,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-24 | To the net play a guest from a room is an ordinary socket (a thread carries it to the WebSocket) | The lockstep code stays one and the same for the local network and the internet, and could be tested unchanged |
 | 2026-12-24 | The game is called Grace & Dread: The Eightfold Sky | Firmament is the name of a commercial game; Grace and Dread are what its gods earn |
 | 2026-12-24 | The Windows, macOS and Linux versions give the game a small Mac Toolbox on SDL3 instead of a second shell | The interface stays one file, tested in one place; what a window, a menu or a sound is differs in one file of 1,400 lines; a port to real Mac OS 9 uses the real Toolbox with the same source |
+| 2026-12-24 | EncoreOS stays with Mac OS 9 alone and takes from RetroBoot/ClassicMac what puts it ahead there, one change at a time, measured against the version before it (speed, probes, their own tests); nothing of ours is replaced unless theirs measures better | Owner's direction: speed, efficiency and Linux integration, and no step back from what was gained |
+| 2026-12-24 | RetroBoot's classicvirtio 9P fixes are not taken | EncoreOS shares files through netatalk (decision 2026-12-19), which has working folder moves, dates, long names and metadata; the 9P driver serves only the test set-up |
+| 2026-12-24 | The Mac version of Grace & Dread is built for Apple silicon and Intel on GitHub's Intel machines | GitHub cancelled four builds in a row for want of an Apple-silicon machine; one program for both also serves older Macs |
 | 2026-12-22 | EncoreOS's boot partition is 4 GiB, not 1 | An update is a whole second system (640 MB now, growing) stored beside the running one; found by the first real update test, where it could not fit |
 
 ## Milestones and checklist
@@ -828,6 +837,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Graphics settings (`docs/design/graphics.md`, owner request 2026-12-18: configured like memory and processor, 86Box-style options, advanced ones behind a switch) (audit 2026-12-22: settings, control panel sections, filters and ultrawide sizes; what is left has its own items below)
   - [x] Settings `display-gpu`, `display-vram-mb` (16/32/64/128), `display-size` (auto or WxH), `display-refresh` (50–240 Hz, also the card's vblank rate), `display-hw-cursor`; applied by the session and `encoreos launch`, accepted by encored (2026-12-18)
   - [x] macrt patch 0012: paravirt PCI window 1.75 GiB; firmware places memory BARs largest first and reports the window, so the Radeon gets up to 128 MB (the R100's limit); Mac OS 9.2.2 and Quake III run with 128 MB (2026-12-18)
+  - [x] A 3D program that draws into a surface and uses it as a texture got black (2026-12-24, macrt patch 0039, from RetroBoot 7.2.0): their qtest fails without it and passes with it; still to see in a game
   - [x] EncoreOS Display extension (guest/display, from ClassicMac Display, MIT): sets Mac OS to the session's size from `-prom-env encoreos-display=WxH`; the card's EDID offers that exact size (1360x768 checked) (2026-12-18)
   - [x] EncoreOS's Mac programs reach the System Folder: `mkhfs -a` places them (MacBinary, in folders) on the blank Macintosh HD at first start and Apple's installer keeps them; checked with the 9.2.2 eMac disc (install, Setup Assistant, EncoreOS in Control Panels). The image carries them in /usr/share/encoreos/mac, built in buildroot.yml (control panel always; EncoreOS Display when the interfaces secret is set) (2026-12-18)
   - [x] EncoreOS's programs on Macintosh HD follow the system (2026-12-22): EncoreOS Update replaced the PC side only, so an installed disk kept the Mac programs it was made with. encored lists what this version ships (`programs` service), EncoreOS Disks compares half a minute after start and exchanges what changed (os/pcdisks/programs.c); programs the person threw away stay away, disabled ones are updated where they are. Checked on 9.2.2: an open program and EncoreOS Disks itself replaced while running, a new one added, a deleted one not put back, every fork identical to the shipped one
@@ -1327,7 +1337,10 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 ### Performance track (alongside M3–M11)
 - [x] Mac OS 9 idle detection (macrt patch 0010, from ClassicMac/Ptolemy, reuse audit A5): idle Finder 97% → 12% of a host core; guest state untouched (2026-12-18)
 - [x] (2026-12-21, macrt patch 0026) Build macrt with -ffp-contract=off (no FMA fusion can change FP results if a build targets x86-64-v3 or newer; today's builds use v1/v2, which have no FMA)
-- [ ] RetroBoot CPU patches one by one under rule 7: MMU contexts, branch cache/RAS, notdirty, hot data pages; compare FP fast paths with ours (reuse audit B1)
+- [x] RetroBoot's address-space contexts and cheaper guarded stores (2026-12-24, macrt patches 0037 and 0038): Mac OS 9's interrupts no longer empty the soft TLB and the jump cache (24 flushes in four minutes instead of 229,000); idle Mac OS 9 takes 10.4 to 11.5 % of a core instead of 13.3 to 14.2 %, calls and jump tables 7 to 10 % faster at best and more in the median, 479/479 probes. Off with Compatible
+- [x] Their hot data pages: not needed, our icbi mode (0007) does more (2026-12-24)
+- [ ] RetroBoot's branch cache and return-address stack against our inline probe (0002), and their FP fast paths against ours: measure, keep the better per case (reuse audit B1)
+- [x] A jump cache four times as large, now that it is hardly ever emptied: no gain in idle use or `cpubench`, not kept (2026-12-24)
 - [x] PPC floating point: measure TCG FPU throughput on OS 9 workloads; add hardfloat fast paths (2026-12-17: `docs/design/ppc-fpu.md`; 2.5–5.3×, bit-identical)
 - [x] FP census tools: `encoreos fpcensus` (static), `fpcount` TCG plugin (executed) (2026-12-17)
 - [x] Differential FPU test `fpdiff` (results + FPSCR, lazy chains, FR definition check) (2026-12-17)
@@ -1428,12 +1441,12 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | Buildroot 2026.11 (GPL-2) | Base system for PCs (`os/buildroot`): toolchain, kernel, firmware, Mesa, SDL2, PipeWire, NetworkManager, BlueZ, QEMU package for macrt | Latest release (2026.11); external tree, no fork | Add Flatpak as our own package; LLVM for radeonsi/llvmpipe; follow each release |
 | hfsutils 3.2.6 (GPL-2) | Test oracle for `mkhfs` (blank HFS volumes) and the host-side install pipeline | Debian package in CI; not shipped in the image | Keep as oracle |
 | tinyalsa 2.0.0 (BSD-3) | Startup chime playback in the initramfs (`iso/chime/vendor/tinyalsa`, PCM + mixer, no plugins) | Latest release, vendored unchanged | Follow releases; plugins not needed |
-| ClassicMac 8572400 (MIT app, GPL-2 QEMU patches) | ATI R100 3D, classicvirtio 9P/input fixes, slirp HTTP redirect, Mac OS 9 idle detection, RetroBoot CPU speed patches | Audited 2026-12-18 (`docs/research/reuse-audit-2026-12-18.md`) | Integrate A1, A2, A4, A5; B1 per rule 7 |
+| ClassicMac 980eb68 (MIT app, GPL-2 QEMU patches) and RetroBoot c115b8b (no licence for the whole; its emulator folder is GPL-2.0-or-later) | ATI R100 3D, idle detection, slirp HTTP redirect, address-space contexts, guarded stores, render to texture | Audited 2026-12-18, looked at again 2026-12-24: what is newer there is mostly for Windows 98, iPad-like hosts and other Macs | Branch cache and FP paths against ours (performance track) |
 | Ptolemy 38e5607 (GPL-2) | Display NDRV modes/cursor/gamma, guest tools, differential CPU testing ideas; Radeon 9000/9700 model (Metal) | Audited 2026-12-18 | B3 now; B2 only if needed; no second CPU runtime |
 | Certainly 1cb5848 / macTLS 36596d3 (MIT, BearSSL) | Guest-side TLS fallback behind EncoreTLS | Audited 2026-12-18 | Certainly first (Retro68) |
 | MacOS9-Airport-Extreme d47e48a (GPL-2) | Wi-Fi control panel and Control Strip UI over a Bridge wifi service | Audited 2026-12-18 | B4 with M10 |
 | AgentBridge 26b0305 (GPL-3) | Structured UI introspection for CI tests | Audited 2026-12-18 | B5, test tool only |
-| macQJS (MIT), macMAKE (proprietary, no source), MacSurf (no source published), MacOS9-USB2-EHCI (contains Apple libraries), RetroBoot (no licence) | — | Audited 2026-12-18 | Not used now; see the audit for why |
+| macQJS (MIT), macMAKE (proprietary, no source), MacSurf (no source published), MacOS9-USB2-EHCI (contains Apple libraries), RetroBoot's own programs (no licence; its emulator patches: see ClassicMac) | — | Audited 2026-12-18 | Not used now; see the audit for why |
 | smartmontools (GPL-2.0-or-later) | What the PC's disks say about their health | Buildroot's version; `smartctl -H -A` read by encored | Self-tests; the warning in Mac OS is there (2026-12-24) |
 | WebOne 0.19.1 (BSD-3) | Old-browser HTTPS gateway (`docs/design/secure-networking.md`) | Prototype built in CI: 15 MB self-contained, ready in 0.73 s, 52 MB RSS, HTTP->HTTPS works | Package into the image; test with Mac OS 9 browsers; Protoweb routing |
 | Mbed TLS 3.6 LTS (as in KernelExEx) | Fallback guest-side TLS for Mac OS 9 without the Bridge | Planned, later | Same config and tests as KernelExEx |

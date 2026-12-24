@@ -17,6 +17,10 @@ GPL-3 code may be linked into macrt.
 | `patches/0007-…` | accel/tcg + target/ppc: per-page icbi mode for pages shared by code and data (`ENCOREOS_ICBI_MODE=0` disables) |
 | `patches/0008-…` | hw/usb/hcd-ohci: 16-frame batches while nothing is attached (`ENCOREOS_OHCI_IDLE=0` disables) |
 | `patches/0009-…` | hw/ppc: the `paravirt` machine (`hw/ppc/encore_paravirt.c`); `usb-input=off` drops the USB keyboard/mouse for virtio input |
+| `patches/0010-…` to `0036-…` | Idle detection, the Radeon and its fixes, display scaling, hypercall, game pads, Linux windows, PRAM, more FP and AltiVec: see each patch's message |
+| `patches/0037-…` | accel/tcg: a cheaper store into pages that hold translated code (from RetroBoot) |
+| `patches/0038-…` | target/ppc: translations of the last five address spaces kept (from RetroBoot; `-cpu g4,mmu-contexts=off` disables) |
+| `patches/0039-…` | hw/display/ati: textures sampled from what the card has just drawn (from RetroBoot) |
 
 Each patch builds on its own in series order (checked when the series
 was split) and carries a full commit message with the reasoning and
