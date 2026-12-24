@@ -58,6 +58,12 @@ part of the work.
 
 *Updated 2026-12-24.*
 
+- **2026-12-24, afternoon** (next image): macrt 0041 and 0042 (AltiVec
+  sums, branch slots that survive rewritten code); links in Linux apps open
+  in a Linux browser or the Mac's; a Linux app opened again joins the one
+  that runs; the Mute key and the Sound panel's Mute box are one. Checked
+  in the workspace; linux-run's part with Flatpak apps needs the image.
+
 - **2026-12-24, midday: from RetroBoot and ClassicMac** (macrt 0037 to
   0040, next image): Mac OS 9 idles on about a quarter less processor time,
   Toolbox calls and calls between programs are about 30 % faster, and a 3D program that draws into a texture
