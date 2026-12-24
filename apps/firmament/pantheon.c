@@ -159,8 +159,9 @@ const char *const fw_wevent_text[WE_COUNT] = {
     "Strike it: whoever does most gets the song.",
     "Rifts have opened. Seal them, and be remembered.",
 };
-const char *const fw_ward_why[6] = { "", "Not enough Grace", "Wards stand on open ground near your towns", "No room for more wards",
-                                     "That ward is another god's", "It is as strong as it gets" };
+const char *const fw_ward_why[8] = { "", "Not enough Grace", "Wards stand on open, dry ground", "No room for more wards",
+                                     "That ward is another god's", "It is as strong as it gets", "Too far from your towns",
+                                     "Too close to a house, a road or a river" };
 
 /* ------------------------------------------------------------ questions */
 
@@ -269,8 +270,10 @@ int fw_may_ward(const FwWorld *w, int god, int kind, int x, int y)
         const FwVillage *V = &w->vil[v];
         near = V->alive && V->patron && fw_pact(w, V->patron - 1, god) && dist2(V->cx, V->cy, x, y) <= 14;
     }
-    if (!near || !site_free(w, x, y, BL_SHRINE))
-        return WW_PLACE;
+    if (!near)
+        return WW_FAR;
+    if (!site_free(w, x, y, BL_SHRINE))
+        return WW_TIGHT;
     return w->god[god].grace < ward_cost(w, god, kind) ? WW_GRACE : WW_OK;
 }
 

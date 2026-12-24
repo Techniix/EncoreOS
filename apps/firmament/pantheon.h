@@ -222,8 +222,8 @@ int fw_last_act(const struct FwWorld *w);                 /* the match's last te
 uint32_t fw_time_left(const struct FwWorld *w);           /* ticks; 0 when it has no end */
 const char *fw_deity_name(const struct FwWorld *w, int god);   /* the god's name, or fw_god_name() */
 int fw_may_ward(const struct FwWorld *w, int god, int kind, int x, int y);   /* 0, or why not */
-enum { WW_OK, WW_GRACE, WW_PLACE, WW_FULL, WW_GOD, WW_LEVEL };
-extern const char *const fw_ward_why[6];
+enum { WW_OK, WW_GRACE, WW_PLACE, WW_FULL, WW_GOD, WW_LEVEL, WW_FAR, WW_TIGHT };
+extern const char *const fw_ward_why[8];
 int fw_ward_at(const struct FwWorld *w, int x, int y);    /* index + 1 */
 int fw_ward_range(const struct FwWorld *w, int ward);
 void fw_task_text(const struct FwWorld *w, const FwTask *t, char *out, int cap);

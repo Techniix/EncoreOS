@@ -631,6 +631,13 @@ static void label(const FwView *v, const Canvas *c, int x, int y, int nl, char l
     ht = nl * h + 8;
     if (x + wd > v->x + v->w - 4) x = v->x + v->w - 4 - wd;
     if (y + ht > v->y + v->h - 4) y = v->y + v->h - 4 - ht;
+    if (v->minimap) {
+        /* the small map would cover it: to the left of it, then */
+        int mx, my, mw, mh;
+        fw_minimap_rect(v, &mx, &my, &mw, &mh);
+        if (x + wd > mx - 4 && y + ht > my - 4) x = mx - 6 - wd;
+        if (x < v->x + 4) x = v->x + 4;
+    }
     if (y < v->y + 4) y = v->y + 4;
     for (int yy = 0; yy < ht; yy++)
         for (int xx = 0; xx < wd; xx++) blend(c, x + xx, y + yy, xx == 0 || yy == 0 || xx == wd - 1 || yy == ht - 1 ? 0xf0e0b0 : 0x14121c, 225);
@@ -1212,6 +1219,12 @@ void pv_hud(const FwWorld *w, const FwView *v, const Canvas *c, uint32_t frame)
             tx(c, 0, gLaterX + 4, gLaterY, skip, 0xa89878);
             fill(c, gLaterX + 4, gLaterY + 13, gLaterW - 8, 1, 0x685c48);
         }
+    }
+    if (v->notice) {
+        int wd = tx_w(1, v->notice) + 28, x0 = v->x + (v->w - wd) / 2, y0 = v->y + 74;
+        for (int yy = 0; yy < 24; yy++)
+            for (int xx = 0; xx < wd; xx++) blend(c, x0 + xx, y0 + yy, yy == 0 || xx == 0 || yy == 23 || xx == wd - 1 ? 0xf0e0b0 : 0x14121c, 230);
+        tx_mid(c, 1, v->x + v->w / 2, y0 + 5, v->notice, 0xffe08a);
     }
     /* how it ended */
     if (w->pan.over || w->winner) {

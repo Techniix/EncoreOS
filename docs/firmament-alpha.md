@@ -16,7 +16,7 @@ well as the mouse.
    30 minutes, the most Glory wins.
 3. **The Long Night** is ten nights against what comes out of the rifts,
    alone or together.
-4. **Trials** are twelve short tasks. **Free Play** has no winner.
+4. **Trials** are twelve short challenges. **Free Play** has no winner.
 
 ## Playing together
 
@@ -37,7 +37,7 @@ well as the mouse.
 - When did you stop, and why then?
 - Did two of you ever see different things on your screens?
 - Music and sounds: too loud, too quiet, tiring? (World menu: Sounds, Nature
-  and Towns, and three levels of music.)
+  and Towns; No, Soft and Full Music.)
 - Did the picture ever stutter? Please add your processor and the screen's
   size.
 

@@ -338,6 +338,7 @@ static void scene(int on)
     gToolbarDirty = 1;
 }
 
+static void begin_card(void);
 static void draw_world(uint32_t frame)
 {
     if (gTitle) {
@@ -354,6 +355,16 @@ static void draw_world(uint32_t frame)
         to_view(p, &gView.mouse_x, &gView.mouse_y);
     }
     gView.typing = gTyping == TY_SAY && !gPageShown ? gType : NULL;
+    {
+        static char wait[100];
+        const char *who = gNet ? fwn_waiting(gNet) : NULL;
+        int slow = gNet ? fwn_hold(gNet, gW) : 0;
+        gView.notice = NULL;
+        if (who) snprintf(wait, sizeof wait, "Waiting for %s...", who), gView.notice = wait;
+        else if (slow) snprintf(wait, sizeof wait, "Waiting for %s's computer to catch up...", fwn_table(gNet)->seat[slow].name), gView.notice = wait;
+        else if (gNet && !fwn_is_host(gNet) && fwn_paused(gNet)) gView.notice = "Paused by the host";
+        else if (gPaused && gPlaying) gView.notice = "Paused";
+    }
     aim();
     if (gPres) {
         /* the map straight to the screen; the palette through Mac OS, when it changed */
@@ -1174,6 +1185,7 @@ static void play(void)
 {
     int d;
     gSavedAt = gW->tick;
+    gSpeed = 1;
     gPlaying = 1;
     gCloseAt = 0;
     gPaused = 0;
@@ -2784,7 +2796,10 @@ int main(void)
                 }
                 if (!fwn_is_host(gNet)) {
                     if (fwn_world_came(gNet)) {
-                        if (!gPlaying || gPageShown) play();
+                        if (!gPlaying || gPageShown) {
+                            play();
+                            if (gW->tick < gW->pan.start + 100) begin_card();
+                        }
                         gW->nfx = 0;
                     }
                     /* the host has cleared the table for another */
@@ -2856,7 +2871,7 @@ int main(void)
             }
             gToolbarDirty = 1;
         }
-        if (gView.brief && t > gBriefUntil) gView.brief = 0;
+        if (gView.brief && (t > gBriefUntil || (gW->mode == FW_NIGHT && gW->pan.night))) gView.brief = 0;
         if (gView.coach == 6 && !gFollow) {
             /* go and look at it, once */
             static uint32_t seen;
