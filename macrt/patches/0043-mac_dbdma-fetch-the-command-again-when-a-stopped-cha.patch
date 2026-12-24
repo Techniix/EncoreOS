@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 17:29:00 -0500
+Subject: [PATCH] mac_dbdma: fetch the command again when a stopped channel is
+ woken
+
+A channel that has met a STOP command sleeps on it. Software then writes
+another command over the STOP and sets WAKE, and the chip fetches it. The
+emulation went on with its copy from before and stopped again. Mac OS 9's
+serial driver starts every transmission that way.
+
+DBDMA_save_progress() writes status and residual count of a transfer that
+is still going on to its descriptor, for devices whose driver looks how
+far they are by a FLUSH.
+---
+ hw/misc/macio/mac_dbdma.c  | 17 +++++++++++++++++
+ include/hw/ppc/mac_dbdma.h |  2 ++
+ 2 files changed, 19 insertions(+)
+
+diff --git a/hw/misc/macio/mac_dbdma.c b/hw/misc/macio/mac_dbdma.c
+index b2b42dd..174f186 100644
+--- a/hw/misc/macio/mac_dbdma.c
++++ b/hw/misc/macio/mac_dbdma.c
+@@ -562,6 +562,15 @@ void DBDMA_kick(DBDMAState *dbdma)
+     qemu_bh_schedule(dbdma->bh);
+ }
+ 
++void DBDMA_save_progress(DBDMA_io *io)
++{
++    DBDMA_channel *ch = io->channel;
++
++    ch->current.xfer_status = cpu_to_le16(ch->regs[DBDMA_STATUS]);
++    ch->current.res_count = cpu_to_le16(io->len);
++    dbdma_cmdptr_save(ch);
++}
++
+ void DBDMA_register_channel(void *dbdma, int nchan, qemu_irq irq,
+                             DBDMA_rw rw, DBDMA_flush flush,
+                             void *opaque)
+@@ -674,6 +683,14 @@ static void dbdma_control_write(DBDMA_channel *ch)
+         status |= ACTIVE;
+         DBDMA_DPRINTFCH(ch, " -> ACTIVE up !\n");
+     } else if ((mask & WAKE) && (value & WAKE)) {
++        if (!(status & ACTIVE) && !ch->io.processing) {
++            /*
++             * Asleep on a STOP: the chip fetches the command again, as
++             * software has put another in its place (Mac OS 9's serial
++             * driver starts every transmission that way).
++             */
++            dbdma_cmdptr_load(ch);
++        }
+         status |= ACTIVE;
+         DBDMA_DPRINTFCH(ch, " -> ACTIVE up !\n");
+     }
+diff --git a/include/hw/ppc/mac_dbdma.h b/include/hw/ppc/mac_dbdma.h
+index 7676488..637584b 100644
+--- a/include/hw/ppc/mac_dbdma.h
++++ b/include/hw/ppc/mac_dbdma.h
+@@ -174,5 +174,7 @@ void DBDMA_register_channel(void *dbdma, int nchan, qemu_irq irq,
+                             DBDMA_rw rw, DBDMA_flush flush,
+                             void *opaque);
+ void DBDMA_kick(DBDMAState *dbdma);
++/* Writes status and residual count of a transfer that goes on to its descriptor */
++void DBDMA_save_progress(DBDMA_io *io);
+ 
+ #endif

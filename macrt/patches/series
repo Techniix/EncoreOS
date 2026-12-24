@@ -40,3 +40,5 @@
 0040-target-ppc-cached-destinations-for-cross-page-branches-blr-and-bctr.patch
 0041-target-ppc-AltiVec-s-multiply-sums-and-sums-across-on-SSE2.patch
 0042-accel-tcg-an-invalidated-TB-gives-up-its-own-slots.patch
+0043-mac_dbdma-fetch-the-command-again-when-a-stopped-cha.patch
+0044-escc-macio-DMA-for-the-serial-ports-of-New-World-Mac.patch

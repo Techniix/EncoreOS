@@ -58,11 +58,15 @@ part of the work.
 
 *Updated 2026-12-24.*
 
-- **2026-12-24, afternoon** (next image): macrt 0041 and 0042 (AltiVec
+- **2026-12-24, evening** (next image): the Mac's serial ports work (macrt
+  0043 and 0044), the first step towards real hardware for Mac OS 9.
+
+- **2026-12-24, afternoon** (in the preview of this evening): macrt 0041 and 0042 (AltiVec
   sums, branch slots that survive rewritten code); links in Linux apps open
   in a Linux browser or the Mac's; a Linux app opened again joins the one
   that runs; the Mute key and the Sound panel's Mute box are one. Checked
-  in the workspace; linux-run's part with Flatpak apps needs the image.
+  in the workspace, session joining also in the image c5d2bd4; Flatpak apps
+  not yet.
 
 - **2026-12-24, midday: from RetroBoot and ClassicMac** (macrt 0037 to
   0040, next image): Mac OS 9 idles on about a quarter less processor time,
@@ -1242,7 +1246,9 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] SDL2 backend for Retro68 PowerPC apps over the bridge
 - [ ] Real Hardware: a control panel that hands chosen devices of the PC to Mac OS 9 (owner idea 2026-12-24). Off by default, one device at a time, never the PC's only display or its system disk, and back to the PC when Mac OS shuts down
   - [ ] USB devices with Mac OS 9 drivers (usb-host; macrt has no libusb yet): MIDI interfaces, scanners, dongles, printers
-  - [ ] Serial: a USB serial adapter as the modem or printer port (ESCC)
+  - [x] The Mac's two serial ports work in Mac OS 9 (2026-12-24, patches 0043 and 0044): writing to one hung the Mac, as the chip's DMA was missing. Checked on 9.2.2 with a program using terminal programs' calls: both ports, 9600 and 57600 baud, 42 writes and 500 bytes received at once complete, in three starts
+  - [ ] Serial: a USB serial adapter as the modem or printer port: chosen in the panel, passed by the session; with a real adapter: break, handshake, an old modem or a Palm cradle
+  - [ ] A port whose 64-byte standard buffer has overflowed receives nothing more until it is opened again (seen once, 9600 baud during startup): find out whether a real Mac does the same
   - [ ] SCSI and optical drives as real ones (scsi-generic), for burning, Zip, MO and scanners
   - [ ] PCI cards with vfio-pci (macrt is built with it; the kernel needs VFIO and the IOMMU drivers), in a slot or a Thunderbolt or USB4 PCI box: FireWire, SCSI and sound cards first
   - [ ] Mac video cards the same way: others had a Rage 128 PCI showing Mac OS 9 with qemu-system-ppc, but acceleration locked up and OpenBIOS could not run every card's FCode (MacRumors thread 2229861); needs a card and a PC to test
@@ -1419,8 +1425,8 @@ rediscover them:
   "?" disk: it needs a CD driver (Apple_Driver_ATAPI and friends) from the
   partition map. The PowerBook G4 CD's driver partitions are intact
   despite its damaged files, and work for the eMac volume.
-- **Serial on mac99:** ESCC port A carries OpenBIOS's console, and opening
-  `.AOut` from Mac OS hangs: no usable results channel.
+- **Serial:** ESCC port A carries the firmware's log until Mac OS opens the
+  port. Opening `.AOut` and writing hung before patches 0043 and 0044.
 - **USB storage on mac99:** an unpartitioned HFS image on QEMU
   `usb-storage` mounts under 9.2.2 with the disc's USB Device Extension.
 - **Startup Items:** the eMac CD has none; creating the folder is enough

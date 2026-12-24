@@ -24,6 +24,8 @@ GPL-3 code may be linked into macrt.
 | `patches/0040-…` | target/ppc: cached destinations for cross-page branches, blr and bctr (after RetroBoot; `fast-branch=off` disables) |
 | `patches/0041-…` | target/ppc: AltiVec's multiply-sums and sums across on SSE2 |
 | `patches/0042-…` | accel/tcg: an invalidated translation gives up its own branch slots only (0040) |
+| `patches/0043-…` | mac_dbdma: a stopped channel that is woken fetches its command again |
+| `patches/0044-…` | escc, macio: DMA, line speed and clear-to-send for the two serial ports of New World Macs |
 
 Each patch builds on its own in series order (checked when the series
 was split) and carries a full commit message with the reasoning and

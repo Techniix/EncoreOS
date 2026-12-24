@@ -1,0 +1,422 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 17:29:00 -0500
+Subject: [PATCH] escc, macio: DMA for the serial ports of New World Macs
+
+The mac-io chip moves the bytes of the two serial channels by descriptor-
+based DMA, and Mac OS 9's serial driver uses nothing else: a program that
+wrote to .AOut or .BOut waited for ever, and with it the Mac.
+
+Channels 8 and 10 (port A) and 12 and 14 (port B) of the DMA engine are
+now connected to the chip. Sending goes on in the background, as a real
+line accepts far less at once than a descriptor holds, and is over when
+the line has had the time for it: the driver misses an interrupt that
+comes while it is still setting off. Receiving goes
+straight to memory, at the speed the port is set to: a backend can have
+thousands of bytes ready, and the driver would lose what does not fit
+into its small buffer. A FLUSH tells the driver how far reception is.
+
+CTS is read from a real port. The bit is inverted on a Mac.
+
+Checked with Mac OS 9.2.2 by a program using the Device Manager calls of
+terminal programs: both ports, 9600 and 57600 baud, 42 writes of up to
+3000 bytes and 500 bytes received in one piece, complete in three starts.
+---
+ hw/char/escc.c                | 237 +++++++++++++++++++++++++++++++++-
+ hw/misc/macio/macio.c         |  13 ++
+ include/hw/char/escc.h        |  20 +++
+ include/hw/misc/macio/macio.h |   2 +
+ 4 files changed, 271 insertions(+), 1 deletion(-)
+
+diff --git a/hw/char/escc.c b/hw/char/escc.c
+index afe4ca4..69f6caa 100644
+--- a/hw/char/escc.c
++++ b/hw/char/escc.c
+@@ -280,6 +280,18 @@ static void escc_update_irq(ESCCChannelState *s)
+     qemu_set_irq(s->irq, irq);
+ }
+ 
++static void escc_dma_reset(ESCCChannelState *s)
++{
++    s->tx_dma = s->rx_dma = NULL;
++    if (s->tx_watch) {
++        g_source_remove(s->tx_watch);
++        s->tx_watch = 0;
++    }
++    timer_del(s->rx_timer);
++    timer_del(s->tx_timer);
++    s->rx_time = s->tx_time = 0;
++}
++
+ static void escc_reset_chn(ESCCChannelState *s)
+ {
+     s->reg = 0;
+@@ -347,6 +359,7 @@ static void escc_reset(DeviceState *d)
+     for (i = 0; i < 2; i++) {
+         ESCCChannelState *cs = &s->chn[i];
+ 
++        escc_dma_reset(cs);
+         /*
+          * According to the ESCC datasheet "Miscellaneous Questions" section
+          * on page 384, the values of the ESCC registers are not guaranteed on
+@@ -527,6 +540,7 @@ static void escc_update_parameters(ESCCChannelState *s)
+         speed /= 64;
+         break;
+     }
++    s->byte_ns = speed > 0 ? NANOSECONDS_PER_SECOND * 10 / speed : 0;
+     ssp.speed = speed;
+     ssp.parity = parity;
+     ssp.data_bits = data_bits;
+@@ -607,6 +621,9 @@ static void escc_mem_write(void *opaque, hwaddr addr,
+         case W_TXCTRL2:
+             s->wregs[s->reg] = val;
+             escc_update_parameters(s);
++            if (s->tx_dma && (val & TXCTRL2_TXEN)) {
++                qemu_bh_schedule(s->tx_bh);
++            }
+             break;
+         case W_BRGLO:
+         case W_BRGHI:
+@@ -675,6 +692,29 @@ static void escc_mem_write(void *opaque, hwaddr addr,
+     }
+ }
+ 
++/*
++ * The status register with the CTS input: the real line's for a real port,
++ * otherwise "clear to send". The bit is the inverted signal on a Mac, whose
++ * ports have differential inputs (as in Linux's pmac_zilog); Mac OS 9's
++ * driver sends nothing while it is set. A cable of three wires has none of
++ * the control lines: that is no "stop" either.
++ */
++static uint32_t escc_status(ESCCChannelState *s)
++{
++    uint32_t status = s->rregs[R_STATUS];
++    int flags = 0;
++
++    if (s->type == escc_serial &&
++        qemu_chr_fe_ioctl(&s->chr, CHR_IOCTL_SERIAL_GET_TIOCM, &flags) >= 0) {
++        status &= ~STATUS_CTS;
++        if (!(flags & CHR_TIOCM_CTS) &&
++            (flags & (CHR_TIOCM_DSR | CHR_TIOCM_CAR | CHR_TIOCM_RI))) {
++            status |= STATUS_CTS;
++        }
++    }
++    return status;
++}
++
+ static uint64_t escc_mem_read(void *opaque, hwaddr addr,
+                               unsigned size)
+ {
+@@ -690,7 +730,7 @@ static uint64_t escc_mem_read(void *opaque, hwaddr addr,
+     switch (saddr) {
+     case SERIAL_CTRL:
+         trace_escc_mem_readb_ctrl(CHN_C(s), s->reg, s->rregs[s->reg]);
+-        ret = s->rregs[s->reg];
++        ret = s->reg == R_STATUS ? escc_status(s) : s->rregs[s->reg];
+         s->reg = 0;
+         return ret;
+     case SERIAL_DATA:
+@@ -720,11 +760,45 @@ static const MemoryRegionOps escc_mem_ops = {
+     },
+ };
+ 
++/* Received bytes come as fast as the line brings them, a few ms' worth at once */
++#define RX_BURST_NS (4 * SCALE_MS)
++
++/*
++ * How many bytes the line has brought by now, for the transfer in progress.
++ * A backend may have thousands ready, which would run over the few dozen
++ * bytes Mac OS keeps for a port and looks after at the speed of the line.
++ */
++static int escc_dma_rx_room(ESCCChannelState *s)
++{
++    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL), n;
++
++    if (!s->byte_ns) {
++        return s->rx_dma->len;
++    }
++    s->rx_time = MAX(s->rx_time, now - MAX(RX_BURST_NS, s->byte_ns));
++    n = (now - s->rx_time) / s->byte_ns;
++    if (n <= 0) {
++        timer_mod(s->rx_timer, s->rx_time + MAX(s->byte_ns, SCALE_MS));
++        return 0;
++    }
++    return MIN(n, s->rx_dma->len);
++}
++
++static void escc_dma_rx_timer(void *opaque)
++{
++    ESCCChannelState *s = opaque;
++
++    qemu_chr_fe_accept_input(&s->chr);
++}
++
+ static int serial_can_receive(void *opaque)
+ {
+     ESCCChannelState *s = opaque;
+     int ret;
+ 
++    if (s->rx_dma && (s->wregs[W_RXCTRL] & RXCTRL_RXEN)) {
++        return escc_dma_rx_room(s);
++    }
+     if (((s->wregs[W_RXCTRL] & RXCTRL_RXEN) == 0) /* Rx not enabled */
+         || ((s->rregs[R_STATUS] & STATUS_RXAV) == STATUS_RXAV)) {
+         /* char already available */
+@@ -752,9 +826,164 @@ static void serial_receive_break(ESCCChannelState *s)
+ static void serial_receive1(void *opaque, const uint8_t *buf, int size)
+ {
+     ESCCChannelState *s = opaque;
++    DBDMA_io *io = s->rx_dma;
++
++    if (io) {
++        /* straight to memory, as many as fit into this descriptor */
++        size = MIN(size, io->len);
++        dma_memory_write(&address_space_memory, io->addr, buf, size,
++                         MEMTXATTRS_UNSPECIFIED);
++        s->rx_time += size * s->byte_ns;
++        io->addr += size;
++        io->len -= size;
++        if (!io->len) {
++            s->rx_dma = NULL;
++            io->dma_end(io);
++        }
++        return;
++    }
+     serial_receive_byte(s, buf[0]);
+ }
+ 
++/*
++ * DMA. The mac-io chip moves the bytes of both directions between memory
++ * and the channel by itself; Mac OS 9's serial driver sends and receives in
++ * no other way (its receive interrupts are off, and it waits for ever for a
++ * transfer that nobody makes).
++ *
++ * Sending goes on in the background: a real line takes far less at once
++ * than a descriptor can hold, and the Mac must not stand still meanwhile.
++ */
++static gboolean escc_dma_tx_ready(void *do_not_use, GIOCondition cond,
++                                  void *opaque)
++{
++    ESCCChannelState *s = opaque;
++
++    s->tx_watch = 0;
++    qemu_bh_schedule(s->tx_bh);
++    return G_SOURCE_REMOVE;
++}
++
++static void escc_dma_tx_bh(void *opaque)
++{
++    ESCCChannelState *s = opaque;
++    DBDMA_io *io = s->tx_dma;
++    uint8_t buf[256];
++
++    if (!io || s->tx_watch || !(s->wregs[W_TXCTRL2] & TXCTRL2_TXEN)) {
++        return;
++    }
++    while (io->len) {
++        int n = MIN(io->len, (int)sizeof buf);
++
++        dma_memory_read(&address_space_memory, io->addr, buf, n,
++                        MEMTXATTRS_UNSPECIFIED);
++        if (s->wregs[W_MISC2] & MISC2_LCL_LOOP) {
++            for (int i = 0; i < n && serial_can_receive(s); i++) {
++                serial_receive1(s, buf + i, 1);
++            }
++        } else if (qemu_chr_fe_backend_connected(&s->chr)) {
++            int done = qemu_chr_fe_write(&s->chr, buf, n);
++
++            if (done < n) {
++                s->tx_watch = qemu_chr_fe_add_watch(&s->chr,
++                    G_IO_OUT | G_IO_HUP, escc_dma_tx_ready, s);
++                if (s->tx_watch) {
++                    n = MAX(done, 0);
++                    io->addr += n;
++                    io->len -= n;
++                    return;
++                }
++                /* cannot be waited for: lost, as on a line with no one */
++            }
++        }
++        io->addr += n;
++        io->len -= n;
++    }
++    timer_mod(s->tx_timer, s->tx_time);
++}
++
++/*
++ * The transfer is over when the line has taken the last byte, however fast
++ * the backend was: the driver does not expect it any sooner, and misses an
++ * interrupt that comes while it is still setting off.
++ */
++static void escc_dma_tx_done(void *opaque)
++{
++    ESCCChannelState *s = opaque;
++    DBDMA_io *io = s->tx_dma;
++
++    if (!io || io->len) {
++        return;
++    }
++    s->tx_dma = NULL;
++    s->rregs[R_STATUS] |= STATUS_TXEMPTY;
++    s->rregs[R_SPEC] |= SPEC_ALLSENT;
++    io->dma_end(io);
++}
++
++void escc_dma_tx(DBDMA_io *io)
++{
++    ESCCChannelState *s = io->opaque;
++
++    s->tx_dma = io;
++    s->tx_time = MAX(s->tx_time, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)) +
++                 io->len * s->byte_ns;
++    qemu_bh_schedule(s->tx_bh);
++}
++
++void escc_dma_rx(DBDMA_io *io)
++{
++    ESCCChannelState *s = io->opaque;
++
++    s->rx_dma = io;
++    if (s->rregs[R_STATUS] & STATUS_RXAV) {
++        /* came before the transfer was set up */
++        s->rregs[R_STATUS] &= ~STATUS_RXAV;
++        clr_rxint(s);
++        serial_receive1(s, &s->rx, 1);
++    }
++    qemu_chr_fe_accept_input(&s->chr);
++}
++
++/*
++ * Software flushes or stops the channel: how far its descriptor has come
++ * goes to memory, where the driver looks for it. A stopped channel lets go
++ * of the descriptor.
++ */
++static void escc_dma_flush(DBDMA_io *io, DBDMA_io **current)
++{
++    DBDMA_channel *ch = io->channel;
++    uint32_t control = ch->regs[DBDMA_CONTROL];
++
++    if (*current != io) {
++        return;
++    }
++    DBDMA_save_progress(io);
++    if ((control >> 16 & RUN) && !(control & RUN)) {
++        *current = NULL;
++        io->processing = false;
++    }
++}
++
++void escc_dma_tx_flush(DBDMA_io *io)
++{
++    ESCCChannelState *s = io->opaque;
++
++    escc_dma_flush(io, &s->tx_dma);
++    if (!s->tx_dma) {
++        timer_del(s->tx_timer);
++        s->tx_time = 0;
++    }
++}
++
++void escc_dma_rx_flush(DBDMA_io *io)
++{
++    ESCCChannelState *s = io->opaque;
++
++    escc_dma_flush(io, &s->rx_dma);
++}
++
+ static void serial_event(void *opaque, QEMUChrEvent event)
+ {
+     ESCCChannelState *s = opaque;
+@@ -1071,6 +1300,12 @@ static void escc_realize(DeviceState *dev, Error **errp)
+                           ESCC_SIZE << s->it_shift);
+ 
+     for (i = 0; i < 2; i++) {
++        s->chn[i].tx_bh = qemu_bh_new_guarded(escc_dma_tx_bh, &s->chn[i],
++                                              &dev->mem_reentrancy_guard);
++        s->chn[i].rx_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
++                                          escc_dma_rx_timer, &s->chn[i]);
++        s->chn[i].tx_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
++                                          escc_dma_tx_done, &s->chn[i]);
+         if (qemu_chr_fe_backend_connected(&s->chn[i].chr)) {
+             s->chn[i].clock = s->frequency / 2;
+             qemu_chr_fe_set_handlers(&s->chn[i].chr, serial_can_receive,
+diff --git a/hw/misc/macio/macio.c b/hw/misc/macio/macio.c
+index 6710485..b5f1aaa 100644
+--- a/hw/misc/macio/macio.c
++++ b/hw/misc/macio/macio.c
+@@ -281,6 +281,19 @@ static void macio_newworld_realize(PCIDevice *d, Error **errp)
+     sbd = SYS_BUS_DEVICE(&s->escc);
+     sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(pic_dev, NEWWORLD_ESCCB_IRQ));
+     sysbus_connect_irq(sbd, 1, qdev_get_gpio_in(pic_dev, NEWWORLD_ESCCA_IRQ));
++    for (int i = 0; i < 2; i++) {
++        /* channel A sends on 8 and receives on 10, B on 12 and 14 */
++        ESCCChannelState *chn = &s->escc.chn[1 - i];
++        int nchan = NEWWORLD_ESCCA_TX_DMA + 4 * i;
++        int irq = NEWWORLD_ESCCA_TX_DMA_IRQ + 2 * i;
++
++        DBDMA_register_channel(&s->dbdma, nchan,
++                               qdev_get_gpio_in(pic_dev, irq),
++                               escc_dma_tx, escc_dma_tx_flush, chn);
++        DBDMA_register_channel(&s->dbdma, nchan + 2,
++                               qdev_get_gpio_in(pic_dev, irq + 1),
++                               escc_dma_rx, escc_dma_rx_flush, chn);
++    }
+ 
+     /* IDE buses */
+     if (!macio_realize_ide(s, &ns->ide[0],
+diff --git a/include/hw/char/escc.h b/include/hw/char/escc.h
+index 857f646..3fb82ca 100644
+--- a/include/hw/char/escc.h
++++ b/include/hw/char/escc.h
+@@ -4,6 +4,7 @@
+ #include "chardev/char-fe.h"
+ #include "chardev/char-serial.h"
+ #include "hw/sysbus.h"
++#include "hw/ppc/mac_dbdma.h"
+ #include "ui/input.h"
+ #include "qom/object.h"
+ 
+@@ -49,6 +50,15 @@ typedef struct ESCCChannelState {
+     int sunmouse_dx;
+     int sunmouse_dy;
+     int sunmouse_buttons;
++    /* transfers of the Mac's DMA engine in progress (escc_dma_*) */
++    DBDMA_io *tx_dma, *rx_dma;
++    QEMUBH *tx_bh;
++    guint tx_watch;
++    int64_t rx_time;        /* when the line has brought the last byte */
++    int64_t byte_ns;        /* how long it takes for one */
++    QEMUTimer *rx_timer;
++    int64_t tx_time;        /* when the line will have taken what was sent */
++    QEMUTimer *tx_timer;
+ } ESCCChannelState;
+ 
+ struct ESCCState {
+@@ -62,4 +72,14 @@ struct ESCCState {
+     uint32_t frequency;
+ };
+ 
++/*
++ * The descriptor-based DMA of the Mac's mac-io chip (hw/misc/macio): a
++ * channel's callbacks for DBDMA_register_channel(), with the
++ * ESCCChannelState as the opaque pointer.
++ */
++void escc_dma_tx(DBDMA_io *io);
++void escc_dma_tx_flush(DBDMA_io *io);
++void escc_dma_rx(DBDMA_io *io);
++void escc_dma_rx_flush(DBDMA_io *io);
++
+ #endif
+diff --git a/include/hw/misc/macio/macio.h b/include/hw/misc/macio/macio.h
+index 16aa95b..03dd587 100644
+--- a/include/hw/misc/macio/macio.h
++++ b/include/hw/misc/macio/macio.h
+@@ -52,6 +52,8 @@
+ #define NEWWORLD_PMU_IRQ       0x19
+ #define NEWWORLD_ESCCB_IRQ     0x24
+ #define NEWWORLD_ESCCA_IRQ     0x25
++#define NEWWORLD_ESCCA_TX_DMA     8
++#define NEWWORLD_ESCCA_TX_DMA_IRQ 0x4
+ #define NEWWORLD_IDE0_IRQ      0xd
+ #define NEWWORLD_IDE0_DMA_IRQ  0x2
+ #define NEWWORLD_IDE1_IRQ      0xe
