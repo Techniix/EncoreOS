@@ -29,8 +29,8 @@ const FwDeity fw_deities[D_COUNT] = {
         "She was the sea before the sea had shores, and she is patient with those who drink.",
         FAM_STORM, K_MER, 40, 120, 200 },
     [D_VORR] = { "Vorr", "the Storm",
-        "Watchful Sky", "Lightning finds monsters that come near his towns, which earns him Grace, and the rain behind it feeds the fields.",
-        "Thunderhead", "A dark cloud settles where he points: rain below it, lightning on whatever is hostile, and a rift hammered shut. Pointing again moves it.",
+        "Watchful Sky", "Lightning finds monsters near his towns and earns him Grace; the rain behind it feeds the fields.",
+        "Thunderhead", "A cloud settles where he points, and moves when he points again: rain, lightning on what is hostile, a rift hammered shut.",
         "He does not mean to be loud. The sky is simply not big enough for him.",
         FAM_STORM, K_SKY, 110, 90, 190 },
     [D_BRANNOC] = { "Brannoc", "the Stone",
@@ -744,7 +744,7 @@ static int rift_strength(const FwWorld *w)
 {
     uint32_t days = (w->tick - w->pan.start) / 1200;
     int s = 1 + (int)(days / 5) + (int)(w->pan.wrath / 250);
-    if (w->mode == FW_NIGHT) s = 1 + w->pan.night + (int)(w->pan.let_through / 2);     /* what is let through calls more */
+    if (w->mode == FW_NIGHT) s = 1 + w->pan.night + w->pan.night / 4 + (int)(w->pan.let_through / 2);     /* what is let through calls more */
     if (w->pan.rifts == RS_RELENTLESS) s += 1;
     return clampi(s, 1, 9);
 }
@@ -1086,7 +1086,7 @@ static void nightfall(FwWorld *w)
         if (w->pan.night < 255) w->pan.night++;
         chronicle(w, EV_NIGHTFALL, 0, w->pan.night, 0, 0, 0, 0);
         s = rift_strength(w);
-        n = 1 + w->pan.night / 2 + (w->pan.night % 5 == 0);
+        n = 1 + w->pan.night / 2 + (w->pan.night % 5 == 0) + (w->pan.night >= 7);
     } else {
         switch (w->pan.rifts) {
         case RS_RARE: n = (r % 100) < 25 + w->pan.wrath / 8; break;
@@ -1101,6 +1101,24 @@ static void nightfall(FwWorld *w)
         int i = -1, c = 0;
         for (int j = 0; j < FW_MAX_RIFTS; j++)
             if (w->pan.rift[j].alive && w->pan.rift[j].state == RA_ASLEEP && fw_rand(w, (uint32_t)j, (uint32_t)k, 0xa2) % (uint32_t)++c == 0) i = j;
+        /* the long nights look for the faithful, wherever they are */
+        if (w->mode == FW_NIGHT && w->pan.night >= 4 && k % 2 == 0) {
+            uint32_t q = fw_rand(w, day, (uint32_t)k, 0xa3);
+            int at = -1, m = 0, j;
+            for (int v = 0; v < FW_MAX_VILLAGES; v++)
+                if (w->vil[v].alive && w->vil[v].patron && (uint32_t)fw_mix(q + (uint32_t)v) % (uint32_t)++m == 0) at = v;
+            if (at >= 0) {
+                /* a scar close by, or a new one */
+                for (j = 0; j < FW_MAX_RIFTS; j++)
+                    if (w->pan.rift[j].alive && w->pan.rift[j].state == RA_ASLEEP && dist2(w->pan.rift[j].x, w->pan.rift[j].y, w->vil[at].cx, w->vil[at].cy) < 30) break;
+                if (j < FW_MAX_RIFTS) i = j;
+                else {
+                    int x = w->vil[at].cx + (q >> 8 & 1 ? 19 : -19), y = w->vil[at].cy + (int)(q >> 9 & 15) - 8;
+                    if (x > 4 && y > 4 && x < w->w - 5 && y < w->h - 5 && !is_water(fw_ctile(w, x, y)->terrain) &&
+                        (j = rift_tear(w, day * 16 + 8 + (uint32_t)k, x, y)) >= 0) i = j;
+                }
+            }
+        }
         if (i < 0) i = rift_tear(w, day * 16 + (uint32_t)k, -1, -1);
         if (i < 0)
             break;
@@ -1661,6 +1679,7 @@ static void gifts_step(FwWorld *w)
                 fx(w, FX_BOLT, c->x, c->y, 2, 0, 0);
                 hurt(w, c, 80);
             }
+            if (w->tick % 80 == 0) witness(w, g, P_RAIN, P->storm_x, P->storm_y, 8);      /* they look up for as long as it hangs there */
             if (w->tick % 40 == 0) fx(w, FX_SMOKE, P->storm_x, P->storm_y, 5, 0, 0);
             /* a rift under the cloud is struck again and again, until it gives */
             for (int i = 0; i < FW_MAX_RIFTS; i++)
@@ -2179,23 +2198,30 @@ static int beside_start(const FwWorld *w, int x, int y)
 static int settle(FwWorld *w, uint32_t salt, int race, int god, int people)
 {
     int bx = -1, by = -1, bs = 0, clan, v = 0;
+    /* first where towns would settle of themselves; on a crowded island
+       closer, but never nowhere: a god has a people to begin with */
+    for (int tight = 0, most = god < 0 ? 1 : people > 10 ? 4 : 3; tight < most && bx < 0; tight++)
     for (int k = 0; k < 3000; k++) {
         uint32_t r = (uint32_t)fw_mix(w->seed ^ ((uint64_t)salt << 32) ^ (uint64_t)k ^ 0x5e771e);
         int x = (int)(r % (uint32_t)w->w), y = (int)((r >> 14) % (uint32_t)w->h), s = beside_start(w, x, y), near = 60;
         if (k > 700 && bx >= 0)
             break;
-        if (s < (race == K_MER ? 50 : 90))
+        if (s < (race == K_MER ? 50 : 90) - tight * 14)
             continue;
         for (int i = 0; i < FW_MAX_VILLAGES; i++)
-            if (w->vil[i].alive && dist2(w->vil[i].cx, w->vil[i].cy, x, y) < near) near = dist2(w->vil[i].cx, w->vil[i].cy, x, y);
-        if (near < 16)
+            if (w->vil[i].alive) {
+                int d = iabs(w->vil[i].cx - x) + iabs(w->vil[i].cy - y);
+                if (d < settle_gap(race, &w->vil[i]) * (4 - tight) / 4 || d < 14) near = 0;
+                if (dist2(w->vil[i].cx, w->vil[i].cy, x, y) < near) near = dist2(w->vil[i].cx, w->vil[i].cy, x, y);
+            }
+        if (near < 10)
             continue;
         s += near * 4;
         /* and of the kind they like: some will have nothing else */
         {
             int like = 0;
             for (int d = 0; d < 9; d++) like += home_land(w, x + (d % 3 - 1) * 2, y + (d / 3 - 1) * 2, race);
-            if (race == K_MER && !home_land(w, x, y, race)) continue;
+            if (race == K_MER && tight < 3 && !home_land(w, x, y, race)) continue;
             s += like * 12;
         }
         if (s > bs) bs = s, bx = x, by = y;
@@ -2220,12 +2246,19 @@ static int settle(FwWorld *w, uint32_t salt, int race, int god, int people)
             c->y = c->ty = (int16_t)by;
         }
     }
-    if (w->ncr >= people) v = found_village(w, &w->cr[w->ncr - people]);
+    if (w->ncr >= people) v = found_village_here(w, &w->cr[w->ncr - people]);
     if (v) {
         w->vil[v - 1].res[RES_FOOD] = 150;
         w->vil[v - 1].res[RES_WOOD] = 60;
     }
     return v;
+}
+
+/* a god's second town */
+static void second_town(FwWorld *w, int g)
+{
+    int d = w->pan.god[g].deity;
+    if (LIMITED(w)) settle(w, 101 + (uint32_t)g * 2, fw_deities[d].people ? fw_deities[d].people : 1 + (int)(fw_mix(w->seed + (uint64_t)g) % 8), g, 10);
 }
 
 static void join(FwWorld *w, int g, int d)
@@ -2242,7 +2275,6 @@ static void join(FwWorld *w, int g, int d)
     if (LIMITED(w)) {
         int race = fw_deities[d].people ? fw_deities[d].people : 1 + (int)(fw_mix(w->seed + (uint64_t)g) % 8);
         settle(w, 100 + (uint32_t)g * 2, race, g, 14);
-        settle(w, 101 + (uint32_t)g * 2, race, g, 10);
     }
     chronicle(w, EV_GOD, g, d, 0, 0, 0, 0);
 }
@@ -2278,7 +2310,7 @@ int pan_command(FwWorld *w, const FwCommand *c, int god)
             for (int g = 0; g < FW_MAX_GODS; g++)
                 if (g != god && w->pan.god[g].joined && w->pan.god[g].deity == c->power)
                     return 1;
-        join(w, god, c->power);
+        join(w, god, c->power), second_town(w, god);
         return 1;
     case C_SIGN:
         sign(w, god, c->power, c->x, c->y);
@@ -2344,7 +2376,7 @@ int pan_command(FwWorld *w, const FwCommand *c, int god)
         return 1;
     case C_AI:
         if (c->player == 0 && o >= 0 && o < FW_MAX_GODS && c->y >= 0 && c->y <= 3) {
-            if (!w->pan.god[o].joined && c->power > D_NONE && c->power < D_ALL) join(w, o, c->power);
+            if (!w->pan.god[o].joined && c->power > D_NONE && c->power < D_ALL) join(w, o, c->power), second_town(w, o);
             w->pan.god[o].ai = (uint8_t)c->y;
         }
         return 1;
@@ -2642,6 +2674,9 @@ void fw_match_begin(FwWorld *w, int mode, int rifts, uint32_t length, const uint
             w->pan.god[g].ai = ai ? ai[g] : 0;
             n++;
         }
+    /* everyone has a first town before anyone has a second */
+    for (int g = 0; g < FW_MAX_GODS; g++)
+        if (deity[g] > D_NONE && deity[g] < D_COUNT) second_town(w, g);
     if (LIMITED(w) && mode != FW_TRIAL)
         for (int k = 0; k < 2 + n * 2; k++)      /* and towns of no god, to be won */
             settle(w, 200 + (uint32_t)k, 1 + (int)(fw_mix(w->seed + 77 + (uint64_t)k) % 4), -1, 10);
@@ -2672,6 +2707,11 @@ static void match_step(FwWorld *w)
             if (*k < 200) ++*k;
             glory(w, V->patron - 1, (*k >= 4) + (*k >= 12));
         }
+    /* whoever is behind is prayed for: each day Grace for the gods in the lower half */
+    if (gone && gone % 600 == 0 && w->mode == FW_ASCENSION) {
+        int order[FW_MAX_GODS], n = fw_standings(w, order);
+        for (int k = (n + 1) / 2; k < n; k++) w->god[order[k]].grace += 12 + 8 * (k - (n + 1) / 2);
+    }
     if (gone && gone % 600 == 0)
         for (int g = 0; g < FW_MAX_GODS; g++)
             if (w->pan.god[g].joined) glory(w, g, (int)w->god[g].followers);

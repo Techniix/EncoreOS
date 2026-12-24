@@ -407,7 +407,12 @@ static int settle_here(const FwWorld *w, int x, int y, int race)
     return 1;
 }
 
-int found_village(FwWorld *w, FwCreature *c)
+static int found(FwWorld *w, FwCreature *c, int anywhere);
+int found_village(FwWorld *w, FwCreature *c) { return found(w, c, 0); }
+/* a god's first towns, set down where there is room rather than where they would choose */
+int found_village_here(FwWorld *w, FwCreature *c) { return found(w, c, 1); }
+
+static int found(FwWorld *w, FwCreature *c, int anywhere)
 {
     int kingdom = kingdom_of(w, c);
     const FwTile *t = fw_ctile(w, c->x, c->y);
@@ -415,7 +420,7 @@ int found_village(FwWorld *w, FwCreature *c)
         return 0;
     for (int v = 0; v < FW_MAX_VILLAGES; v++) {
         const FwVillage *o = &w->vil[v];
-        if (o->alive && dist(o->cx, o->cy, c->x, c->y) < settle_gap(c->kind, o))
+        if (!anywhere && o->alive && dist(o->cx, o->cy, c->x, c->y) < settle_gap(c->kind, o))
             return 0;
     }
     if (kingdom && !w->kin[kingdom - 1].alive)

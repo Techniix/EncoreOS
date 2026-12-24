@@ -119,9 +119,21 @@ static void pstr(unsigned char *p, const char *s)
     EncoreCToPStr(p, s);
 }
 
+/* which seat is this machine's when the network game it was in is over: the
+   god one was, one stays */
+static int gSeat;
+
+/* a world from a file: the god in it no computer plays is one's own */
+static int own_seat(void)
+{
+    if (gW->mode >= FW_ASCENSION)
+        for (int g = 0; g < FW_MAX_GODS; g++) if (gW->pan.god[g].joined && !gW->pan.god[g].ai) return g;
+    return 0;
+}
+
 static int my_player(void)
 {
-    return gNet ? fwn_player(gNet) : 0;
+    return gNet ? fwn_player(gNet) : gSeat;
 }
 
 static int my_god(void)
@@ -641,6 +653,7 @@ static void open_spec(const FSSpec *spec)
             e = FSRead(ref, &n, buf);
         FSClose(ref);
         ok = e == noErr && buf && fw_load(gW, buf, (size_t)n);
+        if (ok) gSeat = own_seat();
     }
     free(buf);
     if (!ok) {
@@ -685,7 +698,7 @@ static void net_failed(const char *why)
 static void send(FwCommand *c)
 {
     c->tick = gW->tick;            /* applied at the start of the next tick */
-    c->player = (uint8_t)my_player();
+    c->player = (uint8_t)(c->op == C_AI && !gNet ? 0 : my_player());      /* alone, one decides about the computer's gods */
     if (gNet)
         fwn_command(gNet, gW, c);
     else
@@ -975,6 +988,7 @@ static void begin_table(void)
         ai[g] = S->kind == SEAT_COMPUTER ? (S->level ? S->level : 1) : 0;
     }
     gW->almighty = T->mode == FW_SANDBOX && T->almighty;
+    gSeat = 0;
     fw_match_begin(gW, T->mode, T->rifts, (uint32_t)T->minutes * 600, deity, ai);
     if (gNet) fwn_start(gNet, gW);
     gView.coach = 0;
@@ -983,6 +997,7 @@ static void begin_table(void)
 
 static void begin_trial(int t)
 {
+    gSeat = 0;
     fw_trial_begin(gW, t, gThreads);
     gView.coach = 0;
     play();
@@ -994,6 +1009,7 @@ static void begin_guide(void)
     uint8_t deity[8] = { D_VORR }, ai[8] = { 0 };
     fw_generate(gW, 20261, SZ_SMALL);
     gW->laws &= ~(1u << LAW_DISASTERS | 1u << LAW_PLAGUES | 1u << LAW_OUTLAWS | 1u << LAW_FORSAKEN | 1u << LAW_WAR);
+    gSeat = 0;
     fw_match_begin(gW, FW_SANDBOX, RS_OFF, 0, deity, ai);
     play();
     gPal.tab = TAB_CREATURES;
@@ -1190,7 +1206,7 @@ static void page_button(int b)
         if (!gPlaying) {
             long n = 0;
             uint8_t *buf = keep_read("Firmament World", &n);
-            if (buf && fw_load(gW, buf, (size_t)n)) play();
+            if (buf && fw_load(gW, buf, (size_t)n)) gSeat = own_seat(), play();
             else gPg.can_continue = 0;
             free(buf);
         } else {
@@ -1631,8 +1647,12 @@ static void click_world(EventRecord *ev, int *painting, int *last_tx, int *last_
         case TR_BRUSH: hit = 2, br = arg; break;
         case TR_TAB: hit = 3, tab = arg; break;
         case TR_EVOLUTION: hit = 4; break;
-        case TR_PAUSE: if (can_pace) gPaused = !gPaused; break;
-        case TR_SPEED: if (can_pace) gSpeed = arg, gPaused = 0; break;
+        case TR_PAUSE:
+        case TR_SPEED:
+            if (!can_pace) snprintf(gInfo, sizeof gInfo, "The host sets the pace for everyone.");
+            else if (what == TR_PAUSE) gPaused = !gPaused;
+            else gSpeed = arg, gPaused = 0;
+            break;
         case TR_ZOOM: zoom(arg); break;
         case TR_OVERLAY: gView.overlay = gView.overlay == arg ? OV_NONE : arg; break;
         case TR_WINDOW:
@@ -2171,8 +2191,21 @@ int main(void)
             fwn_poll(gNet, gW);
             if (fwn_ended(gNet)) {
                 unsigned char m[160];
+                int seat = fwn_player(gNet);
                 pstr(m, fwn_ended(gNet));
                 leave_game();
+                if (gPlaying && !gPageShown && gW->mode >= FW_ASCENSION) {
+                    /* alone from here: the computer takes the others over */
+                    gSeat = seat;
+                    for (int g = 0; g < FW_MAX_GODS; g++) {
+                        FwCommand c;
+                        memset(&c, 0, sizeof c);
+                        c.tick = gW->tick, c.op = C_AI, c.x = (int16_t)g;
+                        c.y = (int16_t)(g == seat ? 0 : gW->pan.god[g].ai ? gW->pan.god[g].ai : 2);
+                        if (gW->pan.god[g].joined && c.y != gW->pan.god[g].ai) fw_command(gW, &c);
+                    }
+                    pstr(m, "The host left. The world is yours to go on with: the computer plays the other gods.");
+                }
                 EncoreAlert(2, "\pThe network game is over.", m);
                 if (gPageShown) show_page(PG_TITLE);
                 else gPaused = 1;                /* the world stays, to go on with alone */

@@ -45,6 +45,11 @@ int main(int argc, char **argv)
         }
         fw_generate(&w, 4000 + (uint64_t)m, gods > 4 ? SZ_MEDIUM : SZ_SMALL);
         fw_match_begin(&w, FW_ASCENSION, m % 4, length, deity, ai);
+        for (int g = 0; g < gods && g < 8; g++) {
+            int has = 0;
+            for (int k = 0; k < w.ncr; k++) has |= w.cr[k].carry_kind == g + 1 && FW_IS_PERSON(w.cr[k].kind);
+            if (!has) printf("FAIL: %s begins with nobody\n", fw_deities[deity[g]].name), fail = 1;
+        }
         for (uint32_t t = 0; t < length + 10 && !w.pan.over; t++) {
             fw_tick(&w, 2);
             w.nfx = 0;
@@ -113,6 +118,7 @@ int main(int argc, char **argv)
         printf("the Long Night, %s: %s on night %u with %d towns; rifts sealed %u, closed %u\n", lvl ? "two able gods" : "nobody at home",
                w.pan.over == 1 ? "held" : w.pan.over == 2 ? "lost" : "still going", w.pan.night, faithful(&w), w.pan.sealed, w.pan.let_through);
         if (!w.pan.over) fail = 1;
+        if (!lvl && w.pan.over != 2) printf("FAIL: the Long Night holds itself\n"), fail = 1;
         if (lvl && w.pan.over != 1) printf("FAIL: able gods could not hold\n"), fail = 1;
     }
     for (int t = 0; t < FW_TRIALS; t++) {

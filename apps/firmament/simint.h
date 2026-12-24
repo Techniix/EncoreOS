@@ -95,6 +95,8 @@ void society_reset_seen(void);
 /* society.c */
 int new_kingdom(FwWorld *w, int race, uint32_t king);
 int found_village(FwWorld *w, FwCreature *c);
+int settle_gap(int race, const FwVillage *o);
+int found_village_here(FwWorld *w, FwCreature *c);
 void villages(FwWorld *w);
 void kingdoms(FwWorld *w);
 void towers(FwWorld *w);

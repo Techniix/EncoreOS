@@ -524,7 +524,7 @@ static void help(const Canvas *c)
           "works, and each day a town stays faithful: more, the longer it has held to you. Every few minutes something happens that every god wants a part in: a falling star, an oracle, a "
           "festival, a leviathan, an eclipse.",
           "In a match the god with the most Glory wins when time runs out, and in the last act it counts double. Holding the faith of "
-          "six towns in ten for long enough wins at once. Gods may swear pacts: their wards and towns leave each other be, and their "
+          "six towns in ten for long enough wins at once. The gods who are behind are given a little Grace each day. Gods may swear pacts: their wards and towns leave each other be, and their "
           "wards combine. Breaking one costs Glory and Grace, and it is remembered on the last page." },
         { "Hands and keys",
           "Click with a power to use it; hold the button and draw with most of them.\n \nCommand-drag or the arrow keys move the map. "

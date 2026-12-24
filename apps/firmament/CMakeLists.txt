@@ -35,3 +35,6 @@ target_link_libraries(firmament-rendertest PRIVATE Threads::Threads m)
 # step, and give every god a chance
 add_executable(firmament-matchtest tests/matchtest.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c)
 target_link_libraries(firmament-matchtest PRIVATE Threads::Threads)
+# the state of a match in numbers: every build must print the same
+add_executable(firmament-steptest tests/steptest.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c)
+target_link_libraries(firmament-steptest PRIVATE Threads::Threads)

@@ -76,6 +76,13 @@ jobs:
           # and after a save and load; faith and resting powers work
           build/app-firmament/firmament-simtest 2000
           build/app-firmament/firmament-matchtest 2 15
+          # the same match from two compilers, on one thread and on four
+          F=apps/firmament; S="$F/tests/steptest.c $F/sim.c $F/society.c $F/politics.c $F/pantheon.c $F/life.c $F/plan.c $F/names.c $F/world.c"
+          gcc -O2 -o /tmp/step-gcc $S -lpthread
+          clang -O1 -o /tmp/step-clang $S -lpthread
+          /tmp/step-gcc 4 > /tmp/a.txt
+          /tmp/step-clang 1 > /tmp/b.txt
+          cmp /tmp/a.txt /tmp/b.txt
           # and a network game keeps every machine's world identical
           build/app-firmament/firmament-nettest
           # and its art draws (images of a world after 300 ticks)

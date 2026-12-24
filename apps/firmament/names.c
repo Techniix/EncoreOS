@@ -329,6 +329,8 @@ void fw_word(const FwWorld *w, int language, int race, uint32_t r, int syllables
    Skyborn     a call, with a breath in it: Kiri'ai Cloudcrest; High Seri
    Merfolk     round, doubled like waves: Lua-Lua Tidesinger; Moa Lagoon            */
 
+/* (one draw to a statement: C leaves the order of a call's arguments open,
+   and every machine must come to the same names) */
 static uint32_t next(uint32_t *r) { *r = (uint32_t)fw_mix(*r + 77); return *r >> 5; }
 
 static const char *const kFirst[2][32] = {                /* the Folk's own */
@@ -403,7 +405,11 @@ static void first_name(const FwWorld *w, int lang, int race, uint32_t r, char *o
     char a[10], b[10];
     switch (race) {
     case K_FOLK:
-        if (next(&r) % 10 < 7) { snprintf(out, (size_t)cap, "%s", kFirst[r & 1][next(&r) % 32]); return; }
+        if (next(&r) % 10 < 7) {
+            uint32_t which = next(&r);
+            snprintf(out, (size_t)cap, "%s", kFirst[which >> 5 & 1][which % 32]);
+            return;
+        }
         word_of(w, lang, race, &r, 2, out, cap);
         return;
     case K_GRIM:
@@ -476,43 +482,45 @@ void fw_place_name(const FwWorld *w, uint32_t r, int race, int language, char *o
     static const char *const mer[8] = { "Reef", "Lagoon", "Tide", "Shoal", "Cay", "Sound", "Deep", "Bay" };
     char a[24], b[24];
     int how;
+    uint32_t p, q;
     race = race > 0 && race < FW_RACES ? race : 1;
     how = (int)(next(&r) % 10);
+    p = next(&r), q = next(&r);
     switch (race) {
     case K_FOLK:
-        if (how < 7) snprintf(out, (size_t)cap, "%s%s", folk[next(&r) % 20], folk2[next(&r) % 16]);
-        else word_of(w, language, race, &r, 1, a, sizeof a), snprintf(out, (size_t)cap, "%s%s", a, folk2[next(&r) % 9]);
+        if (how < 7) snprintf(out, (size_t)cap, "%s%s", folk[p % 20], folk2[q % 16]);
+        else word_of(w, language, race, &r, 1, a, sizeof a), snprintf(out, (size_t)cap, "%s%s", a, folk2[q % 9]);
         return;
     case K_SYLVAN:
-        if (how < 5) snprintf(out, (size_t)cap, "%s%s", sylvan[next(&r) % 10], sylvan2[next(&r) % 10]);
+        if (how < 5) snprintf(out, (size_t)cap, "%s%s", sylvan[p % 10], sylvan2[q % 10]);
         else word_of(w, language, race, &r, 2 + how % 2, out, cap);
         return;
     case K_STOUT:
         word_of(w, language, race, &r, 1, a, sizeof a);
-        if (how < 8) snprintf(out, (size_t)cap, "%s%s", a, stout[next(&r) % 10]);
+        if (how < 8) snprintf(out, (size_t)cap, "%s%s", a, stout[p % 10]);
         else word_of(w, language, race, &r, 1, b, sizeof b), snprintf(out, (size_t)cap, "%s %s", a, b);
         return;
     case K_GRIM:
-        snprintf(out, (size_t)cap, "%s%s", grim[next(&r) % 14], grim2[next(&r) % 10]);
+        snprintf(out, (size_t)cap, "%s%s", grim[p % 14], grim2[q % 10]);
         return;
     case K_ORC:
         word_of(w, language, race, &r, how < 4 ? 1 : 2, a, sizeof a);
-        if (how < 4) snprintf(out, (size_t)cap, "%s%s", a, orc2[next(&r) % 8]);
-        else if (how < 7) snprintf(out, (size_t)cap, "%s%s", orc[next(&r) % 8], a);
+        if (how < 4) snprintf(out, (size_t)cap, "%s%s", a, orc2[p % 8]);
+        else if (how < 7) snprintf(out, (size_t)cap, "%s%s", orc[p % 8], a);
         else snprintf(out, (size_t)cap, "%s", a);
         return;
     case K_OGRE:
-        if (how < 6) snprintf(out, (size_t)cap, "%s %s", ogre[next(&r) % 8], ogre2[next(&r) % 10]);
+        if (how < 6) snprintf(out, (size_t)cap, "%s %s", ogre[p % 8], ogre2[q % 10]);
         else word_of(w, language, race, &r, 1, out, cap), twice(out, cap);
         return;
     case K_SKY:
         word_of(w, language, race, &r, how < 5 ? 1 : 2, a, sizeof a);
-        if (how < 5) snprintf(out, (size_t)cap, "%s%s", a, sky[next(&r) % 8]);
+        if (how < 5) snprintf(out, (size_t)cap, "%s%s", a, sky[p % 8]);
         else snprintf(out, (size_t)cap, "%s%s", how < 8 ? "High " : "", a);
         return;
     default:
         word_of(w, language, race, &r, 1, a, sizeof a);
-        if (how < 6) snprintf(out, (size_t)cap, "%s %s", a, mer[next(&r) % 8]);
+        if (how < 6) snprintf(out, (size_t)cap, "%s %s", a, mer[p % 8]);
         else snprintf(out, (size_t)cap, "%s", a), twice(out, cap);
         return;
     }
