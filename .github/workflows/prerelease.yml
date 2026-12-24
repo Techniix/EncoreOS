@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=51637398939
+          tried=51665509475
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -145,13 +145,13 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20261224-1332-b154dd0**
-          - **Grace & Dread: The Eightfold Sky.** The bundled god game (it was called Firmament Classic) has its name, a new title, and *joins by a code*: the host's table shows six letters, friends type them, nobody touches a router. A click on the code copies an invitation with a link for Discord or any chat. **It now also runs on Windows 10 and later and on Macs with macOS 11 or later** (\`GraceAndDread-Windows.zip\`, \`GraceAndDread-Mac.zip\` below), and all versions play together. Testers: please read [what to try and what to tell us](https://github.com/Techniix/EncoreOS/blob/main/docs/grace-and-dread-alpha.md).
-          - Mac OS 9 takes about a fifth less processor time when idle.
-          - 3D games that draw mirrors, shadows or other pictures onto surfaces showed black there.
-          - A warning in Mac OS 9 when one of the PC's disks reports that it is about to fail.
-          - *Prompter* takes dropped files, the mouse and AppleScript.
-          - Linux text files show their lines properly in SimpleText.
+          **New since preview-20261224-1911-05589ef**
+          - **Mac OS 9 is faster:** calls into the Mac's Toolbox and between programs take about a quarter less time, sums with AltiVec up to nearly twice as fast, and a start of Mac OS needs about 16 percent less processor time (measured on one PC).
+          - **Links in Linux apps open:** in a Linux browser if you have one, otherwise in the Mac's browser or mail program (Internet control panel).
+          - **A document or link for a Linux app that is already open** opens in that app. Firefox only said that it was already running.
+          - **Mute:** the Mute key and the Mute box of the Sound control panel are one setting; a volume key ends it.
+
+          The game *Grace & Dread* is the same as in the last preview.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 
