@@ -1,0 +1,203 @@
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 08:00:00 -0500
+Subject: [PATCH] afpd: "mac text", Unix line ends as classic Mac OS has them
+
+Classic Mac OS ends lines with CR. SimpleText and other programs of its
+time show a text file made on Linux as one endless line with a box for
+each LF. With the new volume option "mac text" afpd sends LF as CR and
+stores CR as LF for files of type TEXT that have LF, no CR and nothing
+else a text file has not. Both are one byte, so sizes and offsets do not
+change, and the file on the disk keeps its own line ends.
+
+Netatalk had an option like this ("crlf") until 2.x, for whole volumes and
+without looking at what the file holds.
+
+Upstream: not sent yet
+---
+diff --git a/doc/manpages/man5/afp.conf.5.md b/doc/manpages/man5/afp.conf.5.md
+index 9bdb0f7..56324c7 100644
+--- a/doc/manpages/man5/afp.conf.5.md
++++ b/doc/manpages/man5/afp.conf.5.md
+@@ -1271,6 +1271,12 @@ This is generally useful, but costs some performance. It's recommendable
+ to run **dbd** on volumes and do the conversion with that. Then this
+ option can be set to *no*.
+ 
++mac text = *BOOLEAN* (default: *no*) **(V)**
++
++> Whether text files with Unix line ends are shown to clients with the
++line ends of classic Mac OS: CR for LF, and back when they write. Only
++files of type TEXT that have no CR and nothing else a text file has not.
++
+ delete veto files = *BOOLEAN* (default: *no*) **(V)**
+ 
+ > This option is used when Netatalk is attempting to delete a directory
+diff --git a/etc/afpd/fork.c b/etc/afpd/fork.c
+index c140d6b..5687e77 100644
+--- a/etc/afpd/fork.c
++++ b/etc/afpd/fork.c
+@@ -281,6 +281,69 @@ static int fork_setmode(const AFPObj *obj _U_, struct adouble *adp, int eid,
+     return 0;
+ }
+ 
++/*!
++ * Whether a data fork is a text file with Unix line ends ("mac text")
++ *
++ * Classic Mac OS programs show LF as a box and see one endless line. Both
++ * line ends are one byte, so sizes and offsets stay as they are when LF is
++ * sent as CR and CR stored as LF. Only for files of type TEXT which have LF
++ * and neither CR nor anything a text file has not; a file that is not looked
++ * through completely is left alone when it may be written.
++ */
++static bool fork_is_text(const struct vol *vol, struct ofork *ofork,
++                         const char *upath, bool write)
++{
++    static char buf[65536];
++    char finfo[ADEDLEN_FINDERI];
++    off_t at = 0;
++    ssize_t n;
++    bool lf = false, whole = false;
++
++    if (!(vol->v_flags & AFPVOL_MACTEXT)
++            || ad_data_fileno(ofork->of_ad) == AD_SYMLINK) {
++        return false;
++    }
++
++    get_finderinfo(vol, upath, ofork->of_ad, finfo, 0);
++
++    if (memcmp(finfo, "TEXT", 4) != 0) {
++        return false;
++    }
++
++    do {
++        n = ad_read(ofork->of_ad, ADEID_DFORK, at, buf, sizeof(buf));
++
++        if (n < 0 || (at == 0 && n >= 4 && memcmp(buf, "%PDF", 4) == 0)) {
++            return false;
++        }
++
++        for (ssize_t i = 0; i < n; i++) {
++            unsigned char c = buf[i];
++
++            if (c == '\n') {
++                lf = true;
++            } else if (c < 0x20 && c != '\t' && c != '\f' && c != 0x1b) {
++                return false;
++            }
++        }
++
++        at += n;
++        whole = n < (ssize_t)sizeof(buf);
++    } while (!whole && (write || !lf) && at < 4 * 1024 * 1024);
++
++    return lf && (whole || !write);
++}
++
++/*! LF to CR for the client, or back */
++static void fork_line_ends(char *buf, size_t len, char from, char to)
++{
++    char *end = buf + len;
++
++    while (buf < end && (buf = memchr(buf, from, end - buf))) {
++        *buf++ = to;
++    }
++}
++
+ /* ----------------------- */
+ int afp_openfork(AFPObj *obj _U_, char *ibuf, size_t ibuflen _U_, char *rbuf,
+                  size_t *rbuflen)
+@@ -562,6 +625,11 @@ int afp_openfork(AFPObj *obj _U_, char *ibuf, size_t ibuflen _U_, char *rbuf,
+         ofork->of_flags |= AFPFORK_ACCRD;
+     }
+ 
++    if (eid == ADEID_DFORK
++            && fork_is_text(vol, ofork, upath, access & OPENACC_WR)) {
++        ofork->of_flags |= AFPFORK_TEXT;
++    }
++
+     LOG(log_debug, logtype_afpd, "afp_openfork(\"%s\"): fork: %" PRIu16,
+         fullpathname(s_path->m_name), ofork->of_refnum);
+     memcpy(rbuf, &ofrefnum, sizeof(ofrefnum));
+@@ -884,6 +952,10 @@ static int read_file(const struct ofork *ofork, int eid, off_t offset,
+ 
+     *rbuflen = cc;
+ 
++    if (eid == ADEID_DFORK && (ofork->of_flags & AFPFORK_TEXT)) {
++        fork_line_ends(rbuf, cc, '\n', '\r');
++    }
++
+     if (eof) {
+         return AFPERR_EOF;
+     }
+@@ -1012,6 +1084,7 @@ static int read_fork(AFPObj *obj, char *ibuf, size_t ibuflen _U_,
+ #ifdef WITH_SENDFILE
+ 
+         if (!(eid == ADEID_DFORK && ad_data_fileno(ofork->of_ad) == AD_SYMLINK) &&
++                !(ofork->of_flags & AFPFORK_TEXT) &&
+                 !(obj->options.flags & OPTION_NOSENDFILE)) {
+             int fd = ad_readfile_init(ofork->of_ad, eid, &offset, 0);
+ 
+@@ -1271,6 +1344,15 @@ static ssize_t write_file(struct ofork *ofork, int eid,
+     LOG(log_debug, logtype_afpd, "write_file(off: %ju, size: %zu)",
+         (uintmax_t)offset, rbuflen);
+ 
++    if (eid == ADEID_DFORK && (ofork->of_flags & AFPFORK_TEXT)) {
++        if (memchr(rbuf, 0, rbuflen)) {
++            /* no longer text: from here on as it comes */
++            ofork->of_flags &= ~AFPFORK_TEXT;
++        } else {
++            fork_line_ends(rbuf, rbuflen, '\r', '\n');
++        }
++    }
++
+     if ((cc = ad_write(ofork->of_ad, eid, offset, 0,
+                        rbuf, rbuflen)) < 0) {
+         switch (errno) {
+@@ -1457,7 +1539,8 @@ static int write_fork(AFPObj *obj, char *ibuf, size_t ibuflen _U_, char *rbuf,
+         offset += cc;
+ #ifdef WITH_RECVFILE
+ 
+-        if (obj->options.flags & OPTION_RECVFILE) {
++        if ((obj->options.flags & OPTION_RECVFILE)
++                && !(ofork->of_flags & AFPFORK_TEXT)) {
+             LOG(log_maxdebug, logtype_afpd,
+                 "afp_write(fork: %" PRIu16 " [%s], off: %" PRIu64 ", size: %" PRIu32 ")",
+                 ofork->of_refnum, (ofork->of_flags & AFPFORK_DATA) ? "data" : "reso", offset,
+diff --git a/etc/afpd/fork.h b/etc/afpd/fork.h
+index 1067a97..cafe108 100644
+--- a/etc/afpd/fork.h
++++ b/etc/afpd/fork.h
+@@ -47,6 +47,7 @@ struct ofork {
+ #define AFPFORK_ACCMASK (AFPFORK_ACCRD | AFPFORK_ACCWR)
+ #define AFPFORK_MODIFIED (1<<6) /*!< used in FCE for modified files */
+ #define AFPFORK_ERROR   (1<<7)  /*!< used to indicate an error in opening the fork */
++#define AFPFORK_TEXT    (1<<8)  /*!< text with Unix line ends, CR for the client */
+ 
+ #define of_name(a) (a)->of_ad->ad_name
+ /* in ofork.c */
+diff --git a/include/atalk/volume.h b/include/atalk/volume.h
+index 580a8ee..1f3b93b 100644
+--- a/include/atalk/volume.h
++++ b/include/atalk/volume.h
+@@ -141,6 +141,7 @@ typedef enum {
+ #define AFPVOL_FORCE_STICKY_XATTR (1 << 11) /*!< write metadata xattr as root on sticky dirs */
+ #define AFPVOL_LIMITSIZE (1 << 12)   /*!< limit size for older macs */
+ #define AFPVOL_A2VOL     (1 << 13)   /*!< prodos volume */
++#define AFPVOL_MACTEXT   (1 << 14)   /*!< Unix line ends of text files as classic Mac OS has them */
+ #define AFPVOL_NOSTAT    (1 << 16)   /*!< advertise the volume even if we can't stat() it
+                                       * maybe because it will be mounted later in preexec */
+ #define AFPVOL_UNIX_PRIV (1 << 17)   /*!< support unix privileges */
+diff --git a/libatalk/util/netatalk_conf.c b/libatalk/util/netatalk_conf.c
+index 30eb789..fde8fd6 100644
+--- a/libatalk/util/netatalk_conf.c
++++ b/libatalk/util/netatalk_conf.c
+@@ -1205,6 +1205,10 @@ static struct vol *creatvol(AFPObj *obj,
+         volume->v_flags |= AFPVOL_INV_DOTS;
+     }
+ 
++    if (getoption_bool(obj->iniconfig, section, "mac text", preset, 0)) {
++        volume->v_flags |= AFPVOL_MACTEXT;
++    }
++
+     if (getoption_bool(obj->iniconfig, section, "legacy volume size", preset, 0)) {
+         volume->v_flags |= AFPVOL_LIMITSIZE;
+     }

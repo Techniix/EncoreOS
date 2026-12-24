@@ -409,7 +409,7 @@ pub fn afp_conf(vols: &[Volume], guest: &str, cnid: &Path) -> String {
     for (i, v) in vols.iter().enumerate() {
         let ea = if matches!(v.fs.as_str(), "vfat" | "exfat") { "ad" } else { "auto" };
         s.push_str(&format!(
-            "\n[disk {i}]\nvolume name = \"{0}\"\npath = {1}\ninvisible dots = yes\nea = {ea}\nread only = {2}\nconvert appledouble = no\nveto files = /{3}/\n",
+            "\n[disk {i}]\nvolume name = \"{0}\"\npath = {1}\ninvisible dots = yes\nea = {ea}\nread only = {2}\nconvert appledouble = no\nmac text = yes\nveto files = /{3}/\n",
             v.name.replace('$', "$$"),
             v.mountpoint.display(),
             if v.readonly { "yes" } else { "no" },
