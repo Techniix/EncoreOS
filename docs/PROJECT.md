@@ -1240,6 +1240,12 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] SDL3 EncoreOS backend (video as a Platinum proxy window, host GL/Vulkan, input, PipeWire audio) in the x86-64 SDK
 - [ ] sdl2-compat and sdl12-compat on top of SDL3
 - [ ] SDL2 backend for Retro68 PowerPC apps over the bridge
+- [ ] Real Hardware: a control panel that hands chosen devices of the PC to Mac OS 9 (owner idea 2026-12-24). Off by default, one device at a time, never the PC's only display or its system disk, and back to the PC when Mac OS shuts down
+  - [ ] USB devices with Mac OS 9 drivers (usb-host; macrt has no libusb yet): MIDI interfaces, scanners, dongles, printers
+  - [ ] Serial: a USB serial adapter as the modem or printer port (ESCC)
+  - [ ] SCSI and optical drives as real ones (scsi-generic), for burning, Zip, MO and scanners
+  - [ ] PCI cards with vfio-pci (macrt is built with it; the kernel needs VFIO and the IOMMU drivers), in a slot or a Thunderbolt or USB4 PCI box: FireWire, SCSI and sound cards first
+  - [ ] Mac video cards the same way: others had a Rage 128 PCI showing Mac OS 9 with qemu-system-ppc, but acceleration locked up and OpenBIOS could not run every card's FCode (MacRumors thread 2229861); needs a card and a PC to test
 - [ ] QuickTime Music Architecture synth on FluidSynth; USB MIDI → OMS driver
 - [ ] QuickTime video digitizer over V4L2 (webcams); Sound input over PipeWire
 - [ ] Stretch: TWAIN over SANE (scanners)
