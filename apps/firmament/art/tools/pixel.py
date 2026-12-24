@@ -25,11 +25,11 @@ def rgb(h):
 
 
 def TEAM(v=200):
-    return (255, v, 255)
+    return (255, max(20, min(248, int(v))), 255)
 
 
 def GOD(v=220):
-    return (1, v, 1)
+    return (1, max(4, min(255, int(v))), 1)
 
 
 WINDOW = (2, 2, 2)
@@ -56,6 +56,8 @@ def shade(c, f):
 
 def ramp(base, n=4):
     """a ramp of n tones from dark to light around a base colour"""
+    if base == "team":                                 # the kingdom's colour
+        return {3: [TEAM(130), TEAM(200), TEAM(238)], 4: [TEAM(104), TEAM(156), TEAM(208), TEAM(240)], 5: [TEAM(96), TEAM(134), TEAM(176), TEAM(212), TEAM(242)]}[n]
     b = rgb(base) if isinstance(base, int) else base
     fs = {3: [0.62, 1.0, 1.28], 4: [0.55, 0.78, 1.0, 1.25], 5: [0.5, 0.7, 0.86, 1.0, 1.25]}[n]
     return [shade(b, f) for f in fs]
@@ -84,16 +86,16 @@ class Canvas:
         return 0 <= x < self.w and 0 <= y < self.h and self.a[y, x, 3] > 0
 
     def rect(self, x0, y0, x1, y1, c):
-        for y in range(y0, y1 + 1):
-            for x in range(x0, x1 + 1):
+        for y in range(int(y0), int(y1) + 1):
+            for x in range(int(x0), int(x1) + 1):
                 self.put(x, y, c)
 
     def hline(self, x0, x1, y, c):
-        for x in range(min(x0, x1), max(x0, x1) + 1):
+        for x in range(int(min(x0, x1)), int(max(x0, x1)) + 1):
             self.put(x, y, c)
 
     def vline(self, x, y0, y1, c):
-        for y in range(min(y0, y1), max(y0, y1) + 1):
+        for y in range(int(min(y0, y1)), int(max(y0, y1)) + 1):
             self.put(x, y, c)
 
     def line(self, x0, y0, x1, y1, c):

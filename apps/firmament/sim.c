@@ -475,7 +475,7 @@ int fw_walkable(const FwWorld *w, int x, int y, int kind)
 
 int flammable(const FwTile *t)
 {
-    return (t->building && t->building != BL_RUIN) || t->terrain == T_GRASS || t->terrain == T_FOREST ||
+    return (t->building && !FW_IS_RUBBLE(t->building)) || t->terrain == T_GRASS || t->terrain == T_FOREST ||
            t->terrain == T_FARM;
 }
 
@@ -570,6 +570,7 @@ void kill(FwWorld *w, FwCreature *c)
     }
     if (!FW_IS_THING(c->kind)) {
         fx(w, FX_BLOOD, x, y, FW_IS_MONSTER(c->kind) ? 3 : 1, 0, 0);
+        if (x >= 0) fx(w, FX_FALL, x, y, c->kind, c->job, c->village);
         w->stats_dead++;
     }
     {
@@ -629,7 +630,7 @@ int kingdom_of(const FwWorld *w, const FwCreature *c)
 static int gKinds[K_COUNT];
 enum { CM_BEAST = 1, CM_FREE = 2, CM_GAME = 4 };
 static uint8_t gCellMind[GW * GH];
-static uint64_t gCellKin[GW * GH], gAtWar[FW_MAX_KINGDOMS];
+static uint64_t gCellKin[GW * GH], gAtWar[FW_MAX_KINGDOMS], gDisliked[FW_MAX_KINGDOMS];
 
 int enemies(const FwWorld *w, const FwCreature *a, const FwCreature *b)
 {
@@ -677,8 +678,13 @@ int enemies(const FwWorld *w, const FwCreature *a, const FwCreature *b)
                 return 0;
             x = kingdom_of(w, a);
             y = kingdom_of(w, b);
-            if (x && y)
-                return x != y && w->rel[x - 1][y - 1] == 1;
+            if (x && y) {
+                if (x == y || w->rel[x - 1][y - 1] == 1) return x != y;
+                /* no war, but no love either: guards see those off who come onto their land */
+                return ka != kb && fw_race_like[ka % FW_RACES][kb % FW_RACES] < 0 && !(w->kin[x - 1].alliance && w->kin[x - 1].alliance == w->kin[y - 1].alliance) &&
+                       ((a->job == JOB_SOLDIER && fw_ctile(w, b->x, b->y)->village == a->village) ||
+                        (b->job == JOB_SOLDIER && b->hurt && fw_ctile(w, a->x, a->y)->village == b->village));
+            }
             return ka != kb;              /* strangers of other peoples */
         }
     }
@@ -1450,7 +1456,9 @@ static void land_rows(FwWorld *w, int y0, int y1, void *ctx)
                 n.fire = o->wet ? 0 : (uint8_t)(o->fire - 1);
                 if (!n.fire) {
                     /* stone and a whole town with buckets: a great work mostly outlives a fire */
-                    if (n.building && n.building != BL_RUIN && !((n.building == BL_SCAFFOLD || n.building == BL_WONDER) && r % 4)) n.building = BL_RUIN;
+                    /* a burned building leaves its frame; what is all of stone stands */
+                    if (n.building && !FW_IS_RUBBLE(n.building) && n.building != BL_FOUNTAIN && n.building != BL_MONUMENT && n.building != BL_WELL &&
+                        !((n.building == BL_SCAFFOLD || n.building == BL_WONDER || n.building == BL_KEEP || n.building == BL_GATE) && r % 4)) n.building = BL_BURNT;
                     if (n.terrain == T_GRASS || n.terrain == T_FOREST || n.terrain == T_FARM) n.terrain = T_ASH;
                 }
             } else if (flammable(o) && !o->wet) {
@@ -1500,6 +1508,9 @@ static void land_rows(FwWorld *w, int y0, int y1, void *ctx)
                 }
                 break;
             }
+            /* burnt frames fall in, or are cleared away */
+            if (n.building == BL_BURNT && r % 700 == 0) n.building = n.village && r % 3 ? BL_NONE : BL_RUIN;
+            else if (n.building == BL_RUIN && r % 2500 == 0) n.building = BL_NONE;
             /* corruption creeps */
             if (n.biome != B_CORRUPT && !is_water(n.terrain) && r % 900 == 0) {
                 int xx = x + (int)((r >> 12) % 3) - 1, yy = y + (int)((r >> 16) % 3) - 1;
@@ -1534,7 +1545,7 @@ int nearest_enemy(const FwWorld *w, const FwCreature *c, int range)
     int cy0 = clampi((c->y - range) / CELL, 0, gh - 1), cy1 = clampi((c->y + range) / CELL, 0, gh - 1);
     /* a townsperson at peace need not look at every neighbour */
     int k = FW_IS_PERSON(c->kind) && !(c->traits & TR_MAD) && !(c->flags & CF_OUTLAW) ? kingdom_of(w, c) : 0;
-    uint64_t war = k ? gAtWar[k - 1] : 0;
+    uint64_t war = k ? gAtWar[k - 1] | (c->job == JOB_SOLDIER ? gDisliked[k - 1] : 0) : 0;
     int mind = CM_BEAST | CM_FREE | (c->job == JOB_HUNTER ? CM_GAME : 0);
     for (int gy = cy0; gy <= cy1; gy++)
         for (int gx = cx0; gx <= cx1; gx++) {
@@ -1952,7 +1963,7 @@ static void things(FwWorld *w, FwCreature *c)
             for (int dx = -rad; dx <= rad; dx++)
                 if (fw_in(w, c->x + dx, c->y + dy) && !(calm && faithful_ground(w, c->x + dx, c->y + dy, god))) {
                     FwTile *t = fw_tile(w, c->x + dx, c->y + dy);
-                    if (t->building && t->building != BL_RUIN && (r >> 8) % 3 == 0) t->building = BL_RUIN;
+                    if (t->building && !FW_IS_RUBBLE(t->building) && (r >> 8) % 3 == 0) t->building = BL_RUIN;
                     if (t->terrain == T_FOREST && (r >> 10) % 4 == 0) t->terrain = T_GRASS;
                     if (t->terrain == T_FARM) t->terrain = T_GRASS;
                 }
@@ -2166,9 +2177,11 @@ void fw_tick(FwWorld *w, int threads)
     memset(gCellMind, 0, sizeof gCellMind);
     memset(gCellKin, 0, sizeof gCellKin);
     for (int k = 0; k < FW_MAX_KINGDOMS; k++) {
-        gAtWar[k] = 0;
-        for (int j = 0; j < FW_MAX_KINGDOMS; j++)
+        gAtWar[k] = gDisliked[k] = 0;
+        for (int j = 0; j < FW_MAX_KINGDOMS; j++) {
             if (w->rel[k][j] == 1) gAtWar[k] |= 1ull << j;
+            if (w->kin[k].alive && w->kin[j].alive && fw_race_like[w->kin[k].race % FW_RACES][w->kin[j].race % FW_RACES] < 0) gDisliked[k] |= 1ull << j;
+        }
     }
     memset(nkind, 0, sizeof nkind);
     for (int i = w->ncr - 1; i >= 0; i--) {
@@ -2219,7 +2232,7 @@ void fw_tick(FwWorld *w, int threads)
         case ACT_MOVE: {
             int nx = c->x + in->dx, ny = c->y + in->dy, moved = 1;
             /* walls keep out all but their own town's kingdom (and the great ones) */
-            if (fw_in(w, nx, ny) && fw_ctile(w, nx, ny)->building == BL_WALL && !FW_FLIES(c->kind) &&
+            if (fw_in(w, nx, ny) && (fw_ctile(w, nx, ny)->building == BL_WALL || fw_ctile(w, nx, ny)->building == BL_GATE) && !FW_FLIES(c->kind) &&
                 !FW_IS_GREAT(c->kind) && c->kind != K_TROLL && c->kind != K_GOLEM) {
                 int tv = fw_ctile(w, nx, ny)->village;
                 if (!tv || kingdom_of(w, c) != w->vil[tv - 1].kingdom || (c->flags & CF_OUTLAW)) {
@@ -2281,6 +2294,7 @@ void fw_tick(FwWorld *w, int threads)
             if (o->armor) dmg -= 2 + (o->armor - 1) * 2;
             if (dmg < 1) dmg = 1;
             if (o->x != c->x) c->dir = o->x > c->x;
+            fx(w, FX_BLOW, c->x, c->y, 0, (int16_t)(uint16_t)(c->id & 0xffff), (int16_t)(uint16_t)(o->id & 0xffff));
             if (in->act == ACT_BREATH) {
                 /* fire along the line to the target */
                 for (int s = 0; s <= 5; s++) {
@@ -2350,7 +2364,7 @@ void fw_tick(FwWorld *w, int threads)
             if (t->terrain == T_GRASS || t->terrain == T_FARM) t->terrain = T_SNOW, t->biome = B_TUNDRA;
             t->fire = 0;
         }
-        if (c->kind == K_TITAN && t->building && t->building != BL_RUIN)
+        if (c->kind == K_TITAN && t->building && !FW_IS_RUBBLE(t->building))
             t->building = BL_RUIN;
         switch (c->kind) {
         case K_TROLL:                     /* trolls mend */

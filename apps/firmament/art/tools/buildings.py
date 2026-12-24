@@ -422,8 +422,8 @@ def barracks():
     x, yb, fw, wh = 4, 30, 26, 9
     box(c, x, yb, fw, wh, 10, lambda px, py, lit: plank_px(px, py, WOOD, lit) if py < yb - 3 else stone_px(px, py, STONE, lit),
         lambda px, py, lit: plank_px(px, py, WOOD, False))
-    gable(c, x, yb - wh, fw, 7, 10, TILE_RED, lambda px, py, lit: plank_px(px, py, WOOD, lit),
-          lambda px, py, lit: ramp(TILE_RED, 4)[2 if py % 3 else 1])
+    gable(c, x, yb - wh, fw, 7, 10, "team", lambda px, py, lit: plank_px(px, py, WOOD, lit),
+          lambda px, py, lit: ramp("team", 4)[2 if py % 3 else 1])
     door(c, x + fw // 2 - 2, yb, 5, 6)
     for wx in (x + 3, x + 8, x + fw - 11, x + fw - 6):
         window(c, wx, yb - 7, 2, 2)

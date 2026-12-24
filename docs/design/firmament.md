@@ -311,3 +311,36 @@ Buildings have the room their picture takes (`kRoom`), so none stands on
 another; public buildings come once to a town, a second well and tavern
 to a large one in another quarter; fields lie together; towns keep 21
 tiles apart, so there is country between them.
+
+### Towns, borders and temperaments (2026-12-23, evening)
+
+`plan.c` lays towns out. A plan follows from the people (five styles: straight
+streets, close blocks, crooked lanes, terraces between avenues, rings) and one
+of eight variants picked by the town's place. It marks the square, streets,
+lots and gardens within 13 tiles; `site` scores every tile of it for a
+building: homes from the middle outwards on lots, public buildings round the
+square, workshops across the town from the fields, mill and barn by the
+fields, a fishery or lighthouse by the dock. `plan_path` finds the cheapest
+way from a new door to the square, preferring what is paved, then what is
+planned to be. Fields are strips of four by three; a city's lie beyond its
+wall. Large towns and capitals wall themselves in, one whole side at a time,
+with gates on the roads and towers at the corners; a capital by water digs a
+moat (river tiles, which roads bridge).
+
+Homes grow from hut to house to manor, halls to keeps. Each people has its own
+architecture (`art/tools/towns.py`), roofs always in the kingdom's colour. The
+gods are told by an emblem on a shield before a town's name; in a match the
+border has the god's colour too.
+
+A town may only be founded `settle_gap` tiles from others: 31 between towns of
+one people, 36 between strangers, 44 to 52 between peoples who dislike each
+other. If their towns are close all the same, they warn each other
+(`EV_BORDER`), guards fight trespassers, and war becomes likelier the closer
+they are.
+
+In the picture a person leans from foot to foot, turns like a card, breathes,
+and has one of ten temperaments (steady, cheerful, slow and thoughtful, proud,
+a dreamer, restless, always dancing, a joker, a grumbler, everyone's friend),
+dealt in different shares to each people. Two who talk face each other and
+take turns. Blows make one lunge and the other reel (`FX_BLOW`), and the
+fallen lie where they fell for three seconds (`FX_FALL`).

@@ -15,7 +15,7 @@ static inline int iabs(int v) { return v < 0 ? -v : v; }
 static inline int sgn(int v) { return (v > 0) - (v < 0); }
 static inline int is_water(int t) { return t == T_DEEP || t == T_SHALLOW; }
 static inline int is_green(int t) { return t == T_GRASS || t == T_FOREST || t == T_FARM || t == T_SWAMP; }
-static inline int has_building(const FwVillage *v, int b) { return (v->buildings >> b) & 1; }
+static inline int has_building(const FwVillage *v, int b) { return b < 32 && ((v->buildings >> b) & 1); }
 
 /* life.c: town planning, and what people do all day */
 int home_land(const FwWorld *w, int x, int y, int race);                 /* sim.c */
@@ -27,7 +27,8 @@ int room_clash(int ax, int ay, int a, int bx, int by, int b);            /* two 
 
 /* plan.c: squares, streets, lots and fields */
 void plan_path(FwWorld *w, int v, int x, int y);
-FwTile *plan_wall(FwWorld *w, int v);
+FwTile *plan_wall(FwWorld *w, int v, int *what);                         /* what: a wall, a gate or a tower */
+int plan_moat(FwWorld *w, int v);
 int plan_square(FwWorld *w, int v);
 int plan_strip(const FwVillage *V, int x, int y);
 FwTile *site(FwWorld *w, int v, uint32_t r, int building, int (*ok)(const FwWorld *, int, int), int *ox, int *oy);

@@ -561,6 +561,9 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         snprintf(out, (size_t)cap, "%s%s keeps the name of %s, saint %s.", year, va ? va->name : "A town",
                  e->a && e->a <= FW_SAINTS ? w->pan.saint[e->a - 1].name : "one of its own", fw_saint_names[e->a8 % ST_COUNT]);
         break;
+    case EV_BORDER:
+        snprintf(out, (size_t)cap, "%s%s warns %s off its land.", year, ka ? ka->name : "A kingdom", kb ? kb->name : "another");
+        break;
     case EV_WONDER: {
         const char *g = fw_deity_name(w, e->a8), *n = fw_wonder_name(w->pan.god[e->a8 % FW_MAX_GODS].deity), *t = va ? va->name : "a town";
         if (e->b == 0) snprintf(out, (size_t)cap, "%s%s begins a great work in %s: the %s.", year, g, t, n);

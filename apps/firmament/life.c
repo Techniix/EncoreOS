@@ -51,13 +51,14 @@ const int8_t fw_race_like[FW_RACES][FW_RACES] = {
    the middle of its foot: to the left, to the right, and up. Homes: the
    largest of all the peoples' */
 static const struct { uint8_t l, r, up; } kRoom[BL_COUNT] = {
-    [BL_HUT] = { 15, 17, 26 }, [BL_HOUSE] = { 21, 21, 26 }, [BL_HALL] = { 27, 32, 44 }, [BL_TOWER] = { 10, 11, 36 },
+    [BL_HUT] = { 16, 17, 28 }, [BL_HOUSE] = { 24, 24, 36 }, [BL_MANOR] = { 24, 24, 38 }, [BL_HALL] = { 38, 38, 50 }, [BL_KEEP] = { 45, 45, 60 }, [BL_TOWER] = { 10, 11, 36 },
     [BL_TUMOR] = { 10, 10, 10 }, [BL_SHRINE] = { 9, 10, 18 }, [BL_TEMPLE] = { 18, 25, 26 }, [BL_CATHEDRAL] = { 20, 22, 38 },
     [BL_GRANARY] = { 12, 13, 26 }, [BL_MINE] = { 17, 17, 18 }, [BL_LUMBER] = { 17, 19, 16 }, [BL_SMITHY] = { 16, 19, 26 },
     [BL_BARRACKS] = { 21, 25, 24 }, [BL_MARKET] = { 19, 20, 16 }, [BL_DOCK] = { 19, 20, 12 }, [BL_LIBRARY] = { 17, 19, 23 },
     [BL_WALL] = { 7, 7, 8 }, [BL_MILL] = { 18, 19, 36 }, [BL_BARN] = { 20, 22, 24 }, [BL_WELL] = { 9, 10, 16 },
     [BL_TAVERN] = { 20, 24, 28 }, [BL_FISHERY] = { 19, 22, 20 }, [BL_HEALER] = { 16, 18, 24 }, [BL_MONUMENT] = { 11, 11, 26 },
     [BL_SCAFFOLD] = { 21, 21, 46 }, [BL_WONDER] = { 21, 21, 46 },
+    [BL_FOUNTAIN] = { 18, 18, 25 }, [BL_ARENA] = { 33, 33, 42 }, [BL_LIGHTHOUSE] = { 15, 17, 56 }, [BL_GARDEN] = { 21, 22, 26 }, [BL_GATE] = { 21, 22, 30 },
 };
 #define REACH 4      /* no building's room goes further than this many tiles */
 
@@ -82,10 +83,10 @@ int site_free(const FwWorld *w, int x, int y, int building)
                 continue;
             t = fw_ctile(w, x + dx, y + dy);
             o = t->building == BL_HUT ? BL_HOUSE : t->building;
-            if (o && o != BL_RUIN && !(o == BL_WALL && b == BL_WALL) && room_clash(x, y, b, x + dx, y + dy, o))
+            if (o && !FW_IS_RUBBLE(o) && !((o == BL_WALL || o == BL_GATE || o == BL_TOWER) && (b == BL_WALL || b == BL_GATE || b == BL_TOWER)) && room_clash(x, y, b, x + dx, y + dy, o))
                 return 0;
             /* nor on a road's edge */
-            if ((t->flags & TF_ROAD) && !dy && iabs(dx) <= 1 && b != BL_WALL && b != BL_WELL && b != BL_MONUMENT)
+            if ((t->flags & TF_ROAD) && !dy && iabs(dx) <= 1 && b != BL_WALL && b != BL_GATE && b != BL_WELL && b != BL_FOUNTAIN && b != BL_MONUMENT)
                 return 0;
         }
     for (int i = 0; i < FW_MAX_WARDS; i++) {
@@ -113,7 +114,7 @@ int make_room(FwWorld *w, int v, uint32_t r, int building, int *ox, int *oy)
             uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k * 59);
             int x = pass ? bx : V->cx + (int)(q % 21) - 10, y = pass ? by : V->cy + (int)((q >> 8) % 21) - 10, n = 0, bad = 0;
             const FwTile *t;
-            if (!fw_in(w, x, y) || (!pass && room_clash(x, y, building, V->cx, V->cy, BL_HALL)))
+            if (!fw_in(w, x, y) || (!pass && room_clash(x, y, building, V->cx, V->cy, BL_KEEP)))
                 continue;
             t = fw_ctile(w, x, y);
             if (t->village != v + 1 || is_water(t->terrain) || t->terrain == T_LAVA || (t->flags & (TF_ROAD | TF_RIVER)) || !ground_for(w, x, y, V->race))
@@ -121,10 +122,10 @@ int make_room(FwWorld *w, int v, uint32_t r, int building, int *ox, int *oy)
             for (int dy = -REACH; dy <= REACH && !bad; dy++)
                 for (int dx = -REACH; dx <= REACH; dx++) {
                     FwTile *o;
-                    if (!fw_in(w, x + dx, y + dy) || !(o = fw_tile(w, x + dx, y + dy))->building || o->building == BL_RUIN ||
+                    if (!fw_in(w, x + dx, y + dy) || !(o = fw_tile(w, x + dx, y + dy))->building || FW_IS_RUBBLE(o->building) ||
                         ((dx || dy) && !room_clash(x, y, building, x + dx, y + dy, o->building == BL_HUT ? BL_HOUSE : o->building)))
                         continue;
-                    if (o->building == BL_HUT || o->building == BL_HOUSE || o->building == BL_WALL || o->building == BL_TOWER) {
+                    if (o->building == BL_HUT || o->building == BL_HOUSE || o->building == BL_GARDEN || o->building == BL_WALL || o->building == BL_TOWER) {
                         n++;
                         if (pass) o->building = BL_NONE;
                     } else {
@@ -177,7 +178,7 @@ void raise_building(FwWorld *w, int x, int y, int building)
         }
     fw_tile(w, x, y)->building = (uint8_t)building;
     /* a path from its door */
-    if (building != BL_WALL && building != BL_SCAFFOLD && fw_ctile(w, x, y)->village && fw_in(w, x, y + 1))
+    if (building != BL_WALL && building != BL_GATE && building != BL_SCAFFOLD && building != BL_FOUNTAIN && fw_ctile(w, x, y)->village && fw_in(w, x, y + 1))
         plan_path(w, fw_ctile(w, x, y)->village - 1, x, y + 1);
 }
 
@@ -214,7 +215,7 @@ static int place_of(const FwWorld *w, const FwVillage *V, int v, int b, int b2, 
 /* where someone lives: always the same house while it stands */
 static void home_of(const FwWorld *w, const FwCreature *c, const FwVillage *V, int *x, int *y)
 {
-    int rad = clampi(5 + V->houses / 3, 5, 12);
+    int rad = clampi(6 + V->houses / 3, 6, 11);
     for (int k = 0; k < 40; k++) {
         uint32_t q = (uint32_t)fw_mix(c->id * 31u + (uint32_t)k * 977u);
         int hx = V->cx + (int)(q % (uint32_t)(2 * rad + 1)) - rad, hy = V->cy + (int)((q >> 8) % (uint32_t)(2 * rad + 1)) - rad;
@@ -222,7 +223,7 @@ static void home_of(const FwWorld *w, const FwCreature *c, const FwVillage *V, i
         if (!fw_in(w, hx, hy) || fw_ctile(w, hx, hy)->village != c->village)
             continue;
         b = fw_ctile(w, hx, hy)->building;
-        if (b == BL_HUT || b == BL_HOUSE || b == BL_HALL) {
+        if (b == BL_HUT || b == BL_HOUSE || b == BL_MANOR || b == BL_HALL || b == BL_KEEP) {
             *x = hx, *y = hy;
             return;
         }
@@ -286,7 +287,10 @@ int day_of_life(const FwWorld *w, const FwCreature *c, uint32_t r, uint8_t *task
     }
     if (dusk && *task != TASK_SOCIAL && q % 16 == 0) {
         /* company: the tavern, the fire on the square, or the temple */
-        int x = V->cx + (int)((r >> 12) % 9) - 4, y = V->cy + 1 + (int)((r >> 20) % 4);
+        /* each has a place of their own in the rings round the fire */
+        static const int8_t rx[26] = { -2, -1, 0, 1, 2, 2, -2, -1, 1, 0, -4, -3, -2, 0, 2, 3, 4, 4, 3, 1, -1, -3, -4, 5, -5, 0 };
+        static const int8_t ry[26] = { 0, -1, 1, 1, 0, 1, 1, 1, -1, 2, 0, 1, 2, 3, 2, 1, 0, -1, -1, 2, 3, -1, -1, 0, 1, 4 };
+        int own = (int)(c->id % 26u), x = V->cx + rx[own], y = V->cy + 2 + ry[own];
         if ((r >> 9) % 10 < R->company + 1u) {
             if ((c->traits & TR_DEVOUT) || c->job == JOB_PRIEST ? place_of(w, V, v, BL_TEMPLE, V->temple, &x, &y)
                                                                 : (c->id & 1) && place_of(w, V, v, BL_TAVERN, 0, &x, &y))
@@ -450,5 +454,23 @@ void town_life(FwWorld *w, int v, uint32_t r, int skiffs, const uint8_t *has)
             if (c->kind && c->strain && fw_rand(w, c->id, 21, 0x4ea) % 12 == 0) cure(w, c, 0);
         }
     if (has[BL_TAVERN] && V->unrest && (r >> 9) % 4 == 0) V->unrest--;
+    /* water, flowers and games: a town that is good to live in */
+    if ((has[BL_FOUNTAIN] || has[BL_GARDEN] || has[BL_ARENA]) && V->unrest && (r >> 13) % 5 == 0) V->unrest--;
+    if (has[BL_LIGHTHOUSE] && (r >> 15) % 3 == 0) V->res[RES_FOOD] += gJobs[v][JOB_FISHER] / 2;
     if (has[BL_MONUMENT] && V->loyalty < 100 && (r >> 11) % 6 == 0) V->loyalty++;
+}
+
+/* for the picture: whom someone is talking to */
+const FwCreature *fw_neighbour(const FwWorld *w, const FwCreature *k)
+{
+    const FwCreature *best = NULL;
+    int bd = 4, gx = k->x / CELL, gy = k->y / CELL;
+    if (k->x < 0 || k->y < 0 || !fw_in(w, k->x, k->y))
+        return NULL;
+    for (int i = gHead[gy * GW + gx], n = 0; i >= 0 && i < w->ncr && n < 400; i = gNextC[i], n++) {
+        const FwCreature *o = &w->cr[i];
+        int d = iabs(o->x - k->x) + iabs(o->y - k->y);
+        if (o != k && FW_IS_PERSON(o->kind) && d < bd && (o->task == TASK_SOCIAL || o->task == TASK_REST)) best = o, bd = d;
+    }
+    return best;
 }

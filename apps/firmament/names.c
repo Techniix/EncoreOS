@@ -111,7 +111,8 @@ const char *const fw_building_names[BL_COUNT] = {
     "", "a hut", "a house", "a great hall", "a tower", "ruins", "a tumour", "a shrine", "a temple", "a cathedral",
     "a granary", "a mine", "a lumber camp", "a smithy", "barracks", "a market", "a dock", "a library", "a wall",
     "a windmill", "a barn", "a well", "a tavern", "a smokehouse", "a healer's house", "a monument",
-    "a great work, half built", "a great work",
+    "a great work, half built", "a great work", "a manor", "a keep", "a fountain", "an arena", "a lighthouse", "a garden", "a gate",
+    "a burnt-out shell",
 };
 const char *const fw_job_names[JOB_COUNT] = {
     "", "farmer", "woodcutter", "miner", "builder", "smith", "priest", "soldier", "trader", "fisher", "hunter", "scholar",

@@ -249,7 +249,7 @@ int fw_may_ward(const FwWorld *w, int god, int kind, int x, int y)
     if (!fw_in(w, x, y))
         return WW_PLACE;
     t = fw_ctile(w, x, y);
-    if (is_water(t->terrain) || t->terrain == T_LAVA || (t->building && t->building != BL_RUIN) || t->fire)
+    if (is_water(t->terrain) || t->terrain == T_LAVA || (t->building && !FW_IS_RUBBLE(t->building)) || t->fire)
         return WW_PLACE;
     for (int i = 0; i < FW_MAX_WARDS; i++) {
         const FwWard *W = &w->pan.ward[i];
@@ -1563,7 +1563,7 @@ static void sign(FwWorld *w, int god, int which, int x, int y)
                 if (!fw_in(w, x + dx, y + dy))
                     continue;
                 t = fw_tile(w, x + dx, y + dy);
-                if (e >= 50 && e <= 66 && !is_water(t->terrain) && (!t->building || t->building == BL_RUIN) &&
+                if (e >= 50 && e <= 66 && !is_water(t->terrain) && (!t->building || FW_IS_RUBBLE(t->building)) &&
                     t->terrain != T_MOUNTAIN && t->terrain != T_SNOW && t->terrain != T_LAVA && !(t->flags & TF_ROAD)) {
                     t->building = BL_WALL;
                     if (t->terrain == T_FOREST || t->terrain == T_FARM) t->terrain = T_GRASS;
@@ -1689,7 +1689,7 @@ static void gifts_step(FwWorld *w)
             for (int k = 0; k < 12; k++) {
                 uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k);
                 int x = V->cx + (int)(q % 17) - 8, y = V->cy + (int)((q >> 8) % 17) - 8;
-                if (fw_in(w, x, y) && fw_ctile(w, x, y)->building == BL_RUIN && fw_ctile(w, x, y)->village == v + 1) {
+                if (fw_in(w, x, y) && FW_IS_RUBBLE(fw_ctile(w, x, y)->building) && fw_ctile(w, x, y)->village == v + 1) {
                     fw_tile(w, x, y)->building = BL_NONE;
                     if (site_free(w, x, y, BL_HOUSE)) raise_building(w, x, y, BL_HOUSE);      /* or the rubble is only cleared */
                     fx(w, FX_BUILD, x, y, 1, 0, 0);

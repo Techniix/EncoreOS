@@ -57,7 +57,7 @@ static int sin256(int a) /* a: 1024 to the turn */
 static void lot(Plan *p, int dx, int dy, int garden)
 {
     if (dx < -PR + 2 || dx > PR - 2 || dy < -PR + 2 || dy > PR - 2 || AT(p, dx, dy) != LT_NONE || AT(p, dx - 1, dy) == LT_STREET ||
-        AT(p, dx + 1, dy) == LT_STREET || room_clash(dx, dy, BL_HOUSE, 0, 0, BL_HALL))
+        AT(p, dx + 1, dy) == LT_STREET || room_clash(dx, dy, BL_HOUSE, 0, 0, BL_KEEP))
         return;
     for (int y = -4; y <= 4; y++)
         for (int x = -4; x <= 4; x++)
@@ -185,7 +185,7 @@ void plan_path(FwWorld *w, int v, int x, int y)
                 continue;
             t = fw_ctile(w, V->cx + dx, V->cy + dy);
             if (is_water(t->terrain) || t->terrain == T_LAVA || t->terrain == T_MOUNTAIN || t->terrain == T_ICE ||
-                (t->building && !(t->flags & TF_ROAD) && t->building != BL_RUIN))
+                (t->building && !(t->flags & TF_ROAD) && !FW_IS_RUBBLE(t->building)))
                 continue;
             if (pt == LT_STREET || pt == LT_SQUARE) c = 3;
             else if (pt == LT_LOT || pt == LT_GARDEN) c = 11;
@@ -260,13 +260,14 @@ FwTile *site(FwWorld *w, int v, uint32_t r, int b, int (*ok)(const FwWorld *, in
     const FwVillage *V = &w->vil[v];
     const Plan *p = plan_of(V);
     int home = b == BL_HUT, rad = home ? clampi(6 + V->houses / 3, 6, 11) : 11, best = BIG, bx = 0, by = 0, farm, works, px = 0, py = 2, away = 0;
-    int stands = b == BL_TOWER || b == BL_WONDER || ok != NULL;        /* these need no street */
+    int stands = b == BL_TOWER || b == BL_WONDER || b == BL_ARENA || ok != NULL;        /* these need no street */
     if (ok) rad = PR;
     sides(w, V, v, &farm, &works);
     switch (b) {
     case BL_SMITHY: case BL_GRANARY: case BL_BARRACKS: px = kSide[works][0] * 8, py = 1 + kSide[works][1] * 8; break;
     case BL_MILL: case BL_BARN: px = kSide[farm][0] * 9, py = 1 + kSide[farm][1] * 9; break;
-    case BL_FISHERY:
+    case BL_ARENA: px = kSide[works ^ 1][0] * 8, py = 1 + kSide[works ^ 1][1] * 8; break;
+    case BL_FISHERY: case BL_LIGHTHOUSE:
         for (int dy = -PR; dy <= PR; dy++)
             for (int dx = -PR; dx <= PR; dx++)
                 if (fw_in(w, V->cx + dx, V->cy + dy) && fw_ctile(w, V->cx + dx, V->cy + dy)->building == BL_DOCK) px = dx, py = dy;
@@ -280,7 +281,7 @@ FwTile *site(FwWorld *w, int v, uint32_t r, int b, int (*ok)(const FwWorld *, in
             if (!fw_in(w, x, y) || (!dx && !dy))
                 continue;
             t = fw_ctile(w, x, y);
-            if (t->village != v + 1 || (t->building && t->building != BL_RUIN) || t->fire || (t->flags & TF_RIVER) || !ground_for(w, x, y, V->race) ||
+            if (t->village != v + 1 || (t->building && !FW_IS_RUBBLE(t->building)) || t->fire || (t->flags & TF_RIVER) || !ground_for(w, x, y, V->race) ||
                 (ok && !ok(w, x, y)))
                 continue;
             /* the Merfolk live in the water, but a mill or a barn wants dry ground */
@@ -288,14 +289,15 @@ FwTile *site(FwWorld *w, int v, uint32_t r, int b, int (*ok)(const FwWorld *, in
                 continue;
             if ((b == BL_WELL || b == BL_MONUMENT) && dy == 2 && dx == (b == BL_WELL ? -3 : 3)) {
                 s = -100;                            /* their own places on the square */
-            } else if (pt == LT_SQUARE || (t->flags & TF_ROAD) || room_clash(x, y, b, V->cx, V->cy, BL_HALL)) {
+            } else if (pt == LT_SQUARE || (t->flags & TF_ROAD) || room_clash(x, y, b, V->cx, V->cy, BL_KEEP)) {
                 continue;
             } else {
                 s = away ? iabs(iabs(dx) - 10) * 6 + iabs(iabs(dy) - 10) * 6 : (iabs(dx - px) + iabs(dy - py)) * 4 + (iabs(dx - px) > iabs(dy - py) ? iabs(dx - px) : iabs(dy - py)) * 2;
                 s += (int)(fw_mix(r + (uint32_t)(dy * PN + dx)) & 3) + (t->terrain == T_FARM ? 10 : 0) + (t->terrain == T_FOREST ? 3 : 0);
                 if (!stands) {
                     int door = fw_in(w, x, y + 1) && (fw_ctile(w, x, y + 1)->flags & TF_ROAD);
-                    if (pt == LT_GARDEN) s += home ? 60 : 10;
+                    if (b == BL_GARDEN) s += pt == LT_GARDEN ? -30 : 40;
+                    else if (pt == LT_GARDEN) s += home ? 60 : 10;
                     else if (pt == LT_STREET) s += 150;
                     else if (pt != LT_LOT) s += door ? 70 : 130;
                 } else if (pt == LT_STREET) {
@@ -326,33 +328,79 @@ FwTile *site(FwWorld *w, int v, uint32_t r, int b, int (*ok)(const FwWorld *, in
 }
 
 /* the next stone of a town's wall, or NULL. A side of the wall is begun only
-   where the whole of it can stand (roads and rivers go through it by gaps),
-   and is built from one end to the other, so that no stubs are left */
-FwTile *plan_wall(FwWorld *w, int v)
+   where the whole of it can stand (rivers and cliffs leave gaps), and is
+   built from one end to the other, so that no stubs are left. Where a road
+   goes through there is a gate; the corners are towers */
+#define WR 12
+
+static FwTile *on_wall(const FwWorld *w, const FwVillage *V, int s, int a, int *x, int *y)
+{
+    *x = V->cx + (s < 2 ? a : s == 2 ? -WR : WR), *y = V->cy + (s == 0 ? -WR : s == 1 ? WR : a);
+    return fw_in(w, *x, *y) ? fw_tile((FwWorld *)w, *x, *y) : NULL;
+}
+
+static int is_wall(int b) { return b == BL_WALL || b == BL_GATE || b == BL_TOWER; }
+
+FwTile *plan_wall(FwWorld *w, int v, int *what)
 {
     const FwVillage *V = &w->vil[v];
     for (int s = 0; s < 4; s++) {
         FwTile *next = NULL;
-        int gaps = 0, bad = 0;
-        for (int a = -12; a <= 12 && !bad; a++) {
-            int x = V->cx + (s < 2 ? a : s == 2 ? -12 : 12), y = V->cy + (s == 0 ? -12 : s == 1 ? 12 : a);
-            FwTile *t;
-            if (!fw_in(w, x, y)) {
+        int gaps = 0, bad = 0, x, y, kind = BL_WALL, gate = 0;
+        for (int a = -WR; a <= WR && !bad; a++) {
+            FwTile *t = on_wall(w, V, s, a, &x, &y);
+            if (!t || t->village != v + 1) {
                 bad = 1;
                 break;
             }
-            t = fw_tile(w, x, y);
-            if (t->building == BL_WALL || t->building == BL_TOWER)
+            if (is_wall(t->building)) {
+                gate |= t->building == BL_GATE;
                 continue;
-            if (t->village != v + 1) bad = 1;
-            else if ((t->flags & (TF_ROAD | TF_RIVER)) || iabs(a) <= 1 || is_water(t->terrain) || t->terrain == T_MOUNTAIN || t->building ||
-                     !ground_for(w, x, y, V->race) || !site_free(w, x, y, BL_WALL)) bad = ++gaps > 7;
-            else if (!next) next = t;
+            }
+            if ((t->flags & TF_ROAD) && !(t->flags & TF_RIVER) && s < 2 && iabs(a) < WR - 1 && !gate && !t->building) {
+                gate = 1;
+                if (!next) next = t, kind = BL_GATE;
+                continue;
+            }
+            if ((t->flags & (TF_ROAD | TF_RIVER)) || is_water(t->terrain) || t->terrain == T_MOUNTAIN || (t->building && !FW_IS_RUBBLE(t->building)) ||
+                !ground_for(w, x, y, V->race) || !site_free(w, x, y, BL_WALL)) bad = ++gaps > 7;
+            else if (!next) next = t, kind = iabs(a) == WR ? BL_TOWER : BL_WALL;
         }
-        if (!bad && next)
+        if (!bad && next) {
+            *what = kind;
             return next;
+        }
     }
     return NULL;
+}
+
+/* a moat before a finished wall, for a capital with a river or the sea at
+   hand: one more tile of it. The roads cross it on bridges */
+int plan_moat(FwWorld *w, int v)
+{
+    const FwVillage *V = &w->vil[v];
+    int wet = 0, stones = 0, x, y;
+    for (int s = 0; s < 4; s++)
+        for (int a = -WR; a <= WR; a++) {
+            const FwTile *t = on_wall(w, V, s, a, &x, &y);
+            if (t) stones += is_wall(t->building), wet |= is_water(t->terrain) || (t->flags & TF_RIVER);
+        }
+    if (stones < 60 || !wet)
+        return 0;
+    for (int s = 0; s < 4; s++)
+        for (int a = -WR - 1; a <= WR + 1; a++) {
+            FwTile *t;
+            x = V->cx + (s < 2 ? a : s == 2 ? -WR - 1 : WR + 1), y = V->cy + (s == 0 ? -WR - 1 : s == 1 ? WR + 1 : a);
+            if (!fw_in(w, x, y))
+                continue;
+            t = fw_tile(w, x, y);
+            if (t->village != v + 1 || t->building || (t->flags & TF_RIVER) || is_water(t->terrain) || t->terrain == T_MOUNTAIN || t->terrain == T_LAVA)
+                continue;
+            t->flags |= TF_RIVER;
+            if (t->terrain == T_FOREST || t->terrain == T_FARM) t->terrain = T_GRASS;
+            return 1;
+        }
+    return 0;
 }
 
 /* fields are strips four tiles long and three deep, a green balk between */
@@ -370,16 +418,16 @@ FwTile *field_site(FwWorld *w, int v, uint32_t r)
     int best = -1000, farm, works;
     FwTile *f = NULL;
     sides(w, V, v, &farm, &works);
-    for (int dy = -PR; dy <= PR; dy++)
-        for (int dx = -PR; dx <= PR; dx++) {
-            int x = V->cx + dx, y = V->cy + dy, d = iabs(dx) > iabs(dy) ? iabs(dx) : iabs(dy), pt = AT(p, dx, dy), s;
+    for (int dy = -PR - 4; dy <= PR + 4; dy++)
+        for (int dx = -PR - 4; dx <= PR + 4; dx++) {
+            int x = V->cx + dx, y = V->cy + dy, d = iabs(dx) > iabs(dy) ? iabs(dx) : iabs(dy), pt = d <= PR ? AT(p, dx, dy) : LT_NONE, s;
             const FwTile *t;
-            if (d < 5 || !fw_in(w, x, y) || !plan_strip(V, x, y))
+            if (d < 5 || d == WR || d == WR + 1 || !fw_in(w, x, y) || !plan_strip(V, x, y))
                 continue;
             t = fw_ctile(w, x, y);
             if (t->village != v + 1 || t->terrain != T_GRASS || t->building || t->fire || (t->flags & (TF_ROAD | TF_RIVER)))
                 continue;
-            s = (int)(fw_mix(r + (uint32_t)(dy * PN + dx)) & 1) - iabs(d - 9) * 2;
+            s = (int)(fw_mix(r + (uint32_t)(dy * PN + dx)) & 1) - iabs(d - (V->houses >= 20 ? 15 : 9)) * 2;
             if (side_of(dx, dy) == farm) s += 14;
             else if (side_of(dx, dy) == works) s -= 10;
             if (d < 9 && pt != LT_NONE) s -= 6;

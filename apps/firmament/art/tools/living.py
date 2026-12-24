@@ -210,7 +210,7 @@ def mill(frame):
         for x in range(int(cx - half), int(cx + half) + 1):
             nx = (x - cx) / half
             c.put(x, y, B.stone_px(x, y, 0xe4dcc8 if y < yb - 5 else 0xa09888, nx < 0.15))
-    t = ramp(0x9a4a34, 4)
+    t = ramp("team", 4)
     for k in range(9):
         half = 1 + k * 0.8
         for x in range(int(cx - half), int(cx + half) + 1):
@@ -264,8 +264,8 @@ def tavern():
     beam = lambda px, py, l: B.plank_px(px, py, B.TIMBER, l) if (px - x) % 9 == 0 or py in (yb - wh + 1, yb - 7) else ramp(pl, 4)[2 if l else 1]
     B.box(c, x, yb, fw, wh, depth, lambda px, py, l: B.stone_px(px, py, B.STONE, l) if py > yb - 6 else beam(px, py, l),
           lambda px, py, l: B.stone_px(px, py, B.STONE, False) if py > yb - 5 else beam(px, py, False))
-    B.gable(c, x, yb - wh, fw, 10, depth, 0x4a6a8a, beam,
-            lambda px, py, l: ramp(0x4a6a8a, 4)[2 if py % 3 else 1] if (px + (py // 3) * 2) % 4 else ramp(0x4a6a8a, 4)[1])
+    B.gable(c, x, yb - wh, fw, 10, depth, "team", beam,
+            lambda px, py, l: ramp("team", 4)[2 if py % 3 else 1] if (px + (py // 3) * 2) % 4 else ramp("team", 4)[1])
     B.door(c, x + 8, yb, 4, 7, 0x7a4a28)
     for wx in (x + 3, x + 15):
         B.window(c, wx, yb - 5, 2, 3)
@@ -288,7 +288,7 @@ def fishery():
     x, yb, fw, wh, depth = 14, 27, 13, 8, 10
     wall = lambda px, py, l: B.plank_px(px, py, 0x7a8a90, l, True)
     B.box(c, x, yb, fw, wh, depth, wall, lambda px, py, l: B.plank_px(px, py, 0x7a8a90, False, True))
-    B.gable(c, x, yb - wh, fw, 7, depth, 0x5a4a40, wall, lambda px, py, l: B.plank_px(px, py, 0x5a4a40, l))
+    B.gable(c, x, yb - wh, fw, 7, depth, "team", wall, lambda px, py, l: B.plank_px(px, py, "team", l))
     B.door(c, x + 4, yb, 4, 6)
     for k in range(2):                                 # racks of drying fish
         rx = 2 + k * 0

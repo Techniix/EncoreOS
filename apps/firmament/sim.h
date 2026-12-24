@@ -74,9 +74,15 @@ enum {
     /* since version 4 */
     BL_MILL, BL_BARN, BL_WELL, BL_TAVERN, BL_FISHERY, BL_HEALER, BL_MONUMENT,
     BL_SCAFFOLD, BL_WONDER,       /* a great work, being built and finished (pantheon.c) */
+    BL_MANOR, BL_KEEP,            /* a rich house; the hall of a capital */
+    BL_FOUNTAIN, BL_ARENA,        /* (these four are the last with a bit in FwVillage.buildings) */
+    BL_LIGHTHOUSE, BL_GARDEN, BL_GATE,
+    BL_BURNT,                     /* what a fire leaves of a building */
     BL_COUNT
 };
 extern const char *const fw_building_names[BL_COUNT];
+struct FwWorld;
+#define FW_IS_RUBBLE(b) ((b) == BL_RUIN || (b) == BL_BURNT)
 
 /* tile flags */
 #define TF_ROAD   0x01
@@ -524,6 +530,7 @@ enum {
     EV_GODS_PACT, EV_GODS_BREAK, EV_LAST_ACT, EV_MATCH_END, EV_NIGHTFALL, EV_NIGHT_END, EV_TRIAL, EV_GODS_GIFT,
     EV_OMEN, EV_TAKEN, EV_SEAL, EV_REMEMBER, EV_SAINT, EV_JOINT, EV_GIANT_LIES,
     EV_WONDER,    /* a8 the god, a the town + 1, b 0 begun, 1 finished, 2 lost, 3 in other hands */
+    EV_BORDER,    /* kingdom a warns kingdom b off its land (x, y) */
     EV_COUNT
 };
 typedef struct {
@@ -545,7 +552,9 @@ typedef struct {
    only for drawing (render.c's particles) */
 enum { FX_BOOM, FX_FLASH, FX_SPLASH, FX_SMOKE, FX_SPARK, FX_BLOOD, FX_DUST, FX_BOLT, FX_HEAL,
        FX_SUNFALL, FX_QUAKE, FX_ACID, FX_BREATH, FX_BEAM, FX_RAIN, FX_MAGIC,
-       FX_PRAYER, FX_FAITH, FX_DREAD, FX_EVOLVE, FX_CLASH, FX_BUILD, FX_PREACH, FX_ERA };
+       FX_PRAYER, FX_FAITH, FX_DREAD, FX_EVOLVE, FX_CLASH, FX_BUILD, FX_PREACH, FX_ERA,
+       FX_BLOW,      /* x2 who strikes, y2 who is struck: the low half of their ids */
+       FX_FALL };    /* someone dies: size its kind, x2 its trade, y2 its town + 1 */
 typedef struct {
     uint8_t type, size;
     int16_t x, y, x2, y2;
@@ -611,6 +620,7 @@ void fw_generate(FwWorld *w, uint64_t seed, int size);
 void fw_command(FwWorld *w, const FwCommand *c);        /* queue */
 void fw_tick(FwWorld *w, int threads);                  /* one tick */
 uint64_t fw_hash(const FwWorld *w);                     /* desync check */
+const FwCreature *fw_neighbour(const FwWorld *w, const FwCreature *k);    /* someone at leisure within talking distance, or NULL */
 int fw_walkable(const FwWorld *w, int x, int y, int kind);
 const FwCreature *fw_find(const FwWorld *w, uint32_t id);
 
