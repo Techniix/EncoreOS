@@ -837,10 +837,10 @@ Encore EncoreGetMouseInWindow
 Encore EncoreDrawPixels
 Encore EncoreMacMicroseconds
 Encore EncoreAlert
-Encore EncoreAsk
 Encore EncoreSetCursorID
 Encore EncoreQuitRequested
 Encore EncoreSetUserItem
 Encore EncoreNextDocument
 Encore EncoreStartupKind
 Encore EncoreGetAppFile
+Encore EncoreAsk

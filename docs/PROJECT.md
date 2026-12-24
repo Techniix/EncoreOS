@@ -56,7 +56,16 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-23.*
+*Updated 2026-12-24.*
+
+- **2026-12-24, night: Firmament's review.** A separate reviewer for each
+  part; graphics, rules, multiplayer, interface, names and texts, and sound
+  are done and their findings fixed (about 120; the list is in the
+  Firmament checklist). Speed and saved worlds, and balance, are being
+  written up. Then the scrutiny pass, the polish pass, a preview for the
+  owner's friends (`docs/firmament-alpha.md`), and the rest of the roadmap.
+  The rules have a version of their own now (`FW_RULES`, held by
+  `tests/rulestest.c`): raise it when a rule changes after a preview.
 
 - **2026-12-23, evening:** the image of a35ab25, installed by its own Setup,
   saved its first restore point by itself with a real 9.2.2 disk, backed it
@@ -1250,7 +1259,7 @@ Design: [design/games-and-input.md](design/games-and-input.md).
       - [x] History: lines that share a scale, and not through the legend (2026-12-24)
     - [x] Names and texts (2026-12-24): twenty findings; syllables, half a hundred sentences, descriptions that the rules did not keep
     - [ ] Speed, memory, saved worlds
-    - [ ] Sound and music
+    - [x] Sound and music (2026-12-24): twenty findings; what is small makes room for what matters, defeat sounds like defeat, the night's music ends with the night, what one does is heard. Left: a real listen by the owner; three sliders and towns that sound like their people are ideas for later
     - [ ] Balance
   - [ ] Scrutiny pass (owner, 2026-12-23): after the review and apart from it; the reviewed game gone through again critically, the fixes included
   - [ ] Final polish pass (owner, 2026-12-23): after the scrutiny and apart from it, before the rest of the roadmap goes on
