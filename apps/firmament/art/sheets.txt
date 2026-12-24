@@ -1592,6 +1592,7 @@ range6 mountains 266 141 80 66 42 53
 range7 mountains 347 141 96 60 49 52
 range8 mountains 444 141 56 37 27 29
 range9 mountains 501 141 68 33 32 28
+title_name title 0 0 551 86 276 -3
 f0_32 font 0 0 3 14 0 11
 f0_33 font 4 0 4 14 0 11
 f0_34 font 9 0 5 14 0 11

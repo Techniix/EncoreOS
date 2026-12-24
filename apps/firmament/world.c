@@ -538,7 +538,7 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         break;
     }
     case EV_RIFT:
-        snprintf(out, (size_t)cap, "%sNight, and %s opens near %s!", year, fw_rift_names[e->a8 % RF_COUNT],
+        snprintf(out, (size_t)cap, "%sThe ground tears: %s opens near %s!", year, fw_rift_names[e->a8 % RF_COUNT],
                  e->b && e->b <= FW_MAX_VILLAGES ? w->vil[e->b - 1].name : "the towns");
         break;
     case EV_RIFT_SEALED:

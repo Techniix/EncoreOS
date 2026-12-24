@@ -25,5 +25,7 @@ int present_poll(Present *p);
 void present_key(Present *p);
 /* after the window moved */
 void present_moved(Present *p);
+/* another part of the window; its size follows (present_poll) */
+void present_area(Present *p, const Rect *area);
 
 #endif

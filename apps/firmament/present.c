@@ -188,3 +188,8 @@ void present_moved(Present *p)
 {
     EncoreSurfaceUpdate(p->surf, NULL);
 }
+
+void present_area(Present *p, const Rect *area)
+{
+    EncoreSurfaceUpdate(p->surf, area);
+}

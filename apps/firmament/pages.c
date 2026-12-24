@@ -114,70 +114,6 @@ static void heading(const Canvas *c, const char *s, const char *sub)
     fill(c, 20, 37, W - 40, 1, 0xf8f0dc);
 }
 
-/* ---------------------------------------------------------------- title */
-
-static void title(const Canvas *c, uint32_t frame)
-{
-    static const struct { const char *name, *what; int id; } m[] = {
-        { "First World", "Shown the way by the hand. Ten minutes.", PB_GUIDE },
-        { "Free Play", "Every power, nothing locked, no one winning. One god or all of them.", PB_FREE },
-        { "The Long Night", "Ten nights, each worse. Bring a town through to dawn, alone or together.", PB_NIGHT },
-        { "Pantheon", "A match between gods, people or the computer's, for the most Glory.", PB_MATCH },
-        { "Trials", "Twelve set challenges.", PB_TRIALS },
-        { "Join a Game", "One that someone else is hosting.", PB_JOIN },
-    };
-    sky(c, frame, 330);
-    /* the moon that belongs to the rifts: ashen, cracked, always the same face */
-    disc(c, W - 122, 92, 92, 0x9068d0, 60, 1);
-    for (int yy = -46; yy <= 46; yy++)
-        for (int xx = -46; xx <= 46; xx++) {
-            int d2 = xx * xx + yy * yy, s2;
-            uint32_t h;
-            if (d2 > 46 * 46)
-                continue;
-            s2 = 150 - (xx + yy) / 1 - (d2 > 43 * 43 ? 40 : 0);
-            h = hash2(xx / 9 + 40, yy / 7 + 40, 0x3007);
-            if (((xx % 9) * (xx % 9) + (yy % 7) * (yy % 7)) < 14 && h % 3 == 0) s2 -= 26;
-            put(c, W - 122 + xx, 92 + yy, rgb(s2 + 14, s2, s2 + 26));
-        }
-    for (int k = 0, x = W - 140, y = 48; k < 13; k++) {
-        int x2 = x + (int)(hash2(k, 0, 0x3008) % 13) - 4, y2 = y + 7;
-        line(c, x, y, x2, y2, 0x181024, 256, 0);
-        line(c, x + 1, y, x2 + 1, y2, 0x181024, 256, 0);
-        if (k % 3 == 1) line(c, x2, y2, x2 + (k & 1 ? 13 : -12), y2 + 8, 0x281a38, 256, 0);
-        line(c, x, y, x2, y2, 0x9050e0, 90 + tri((int)frame * 4 + k * 40) / 3, 1);
-        x = x2, y = y2;
-    }
-    pv_title_scar(c, W - 126, 330, 24, frame);
-    tx(c, 3, 33, 27, "Firmament", 0x000000);
-    tx(c, 3, 30, 24, "Firmament", GOLD);
-    tx(c, 2, 34, 74, "Classic", 0xe8c890);
-    for (int i = 0; i < 6; i++) {
-        int y = 118 + i * 40, on = gP->hover == m[i].id;
-        for (int yy = 0; yy < 35; yy++)
-            for (int xx = 0; xx < 390; xx++)
-                blend(c, 26 + xx, y + yy, on ? 0x6a4a9a : 0x181430, (on ? 170 : 130) * (390 - xx * 2 / 3) / 390);
-        fill(c, 26, y, on ? 4 : 2, 35, on ? GOLD : 0x8a70b0);
-        tx(c, 2, 38, y + 1, m[i].name, on ? 0xffffff : 0xf0e4c8);
-        tx(c, 0, 39, y + 20, m[i].what, on ? 0xffe8b0 : 0xb4a8c4);
-        hot(26, y, 390, 35, m[i].id);
-    }
-    {
-        int x = W - 224, y = 166;
-        if (gP->can_continue) push(c, x, y, 200, "Back to the world", PB_CONTINUE);
-        push(c, x, y + 26, 200, "Open a saved world...", PB_OPEN);
-        push(c, x, y + 52, 98, "Deeds", PB_DEEDS);
-        push(c, x + 102, y + 52, 98, "How to Play", PB_HELP);
-    }
-    /* the eight, along the foot */
-    for (int d = D_MAREN; d < D_ALL; d++) {
-        int x = 40 + (d - 1) * 74, y = 386;
-        spr_draw(c, fw_spritef("god", d), x + 6, y, 1, 1, 0, 0, NULL, 235);
-        for (int k = 0; k < 48; k++) put(c, x + 6 + k, y, 0x000000), put(c, x + 6 + k, y + 47, 0x000000), put(c, x + 6, y + k, 0x000000), put(c, x + 53, y + k, 0x000000);
-        tx_mid(c, 0, x + 30, y + 51, fw_deities[d].name, 0xc8bcd8);
-    }
-}
-
 /* ------------------------------------------------------------ the table */
 
 static void god_card(const Canvas *c, int x, int y, int w, int d)
@@ -569,7 +505,7 @@ void fw_render_page(const FwWorld *w, const FwPages *p, uint32_t *px, int stride
     case PG_CLOSING: closing(&c, w, frame); break;
     case PG_DEEDS: deeds(&c); break;
     case PG_HELP: help(&c); break;
-    default: title(&c, frame);
+    default: break;                                  /* the title is not a page of paper: title.c */
     }
     if (p->typing) {
         int x = 90, y = H / 2 - 30, w2 = W - 180, tw;

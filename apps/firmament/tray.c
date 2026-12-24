@@ -377,6 +377,14 @@ void fw_render_tray(const FwWorld *w, const FwView *v, const FwPalette *pal, con
             if (tx0 + TAB_W > p.faith_x - 4) break;
             slot(&c, tx0, on ? 4 : 6, TAB_W - 2, on ? TAB_HT + 2 : TAB_HT, on, t->hover_what == TR_TAB && t->hover_arg == k);
             tab_icon(w, v, px, stride, &c, k, tx0 + (TAB_W - 26) / 2, on ? 7 : 9, frame);
+            /* the guide of the first world points at the one it means */
+            if (v->coach && !on && k == (v->coach == 1 ? TAB_CREATURES : v->coach == 3 ? TAB_WEATHER : v->coach == 4 || v->coach == 5 || v->coach == 7 ? TAB_PANTHEON : -1)) {
+                int g = 90 + tri((int)frame * 10) * 5 / 8;
+                for (int q = 0; q < 2; q++) {
+                    for (int xx = q; xx < TAB_W - 2 - q; xx++) blend(&c, tx0 + xx, 6 + q, 0xffe08a, g), blend(&c, tx0 + xx, 5 + TAB_HT - q, 0xffe08a, g);
+                    for (int yy = q; yy < TAB_HT - q; yy++) blend(&c, tx0 + q, 6 + yy, 0xffe08a, g), blend(&c, tx0 + TAB_W - 3 - q, 6 + yy, 0xffe08a, g);
+                }
+            }
         }
         if (LEFT + TAB_COUNT * TAB_W + 60 < p.faith_x) {
             int k = t->hover_what == TR_TAB ? t->hover_arg : pal->tab;

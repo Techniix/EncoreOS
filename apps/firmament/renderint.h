@@ -117,7 +117,6 @@ void pv_ground(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int o
 /* the n-th thing that stands about the rifts: 1 and where (in sixteenths of a
    tile), what and how large (16: as drawn); 0 nothing; -1 no more */
 int pv_growth(const FwWorld *w, int n, int *tx16, int *ty16, const FwSprite **sp, int *size);
-void pv_title_scar(const Canvas *c, int cx, int cy, int num, uint32_t frame);
 void pv_over_map(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy, uint32_t frame);
 void pv_hud(const FwWorld *w, const FwView *v, const Canvas *c, uint32_t frame);
 void pv_minimap(const FwWorld *w, const Canvas *c, int x, int y, int mw, int mh, uint32_t frame);

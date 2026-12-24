@@ -24,6 +24,7 @@
 #include "pages.h"
 #include "hearing.h"
 #include "pack.h"
+#include "title.h"
 #include "sounds.h"
 #include "present.h"
 #include "render.h"
@@ -84,6 +85,9 @@ static int gSide = 1;              /* the palette is at the side; or else the tr
 static WindowPtr gPageWin;
 static uint32_t *gPagePx;
 static FwPages gPg;
+static int gTitle;                          /* the title's scene covers the window */
+static double gTitleAt;                    /* since when */
+static FwWorld *gStage;                     /* the world that lies there */
 static int gPageShown, gPlaying;            /* playing: the world is a game, not the title's backdrop */
 static double gCloseAt;                     /* when the closing page opens by itself */
 static int gChatSeen;
@@ -213,6 +217,7 @@ static void draw_status(void)
     FwStats st;
     char line[240];
     static const char *const speeds[4] = { "Slow", "Normal", "Fast", "Very fast" };
+    if (gTitle) return;
     fw_stats(gW, &st);
     if (gInfo[0])
         snprintf(line, sizeof line, "%s", gInfo);
@@ -238,6 +243,7 @@ static void draw_status(void)
 }
 
 /* the ward that would be placed (or is under the mouse), while its tab is open */
+static void to_view(Point p, int *x, int *y);
 static int map_point(Point p, int *tx, int *ty);
 static void aim(void)
 {
@@ -247,6 +253,12 @@ static void aim(void)
     if (gPal.power < PP_WARD || gPal.power > PP_SELL || FrontWindow() != gWin)
         return;
     EncoreGetMouseInWindow(gWin, &p);
+    {
+        /* not under the standings, the guide or the small map */
+        int vx, vy, a = 0, b = 0;
+        to_view(p, &vx, &vy);
+        if (fw_hud_hit(gW, &gView, vx, vy, &a, &b) || fw_minimap_hit(gW, &gView, vx, vy, &a, &b)) return;
+    }
     if (!gView.card && map_point(p, &tx, &ty)) {
         gView.ghost = gPal.power >= PP_UP ? gPal.power : gPal.power - PP_WARD;
         gView.gx = tx;
@@ -269,8 +281,46 @@ static void open_town(int town)
     gToolbarDirty = 1;
 }
 
+/* the title: its world goes at an ordinary pace, ten ticks a second */
+static void draw_title(uint32_t frame)
+{
+    static double last;
+    double t = now();
+    int choose = gPg.page == PG_TITLE;
+    uint32_t *px = gPx;
+    int w = gCW, h = gCH;
+    if (t - last > 1) last = t;
+    for (; gStage && t - last >= 0.1; last += 0.1) {
+        fw_tick(gStage, gThreads);
+        fw_render_take_fx(gStage);
+        gStage->nfx = 0;
+    }
+    if (gPres) present_size(gPres, &w, &h), px = present_begin(gPres);
+    if (!px) return;
+    fw_title_draw(gStage ? gStage : gW, &gPg, choose, px, w, w, h, gThreads, t - gTitleAt, frame);
+    if (gPres) present_end(gPres);
+    else EncoreDrawPixels(gWin, 0, 0, (short)gCW, (short)gCH, gPx, gCW);
+}
+
+/* the scene comes up over the whole window, or goes and leaves the map */
+static void scene(int on)
+{
+    Rect area;
+    if (on == gTitle) return;
+    gTitle = on;
+    if (on) gTitleAt = now();
+    if (on) SetRect(&area, 0, 0, (short)gCW, (short)gCH);
+    else SetRect(&area, (short)side_w(), 0, (short)gCW, (short)map_h());
+    if (gPres) present_area(gPres, &area);
+    gToolbarDirty = 1;
+}
+
 static void draw_world(uint32_t frame)
 {
+    if (gTitle) {
+        draw_title(frame);
+        return;
+    }
     gView.god = my_god();
     gView.host = !gNet || fwn_is_host(gNet);
     gView.backdrop = !gPlaying;
@@ -283,7 +333,7 @@ static void draw_world(uint32_t frame)
             fw_render_map(gW, &gView, buf, gView.w, frame);
             present_end(gPres);
         }
-        if (gToolbarDirty || frame % 10 == 0) {
+        if (gToolbarDirty || frame % (gView.coach ? 3 : 10) == 0) {
             if (gSide) {
                 fw_render_toolbar(gW, &gView, &gPal, gPx, gCW, gCH - STATUS_H, frame);
                 EncoreDrawPixels(gWin, 0, 0, FW_TOOLBAR_W, (short)(gCH - STATUS_H), gPx, gCW);
@@ -835,7 +885,7 @@ static void count_deeds(void)
 
 static void draw_page(uint32_t frame)
 {
-    if (!gPageWin || !gPageShown)
+    if (!gPageWin || !gPageShown || gPg.page == PG_TITLE)
         return;
     gPg.trials = gKept.trials;
     gPg.deeds = gKept.deeds;
@@ -866,6 +916,17 @@ static void show_page(int page)
     gPg.page = page;
     gPg.hover = gPg.down = 0;
     if (page != PG_JOIN) gPg.net[0] = 0;
+    if (page == PG_TITLE || !gPlaying) scene(1);
+    if (page == PG_TITLE) {
+        /* the scene itself is the page */
+        if (gPageWin) HideWindow(gPageWin);
+        SelectWindow(gWin);
+        gPageShown = 1;
+        gTyping = 0;
+        fwn_look_end();
+        return;
+    }
+    sound_play(SN_PAGE, 220, 0, now());
     open_window(&gPageWin, FW_PAGE_W, FW_PAGE_H, (screen.right - screen.left - FW_PAGE_W) / 2,
                 (screen.bottom - screen.top - FW_PAGE_H) / 2 + 10, names[page]);
     pstr(t, names[page]);
@@ -880,6 +941,7 @@ static void hide_page(void)
 {
     if (gPageWin) HideWindow(gPageWin);
     gPageShown = 0;
+    scene(0);
     gTyping = 0;
     fwn_look_end();
     SelectWindow(gWin);
@@ -1542,6 +1604,25 @@ static void key(char c, int cmd)
         type_key(c);
         return;
     }
+    if (gTitle && gPg.page == PG_TITLE) {
+        /* up and down through the menu, and Return */
+        static const int order[] = { PB_CONTINUE, PB_GUIDE, PB_MATCH, PB_NIGHT, PB_FREE, PB_TRIALS, PB_JOIN, PB_OPEN, PB_DEEDS, PB_HELP };
+        const int n = (int)(sizeof order / sizeof order[0]), first = gPg.can_continue ? 0 : 1;
+        int k = first - 1;
+        for (int i = first; i < n; i++) if (order[i] == gPg.hover) k = i;
+        if (c == 0x1f || c == 0x1d || c == '\t') k = k + 1 >= n ? first : k + 1;
+        else if (c == 0x1e || c == 0x1c) k = k <= first ? n - 1 : k - 1;
+        else if ((c == '\r' || c == 3) && gPg.hover) { sound_play(SN_WARD, 90, 0, now()); page_button(gPg.hover); return; }
+        else if (c == 0x1b && gPlaying) { hide_page(); return; }
+        else return;
+        gPg.hover = order[k];
+        sound_play(SN_TICK, 160, 0, now());
+        return;
+    }
+    if (gTitle) {
+        SelectWindow(gPageWin);
+        if (FrontWindow() != gPageWin) return;
+    }
     if (gPageShown && FrontWindow() == gPageWin) {
         if (c == '\r' && gPg.page == PG_TABLE) page_button(PB_BEGIN);
         else if (c == 0x1b && gPlaying && !gNet) hide_page();
@@ -1571,10 +1652,30 @@ static void key(char c, int cmd)
     update_menus();
 }
 
+static int title_point(void)
+{
+    Point p;
+    int w = gCW, h = gCH;
+    EncoreGetMouseInWindow(gWin, &p);
+    if (gPres) present_size(gPres, &w, &h);
+    return p.h < 0 || p.v < 0 || p.h >= gCW || p.v >= gCH ? 0 : fw_title_hit(p.h * w / gCW, p.v * h / gCH);
+}
+
 static void hover(void)
 {
     Point p;
     int pw = -1, br, tab, hit;
+    if (gTitle && gPg.page == PG_TITLE) {
+        static Point was;
+        int over = title_point();
+        EncoreGetMouseInWindow(gWin, &p);
+        if (p.h != was.h || p.v != was.v) {
+            /* the mouse decides again when it moves */
+            if (over && over != gPg.hover) sound_play(SN_TICK, 120, 0, now());
+            gPg.hover = over, was = p;
+        }
+        return;
+    }
     if (gPageShown && FrontWindow() == gPageWin) {
         EncoreGetMouseInWindow(gPageWin, &p);
         gPg.hover = fw_page_hit(p.h, p.v);
@@ -1654,6 +1755,25 @@ static void click_world(EventRecord *ev, int *painting, int *last_tx, int *last_
 {
     Point p;
     int tx, ty, pw = gPal.power, br = gPal.brush, tab = gPal.tab, hit;
+    if (gTitle) {
+        int b = title_point();
+        if (gPg.page != PG_TITLE) {
+            if (gPageWin) SelectWindow(gPageWin);
+            return;
+        }
+        if (!b) return;
+        gPg.down = gPg.hover = b;
+        for (uint32_t f = 1; Button(); f++) {
+            gPg.hover = title_point() == b ? b : 0;
+            draw_title(f);
+            if (gNet) fwn_poll(gNet, gW);
+            music_tick(now());
+            usleep(12000);
+        }
+        gPg.down = 0;
+        if (gPg.hover == b) sound_play(SN_WARD, 90, 0, now()), page_button(b);
+        return;
+    }
     EncoreGetMouseInWindow(gWin, &p);
     if (!gSide && p.v >= map_h()) {
         int arg = 0, what = p.v < gCH - STATUS_H ? fw_tray_hit(gW, my_god(), &gPal, &gTray, gCW, p.h, p.v - map_h(), &arg) : 0;
@@ -1953,7 +2073,7 @@ static void conduct(double t)
         if (now_playing < 0) quiet = t + (gPlaying ? 9 : 5);
         was = now_playing;
     }
-    if (!gPlaying || (gPageShown && title == 1)) {
+    if (gTitle || !gPlaying || (gPageShown && title == 1)) {
         if (title != 1) title = 1, music_play(MU_TITLE, t);
         else if (now_playing < 0 && t > quiet) music_play(common++ & 1 ? MU_TITLE : MU_STONES, t);
         return;
@@ -2080,13 +2200,12 @@ int main(void)
             present_size(gPres, &gView.w, &gView.h);
         }
     }
-    /* a world turning quietly behind the title */
-    fw_generate(gW, (uint64_t)time(NULL) ^ ((uint64_t)getpid() << 32), SZ_SMALL);
-    for (int g = 0; g < 3; g++) {
-        FwCommand c = { 0, (uint8_t)g, (uint8_t)(D_MAREN + (time(NULL) / 7 + g * 3) % 8), 0, C_GOD, 0, 0, 0, 0 };
-        FwCommand a = { 0, 0, 0, 0, C_AI, (int16_t)g, 2, 0, 0 };
-        fw_command(gW, &c);
-        fw_command(gW, &a);
+    /* the world behind the title, grown beforehand; any other, if it is not there */
+    {
+        PackFile f;
+        if (pack_begin(&f, "stage.world") && pack_more(&f, f.size) == 1 && (gStage = calloc(1, sizeof *gStage)) && !fw_load(gStage, f.data, (size_t)f.size)) free(gStage), gStage = NULL;
+        pack_end(&f);
+        fw_generate(gW, (uint64_t)time(NULL) ^ ((uint64_t)getpid() << 32), SZ_SMALL);
     }
     reset_view();
     set_title();
@@ -2168,7 +2287,7 @@ int main(void)
                 case inSysWindow:
                     break;
                 case inContent:
-                    if (w == gWin && gPageShown)
+                    if (w == gWin && gPageShown && gPg.page != PG_TITLE)
                         w = gPageWin;            /* the page is dealt with first */
                     if (w != FrontWindow()) {
                         /* a click on another window only brings it forward, but the tray answers at once */
@@ -2263,7 +2382,7 @@ int main(void)
             while (fwn_table(gNet)->started && gW->tick < fwn_allowed(gNet) && k++ < 16)
                 run_tick();
             last_tick = t;
-        } else if (gPaused || (gNet && !fwn_table(gNet)->started) || (gPlaying && gPageShown && !gNet)) {
+        } else if (gPaused || (gTitle && !gNet) || (gNet && !fwn_table(gNet)->started) || (gPlaying && gPageShown && !gNet)) {
             last_tick = t;
         } else {
             double step = 1.0 / kTicksPerSecond[gSpeed];
@@ -2288,7 +2407,11 @@ int main(void)
         }
         beat(t);
         conduct(t);
-        if (!gKept.quiet) hear_view(gW, &gView, !gKept.nobeds, t);
+        if (!gKept.quiet) {
+            FwView stage;
+            if (gTitle && gStage && fw_title_view(&stage)) hear_view(gStage, &stage, !gKept.nobeds, t);
+            else hear_view(gW, &gView, !gKept.nobeds, t);
+        }
         /* the guide goes on when a step is done */
         if (gView.coach && gPlaying && fw_coach_done(gW, my_god(), gView.coach - 1)) {
             gView.coach++;

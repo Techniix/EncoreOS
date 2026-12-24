@@ -420,12 +420,6 @@ static void scar_draw(const Canvas *c, const Scar *S, int cx, int cy, int num, c
     }
 }
 
-/* for the title page: one of its own, large, wide open */
-void pv_title_scar(const Canvas *c, int cx, int cy, int num, uint32_t frame)
-{
-    scar_draw(c, scar_make(FW_MAX_RIFTS, 0x71f1e, 128, RF_BURNT, 6, 5, 16), cx, cy, num, NULL, frame, 16, 0x71f1e);
-}
-
 static int rift_openness(const FwWorld *w, const FwRift *R)
 {
     int t = (int)(w->tick - R->opened);
@@ -926,11 +920,11 @@ static int hud_rows(const FwWorld *w, int g, char out[][100], uint32_t *col, int
 }
 
 static const char *const kCoach[FW_COACH_STEPS][2] = {
-    { "Make a people", "Open the Peoples tab at the left, choose the Folk, and click on grass. A handful of them will look for a good place and found a town." },
+    { "Make a people", "Open the Peoples tab, choose the Folk, and click on grass. A handful of them will look for a good place and found a town." },
     { "Move about", "The arrow keys move the map, and so does dragging with Command held down. + and - zoom. Look at your people up close." },
     { "Let it rain", "Open the Sky tab, choose Rain and draw it over the town. Kindness that people see earns Grace, and their faith." },
     { "Raise a ward", "Open the Pantheon tab. The three wards of your god stand there; set one beside the town." },
-    { "And another beside it", "Wards within four tiles of each other combine by what they are made of. Set a second, different one close by: a golden line shows a combination." },
+    { "And another beside it", "Wards within four tiles of each other can combine. Choose the Conduit and move it close to the first: when the label at the mouse says Combines, click." },
     { "What does not belong", "A rift is opening. The trail shows which way they will walk. Use any power on it, again and again, to push it shut, while your wards deal with what comes out." },
     { "Your signature", "The face in the sun, in the Pantheon tab, is your god's own power. Use it wherever you like." },
     { "That is all there is to it", "Prayers show as light above a town: answer them. The Inspector tells you about anyone you click. The rest is yours to find." },
@@ -945,7 +939,7 @@ int fw_coach_done(const FwWorld *w, int god, int step)
     case 0: return towns > 0;
     case 2: return n[CN_KIND] + n[CN_ANSWERS] > 0;
     case 3: return n[CN_WARDS] > 0;
-    case 4: return n[CN_COMBOS] > 0 || n[CN_WARDS] > 3;
+    case 4: return n[CN_COMBOS] > 0 || n[CN_WARDS] > 2;
     case 5: return w->pan.sealed + w->pan.let_through > 0;
     case 6: return w->pan.god[god].sign_ready > 0;
     }
