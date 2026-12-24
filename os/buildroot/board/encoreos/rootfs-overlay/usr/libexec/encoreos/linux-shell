@@ -1,9 +1,12 @@
 #!/bin/sh
 # The Terminal's shell: bash in the Linux system (Debian) once it is set up,
-# EncoreOS's own small shell before that.
+# EncoreOS's own small shell before that. With -c COMMAND: runs that (what
+# AppleScript's "do shell script" does).
 if [ -f /var/lib/encoreos/linux-system/etc/encoreos-linux-system ]; then
+    [ "$1" = -c ] && exec /usr/libexec/encoreos/linux-run /bin/bash -l -c "$2"
     exec /usr/libexec/encoreos/linux-run /bin/bash -l
 fi
+[ "$1" = -c ] && exec /bin/sh -l -c "$2"
 echo "This is EncoreOS's own small shell. Install a Linux app with Get Linux Apps"
 echo "(in Linux Windows) and the Terminal opens a full Debian system instead."
 exec /bin/sh -l

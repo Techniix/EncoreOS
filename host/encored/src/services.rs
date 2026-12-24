@@ -32,7 +32,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
     ("install", 1, &["disks", "plan", "schedule", "cancel"]),
-    ("term", 1, &["open", "read", "write", "drop", "key", "mouse", "resize", "close"]),
+    ("term", 1, &["open", "read", "write", "drop", "key", "run", "output", "stop", "mouse", "resize", "close"]),
 ];
 
 /// Settings that take effect at once on the host; the rest wait for the
@@ -211,6 +211,12 @@ fn term(st: &State, id: &Value, what: &str, args: &Value) -> Value {
             crate::term::write(n, &typed, true).map(|()| vec![])
         }
         "key" => crate::term::key(n, str_arg(args, "key")).map(|()| vec![]),
+        "run" => crate::term::run(str_arg(args, "command")).map(|n| vec![("job", int(n))]),
+        "output" => crate::term::output(uint_arg(args, "job"), uint_arg(args, "from") as usize).map(|o| {
+            vec![("done", int(o.done.into())), ("status", int(o.status)), ("next", int(o.next as u64)),
+                 ("text", Value::Array(o.pieces.iter().map(|p| text(p)).collect()))]
+        }),
+        "stop" => crate::term::stop(uint_arg(args, "job")).map(|()| vec![]),
         "mouse" => crate::term::mouse(n, str_arg(args, "what"), uint_arg(args, "row"), uint_arg(args, "column"), uint_arg(args, "control") != 0)
             .map(|t| vec![("taken", int(t.into()))]),
         "resize" => crate::term::resize(n, rows, cols).map(|()| vec![]),
@@ -381,7 +387,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         "sound.devices" => reply_ok(&id, map(vec![
             ("devices", Value::Array(crate::sound::devices().iter().map(|l| text(l)).collect())),
         ])),
-        "term.open" | "term.read" | "term.write" | "term.drop" | "term.mouse" | "term.key" | "term.resize" | "term.close" => term(st, &id, &method[5..], args),
+        "term.open" | "term.read" | "term.write" | "term.drop" | "term.run" | "term.output" | "term.stop" | "term.mouse" | "term.key" | "term.resize" | "term.close" => term(st, &id, &method[5..], args),
         "restore.list" | "restore.ask" | "restore.remove" => match crate::library::restore(&method[8..], str_arg(args, "what"), str_arg(args, "id"), &st.dir, &{
             let on = st.settings.get("disks-pc").map(String::as_str) != Some("0");
             let home = st.settings.get("disks-home").map(String::as_str) != Some("0");

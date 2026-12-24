@@ -3055,6 +3055,105 @@ int eb_term_key(eb_conn *c, uint32_t session, const char *key)
     return EB_OK;
 }
 
+struct eb_term_run_args {
+    const char *command;
+};
+static CborError eb_term_run_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_term_run_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "command");
+    e |= cbor_encode_text_stringz(m, a->command);
+    return e;
+}
+int eb_term_run(eb_conn *c, const char *command, uint32_t *job)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_term_run_args a = { command };
+    int r = eb_call(c, "term.run", eb_term_run_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "job", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (job) *job = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
+struct eb_term_output_args {
+    uint32_t job;
+    uint32_t from;
+};
+static CborError eb_term_output_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_term_output_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "job");
+    e |= cbor_encode_uint(m, a->job);
+    e |= cbor_encode_text_stringz(m, "from");
+    e |= cbor_encode_uint(m, a->from);
+    return e;
+}
+int eb_term_output(eb_conn *c, uint32_t job, uint32_t from, uint32_t *done, uint32_t *status, uint32_t *next, void (*text_each)(void *user, const char *item), void *text_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_term_output_args a = { job, from };
+    int r = eb_call(c, "term.output", eb_term_output_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "done", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (done) *done = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "status", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (status) *status = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "next", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (next) *next = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "text", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (text_each) text_each(text_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_term_stop_args {
+    uint32_t job;
+};
+static CborError eb_term_stop_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_term_stop_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "job");
+    e |= cbor_encode_uint(m, a->job);
+    return e;
+}
+int eb_term_stop(eb_conn *c, uint32_t job)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_term_stop_args a = { job };
+    int r = eb_call(c, "term.stop", eb_term_stop_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 struct eb_term_mouse_args {
     uint32_t session;
     const char *what;

@@ -565,6 +565,18 @@ returns = {}
 doc = "A key that is no character: up, down, left, right, home, end, insert, delete, pageup, pagedown, word-left, word-right, backtab, f1 to f12"
 args = { session = "uint", key = "text" }
 returns = {}
+[services.term.methods.run]
+doc = "Runs a command in the shell without a window (AppleScript's do shell script); its number for output and stop"
+args = { command = "text" }
+returns = { job = "uint" }
+[services.term.methods.output]
+doc = "What a command run without a window has to say, from this place on (bytes). done: it has ended; status: its exit status (128 + the signal that ended it); next: where the rest starts, 0 when this was all; text: the output in pieces, line ends as Mac OS has them, the last one left out, and what went to the error output when status is not 0. Asked for after the end and to the last piece, it is forgotten"
+args = { job = "uint", from = "uint" }
+returns = { done = "uint", status = "uint", next = "uint", text = "array<text>" }
+[services.term.methods.stop]
+doc = "Ends a command run without a window"
+args = { job = "uint" }
+returns = {}
 [services.term.methods.mouse]
 doc = "The mouse button at a place, for programs that asked for the mouse. what: down, drag (held, on another place), up. taken: 1 when the program in the terminal wants the mouse (at down: send the rest too), 0 when the click is the window's own"
 args = { session = "uint", what = "text", row = "uint", column = "uint", control = "uint" }

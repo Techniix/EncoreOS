@@ -492,6 +492,109 @@ static void TypeDrops(void)
 
 /* ---- scripts ---- */
 
+/* When to open the first window: a moment after being opened, unless a
+   script has something else for us by then. 0: not at all. */
+static unsigned long gFirst;
+
+static pascal OSErr OpenEvent(const AppleEvent *e, AppleEvent *r, long refcon)
+{
+    (void)e; (void)r; (void)refcon;
+    gFirst = TickCount() + 15;
+    return noErr;
+}
+
+/* "do shell script": runs on the PC without a window; the event is set
+   aside until it has ended, and the windows go on meanwhile. */
+enum { kMaxScripts = 4 };
+typedef struct {
+    Boolean used;
+    uint32_t job;
+    AppleEvent event, reply;
+    unsigned long next, wait;
+} Script;
+static Script gScripts[kMaxScripts];
+
+static void ScriptText(void *user, const char *utf8)
+{
+    static char mac[1024];
+    wc_utf8_to_mac(utf8, mac, sizeof mac);
+    PtrAndHand(mac, (Handle)user, (long)strlen(mac));
+}
+
+static void ScriptError(AppleEvent *r, long number, const char *text, long len)
+{
+    AEPutParamPtr(r, keyErrorNumber, 'long', &number, sizeof number);
+    if (len) AEPutParamPtr(r, keyErrorString, typeChar, text, len);
+}
+
+static void Scripts(void)
+{
+    for (int i = 0; i < kMaxScripts; i++) {
+        Script *s = &gScripts[i];
+        eb_conn *c;
+        uint32_t done = 0, status = 0, next = 0;
+        Handle h;
+        int e;
+        if (!s->used || (!gQuit && (long)(TickCount() - s->next) < 0)) continue;
+        c = wm_conn(&gBridge);
+        h = NewHandle(0);
+        if (gQuit) {
+            if (c) wm_done(&gBridge, eb_term_stop(c, s->job));
+            ScriptError(&s->reply, userCanceledErr, "", 0);
+        } else {
+            e = c && h ? wm_done(&gBridge, eb_term_output(c, s->job, 0, &done, &status, &next, ScriptText, h)) : EB_ERR_REPLY;
+            if (e == EB_OK && !done) {
+                if (s->wait < 30) s->wait += 2;
+                s->next = TickCount() + s->wait;
+                DisposeHandle(h);
+                continue;
+            }
+            while (e == EB_OK && next)
+                e = wm_done(&gBridge, eb_term_output(c, s->job, next, &done, &status, &next, ScriptText, h));
+            HLock(h);
+            if (e != EB_OK) ScriptError(&s->reply, -10000, "The PC did not answer.", 22);
+            else if (status) ScriptError(&s->reply, (long)status, *h, GetHandleSize(h));
+            else AEPutParamPtr(&s->reply, keyDirectObject, typeChar, *h, GetHandleSize(h));
+        }
+        if (h) DisposeHandle(h);
+        s->used = false;
+        AEResumeTheCurrentEvent(&s->event, &s->reply, (AEEventHandlerUPP)0, 0);     /* kAENoDispatch */
+    }
+}
+
+static pascal OSErr DoShellScript(const AppleEvent *e, AppleEvent *r, long refcon)
+{
+    static char mac[2001];
+    DescType type;
+    Size got = 0;
+    int i;
+    eb_conn *c = wm_conn(&gBridge);
+    uint32_t job;
+    (void)refcon;
+    gFirst = 0;
+    if (AEGetParamPtr((AppleEvent *)e, keyDirectObject, typeChar, &type, mac, sizeof mac - 1, &got) != noErr) return errAEDescNotFound;
+    if (got > (Size)sizeof mac - 1) { ScriptError(r, -10000, "The command is too long.", 24); return noErr; }
+    for (i = 0; i < kMaxScripts && gScripts[i].used; i++) {}
+    if (i == kMaxScripts) { ScriptError(r, -10000, "Too many commands are running.", 30); return noErr; }
+    gPaste[wc_mac_to_utf8(mac, (size_t)got, gPaste, sizeof gPaste - 1)] = 0;
+    if (!c || wm_done(&gBridge, eb_term_run(c, gPaste, &job)) != EB_OK) {
+        if (c && !strcmp(c->error, "off")) ScriptError(r, -10000, "Prompter is turned off in the EncoreOS control panel.", 53);
+        else ScriptError(r, -10000, "The command could not be started.", 33);
+        return noErr;
+    }
+    if (AESuspendTheCurrentEvent((AppleEvent *)e) != noErr) {
+        wm_done(&gBridge, eb_term_stop(c, job));
+        return -10000;
+    }
+    gScripts[i].used = true;
+    gScripts[i].job = job;
+    gScripts[i].event = *e;
+    gScripts[i].reply = *r;
+    gScripts[i].wait = 1;
+    gScripts[i].next = TickCount() + 1;
+    return noErr;
+}
+
 static pascal OSErr DoScript(const AppleEvent *e, AppleEvent *r, long refcon)
 {
     static char mac[1024];
@@ -501,6 +604,7 @@ static pascal OSErr DoScript(const AppleEvent *e, AppleEvent *r, long refcon)
     int before = 0, after = 0, i;
     Term *t = NULL;
     (void)r; (void)refcon;
+    gFirst = 0;
     if (AEGetParamPtr((AppleEvent *)e, keyDirectObject, typeChar, &type, mac, sizeof mac, &got) != noErr) return errAEDescNotFound;
     if (got > (Size)sizeof mac) return errAEParamMissed;        /* longer than a line may be */
     for (i = 0; i < kMaxWindows; i++) before += gTerms[i] != NULL;
@@ -806,12 +910,14 @@ int main(void)
     InsertMenu(m, 0);
     CheckItem(m, 1, true);
     DrawMenuBar();
+    AEInstallEventHandler(kCoreEventClass, kAEOpenApplication, NewAEEventHandlerUPP(OpenEvent), 0, false);
+    AEInstallEventHandler(kCoreEventClass, 'rapp', NewAEEventHandlerUPP(OpenEvent), 0, false);    /* opened again */
+    AEInstallEventHandler('syso', 'exec', NewAEEventHandlerUPP(DoShellScript), 0, false);
     AEInstallEventHandler('misc', 'dosc', NewAEEventHandlerUPP(DoScript), 0, false);
     if (Gestalt('drag', &drags) == noErr && (drags & 1) && (long)InstallReceiveHandler != 0)
         InstallReceiveHandler(NewDragReceiveHandlerUPP(DropHandler), NULL, NULL);       /* on any window of ours */
     GetFNum("\pMonaco", &gFont);
     Measure();
-    NewTerm();
     while (!gQuit) {
         long wait = 60;
         unsigned long now = TickCount();
@@ -825,6 +931,8 @@ int main(void)
                 }
             }
         if (!any && !FrontWindow()) wait = 60;
+        for (int i = 0; i < kMaxScripts; i++) if (gScripts[i].used && wait > (long)gScripts[i].wait) wait = (long)gScripts[i].wait;
+        if (gFirst && wait > 5) wait = 5;
         if (WaitNextEvent(everyEvent, &ev, wait, NULL)) switch (ev.what) {
         case mouseDown: Mouse(&ev); break;
         case keyDown: case autoKey: Typed(&ev); break;
@@ -841,10 +949,13 @@ int main(void)
         }
         case kHighLevelEvent: AEProcessAppleEvent(&ev); break;
         }
+        if (gFirst && TickCount() >= gFirst) { gFirst = 0; if (!any && !gQuit) NewTerm(); }
         if (gDropCount) TypeDrops();
+        Scripts();
         for (int i = 0; i < kMaxWindows; i++)
             if (gTerms[i] && !gTerms[i]->ended && (long)(TickCount() - gTerms[i]->nextRead) >= 0) Read(gTerms[i]);
     }
+    Scripts();                                  /* their senders are told */
     for (int i = 0; i < kMaxWindows; i++) if (gTerms[i]) CloseTerm(gTerms[i]);
     return 0;
 }

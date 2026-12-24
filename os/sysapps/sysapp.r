@@ -6,14 +6,19 @@
  * delivers the ones they handle (the Finder's Quit at Restart and Shut
  * Down, so the shared Quit handler in sysapp.c never ran). Every event
  * loop and dialog filter passes kHighLevelEvent to AEProcessAppleEvent
- * (sa_dialog_event for the dialog-based ones). */
+ * (sa_dialog_event for the dialog-based ones).
+ * CAN_BACKGROUND: for programs that go on behind others (background.r). */
 #include "Processes.r"
 
 resource 'SIZE' (-1) {
 	reserved,
 	ignoreSuspendResumeEvents,
 	reserved,
+#ifdef CAN_BACKGROUND
+	canBackground,
+#else
 	cannotBackground,
+#endif
 	needsActivateOnFGSwitch,
 	backgroundAndForeground,
 	dontGetFrontClicks,

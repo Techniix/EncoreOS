@@ -367,6 +367,15 @@ int eb_term_drop(eb_conn *c, uint32_t session, const char *const *files, int fil
 /* A key that is no character: up, down, left, right, home, end, insert, delete, pageup, pagedown, word-left, word-right, backtab, f1 to f12 */
 int eb_term_key(eb_conn *c, uint32_t session, const char *key);
 
+/* Runs a command in the shell without a window (AppleScript's do shell script); its number for output and stop */
+int eb_term_run(eb_conn *c, const char *command, uint32_t *job);
+
+/* What a command run without a window has to say, from this place on (bytes). done: it has ended; status: its exit status (128 + the signal that ended it); next: where the rest starts, 0 when this was all; text: the output in pieces, line ends as Mac OS has them, the last one left out, and what went to the error output when status is not 0. Asked for after the end and to the last piece, it is forgotten */
+int eb_term_output(eb_conn *c, uint32_t job, uint32_t from, uint32_t *done, uint32_t *status, uint32_t *next, void (*text_each)(void *user, const char *item), void *text_user);
+
+/* Ends a command run without a window */
+int eb_term_stop(eb_conn *c, uint32_t job);
+
 /* The mouse button at a place, for programs that asked for the mouse. what: down, drag (held, on another place), up. taken: 1 when the program in the terminal wants the mouse (at down: send the rest too), 0 when the click is the window's own */
 int eb_term_mouse(eb_conn *c, uint32_t session, const char *what, uint32_t row, uint32_t column, uint32_t control, uint32_t *taken);
 

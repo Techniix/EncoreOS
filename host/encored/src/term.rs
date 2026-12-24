@@ -135,10 +135,10 @@ fn sizes(rows: u64, cols: u64) -> (u16, u16) {
     (rows.clamp(2, 200) as u16, cols.clamp(10, 250) as u16)
 }
 
-/// Opens a shell; its number.
-pub fn open(rows: u64, cols: u64) -> Result<u64, String> {
+/// The shell with the environment Linux apps have, and the user it is to
+/// run as (None: encored's own, on a build machine).
+fn shell() -> Result<(Command, Option<(u32, u32)>), String> {
     let mut cmd = Command::new(std::env::var_os("ENCORED_SHELL").unwrap_or(SHELL.into()));
-    let (rows, cols) = sizes(rows, cols);
     // the environment Linux apps get from the session (the Mac's language)
     if let Ok(env) = std::fs::read_to_string("/run/encoreos/linux-apps.env") {
         cmd.envs(env.lines().filter_map(|l| l.split_once('=')));
@@ -154,7 +154,43 @@ pub fn open(rows: u64, cols: u64) -> Result<u64, String> {
     if root && ids.0 == 0 {
         return Err("There is no user for Linux programs".into());
     }
-    start(cmd, rows, cols, root.then_some(ids)).map_err(|e| format!("The shell did not start: {e}"))
+    Ok((cmd, root.then_some(ids)))
+}
+
+/// Opens a shell; its number.
+pub fn open(rows: u64, cols: u64) -> Result<u64, String> {
+    let (cmd, user) = shell()?;
+    let (rows, cols) = sizes(rows, cols);
+    start(cmd, rows, cols, user).map_err(|e| format!("The shell did not start: {e}"))
+}
+
+/// The child as a process group (with its terminal: a session) of its own,
+/// as this user.
+fn on_its_own(cmd: &mut Command, tty: bool, user: Option<(u32, u32)>) {
+    // SAFETY: only async-signal-safe calls between fork and exec, but for
+    // initgroups, which reads /etc/group: encored holds no lock of the C
+    // library's there that another thread could have
+    unsafe {
+        cmd.pre_exec(move || {
+            // whatever encored was started with: Control-C must reach what
+            // runs in the shell
+            for sig in [libc::SIGINT, libc::SIGQUIT, libc::SIGHUP, libc::SIGTERM, libc::SIGPIPE, libc::SIGTSTP, libc::SIGCHLD] {
+                libc::signal(sig, libc::SIG_DFL);
+            }
+            let mut none: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&raw mut none);
+            libc::sigprocmask(libc::SIG_SETMASK, &raw const none, std::ptr::null_mut());
+            if libc::setsid() < 0 || (tty && libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0) {
+                return Err(std::io::Error::last_os_error());
+            }
+            if let Some((uid, gid)) = user
+                && (libc::initgroups(c"linux".as_ptr(), gid) < 0 || libc::setgid(gid) < 0 || libc::setuid(uid) < 0)
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
 }
 
 fn start(mut cmd: Command, rows: u16, cols: u16, user: Option<(u32, u32)>) -> std::io::Result<u64> {
@@ -169,30 +205,7 @@ fn start(mut cmd: Command, rows: u16, cols: u16, user: Option<(u32, u32)>) -> st
         unsafe { libc::fchown(slave.as_raw_fd(), uid, gid) };
     }
     cmd.stdin(Stdio::from(slave.try_clone()?)).stdout(Stdio::from(slave.try_clone()?)).stderr(Stdio::from(slave));
-    // SAFETY: only async-signal-safe calls between fork and exec, but for
-    // initgroups, which reads /etc/group: encored holds no lock of the C
-    // library's there that another thread could have
-    unsafe {
-        cmd.pre_exec(move || {
-            // whatever encored was started with: Control-C must reach what
-            // runs in the shell
-            for sig in [libc::SIGINT, libc::SIGQUIT, libc::SIGHUP, libc::SIGTERM, libc::SIGPIPE, libc::SIGTSTP, libc::SIGCHLD] {
-                libc::signal(sig, libc::SIG_DFL);
-            }
-            let mut none: libc::sigset_t = std::mem::zeroed();
-            libc::sigemptyset(&raw mut none);
-            libc::sigprocmask(libc::SIG_SETMASK, &raw const none, std::ptr::null_mut());
-            if libc::setsid() < 0 || libc::ioctl(0, libc::TIOCSCTTY as _, 0) < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            if let Some((uid, gid)) = user
-                && (libc::initgroups(c"linux".as_ptr(), gid) < 0 || libc::setgid(gid) < 0 || libc::setuid(uid) < 0)
-            {
-                return Err(std::io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
+    on_its_own(&mut cmd, true, user);
     let child = cmd.spawn()?;
     drop(cmd); // its copies of the slave side: the end is seen when the shell's are closed
     let master = File::from(master);
@@ -511,6 +524,134 @@ pub fn close(id: u64) -> Result<(), String> {
 pub fn close_all() {
     let all = std::mem::take(&mut lock(&SESSIONS).all);
     drop(all);
+    lock(&JOBS).clear();
+}
+
+// ---- commands without a window ----
+
+/// Output kept at most (AppleScript's text would not take more kindly).
+const LONGEST: usize = 512 * 1024;
+
+#[derive(Default)]
+struct Said {
+    out: Vec<u8>,
+    err: Vec<u8>,
+    status: Option<u64>,
+}
+
+struct Job {
+    group: i32,
+    said: Arc<Mutex<Said>>,
+    asked: Instant,
+}
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        if lock(&self.said).status.is_none() {
+            // SAFETY: a signal to the process group the child made for itself,
+            // whose number is not used again before it is waited for
+            unsafe { libc::kill(-self.group, libc::SIGKILL) };
+        }
+    }
+}
+
+static JOBS: Mutex<BTreeMap<u64, Job>> = Mutex::new(BTreeMap::new());
+
+pub fn run(command: &str) -> Result<u64, String> {
+    let (mut cmd, user) = shell()?;
+    cmd.arg("-c").arg(command).env("TERM", "dumb");
+    launch(cmd, user).map_err(|e| format!("The command did not start: {e}"))
+}
+
+fn launch(mut cmd: Command, user: Option<(u32, u32)>) -> std::io::Result<u64> {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let mut jobs = lock(&JOBS);
+    jobs.retain(|_, j| j.asked.elapsed() < FORGOTTEN);
+    if jobs.len() >= MOST {
+        return Err(std::io::Error::other("too many commands are running"));
+    }
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    on_its_own(&mut cmd, false, user);
+    let mut child = cmd.spawn()?;
+    let said = Arc::new(Mutex::new(Said::default()));
+    let job = Job { group: child.id() as i32, said: said.clone(), asked: Instant::now() };
+    let gather = |from: Option<Box<dyn Read + Send>>, into: fn(&mut Said) -> &mut Vec<u8>| {
+        let said = said.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 16384];
+            let Some(mut from) = from else { return };
+            while let Ok(n @ 1..) = from.read(&mut buf) {
+                let mut s = lock(&said);
+                let to = into(&mut s);
+                let n = n.min(LONGEST - to.len());
+                to.extend(&buf[..n]);
+            }
+        })
+    };
+    let out = gather(child.stdout.take().map(|o| Box::new(o) as _), |s| &mut s.out);
+    let err = gather(child.stderr.take().map(|o| Box::new(o) as _), |s| &mut s.err);
+    std::thread::spawn(move || {
+        use std::os::unix::process::ExitStatusExt;
+        // what it said is all there when both have closed; a daemon it left
+        // behind may hold them open and is not waited for
+        let status = child.wait();
+        let since = Instant::now();
+        while !(out.is_finished() && err.is_finished()) && since.elapsed() < Duration::from_millis(500) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let code = status.map_or(255, |s| s.code().map_or(128 + s.signal().unwrap_or(0) as u64, |c| c as u64));
+        lock(&said).status = Some(code);
+    });
+    let id = NEXT.fetch_add(1, Ordering::SeqCst);
+    jobs.insert(id, job);
+    Ok(id)
+}
+
+#[derive(Debug, Default)]
+pub struct Output {
+    pub done: bool,
+    pub status: u64,
+    /// where the rest starts, 0 for none
+    pub next: usize,
+    pub pieces: Vec<String>,
+}
+
+/// Text cut to pieces of at most this many bytes, between characters.
+fn pieces(mut s: &str, most: usize) -> Vec<String> {
+    let mut v = Vec::new();
+    while !s.is_empty() {
+        let (a, b) = s.split_at(s.floor_char_boundary(most));
+        v.push(a.to_string());
+        s = b;
+    }
+    v
+}
+
+pub fn output(id: u64, from: usize) -> Result<Output, String> {
+    let mut jobs = lock(&JOBS);
+    let j = jobs.get_mut(&id).ok_or("no such command")?;
+    j.asked = Instant::now();
+    let said = lock(&j.said);
+    let Some(status) = said.status else { return Ok(Output::default()) };
+    let mut all = String::from_utf8_lossy(&said.out).into_owned();
+    if status != 0 && !said.err.is_empty() {
+        all = String::from_utf8_lossy(&said.err).into_owned();
+    }
+    let all = all.replace("\r\n", "\r").replace('\n', "\r");
+    let all = all.strip_suffix('\r').unwrap_or(&all);
+    let rest = all.get(from..).ok_or("there is no such place in the output")?;
+    let part = &rest[..rest.floor_char_boundary(ANSWER)];
+    let next = if part.len() < rest.len() { from + part.len() } else { 0 };
+    let o = Output { done: true, status, next, pieces: pieces(part, PIECE) };
+    drop(said);
+    if next == 0 {
+        jobs.remove(&id);
+    }
+    Ok(o)
+}
+
+pub fn stop(id: u64) -> Result<(), String> {
+    lock(&JOBS).remove(&id).map(|_| ()).ok_or_else(|| "no such command".into())
 }
 
 #[cfg(test)]
@@ -637,6 +778,53 @@ mod tests {
         let r = write(id, &"x".repeat(100_000), true);
         assert!(r.is_err() && t.elapsed() < Duration::from_secs(3), "{r:?} {:?}", t.elapsed());
         close(id).unwrap();
+    }
+
+    fn said(script: &str) -> (u64, String) {
+        let mut c = Command::new("/bin/sh");
+        c.arg("-c").arg(script);
+        let id = launch(c, None).unwrap();
+        let (mut text, mut status) = (String::new(), 0);
+        for _ in 0..600 {
+            let o = output(id, text.len()).unwrap();
+            status = o.status;
+            text += &o.pieces.concat();
+            assert!(o.pieces.iter().all(|p| p.len() <= PIECE));
+            assert!(o.next == 0 || o.next == text.len());
+            if o.done && o.next == 0 {
+                assert!(output(id, 0).is_err());
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(if o.done { 0 } else { 10 }));
+        }
+        (status, text)
+    }
+
+    #[test]
+    fn a_command_without_a_window_gives_its_output() {
+        assert_eq!(said("echo one; echo two; echo no >&2"), (0, "one\rtwo".into()));
+        assert_eq!(said("true"), (0, String::new()));
+        assert_eq!(said("echo out; echo wrong >&2; exit 3"), (3, "wrong".into()));
+        assert_eq!(said("kill -9 $$").0, 137);
+        let (s, t) = said("i=0; while [ $i -lt 3000 ]; do echo \"$i äöü\"; i=$((i+1)); done");
+        assert!(s == 0 && t.starts_with("0 äöü\r1 äöü") && t.ends_with("\r2999 äöü"));
+        let t = Instant::now();
+        assert_eq!(said("sleep 30 & echo left"), (0, "left".into()));
+        assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_command_can_be_stopped() {
+        let mut c = Command::new("/bin/sh");
+        c.arg("-c").arg("sleep 30; echo x");
+        let id = launch(c, None).unwrap();
+        assert!(!output(id, 0).unwrap().done);
+        let group = lock(&JOBS)[&id].group;
+        stop(id).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        // SAFETY: only asks whether the group is there
+        assert_eq!(unsafe { libc::kill(-group, 0) }, -1);
+        assert!(output(id, 0).is_err());
     }
 
     #[test]
