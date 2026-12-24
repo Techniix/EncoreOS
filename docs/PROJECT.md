@@ -73,8 +73,8 @@ part of the work.
   changes after the preview, and `FW_VERSION` when the state does. It is called
   **Grace & Dread** since then (it was Firmament Classic). Friends in other
   homes join by a code through a small server (`apps/gracedread/relay`):
-  finished and tested here, not online yet, so no build shows codes. Next:
-  the owner's Cloudflare account, then Windows and Apple-silicon builds.
+  online since the same day and tried with a whole match from here; a match
+  between two homes is still to come. Next: Windows and Apple-silicon builds.
 
 - **2026-12-23, evening:** the image of a35ab25, installed by its own Setup,
   saved its first restore point by itself with a real 9.2.2 disk, backed it
@@ -1286,7 +1286,7 @@ Design: [design/games-and-input.md](design/games-and-input.md).
     - [ ] A trademark search by somebody who does that for a living, before it is sold (quick web searches found no game of that name; a hobby game on GitHub, Seedfall, has a mode called so)
     - [ ] The owner's modern Firmament needs another name for the same reason
   - [x] Joining from another home by a code, no router to touch (2026-12-24): `relay/` (rooms on Cloudflare or any computer with Node) and `rooms.c`; the code on the table page, *Join with a code*. A whole match over it in step, plain and over TLS; a broken line comes back with the same code; address and thread checkers clean; the Worker passes the same checks in Cloudflare's runtime
-    - [ ] The server online: the owner's Cloudflare account, then the address built in (`FW_ROOMS_ADDRESS`)
+    - [x] The server online (2026-12-24): `game-rooms` on the owner's Cloudflare account, put there from this repository (a push deploys it); its address is built in. A whole match through it from the workspace, in step
     - [ ] A match between two homes over it
     - [ ] A guest whose line breaks comes back by itself (now: Join again with the same code, the seat is kept)
     - [ ] Discord invitations that carry the code; Steam's only if it is sold there

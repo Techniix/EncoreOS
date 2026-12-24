@@ -15,8 +15,8 @@ FetchContent_Declare(mbedtls
     URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2
     URL_HASH SHA256=bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b)
 FetchContent_MakeAvailable(mbedtls)
-# where the rooms are; empty: this build offers no codes
-set(FW_ROOMS_ADDRESS "" CACHE STRING "The game rooms' server, e.g. wss://game-rooms.example.workers.dev")
+# where the rooms are (relay/README.md); empty: this build offers no codes
+set(FW_ROOMS_ADDRESS "wss://game-rooms.blumoon94.workers.dev" CACHE STRING "The game rooms' server, e.g. wss://game-rooms.example.workers.dev")
 set_source_files_properties(rooms.c PROPERTIES COMPILE_DEFINITIONS "FW_ROOMS_ADDRESS=\"${FW_ROOMS_ADDRESS}\"")
 
 # music and sounds: laid together, and put inside the application
@@ -24,9 +24,11 @@ file(GLOB FW_PACKED ${CMAKE_CURRENT_SOURCE_DIR}/music/*.ogg ${CMAKE_CURRENT_SOUR
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gracedread.pack
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/pack.py ${CMAKE_CURRENT_BINARY_DIR}/gracedread.pack ${FW_PACKED}
     DEPENDS ${FW_PACKED} ${CMAKE_CURRENT_SOURCE_DIR}/tools/pack.py VERBATIM)
+if(COMMAND add_application)      # EncoreOS, with its SDK's toolchain file
 add_application(GraceDread main.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c render.c panview.c pages.c title.c tray.c art.c sheets.c assets.c net.c present.c hearing.c rooms.c squeeze.c pack.c bank.c music.c sounds.c DATA gracedread.pack CREATOR "EnFm" ICON icon.png DOC_ICON icon-world.png OPENS FwLd SURFACE)
 target_compile_options(GraceDread.program PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter)
 target_link_libraries(GraceDread.program PRIVATE m mbedtls)
+endif()
 
 # the high-definition art (art/*.png, art/sheets.txt) is built into the
 # program by assets.c; it is rebuilt when the art changes
@@ -45,6 +47,9 @@ set_source_files_properties(assets.c PROPERTIES OBJECT_DEPENDS "${FW_ART_FILES}"
     COMPILE_DEFINITIONS "FW_ART_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/art\"")
 
 find_package(Threads REQUIRED)
+if(NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
 # the rules' own test: deterministic whatever the number of threads, and
 # after a save and load; faith, prayers, plagues and resting powers happen
 add_executable(gracedread-simtest tests/simtest.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c)

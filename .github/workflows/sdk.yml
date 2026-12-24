@@ -30,6 +30,25 @@ jobs:
           name: apphost
           path: build/apphost/EncoreAppHost.bin
 
+  # Grace & Dread's game rooms: the server's checks on Node and, as the Worker, in
+  # Cloudflare's own runtime; then a match with a guest who comes by code
+  rooms:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund && npm test
+        working-directory: apps/gracedread/relay
+      - name: A match through a room
+        run: |
+          cmake -S apps/gracedread -B build
+          cmake --build build -j4 --target gracedread-nettest
+          PORT=8787 HOST=127.0.0.1 KNOCKS=1000 node apps/gracedread/relay/server.js &
+          sleep 2
+          build/gracedread-nettest ws://127.0.0.1:8787
+
   samples:
     needs: apphost
     runs-on: ubuntu-latest
@@ -88,13 +107,6 @@ jobs:
           build/app-gracedread/gracedread-rulestest
           # and a network game keeps every machine's world identical
           build/app-gracedread/gracedread-nettest
-          # nor when they meet in a game room (relay/), here with the server that runs on Node;
-          # the Worker for Cloudflare goes through the same checks in its own runtime
-          (cd apps/gracedread/relay && npm ci --no-audit --no-fund && npm test)
-          PORT=8787 HOST=127.0.0.1 KNOCKS=1000 node apps/gracedread/relay/server.js &
-          sleep 2
-          build/app-gracedread/gracedread-nettest ws://127.0.0.1:8787
-          kill %1
           # and its art draws (images of a world after 300 ticks)
           build/app-gracedread/gracedread-rendertest /tmp 300
           ls -la build/*/*.bin
