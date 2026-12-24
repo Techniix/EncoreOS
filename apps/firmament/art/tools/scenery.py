@@ -1,7 +1,5 @@
 """
-Firmament art: large scenery (scenery.png). Mountains worked out as real
-heights, ridges and all, lit from the upper left and cut down to a few
-tones; standing crops; boulders; ferns and tall grass; the round clay homes
+Firmament art: large scenery (scenery.png): standing crops; boulders; ferns and tall grass; the round clay homes
 of the Grimlings. 16 art pixels make one tile.
 
 Copyright (c) 2026 Techniix
@@ -23,72 +21,6 @@ def _noise(x, y, seed):
         v = ((v ^ (v >> 13)) * 1274126177) & 0xffffffff
         return ((v ^ (v >> 16)) & 0xffff) / 65535.0
     return (h(xi, yi) * (1 - fx) + h(xi + 1, yi) * fx) * (1 - fy) + (h(xi, yi + 1) * (1 - fx) + h(xi + 1, yi + 1) * fx) * fy
-
-
-PURPLE = [(58, 44, 84), (78, 62, 108), (100, 82, 132), (124, 104, 156), (150, 130, 180), (178, 158, 204), (206, 190, 226), (232, 222, 244)]
-GREY = [(48, 46, 54), (70, 66, 76), (92, 88, 96), (116, 110, 116), (140, 134, 138), (166, 160, 162), (194, 188, 188), (222, 218, 216)]
-
-
-def massif(seed, w, peaks, tones, snow=0.0):
-    """a mountain w art pixels wide: peaks (x, height) with ridges running down"""
-    depth = int(w * 0.42)
-    n = w * 2                                         # worked at twice the size
-    m = depth * 4
-    gx, gy = np.meshgrid(np.linspace(-1, 1, n), np.linspace(-1, 1, m))
-    z = np.zeros((m, n))
-    for k, (px, ph, pr) in enumerate(peaks):
-        dx, dy = (gx - px) / pr, (gy + 0.15) / 0.95
-        ang = np.arctan2(dy, dx)
-        r = np.sqrt(dx * dx + dy * dy)
-        # ridges: spokes that wander as they come down
-        wob = _noise(gx * 5 + 9, gy * 5 + 9, seed + k) * 1.9
-        spokes = np.abs(np.sin(ang * 3.5 + wob * 1.6 + seed + k * 1.7))
-        cone = np.clip(1 - r, 0, 1)
-        z = np.maximum(z, ph * (cone ** 1.12) * (0.60 + 0.40 * (1 - spokes * (0.35 + 0.65 * np.clip(r * 1.6, 0, 1)))))
-    z += (_noise(gx * 11 + 3, gy * 11 + 3, seed + 31) - 0.5) * 0.07 * (z > 0.02)
-    z = np.clip(z, 0, None)
-    px_h = w * 0.62                                    # how high a height of one stands
-    dzx = np.gradient(z * px_h, axis=1)
-    dzy = np.gradient(z * px_h, axis=0)
-    light = (-(dzx) * 1.0 - dzy * 0.25 + 0.10) / np.sqrt(dzx ** 2 + dzy ** 2 + 0.55)
-    H = int(px_h * max(p[1] for p in peaks) + depth) + 8
-    c = Canvas(w + 4, H)
-    base = H - 4
-    zbuf = np.full((H, w + 4), -9.0)
-    lum = np.zeros((H, w + 4))
-    top = np.zeros((H, w + 4))
-    for j in range(m):                                 # from the back to the front
-        yy = base - depth + depth * j / m - z[j] * px_h
-        for i in range(n):
-            if z[j, i] < 0.012 + 0.03 * ((hsh(i // 4, j // 4, seed) % 100) / 100):
-                continue
-            x, y1 = 2 + i // 2, int(yy[i])
-            y2 = int(base - depth + depth * j / m - z[min(m - 1, j + 1), i] * px_h) + 2
-            for y in range(max(0, y1), min(H - 1, max(y1, y2)) + 1):
-                zbuf[y, x] = j
-                lum[y, x] = light[j, i]
-                top[y, x] = z[j, i]
-    for y in range(H):
-        for x in range(w + 4):
-            if zbuf[y, x] < 0:
-                continue
-            v = 2.5 + lum[y, x] * 4.4 + top[y, x] * 0.7 - (1 - min(1, top[y, x] * 5)) * 0.8
-            v += 0.35 if (x + y) % 2 and hsh(x // 2, y // 3, seed) % 3 == 0 else 0
-            k = max(0, min(7, int(v)))
-            col = tones[k]
-            if snow and top[y, x] > 1 - snow + 0.10 * math.sin(x * 0.9 + seed) and lum[y, x] > -0.55:
-                col = (246, 248, 252) if lum[y, x] > 0.1 else (206, 212, 234)
-            # grass creeps up its foot
-            if top[y, x] < 0.04 and hsh(x // 2, y, seed + 5) % 5 < 3:
-                col = (112, 138, 74) if lum[y, x] > 0 else (88, 112, 66)
-            c.put(x, y, col)
-    # only its upper edge is outlined; the foot melts into the ground
-    solid = c.a[:, :, 3] > 0
-    for x in range(1, w + 3):
-        ys = np.nonzero(solid[:, x])[0]
-        if len(ys) and ys[0] > 0 and base - ys[0] > 14:
-            c.put(x, ys[0], (60, 46, 80) if tones is PURPLE else (50, 48, 56))
-    return c, (w // 2 + 2, base - depth // 4)
 
 
 def crop(v, kind=0):
@@ -205,11 +137,6 @@ def draw(sheet):
         for big in range(2):
             c, foot = flames(f, big)
             sheet.add(f"flame{big}{f}", c, foot)
-    sheet.add("massif0", *massif(11, 150, [(-0.12, 1.0, 0.86), (0.52, 0.62, 0.5), (-0.66, 0.5, 0.42)], PURPLE, 0.16))
-    sheet.add("massif1", *massif(27, 130, [(0.16, 1.0, 0.82), (-0.5, 0.66, 0.52)], PURPLE, 0.0))
-    sheet.add("massif2", *massif(43, 112, [(0.0, 0.95, 0.95), (0.6, 0.45, 0.4)], PURPLE, 0.2))
-    sheet.add("massif3", *massif(61, 84, [(-0.1, 0.9, 0.9)], PURPLE, 0.0))
-    sheet.add("massif4", *massif(75, 64, [(0.08, 0.8, 0.92)], PURPLE, 0.0))
     for v in range(4):
         sheet.add(f"wheat{v}", *crop(v, 0))
         sheet.add(f"greens{v}", *crop(v, 1))

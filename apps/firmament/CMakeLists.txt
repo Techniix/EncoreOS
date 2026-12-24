@@ -15,7 +15,8 @@ set(FW_ART_FILES ${CMAKE_CURRENT_SOURCE_DIR}/art/sheets.txt ${CMAKE_CURRENT_SOUR
     ${CMAKE_CURRENT_SOURCE_DIR}/art/towns.png
     ${CMAKE_CURRENT_SOURCE_DIR}/art/scenery.png
     ${CMAKE_CURRENT_SOURCE_DIR}/art/plants.png
-    ${CMAKE_CURRENT_SOURCE_DIR}/art/beasts.png)
+    ${CMAKE_CURRENT_SOURCE_DIR}/art/beasts.png
+    ${CMAKE_CURRENT_SOURCE_DIR}/art/mountains.png)
 set_source_files_properties(assets.c PROPERTIES OBJECT_DEPENDS "${FW_ART_FILES}"
     COMPILE_DEFINITIONS "FW_ART_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/art\"")
 

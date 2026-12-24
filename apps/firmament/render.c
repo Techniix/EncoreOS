@@ -1859,14 +1859,19 @@ static int on_border(const FwWorld *w, int ax, int ay, float px, int *whose)
     return own > 0 && own < px * 1.1f ? 1 : own > 0 && own < px * 2.4f ? 2 : 0;
 }
 
+/* light and cloud shade for four pixels by four */
+typedef struct { int l[3], cloud, y; } Lit4;
+
 static void draw_band_hd(const Band *b)
 {
+    Lit4 soft[1024];
     const FwWorld *w = b->w;
     const FwView *v = b->v;
     int z = v->zoom;
+    for (int i = 0; i < 1024; i++) soft[i].y = -1;
     for (int sy = b->y0; sy < b->y1; sy++) {
         uint32_t *row = b->px + (size_t)(v->y + sy) * (size_t)b->stride + v->x;
-        int wy = sy + b->oy + v->cam_y * z, ay = fdiv(wy * 16, z), last_ax = INT32_MIN;
+        int wy = sy + b->oy + v->cam_y * z, ay = fdiv(wy * 16, z), last_ax = INT32_MIN, L[3] = { 256, 256, 256 }, lit = 0, cloud = 0;
         uint32_t last = 0;
         for (int sx = 0; sx < v->w; sx++) {
             int wx = sx + b->ox + v->cam_x * z, ax = fdiv(wx * 16, z), tx = ax >> 4, ty = ay >> 4;
@@ -1879,7 +1884,7 @@ static void draw_band_hd(const Band *b)
             if (!fw_in(w, fdiv(ax, 16), fdiv(ay, 16))) {
                 c = litc(add(0x0a1a3e, 0x1a2a50, tri(sx + sy + (int)b->frame) / 8), gSky.amb);
             } else {
-                int emit, L[3];
+                int emit;
                 const FwTile *t = fw_ctile(w, tx, ty);
                 const GroundTile *g = &gGround[(ty % GT_H) * GT_W + tx % GT_W];
                 c = g->col[(ay & 15) * 16 + (ax & 15)];
@@ -1894,12 +1899,21 @@ static void draw_band_hd(const Band *b)
                 }
                 c &= 0xffffff;
                 if (!emit) {
-                    light_at(ax * 16 + 8, ay * 16 + 8, L);
-                    c = litc(c, L);
-                    if (gSky.day > 40) {
-                        int n = vnoise((ax * 16 - 700) / 6 + (int)b->frame * 2, (ay * 16 - 900) / 6, 77);
-                        if (n > 175) c = shade(c, -(n - 175) * gSky.day / 3400);
+                    /* light and the clouds' shade change slowly: once for four pixels */
+                    if ((sx & 3) == 0 || !lit) {
+                        Lit4 *q = &soft[(sx >> 2) & 1023];
+                        if (q->y == sy >> 2) L[0] = q->l[0], L[1] = q->l[1], L[2] = q->l[2], cloud = q->cloud, lit = 1;
+                        else {
+                        light_at(ax * 16 + 8, ay * 16 + 8, L), lit = 1, cloud = 0;
+                        if (gSky.day > 40) {
+                            int n = vnoise((ax * 16 - 700) / 6 + (int)b->frame * 2, (ay * 16 - 900) / 6, 77);
+                            if (n > 175) cloud = (n - 175) * gSky.day / 3400;
+                        }
+                        *q = (Lit4){ { L[0], L[1], L[2] }, cloud, sy >> 2 };
+                        }
                     }
+                    c = litc(c, L);
+                    if (cloud) c = shade(c, -cloud);
                 }
                 if (v->overlay == OV_NONE && !v->no_names) {
                     int who, e = on_border(w, ax, ay, z >= 12 ? 1.0f : 12.0f / (float)z, &who);
@@ -2050,6 +2064,7 @@ static uint32_t far_tree(int biome)
 
 static void draw_band(const Band *b)
 {
+    Lit4 soft[1024];
     const FwWorld *w = b->w;
     const FwView *v = b->v;
     int z = v->zoom, objects = z >= FAR_OBJECTS;
@@ -2057,13 +2072,14 @@ static void draw_band(const Band *b)
         draw_band_hd(b);
         return;
     }
+    for (int i = 0; i < 1024; i++) soft[i].y = -1;
     for (int sy = b->y0; sy < b->y1; sy++) {
         uint32_t *row = b->px + (size_t)(v->y + sy) * (size_t)b->stride + v->x;
-        int wy = sy + b->oy, ty = v->cam_y + fdiv(wy, z), ly = wy - fdiv(wy, z) * z;
+        int wy = sy + b->oy, ty = v->cam_y + fdiv(wy, z), ly = wy - fdiv(wy, z) * z, L[3] = { 256, 256, 256 }, lit = 0, cloud = 0;
         for (int sx = 0; sx < v->w; sx++) {
             int wx = sx + b->ox, tx = v->cam_x + fdiv(wx, z), lx = wx - fdiv(wx, z) * z;
             int X = tx * 256 + (lx * 256 + 128) / z, Y = ty * 256 + (ly * 256 + 128) / z;
-            int emit = 0, L[3];
+            int emit = 0;
             uint32_t c;
             const FwTile *t;
             if (!fw_in(w, tx, ty)) {
@@ -2082,7 +2098,7 @@ static void draw_band(const Band *b)
                     if (t->terrain == T_FOREST && h % 100 < 74) c = shade(far_tree(t->biome), (int)(h >> 8) % 40 - 26);
                     else if (t->terrain == T_MOUNTAIN && t->biome != B_BADLANDS) {
                         int ridge = vnoise(X * 3 + Y, Y * 2, 47) - vnoise(X * 3 + Y + 160, Y * 2 + 60, 47);
-                        c = shade(t->height > 215 ? 0xd8d0e4 : 0x8e7eaa, clampi(ridge, -60, 60));
+                        c = shade(t->height > 215 ? 0xdcc4ec : 0x9474b8, clampi(ridge, -60, 60));
                     }
                 }
             } else if (gFarOn && (t->terrain == T_DEEP || t->terrain == T_SHALLOW)) {
@@ -2105,13 +2121,20 @@ static void draw_band(const Band *b)
                     if (vl && vl->kingdom && !FW_IS_RUBBLE(t->building)) c = mix(c, kingdom_colour(&w->kin[vl->kingdom - 1]), ly * 2 < z ? 220 : 60);
             }
             if (!emit) {
-                light_at(X, Y, L);
-                c = litc(c, L);
-                if (gSky.day > 40) {
-                    /* cloud shadows drifting east (cast south-east of their clouds) */
-                    int n = vnoise((X - 700) / 6 + (int)b->frame * 2, (Y - 900) / 6, 77);
-                    if (n > 175) c = shade(c, -(n - 175) * gSky.day / 3400);
+                Lit4 *q = &soft[(sx >> 2) & 1023];
+                if (((sx & 3) == 0 || !lit) && q->y == sy >> 2) {
+                    L[0] = q->l[0], L[1] = q->l[1], L[2] = q->l[2], cloud = q->cloud, lit = 1;
+                } else if ((sx & 3) == 0 || !lit) {
+                    light_at(X, Y, L), lit = 1, cloud = 0;
+                    if (gSky.day > 40) {
+                        /* cloud shadows drifting east (cast south-east of their clouds) */
+                        int n = vnoise((X - 700) / 6 + (int)b->frame * 2, (Y - 900) / 6, 77);
+                        if (n > 175) cloud = (n - 175) * gSky.day / 3400;
+                    }
+                    *q = (Lit4){ { L[0], L[1], L[2] }, cloud, sy >> 2 };
                 }
+                c = litc(c, L);
+                if (cloud) c = shade(c, -cloud);
             }
             /* clouds, seen from high above */
             if (z <= 4 && v->overlay == OV_NONE) {
@@ -2370,8 +2393,15 @@ static void stamp_shrink(Stamp *s, int num)
     int x0 = s->x0, y0 = s->y0, x1 = s->x1, y1 = s->y1;
     if (num >= 16 || x1 < 0)
         return;
-    t = *s;
-    art_clear(s);
+    /* only what was drawn is worth copying */
+    t.fx = s->fx, t.fy = s->fy;
+    for (int y = y0; y <= y1; y++) {
+        memcpy(t.col[y] + x0, s->col[y] + x0, sizeof t.col[0][0] * (size_t)(x1 - x0 + 1));
+        memcpy(t.a[y] + x0, s->a[y] + x0, (size_t)(x1 - x0 + 1));
+        memcpy(t.emit[y] + x0, s->emit[y] + x0, (size_t)(x1 - x0 + 1));
+        memset(s->a[y] + x0, 0, (size_t)(x1 - x0 + 1));
+    }
+    s->x0 = ST_W, s->y0 = ST_H, s->x1 = s->y1 = -1;
     for (int y = fdiv((y0 - t.fy) * num, 16) - 1; y <= fdiv((y1 - t.fy) * num, 16) + 1; y++)
         for (int x = fdiv((x0 - t.fx) * num, 16) - 1; x <= fdiv((x1 - t.fx) * num, 16) + 1; x++) {
             int sx0 = fdiv(x * 16, num) + t.fx, sx1 = fdiv((x + 1) * 16 - 1, num) + t.fx;
@@ -2380,7 +2410,7 @@ static void stamp_shrink(Stamp *s, int num)
             for (int j = sy0; j <= sy1; j++)
                 for (int i = sx0; i <= sx1; i++) {
                     all++;
-                    if (i < 0 || j < 0 || i >= ST_W || j >= ST_H || !t.a[j][i])
+                    if (i < x0 || j < y0 || i > x1 || j > y1 || !t.a[j][i])
                         continue;
                     n++, rr += (int)(t.col[j][i] >> 16 & 255), gg += (int)(t.col[j][i] >> 8 & 255), bb += (int)(t.col[j][i] & 255), em += t.emit[j][i];
                 }
@@ -2558,29 +2588,39 @@ static const FwSprite *building_at(const FwWorld *w, int tx, int ty, int *flip)
 
 /* the great mountains: one to each patch of high ground, as large as it can
    carry, wide ones where the range is broad */
+static int high_land(const FwWorld *w, int x, int y)
+{
+    const FwTile *t = fw_in(w, x, y) ? fw_ctile(w, x, y) : NULL;
+    return t && t->terrain == T_MOUNTAIN && t->biome != B_BADLANDS;
+}
+
 static void collect_massifs(const FwWorld *w, const FwView *v, int ox, int oy)
 {
-    enum { BW = 6, BH = 4 };
+    /* first the great ones, well inside a range and far apart; then lesser
+       ones between them; foothills last, along its edge */
+    static const struct { int bw, bh, reach, up, from, kinds, often; } layer[3] = {
+        { 9, 6, 5, 2, 0, 3, 90 }, { 7, 4, 3, 1, 3, 3, 78 }, { 4, 3, 0, 0, 6, 4, 62 } };
     int z = v->zoom;
-    for (int by = (v->cam_y - 2) / BH - 1; by <= (v->cam_y + v->h / z + 12) / BH; by++)
-        for (int bx = (v->cam_x - 8) / BW - 1; bx <= (v->cam_x + v->w / z + 8) / BW; bx++) {
-            int n = 0, m = 0, sx = 0, sy = 0, k;
-            uint32_t h = hash2(bx, by, 0x3a55);
-            const FwSprite *sp;
-            for (int y = by * BH; y < (by + 1) * BH; y++)
-                for (int x = bx * BW; x < (bx + 1) * BW; x++) {
-                    const FwTile *t = fw_in(w, x, y) ? fw_ctile(w, x, y) : NULL;
-                    if (!t) continue;
-                    m++;
-                    if (t->terrain == T_MOUNTAIN && t->biome != B_BADLANDS && !t->building && !(t->flags & (TF_ROAD | TF_RIVER))) n++, sx += x, sy += y;
-                }
-            if (!n || n * 8 < m) continue;
-            k = n * 10 >= m * 9 ? (int)(h % 2) : n * 10 >= m * 6 ? 2 : n * 10 >= m * 3 ? 3 : 4;
-            if (!(sp = fw_spritef("massif", k))) continue;
-            add_obj(OB_MASSIF, v->x + (sx * z) / n + z / 2 - v->cam_x * z - ox + ((int)(h >> 8 & 15) - 7) * z / 10,
-                    v->y + (sy * z) / n + z - v->cam_y * z - oy + z, (sx / n) | (sy / n) << 16, (int)(h >> 5 & 1));
-            gObj[gNObj - 1].spr = sp;
-        }
+    for (int l = 0; l < 3; l++) {
+        int BW = layer[l].bw, BH = layer[l].bh;
+        for (int by = (v->cam_y - 2) / BH - 1; by <= (v->cam_y + v->h / z + 14) / BH; by++)
+            for (int bx = (v->cam_x - 9) / BW - 1; bx <= (v->cam_x + v->w / z + 9) / BW; bx++) {
+                uint32_t h = hash2(bx, by, 0x3a55 + (uint32_t)l);
+                int x = bx * BW + (int)(h >> 4 & 255) * BW / 256, y = by * BH + (int)(h >> 12 & 255) * BH / 256, r = layer[l].reach, u = layer[l].up, clear = 1;
+                const FwSprite *sp;
+                if ((int)(h % 100) >= layer[l].often || !high_land(w, x, y)) continue;
+                if (r && !(high_land(w, x - r, y) && high_land(w, x + r, y) && high_land(w, x, y - u) && high_land(w, x, y + u))) continue;
+                /* roads, rivers and houses at its foot are left free */
+                for (int dy = -u - 1; dy <= 1 && clear; dy++)
+                    for (int dx = -r - 1; dx <= r + 1 && clear; dx++) {
+                        const FwTile *t = fw_in(w, x + dx, y + dy) ? fw_ctile(w, x + dx, y + dy) : NULL;
+                        clear = t && !t->building && !(t->flags & (TF_ROAD | TF_RIVER)) && !is_wet(t->terrain);
+                    }
+                if (!clear || !(sp = fw_spritef("range", layer[l].from + (int)(h >> 20) % layer[l].kinds))) continue;
+                add_obj(OB_MASSIF, v->x + x * z + z / 2 - v->cam_x * z - ox + ((int)(h >> 8 & 15) - 7) * z / 16, v->y + y * z + z - v->cam_y * z - oy, x | y << 16, 0);
+                gObj[gNObj - 1].spr = sp;
+            }
+    }
 }
 
 static const char *tree_name(int biome)
@@ -2588,6 +2628,13 @@ static const char *tree_name(int biome)
     static char nm[32];
     snprintf(nm, sizeof nm, "tree_%s", kBiomeNames[biome % B_COUNT]);
     return nm;
+}
+
+/* the heart of a town: the square and what is round it, kept clear of trees */
+static int near_square(const FwWorld *w, int tx, int ty)
+{
+    int v = fw_ctile(w, tx, ty)->village;
+    return v && abs(tx - w->vil[v - 1].cx) <= 4 && abs(ty - w->vil[v - 1].cy) <= 4;
 }
 
 static void collect_hd(const FwWorld *w, const FwView *v, int ox, int oy)
@@ -2609,7 +2656,7 @@ static void collect_hd(const FwWorld *w, const FwView *v, int ox, int oy)
                 continue;
             }
             /* a tree kept here and there among the houses */
-            if (t->village && h % 13 == 4 && t->terrain == T_GRASS && !(t->flags & (TF_ROAD | TF_RIVER)) && !t->fire && !under_building(w, tx, ty)) {
+            if (t->village && h % 13 == 4 && !near_square(w, tx, ty) && t->terrain == T_GRASS && !(t->flags & (TF_ROAD | TF_RIVER)) && !t->fire && !under_building(w, tx, ty)) {
                 add_spr(fw_spritef(t->biome == B_TEMPERATE && h % 5 == 0 ? "tree_blossom" : tree_name(t->biome), (int)(h >> 8) % 6), sx + ((int)(h % 7) - 3) * z / 16, sy, id);
                 continue;
             }
@@ -2631,7 +2678,7 @@ static void collect_hd(const FwWorld *w, const FwView *v, int ox, int oy)
             }
             switch (t->terrain) {
             case T_FOREST: {
-                if (t->village && under_building(w, tx, ty)) break;
+                if (t->village && (under_building(w, tx, ty) || near_square(w, tx, ty))) break;
                 if (gPainted && (h >> 16) % 100 > (t->biome == B_FUNGAL ? 28 : 46)) {
                     /* a clearing: undergrowth */
                     if (h % 3 == 0) add_spr(fw_spritef(h & 64 ? "fern" : "tallgrass", (int)(h >> 9 & 3)), sx, sy, id);
@@ -2675,7 +2722,7 @@ static void collect_hd(const FwWorld *w, const FwView *v, int ox, int oy)
             {
                 static const uint8_t often[B_COUNT] = { 47, 0, 61, 29, 19, 53, 31, 27, 23, 17, 21, 15, 23 };
                 char nm[32];
-                if (!often[t->biome % B_COUNT] || (t->village && under_building(w, tx, ty)))
+                if (!often[t->biome % B_COUNT] || (t->village && (under_building(w, tx, ty) || near_square(w, tx, ty))))
                     break;
                 if (h % often[t->biome % B_COUNT] == 0) {
                     snprintf(nm, sizeof nm, "tree_%s", kBiomeNames[t->biome % B_COUNT]);
@@ -3776,7 +3823,7 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
     gHdOn = v->zoom >= 5 && v->w / v->zoom < GT_W - 4 && v->h / v->zoom < GT_H - 4;
     if (gHdOn && !gGround) gGround = calloc((size_t)GT_W * GT_H, sizeof *gGround);
     gHdOn = gHdOn && gGround;
-    gHdSlow = v->zoom >= 12 ? 4 : v->zoom >= 8 ? 8 : 24;
+    gHdSlow = v->zoom >= 32 ? 4 : v->zoom >= 16 ? 6 : v->zoom >= 8 ? 14 : 30;
     if (gHdOn) {
         gHdWorld = w;
         gParts = k;
@@ -5032,7 +5079,7 @@ static void draw_toasts(const FwView *v, const Canvas *c)
         blend(c, x + 16, y + 11, 0x000000, a);
         blend(c, x + 16, y + 12, 0x000000, a);
         blend(c, x + 16, y + 15, 0x000000, a);
-        snprintf(s, sizeof s, "%s", gToast[i].text);
+        snprintf(s, sizeof s, "%.139s", gToast[i].text);
         if (a > 128) text_sh(c, x + 28, y + 9, s, 0xeee4c8);
     }
 }

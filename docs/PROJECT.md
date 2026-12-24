@@ -1214,6 +1214,8 @@ Design: [design/games-and-input.md](design/games-and-input.md).
     - [x] Grimling huts of clay and thatch; plants, props and all fifty kinds of animals and monsters drawn anew (`plants.py`, `beasts.py`), light on the people (2026-12-23)
     - [x] From afar the same land made small (2026-12-23: `far_bake`), woods, houses and mountains as pictures from zoom 4; soft edges between warm and cold water, ice floes
     - [x] Burning land: flames standing on charred ground, its outline free of the tiles (2026-12-23)
+    - [x] Mountains drawn anew from trees of ridges, ten shapes in three sizes, great ones inside a range and foothills at its edge (owner, 2026-12-23: "don't look great just yet"; `mountains.py`)
+    - [ ] Animals standing in columns, crowds of one kind on a spot
     - [ ] Winter and the works buildings (smithy, mine, library and so on) looked at in the new finish
     - [x] Speed: still land painted once, moving water apart (2026-12-23: 14-41 ms a frame on one core at zooms 6-32; a new world seen whole fills in over about a second)
   - [x] A tray along the bottom in place of the palette at the side (owner's GIF; 2026-12-23: `tray.c`): picture tabs, pace and view buttons, faith and age panels, town plates with a card, a town's own page with its kingdom's borders lit; World > Palette at the Side keeps the old one (from the next opening; also used under 760 pixels of width). Seen in Mac OS 9: pace, zoom, plate, card, page, Go there

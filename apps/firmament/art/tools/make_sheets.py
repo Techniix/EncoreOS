@@ -28,6 +28,7 @@ import towns  # noqa: E402
 import scenery  # noqa: E402
 import plants  # noqa: E402
 import beasts  # noqa: E402
+import mountains  # noqa: E402
 import fonts  # noqa: E402
 
 ART = os.path.dirname(HERE)
@@ -37,7 +38,7 @@ def main():
     lines = ["# Firmament sprite sheets: name sheet x y w h foot_x foot_y",
              "# (drawn by art/tools/make_sheets.py; 16 pixels make one tile)"]
     todo = ((buildings, "buildings", 320), (nature, "nature", 256), (people, "people", 512),
-                             (creatures, "creatures", 512), (pantheon, "pantheon", 512), (living, "living", 512), (towns, "towns", 768), (scenery, "scenery", 512), (plants, "plants", 768), (beasts, "beasts", 768), (fonts, "font", 512))
+                             (creatures, "creatures", 512), (pantheon, "pantheon", 512), (living, "living", 512), (towns, "towns", 768), (scenery, "scenery", 512), (plants, "plants", 768), (beasts, "beasts", 768), (mountains, "mountains", 768), (fonts, "font", 512))
     sheets = []
     for mod, name, width in todo:
         s = Sheet(name, width)
