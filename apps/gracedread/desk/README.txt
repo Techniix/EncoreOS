@@ -5,7 +5,7 @@ To start
   Windows   Unpack the whole folder first, then open "Grace & Dread.exe".
             Windows does not know the program yet and may say so: choose
             "More info", then "Run anyway".
-  Mac       (Apple silicon, macOS 11 or later) Open "Grace & Dread". The
+  Mac       (macOS 11 or later, Apple silicon or Intel) Open "Grace & Dread". The
             first time the Mac refuses it, because Apple has not looked at
             it: open System Settings, Privacy & Security, scroll down and
             choose "Open Anyway".

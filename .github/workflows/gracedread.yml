@@ -1,6 +1,6 @@
 name: gracedread
 
-# Grace & Dread for Windows, macOS (Apple silicon) and Linux
+# Grace & Dread for Windows, macOS (Apple silicon and Intel) and Linux
 # (apps/gracedread/desk): the game, its rules' tests on each system, and a
 # match between a Windows machine and a Mac through the game rooms.
 
@@ -50,15 +50,18 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: tests-windows, path: tests }
 
+  # Built for both kinds of Mac on an Intel one: GitHub has few Apple-silicon
+  # machines and cancels jobs that wait too long for one. The Intel half is
+  # tested here, the Apple-silicon half by macos-arm.
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: Build
         run: |
           python3 -m pip install --break-system-packages -q pillow
           cmake -S apps/gracedread -B build -DFW_DESKTOP=ON -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_OSX_ARCHITECTURES=arm64
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 -DCMAKE_OSX_ARCHITECTURES='arm64;x86_64'
           cmake --build build -j4 --target GraceDread $TESTS
       - name: Package
         run: |
@@ -67,6 +70,7 @@ jobs:
           ls -la "$d/Grace & Dread.app/Contents" "$d/Grace & Dread.app/Contents/Resources"
           codesign --force --deep -s - "$d/Grace & Dread.app"
           codesign --verify --deep --strict "$d/Grace & Dread.app"
+          lipo "$d/Grace & Dread.app/Contents/MacOS/GraceDread" -verify_arch arm64 x86_64
           cp apps/gracedread/desk/README.txt "$d/Read me.txt"
           sh apps/gracedread/desk/licences.sh build > "$d/Licences.txt"
           ditto -c -k --norsrc "$d" GraceAndDread-Mac.zip --keepParent
@@ -92,6 +96,33 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: picture-macos, path: mac.png, if-no-files-found: ignore }
+
+  macos-arm:
+    needs: macos
+    runs-on: macos-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: GraceAndDread-Mac }
+      - uses: actions/download-artifact@v4
+        with: { name: tests-macos }
+      - uses: actions/download-artifact@v4
+        with: { name: steps-macos }
+      - run: |
+          test "$(uname -m)" = arm64
+          chmod +x gracedread-*test
+          ./gracedread-steptest 4 > steps-arm.txt; tail -1 steps-arm.txt; cmp steps-arm.txt steps-macos.txt
+          ./gracedread-rulestest
+          ./gracedread-nettest
+          ditto -x -k GraceAndDread-Mac.zip .
+          "Grace and Dread/Grace & Dread.app/Contents/MacOS/GraceDread" > start.txt 2>&1 & p=$!
+          sleep 30
+          screencapture -x mac-arm.png || true
+          kill -0 $p || { cat start.txt; exit 1; }
+          kill $p
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: picture-macos-arm, path: mac-arm.png, if-no-files-found: ignore }
 
   linux:
     runs-on: ubuntu-22.04           # an older one, so that it runs on most
@@ -186,7 +217,7 @@ jobs:
   match-macos:
     needs: [windows, macos]
     if: github.event_name != 'pull_request'
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/download-artifact@v4
         with: { name: tests-macos }
