@@ -91,7 +91,7 @@ jobs:
         run: |
           app="$PWD/Grace and Dread/Grace & Dread.app"
           up() {
-            sleep 20
+            sleep 30
             screencapture -x "mac-$1.png" || true
             pgrep -x GraceDread && return
             echo "$1: the game is not running"
@@ -100,9 +100,11 @@ jobs:
             for r in ~/Library/Logs/DiagnosticReports/GraceDread*; do head -c 6000 "$r"; done
             return 1
           }
-          open "$app"; up finder
+          # a copy that is still going away would be "opened" instead of a new one
+          gone() { pkill -x GraceDread || true; while pgrep -x GraceDread; do sleep 1; done; sleep 12; }
+          gone; open "$app"; up finder
           open "gracedread://join/BCDFGH"; up link-open
-          pkill -x GraceDread; sleep 3
+          gone
           open "gracedread://join/BCDFGH"; up link
           pkill -x GraceDread
       - uses: actions/upload-artifact@v4
