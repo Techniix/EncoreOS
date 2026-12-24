@@ -279,7 +279,7 @@ static uint32_t event_colour(int type)
     case EV_DISASTER: case EV_MONSTER: case EV_WARD_LOST: case EV_GODS_BREAK: return 0x802040;
     case EV_RIFT: case EV_RIFT_SEALED: case EV_RIFT_SHUT: case EV_NIGHTFALL: case EV_OMEN: case EV_TAKEN: return 0x602080;
     case EV_TASK: case EV_WORLD: case EV_WORLD_WON: case EV_GOD: case EV_SIGN: case EV_LAST_ACT: case EV_MATCH_END:
-    case EV_SEAL: case EV_REMEMBER: case EV_SAINT: case EV_JOINT: case EV_GIANT_LIES: return 0x806000;
+    case EV_SEAL: case EV_REMEMBER: case EV_SAINT: case EV_JOINT: case EV_GIANT_LIES: case EV_WONDER: return 0x806000;
     }
     return 0x000000;
 }
@@ -1402,6 +1402,13 @@ static void use_power(int tx, int ty, int option)
         } else if (p >= PP_REMEMBER && p < PP_REMEMBER + RM_COUNT) {
             c.op = C_REMEMBER;
             c.power = (uint8_t)(p - PP_REMEMBER);
+        } else if (p == PP_WONDER) {
+            int why = fw_may_wonder(gW, god, tx, ty);
+            c.op = C_WONDER;
+            if (why) {
+                snprintf(gInfo, sizeof gInfo, "%s.", fw_wonder_why[why]);
+                return;
+            }
         } else if (p == PP_CRACK) {
             c.op = C_CRACK;
         } else {
@@ -1820,6 +1827,7 @@ static void hear(double t)
         case EV_SEAL: case EV_REMEMBER: case EV_GIANT_LIES: sound_play(TN_OLD, far, t); break;
         case EV_SAINT: sound_play(TN_SAINT, far, t); break;
         case EV_JOINT: sound_play(TN_JOINT, 230, t); break;
+        case EV_WONDER: sound_play(e->b == 1 ? TN_WON : e->b == 2 ? TN_LOST : TN_HORN, e->b ? 200 : 120, t); break;
         case EV_WAR: sound_play(TN_HORN, near < 60 ? 60 : near, t); break;
         case EV_MATCH_END: case EV_WORLD_WON: sound_play(gW->pan.over == 2 ? TN_LOST : TN_WON, 230, t); break;
         }

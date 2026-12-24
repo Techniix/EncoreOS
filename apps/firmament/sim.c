@@ -336,6 +336,11 @@ void sway(FwWorld *w, int v, int god, int amount)
     FwVillage *V = &w->vil[v];
     if (V->patron && V->patron != god + 1 && fw_pact(w, V->patron - 1, god))
         return;                            /* gods in a pact leave each other's towns alone */
+    if (V->patron && V->patron != god + 1 && amount > 0) {
+        /* some peoples are not easily turned, some are turned by a warm day */
+        amount = amount * 100 / fw_races[V->race % FW_RACES].steadfast;
+        if (amount < 1) amount = 1;
+    }
     if (!V->patron && w->pan.god[god].joined)
         pan_convert(w, god, v);
     if (!V->patron || V->patron == god + 1) {
@@ -1268,7 +1273,7 @@ void apply_command(FwWorld *w, const FwCommand *c)
                 q = fw_rand(w, (uint32_t)x, (uint32_t)y, 90);
                 if (!is_water(t->terrain))
                     set_height(t, t->height + (int)(q % 13) - 6);
-                if (t->building && q % 3 == 0)
+                if (t->building && q % (t->building == BL_WONDER || t->building == BL_SCAFFOLD ? 6 : 3) == 0)
                     t->building = BL_RUIN;
             }
         if (EVO(god, FAM_EARTH, 1, 0) || EVO(god, FAM_EARTH, 3, 0)) {
@@ -1444,7 +1449,8 @@ static void land_rows(FwWorld *w, int y0, int y1, void *ctx)
             if (o->fire) {
                 n.fire = o->wet ? 0 : (uint8_t)(o->fire - 1);
                 if (!n.fire) {
-                    if (n.building && n.building != BL_RUIN) n.building = BL_RUIN;
+                    /* stone and a whole town with buckets: a great work mostly outlives a fire */
+                    if (n.building && n.building != BL_RUIN && !((n.building == BL_SCAFFOLD || n.building == BL_WONDER) && r % 4)) n.building = BL_RUIN;
                     if (n.terrain == T_GRASS || n.terrain == T_FOREST || n.terrain == T_FARM) n.terrain = T_ASH;
                 }
             } else if (flammable(o) && !o->wet) {

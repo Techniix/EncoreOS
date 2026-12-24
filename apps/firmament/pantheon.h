@@ -167,7 +167,21 @@ typedef struct {
     uint8_t remember[8];                 /* RM_*: remembrances it may call on */
     int16_t sign_x, sign_y;              /* where and when it last used its signature (joint miracles) */
     uint32_t sign_at;
+    uint8_t wonders, building;           /* great works finished; one is under way */
+    int16_t wonder_x, wonder_y;          /* where */
+    uint16_t pad3;
+    uint32_t wonder_done;                /* when it will stand */
 } FwPanGod;
+
+struct FwWorld;
+/* great works: Grace made into something that everyone can see, and that
+   whoever holds the town holds */
+#define FW_WONDER_TIME 900
+int fw_wonder_cost(const struct FwWorld *w, int god);
+/* 0, or why not: 1 Grace, 2 not a town of its own with 20 people, 3 one is under way or stands there, 4 no room */
+int fw_may_wonder(const struct FwWorld *w, int god, int x, int y);
+extern const char *const fw_wonder_why[5];
+const char *fw_wonder_name(int deity);
 
 enum { PT_NONE, PT_OFFERED, PT_PACT };   /* pact[a][b]: a towards b */
 
@@ -190,6 +204,7 @@ typedef struct {
     uint32_t done_at;                    /* the tick it was over */
     FwSeal seal[FW_MAX_SEALS];
     FwSaint saint[FW_SAINTS];
+    uint8_t kept[FW_SAINTS], kept_by[FW_SAINTS];     /* old faith: half days a town has held to the same god (+ 1) */
     uint32_t laid;                       /* the scars and seals of this world are in place */
     uint32_t held_until, warm_until;     /* remembrances at work */
     uint32_t giant, giant_until;         /* the giant that has got up */

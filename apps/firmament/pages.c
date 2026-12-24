@@ -520,8 +520,8 @@ static void help(const Canvas *c)
           "Two gods with a pact who use their greatest powers on one place, within a few seconds, make a joint miracle that "
           "neither can make alone." },
         { "Glory",
-          "Tasks give Glory, three at a time, fitted to the world as it is. So do answered prayers, sealed rifts, towns won over and each "
-          "day a town stays faithful. Every few minutes something happens that every god wants a part in: a falling star, an oracle, a "
+          "Tasks give Glory, three at a time, fitted to the world as it is. So do answered prayers, sealed rifts, towns won over, great "
+          "works, and each day a town stays faithful: more, the longer it has held to you. Every few minutes something happens that every god wants a part in: a falling star, an oracle, a "
           "festival, a leviathan, an eclipse.",
           "In a match the god with the most Glory wins when time runs out, and in the last act it counts double. Holding the faith of "
           "six towns in ten for long enough wins at once. Gods may swear pacts: their wards and towns leave each other be, and their "

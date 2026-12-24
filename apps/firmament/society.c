@@ -1525,7 +1525,7 @@ void kingdoms(FwWorld *w)
             G->grace += (int32_t)(num / 100000 + (fw_rand(w, (uint32_t)v, 0, 0x37) % 100000 < num % 100000));
         }
         if (EVO(V->patron - 1, FAM_LIFE, 2, 0) && gBlessed[v]) {         /* Prophets */
-            G->grace += gBlessed[v] / 2;
+            G->grace += gBlessed[v] / 2 < 4 ? gBlessed[v] / 2 : 4 + gBlessed[v] / 16;    /* the blessed have blessed children: it levels off */
             V->faith = (uint8_t)clampi(V->faith + 1, 0, 100);
         }
         if (V->creed && (w->creed[V->creed - 1].doctrines & DO_APOCALYPTIC))

@@ -748,6 +748,7 @@ int pv_tab(const FwWorld *w, int god, int deity, int *out)
     for (int k = 0; k < 3; k++) out[n++] = PP_WARD + (d - 1) * 3 + 1 + k;
     out[n++] = PP_UP;
     out[n++] = PP_SELL;
+    if (w->pan.god[god % FW_MAX_GODS].deity != D_ALL) out[n++] = PP_WONDER;
     if (w->mode < FW_ASCENSION && w->pan.god[god % FW_MAX_GODS].deity != D_ALL) out[n++] = PP_CRACK;
     /* what the old seals have given */
     for (int k = 0; k < RM_COUNT && n < 16; k++)
@@ -783,6 +784,7 @@ const char *fw_pal_name(const FwWorld *w, int god, int p)
     if (p == PP_UP) return "Strengthen";
     if (p == PP_SELL) return "Take Down";
     if (p == PP_CRACK) return "Tear a Rift";
+    if (p == PP_WONDER) return "Great Work";
     if (p >= PP_REMEMBER && p < PP_REMEMBER + RM_COUNT) return fw_remember_names[p - PP_REMEMBER];
     if (p > PP_DEITY && p <= PP_DEITY + D_ALL) return fw_deities[p - PP_DEITY].name;
     return "";
@@ -798,7 +800,11 @@ void fw_pal_help(const FwWorld *w, int god, int p, char *out, int cap)
         if (limited) snprintf(out, (size_t)cap, "%s Costs %d Grace.", fw_wards[p - PP_WARD].help, total);
         else snprintf(out, (size_t)cap, "%s", fw_wards[p - PP_WARD].help);
     } else if (p == PP_UP) snprintf(out, (size_t)cap, "Makes a ward stronger, twice. %s", limited ? "It costs what the ward did, and then twice that." : "");
-    else if (p == PP_SELL) snprintf(out, (size_t)cap, "Takes one of your wards down%s", limited ? ", for half its Grace." : ".");
+    else if (p == PP_WONDER) {
+        int n = snprintf(out, (size_t)cap, "The %s, in a town of yours with twenty people. It takes a minute and a half, and everyone will know. "
+                         "Glory when it stands, and every day to whoever holds the town.", fw_wonder_name(w->pan.god[god % FW_MAX_GODS].deity));
+        if (limited && n < cap) snprintf(out + n, (size_t)(cap - n), " Costs %d Grace.", fw_wonder_cost(w, god % FW_MAX_GODS));
+    } else if (p == PP_SELL) snprintf(out, (size_t)cap, "Takes one of your wards down%s", limited ? ", for half its Grace." : ".");
     else if (p >= PP_REMEMBER && p < PP_REMEMBER + RM_COUNT) {
         int have = w->pan.god[god % FW_MAX_GODS].remember[p - PP_REMEMBER];
         if (limited) snprintf(out, (size_t)cap, "%s You can call on it %d time%s.", fw_remember_help[p - PP_REMEMBER], have, have == 1 ? "" : "s");
@@ -839,6 +845,9 @@ void pv_icon(const FwWorld *w, const FwView *v, uint32_t *px, int stride, int x,
         char s[4];
         spr_draw(&c, fw_spritef("memory", p - PP_REMEMBER), x, y, 1, 1, 0, 0, NULL, 255);
         if (have > 1) snprintf(s, sizeof s, "%d", have % 10), text_sh(&c, x + 18, y + 16, s, 0xffffff);
+    } else if (p == PP_WONDER) {
+        const FwSprite *sp = fw_sprite("wonder");
+        if (sp) spr_draw(&c, sp, x + 12 - sp->w * 12 / sp->h, y, 24, sp->h, 0, god, NULL, 255);
     } else if (p == PP_CRACK) {
         const FwSprite *sp = fw_spritef("rift", (int)(frame / 8 % 4));
         if (sp) spr_draw(&c, sp, x, y + 12 - sp->h * 12 / sp->w, 24, sp->w, 0, 0xc060ff, NULL, 255);

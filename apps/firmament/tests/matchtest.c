@@ -27,25 +27,29 @@ static int faithful(const FwWorld *q)
 
 int main(int argc, char **argv)
 {
-    int matches = argc > 1 ? atoi(argv[1]) : 2, minutes = argc > 2 ? atoi(argv[2]) : 30, fail = 0;
+    int matches = argc > 1 ? atoi(argv[1]) : 2, minutes = argc > 2 ? atoi(argv[2]) : 30, gods = argc > 3 ? atoi(argv[3]) : 4, fail = 0;
     int wins[D_COUNT] = { 0 }, played[D_COUNT] = { 0 }, place[D_COUNT] = { 0 };
     long glory[D_COUNT] = { 0 }, total[CN_COUNT] = { 0 };
     uint32_t sealed = 0, shut = 0;
+    int works[4] = { 0 };
     for (int m = 0; m < matches; m++) {
         uint8_t deity[8] = { 0 }, ai[8] = { 0 };
         uint32_t length = (uint32_t)minutes * 600;
         int order[8], n, line = 0;
-        for (int g = 0; g < 4; g++) {
+        uint32_t seen = 0;
+        for (int g = 0; g < gods && g < 8; g++) {
             deity[g] = (uint8_t)(1 + (m * 4 + g * (1 + m / 2 % 3 * 2) + m / 2) % 8);
             for (int k = 0; k < g; k++)
                 if (deity[k] == deity[g]) deity[g] = (uint8_t)(deity[g] % 8 + 1), k = -1;
             ai[g] = 2;
         }
-        fw_generate(&w, 4000 + (uint64_t)m, SZ_SMALL);
+        fw_generate(&w, 4000 + (uint64_t)m, gods > 4 ? SZ_MEDIUM : SZ_SMALL);
         fw_match_begin(&w, FW_ASCENSION, m % 4, length, deity, ai);
         for (uint32_t t = 0; t < length + 10 && !w.pan.over; t++) {
             fw_tick(&w, 2);
             w.nfx = 0;
+            for (; seen < w.nchron; seen++)
+                if (w.chron[seen % FW_CHRONICLE].type == EV_WONDER) works[w.chron[seen % FW_CHRONICLE].b & 3]++;
             if (m == 0 && t == length / 2) {
                 size_t z = fw_save(&w, buf, sizeof buf);
                 if (!z || !fw_load(&c, buf, z)) printf("FAIL: save or load\n"), fail = 1;
@@ -64,7 +68,8 @@ int main(int argc, char **argv)
                w.pan.over ? "decided" : "NOT DECIDED", (w.tick - w.pan.start) / 600, faithful(&w));
         for (int k = 0; k < n; k++) {
             const FwPanGod *P = &w.pan.god[order[k]];
-            printf(" %s %d (%u towns, %d grace)", fw_deities[P->deity].name, P->glory, w.god[order[k]].followers, w.god[order[k]].grace);
+            printf(" %s %d (%u towns, %d grace, %u works)", fw_deities[P->deity].name, P->glory, w.god[order[k]].followers, w.god[order[k]].grace, P->wonders);
+            fflush(stdout);
             wins[P->deity] += k == 0;
             played[P->deity]++;
             place[P->deity] += k + 1;
@@ -74,7 +79,7 @@ int main(int argc, char **argv)
         printf("\n");
         sealed += w.pan.sealed;
         shut += w.pan.let_through;
-        if (!w.pan.over || n != 4 || !w.winner) fail = 1, printf("FAIL: the match did not end\n");
+        if (!w.pan.over || n != gods || !w.winner) fail = 1, printf("FAIL: the match did not end\n");
     }
     printf("counts:");
     {
@@ -82,7 +87,7 @@ int main(int argc, char **argv)
                                                   "tasks", "lies", "gifts", "healed", "combos" };
         for (int j = 0; j < CN_COUNT; j++) printf(" %s %ld", cn[j], total[j]);
     }
-    printf("; rifts sealed %u, closed by themselves %u\n", sealed, shut);
+    printf("; rifts sealed %u, closed by themselves %u; great works begun %d, finished %d, lost %d\n", sealed, shut, works[0], works[1], works[2]);
     for (int d = 1; d < D_ALL; d++)
         if (played[d])
             printf("%-8s played %2d won %2d average place %.1f glory %.0f\n", fw_deities[d].name, played[d], wins[d],

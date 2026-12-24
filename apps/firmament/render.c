@@ -1514,6 +1514,8 @@ static void cast(const Canvas *c, const FwView *v, const Stamp *s, int fx, int f
 {
     uint32_t serial = ++gSerial;
     int sdx = gSky.sdx, sdy = gSky.sdy, str = gSky.shadow;
+    /* seen from high up, the long shadows of morning are only streaks */
+    if (v->zoom < 12) sdx = clampi(sdx, -180, 180);
     int ww = u + (abs(sdx) * u + 255) / 256, hh = (sdy * u + 255) / 256;
     if (str <= 0)
         return;
@@ -1780,7 +1782,7 @@ static const char *building_sprite(int b, int race)
     static const char *const names[BL_COUNT] = { NULL, "hut", "house", "hall", "tower", "ruin", "tumor", "shrine", "temple",
                                                  "cathedral", "granary", "mine", "lumber", "smithy", "barracks", "market",
                                                  "dock", "library", "wall", "mill0", "barn", "well", "tavern", "fishery", "healer",
-                                                 "monument" };
+                                                 "monument", "scaffold", "wonder" };
     /* the other peoples' own homes */
     static const char *const homes[7][3] = { { "hut_sylvan", "house_sylvan", "hall_sylvan" }, { "hut_stout", "house_stout", "hall_stout" },
                                              { "hut_grim", "house_grim", "hall_grim" }, { "hut_orc", "house_orc", "hall_orc" },
@@ -3774,7 +3776,7 @@ static int worth_telling(const FwEvent *e)
     case EV_GOD: case EV_RIFT: case EV_RIFT_SEALED: case EV_RIFT_SHUT: case EV_WARD_LOST: case EV_TASK: case EV_WORLD:
     case EV_WORLD_WON: case EV_GODS_PACT: case EV_GODS_BREAK: case EV_GODS_GIFT: case EV_LAST_ACT: case EV_MATCH_END:
     case EV_NIGHTFALL: case EV_NIGHT_END: case EV_TRIAL:
-    case EV_OMEN: case EV_TAKEN: case EV_SEAL: case EV_REMEMBER: case EV_SAINT: case EV_JOINT: case EV_GIANT_LIES:
+    case EV_OMEN: case EV_TAKEN: case EV_SEAL: case EV_REMEMBER: case EV_SAINT: case EV_JOINT: case EV_GIANT_LIES: case EV_WONDER:
         return 1;
     }
     return 0;

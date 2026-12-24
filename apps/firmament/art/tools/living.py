@@ -351,6 +351,62 @@ def monument():
     return c, (cx, yb)
 
 
+def wonder(done):
+    """a great work: terraces, a colonnade, a dome with a god's light; the
+    scaffold shows it half up"""
+    c = Canvas(50, 60)
+    cx, yb = 24, 56
+    st, gold = 0xe6dcc8, ramp(0xe8b83c, 4)
+    for k, (half, h) in enumerate(((20, 4), (17, 4))):
+        y1 = yb - k * 4
+        for y in range(y1 - h + 1, y1 + 1):
+            for x in range(cx - half, cx + half + 1):
+                c.put(x, y, B.stone_px(x, y, st, x < cx + 4))
+    base = yb - 8
+    for i in range(8):                                 # columns
+        x = cx - 14 + i * 4
+        for y in range(base - 13, base + 1):
+            c.put(x, y, ramp(st, 4)[3])
+            c.put(x + 1, y, ramp(st, 4)[1])
+    for y in range(base - 13, base + 1):
+        for x in range(cx - 14, cx + 16):
+            if not c.solid(x, y):
+                c.put(x, y, (66, 52, 60))
+    c.rect(cx - 2, base - 9, cx + 2, base, (40, 28, 40))
+    if not done:
+        w = ramp(0x9a6a3c, 4)
+        for x in (cx - 21, cx - 8, cx + 7, cx + 20):
+            c.vline(x, yb - 36, yb, w[1])
+        for y in (yb - 34, yb - 24, yb - 13):
+            c.hline(cx - 22, cx + 21, y, w[2])
+        for x0, y0 in ((cx - 21, yb - 24), (cx + 7, yb - 13)):
+            c.line(x0, y0, x0 + 13, y0 - 10, w[3])
+        for x in range(cx - 10, cx + 9):
+            if hsh(x, 9) % 3:
+                c.put(x, base - 14, ramp(st, 4)[2])
+        c.rect(cx + 10, yb - 28, cx + 15, yb - 25, ramp(st, 4)[2])
+        c.vline(cx + 12, yb - 34, yb - 29, (60, 50, 40))
+    else:
+        for y in range(base - 17, base - 13):
+            for x in range(cx - 16, cx + 17):
+                c.put(x, y, gold[2 if x < cx + 4 else 1] if y == base - 17 else B.stone_px(x, y, st, x < cx + 4))
+        for x in range(cx - 12, cx + 13, 4):
+            c.put(x, base - 15, GOD(230), 254)
+        c.ellipse(cx, base - 17, 11, 13, lambda nx, ny, x, y: (gold[lit(nx, ny)] if (x - cx) % 5 else gold[max(0, lit(nx, ny) - 1)]) if ny < 0 else None)
+        c.vline(cx, base - 36, base - 30, gold[3])
+        for dx, dy, v in ((0, -38, 255), (-1, -37, 220), (1, -37, 220), (0, -36, 240), (0, -39, 200), (-2, -37, 150), (2, -37, 150)):
+            c.put(cx + dx, base + dy, GOD(v), 254)
+        for s in (-1, 1):
+            c.vline(cx + s * 18, yb - 22, yb - 8, ramp(st, 4)[2])
+            c.put(cx + s * 18, yb - 23, GOD(255), 254)
+            c.put(cx + s * 18, yb - 24, GOD(200), 254)
+            for y in range(yb - 20, yb - 13):
+                c.put(cx + s * 18 + 1, y, TEAM(200))
+                c.put(cx + s * 18 + 2, y, TEAM(160))
+    c.outline(OUTLINE)
+    return c, (cx, yb)
+
+
 # ------------------------------------------------------------- what grows
 
 def mushroom(seed, tall=True):
@@ -557,6 +613,8 @@ def draw(sheet):
     sheet.add("fishery", *fishery())
     sheet.add("healer", *healer())
     sheet.add("monument", *monument())
+    sheet.add("scaffold", *wonder(False))
+    sheet.add("wonder", *wonder(True))
     leaves = (0xd8702a, 0xc8442c, 0xe0a030, 0xb85a28, 0xd88a34, 0xc83a34)
     for v in range(6):
         sheet.add(f"tree_boreal{v}", *spruce(40 + v))

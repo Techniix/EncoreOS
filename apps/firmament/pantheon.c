@@ -34,12 +34,12 @@ const FwDeity fw_deities[D_COUNT] = {
         "He does not mean to be loud. The sky is simply not big enough for him.",
         FAM_STORM, K_SKY, 110, 90, 190 },
     [D_BRANNOC] = { "Brannoc", "the Stone",
-        "Good Foundations", "Ruins in his towns are built up again, and there is always stone.",
+        "Good Foundations", "Ruins in his towns are built up again, there is always stone, and great works cost less and rise faster.",
         "Raise the Ramparts", "A ring of standing wall rises around the place, and what it guards mends.",
         "He has been building the same mountain since the beginning and is nearly happy with it.",
         FAM_EARTH, K_STOUT, 140, 105, 70 },
     [D_YSOLDE] = { "Ysolde", "the Wild",
-        "Friend of Beasts", "No beast hunts her faithful, and burnt land near her towns turns green again.",
+        "Friend of Beasts", "No beast hunts her faithful, burnt land near her towns turns green again, and a town among trees gives her Grace.",
         "The Wild Hunt", "Great bears and boars come out of the trees and fight whatever threatens the land.",
         "Everything with teeth has eaten from her hand. Some of it was grateful.",
         FAM_HOST, K_SYLVAN, 70, 150, 60 },
@@ -744,7 +744,7 @@ static int rift_strength(const FwWorld *w)
 {
     uint32_t days = (w->tick - w->pan.start) / 1200;
     int s = 1 + (int)(days / 5) + (int)(w->pan.wrath / 250);
-    if (w->mode == FW_NIGHT) s = 1 + w->pan.night;
+    if (w->mode == FW_NIGHT) s = 1 + w->pan.night + (int)(w->pan.let_through / 2);     /* what is let through calls more */
     if (w->pan.rifts == RS_RELENTLESS) s += 1;
     return clampi(s, 1, 9);
 }
@@ -1690,18 +1690,24 @@ static void gifts_step(FwWorld *w)
                 uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k);
                 int x = V->cx + (int)(q % 17) - 8, y = V->cy + (int)((q >> 8) % 17) - 8;
                 if (fw_in(w, x, y) && fw_ctile(w, x, y)->building == BL_RUIN && fw_ctile(w, x, y)->village == v + 1) {
-                    fw_tile(w, x, y)->building = BL_HOUSE;
+                    fw_tile(w, x, y)->building = BL_NONE;
+                    if (site_free(w, x, y, BL_HOUSE)) raise_building(w, x, y, BL_HOUSE);      /* or the rubble is only cleared */
                     fx(w, FX_BUILD, x, y, 1, 0, 0);
                     break;
                 }
             }
         }
-        if (is_a(w, g, D_YSOLDE))
+        if (is_a(w, g, D_YSOLDE)) {
+            int trees = 0;
             for (int k = 0; k < 10; k++) {
                 uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k + 40);
                 int x = V->cx + (int)(q % 21) - 10, y = V->cy + (int)((q >> 8) % 21) - 10;
-                if (fw_in(w, x, y) && fw_ctile(w, x, y)->terrain == T_ASH) fw_tile(w, x, y)->terrain = T_GRASS;
+                if (!fw_in(w, x, y)) continue;
+                if (fw_ctile(w, x, y)->terrain == T_ASH) fw_tile(w, x, y)->terrain = T_GRASS;
+                trees += fw_ctile(w, x, y)->terrain == T_FOREST;
             }
+            if (trees >= 2) w->god[g].grace += 1;
+        }
         if (is_a(w, g, D_KAZMAR)) {
             if (V->res[RES_WEAPONS] < 40) V->res[RES_WEAPONS]++;
             if (V->res[RES_ARMOR] < 30 && r % 2) V->res[RES_ARMOR]++;
@@ -1742,6 +1748,96 @@ static void gifts_step(FwWorld *w)
             }
             c->hp = (uint16_t)max_hp(c);
         }
+}
+
+/* ------------------------------------------------------------ great works */
+
+const char *const fw_wonder_why[5] = { "", "Not enough Grace", "A great work needs a town of your own with twenty people",
+                                       "One is under way, or stands here already", "This town has no room for it" };
+
+const char *fw_wonder_name(int deity)
+{
+    static const char *const n[D_COUNT] = { "Great Work", "Lighthouse of the Tide", "Spire of Storms", "Hall Under the Hill", "Garden of the Hunt",
+                                            "Undying Forge", "Veiled Tower", "Gate of the Morning", "House of Chance", "Pillar of the Pantheon" };
+    return n[deity >= 0 && deity < D_COUNT ? deity : 0];
+}
+
+int fw_wonder_cost(const FwWorld *w, int god)
+{
+    int c = 240 << (w->pan.god[god].wonders > 5 ? 5 : w->pan.god[god].wonders);
+    if (is_a(w, god, D_BRANNOC)) c = c * 3 / 5;            /* he knows how it is done */
+    return LIMITED(w) ? c : 0;
+}
+
+static int wonder_town(const FwWorld *w, int x, int y)
+{
+    int best = -1, bd = 12;
+    for (int v = 0; v < FW_MAX_VILLAGES; v++)
+        if (w->vil[v].alive && dist2(w->vil[v].cx, w->vil[v].cy, x, y) < bd) bd = dist2(w->vil[v].cx, w->vil[v].cy, x, y), best = v;
+    return best;
+}
+
+int fw_may_wonder(const FwWorld *w, int god, int x, int y)
+{
+    int v = wonder_town(w, x, y);
+    if (w->pan.god[god].building)
+        return 3;
+    if (v < 0 || w->vil[v].patron != god + 1 || w->vil[v].pop < (w->vil[v].race == K_OGRE ? 8 : 20))
+        return 2;
+    if (has_building(&w->vil[v], BL_WONDER) || has_building(&w->vil[v], BL_SCAFFOLD))
+        return 3;
+    return w->god[god].grace < fw_wonder_cost(w, god) ? 1 : 0;
+}
+
+static void wonder_begin(FwWorld *w, int god, int x, int y)
+{
+    FwPanGod *P = &w->pan.god[god];
+    int v = wonder_town(w, x, y), bx, by;
+    uint32_t r = fw_rand(w, (uint32_t)v, (uint32_t)god, 0x30d);
+    if (fw_may_wonder(w, god, x, y) || (!site(w, v, r, BL_WONDER, NULL, &bx, &by) && !make_room(w, v, r, BL_WONDER, &bx, &by)))
+        return;
+    w->god[god].grace -= fw_wonder_cost(w, god);
+    raise_building(w, bx, by, BL_SCAFFOLD);
+    P->building = 1;
+    P->wonder_x = (int16_t)bx, P->wonder_y = (int16_t)by;
+    P->wonder_done = w->tick + (is_a(w, god, D_BRANNOC) ? FW_WONDER_TIME * 2 / 3 : FW_WONDER_TIME);
+    chronicle(w, EV_WONDER, god, v + 1, 0, bx, by, 0);
+    fx(w, FX_BUILD, bx, by, 4, 0, 0);
+}
+
+static void wonders_step(FwWorld *w)
+{
+    for (int g = 0; g < FW_MAX_GODS; g++) {
+        FwPanGod *P = &w->pan.god[g];
+        FwTile *t;
+        int v;
+        if (!P->building || !P->joined)
+            continue;
+        t = fw_tile(w, P->wonder_x, P->wonder_y);
+        v = t->village;
+        if (t->building != BL_SCAFFOLD || !v || w->vil[v - 1].patron != g + 1) {
+            /* burnt, struck down, or the town has turned away */
+            if (t->building == BL_SCAFFOLD) t->building = BL_RUIN;
+            P->building = 0;
+            w->god[g].grace += fw_wonder_cost(w, g) / 4;
+            chronicle(w, EV_WONDER, g, v, 2, P->wonder_x, P->wonder_y, 0);
+            continue;
+        }
+        if (w->tick < P->wonder_done)
+            continue;
+        t->building = BL_WONDER;
+        P->building = 0;
+        P->wonders++;
+        glory(w, g, 20 + 5 * P->wonders);
+        w->vil[v - 1].faith = 100;
+        w->vil[v - 1].loyalty = 100;
+        chronicle(w, EV_WONDER, g, v, 1, P->wonder_x, P->wonder_y, 0);
+        fx(w, FX_FAITH, P->wonder_x, P->wonder_y, 6, g, 0);
+    }
+    /* what stands gives glory each day to the god whose town it is in */
+    if (w->tick % 1200 == 1199)
+        for (int v = 0; v < FW_MAX_VILLAGES; v++)
+            if (w->vil[v].alive && w->vil[v].patron && has_building(&w->vil[v], BL_WONDER)) glory(w, w->vil[v].patron - 1, 6);
 }
 
 /* ---------------------------------------------------- a power was used */
@@ -2204,6 +2300,9 @@ int pan_command(FwWorld *w, const FwCommand *c, int god)
         if (!LIMITED(w) && (c->x < 0 || (fw_in(w, c->x, c->y) && fw_walkable(w, c->x, c->y, K_FOLK))))
             rift_open(w, w->tick, c->power ? clampi(c->power, 1, 9) : rift_strength(w), c->x < 0 ? -1 : c->x, c->y);
         return 1;
+    case C_WONDER:
+        wonder_begin(w, god, c->x, c->y);
+        return 1;
     case C_PACT:
         if (w->mode == FW_ASCENSION && o >= 0 && o < FW_MAX_GODS && o != god && w->pan.god[o].joined && !fw_pact(w, god, o)) {
             if (w->pan.pact[o][god]) {
@@ -2417,6 +2516,16 @@ static void ai_step(FwWorld *w, int g)
     }
     if (G->grace > 60 && (r >> 18) % 4 < 2 && ai_ward(w, g, r))
         return;
+    /* grace to spare goes into a great work, the abler gods sooner */
+    if (home >= 0 && !P->building && G->grace > fw_wonder_cost(w, g) + (lvl >= 3 ? 80 : lvl == 2 ? 200 : 500) && (r >> 15) % 2 == 0) {
+        int at = home;
+        for (int k = 0; k < 24 && (!w->vil[at].alive || fw_may_wonder(w, g, w->vil[at].cx, w->vil[at].cy)); k++)
+            at = (int)((uint32_t)fw_mix(r + (uint32_t)k * 7) % FW_MAX_VILLAGES);
+        if (w->vil[at].alive && !fw_may_wonder(w, g, w->vil[at].cx, w->vil[at].cy)) {
+            ai_do(w, g, C_WONDER, 0, w->vil[at].cx, w->vil[at].cy, 0);
+            return;
+        }
+    }
     if (G->grace > 200 && lvl >= 2)
         for (int i = 0; i < FW_MAX_WARDS; i++) {
             const FwWard *W = &w->pan.ward[(i + (int)(r % FW_MAX_WARDS)) % FW_MAX_WARDS];
@@ -2510,6 +2619,19 @@ static void match_step(FwWorld *w)
     if (w->pan.over)
         return;
     /* each day, glory for the towns that hold to a god */
+    if (gone && gone % 600 == 0)
+        for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+            const FwVillage *V = &w->vil[v];
+            uint8_t *k = &w->pan.kept[v];
+            if (!V->alive || !V->patron || w->pan.kept_by[v] != V->patron || w->tick - V->founded < 600) {
+                *k = 0;
+                w->pan.kept_by[v] = V->alive ? V->patron : 0;
+                continue;
+            }
+            /* old faith is worth more than new: a steady god is not outrun by a busy one */
+            if (*k < 200) ++*k;
+            glory(w, V->patron - 1, (*k >= 4) + (*k >= 12));
+        }
     if (gone && gone % 600 == 0)
         for (int g = 0; g < FW_MAX_GODS; g++)
             if (w->pan.god[g].joined) glory(w, g, (int)w->god[g].followers);
@@ -2734,6 +2856,7 @@ void pan_tick(FwWorld *w)
     wards_step(w);
     if (w->tick % 10 == 6) seals_step(w);
     remembrances_step(w);
+    wonders_step(w);
     gifts_step(w);
     event_step(w);
     if (w->tick % 10 == 3) tasks_step(w);

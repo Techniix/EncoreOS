@@ -72,7 +72,9 @@ enum {
     BL_GRANARY, BL_MINE, BL_LUMBER, BL_SMITHY, BL_BARRACKS, BL_MARKET, BL_DOCK, BL_LIBRARY,
     BL_WALL,
     /* since version 4 */
-    BL_MILL, BL_BARN, BL_WELL, BL_TAVERN, BL_FISHERY, BL_HEALER, BL_MONUMENT, BL_COUNT
+    BL_MILL, BL_BARN, BL_WELL, BL_TAVERN, BL_FISHERY, BL_HEALER, BL_MONUMENT,
+    BL_SCAFFOLD, BL_WONDER,       /* a great work, being built and finished (pantheon.c) */
+    BL_COUNT
 };
 extern const char *const fw_building_names[BL_COUNT];
 
@@ -198,6 +200,7 @@ enum { C_POWER, C_TITAN_MOVE, C_TITAN_STOMP, C_MAGNET_DROP, C_WAR, C_PEACE,
        C_PACT,       /* x = the god: offers a pact, or accepts the one offered */
        C_BREAK,      /* x = the god: ends the pact, or refuses the offer */
        C_GIFT,       /* x = the god, y = how much Grace */
+       C_WONDER,     /* begins a great work in the town at x, y */
        C_AI,         /* x = the god, y = 0 a person, 1 to 3 the computer (the host only) */
 };
 
@@ -520,6 +523,7 @@ enum {
     EV_GOD, EV_SIGN, EV_RIFT, EV_RIFT_SEALED, EV_RIFT_SHUT, EV_WARD_LOST, EV_TASK, EV_WORLD, EV_WORLD_WON,
     EV_GODS_PACT, EV_GODS_BREAK, EV_LAST_ACT, EV_MATCH_END, EV_NIGHTFALL, EV_NIGHT_END, EV_TRIAL, EV_GODS_GIFT,
     EV_OMEN, EV_TAKEN, EV_SEAL, EV_REMEMBER, EV_SAINT, EV_JOINT, EV_GIANT_LIES,
+    EV_WONDER,    /* a8 the god, a the town + 1, b 0 begun, 1 finished, 2 lost, 3 in other hands */
     EV_COUNT
 };
 typedef struct {
@@ -637,6 +641,7 @@ typedef struct {
     uint8_t most;                    /* people in a town at the most */
     uint8_t vigour;                  /* pace on land, in percent of its kind's */
     uint8_t diligence, company, play;    /* how long it works, how much it likes company, how restless it is (0-9) */
+    uint8_t steadfast;               /* how firmly it keeps its god: percent of what it takes to turn it */
     int16_t sleep, wake;             /* ticks of the day; the Grimlings' night is noon */
     const char *ways;                /* for the Inspector */
 } FwRace;

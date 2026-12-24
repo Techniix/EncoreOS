@@ -21,17 +21,17 @@
 
 #include <string.h>
 
-/* eat farm wood mine fish | births most vigour | diligence company play | sleep wake */
+/* eat farm wood mine fish | births most vigour | diligence company play | steadfast | sleep wake */
 const FwRace fw_races[FW_RACES] = {
-    { 100, 100, 100, 100, 100, 3, 90, 100, 5, 5, 5, 760, 1080, "" },
-    { 100, 115, 100, 100, 100, 3, 90, 100, 5, 5, 5, 780, 1080, "Early to rise, busy until dusk, and a neighbour to everyone." },
-    { 80, 90, 130, 50, 100, 5, 72, 105, 4, 4, 3, 830, 1040, "Unhurried. They sit in the shade, sing in the evening and sleep little." },
-    { 110, 80, 90, 170, 50, 4, 80, 90, 9, 7, 1, 800, 1050, "They work until it is finished, then go to the tavern together." },
-    { 90, 75, 100, 90, 90, 2, 105, 110, 2, 6, 9, 180, 470, "Quick, loud and never still. They sleep through the noon." },
-    { 125, 60, 115, 115, 80, 3, 88, 100, 4, 7, 7, 790, 1060, "They work hard for short whiles and wrestle in between." },
-    { 250, 70, 190, 160, 70, 8, 34, 85, 6, 3, 0, 720, 1110, "One tree, one nap. Supper takes the whole evening." },
-    { 75, 80, 80, 70, 120, 6, 54, 115, 5, 4, 6, 830, 1020, "They work in the mornings and ride the wind until it is dark." },
-    { 90, 45, 60, 20, 240, 4, 74, 75, 5, 6, 6, 770, 1070, "In and out of the water all day. They sing to the tide at dusk." },
+    { 100, 100, 100, 100, 100, 3, 90, 100, 5, 5, 5, 100, 760, 1080, "" },
+    { 100, 115, 100, 100, 100, 3, 90, 100, 5, 5, 5, 100, 780, 1080, "Early to rise, busy until dusk, and a neighbour to everyone." },
+    { 80, 90, 130, 50, 100, 5, 72, 105, 4, 4, 3, 180, 830, 1040, "Unhurried. They sit in the shade, sing in the evening and sleep little." },
+    { 110, 80, 90, 170, 50, 4, 80, 90, 9, 7, 1, 150, 800, 1050, "They work until it is finished, then go to the tavern together." },
+    { 90, 75, 100, 90, 90, 2, 105, 110, 2, 6, 9, 65, 180, 470, "Quick, loud and never still. They sleep through the noon." },
+    { 125, 60, 115, 115, 80, 3, 88, 100, 4, 7, 7, 95, 790, 1060, "They work hard for short whiles and wrestle in between." },
+    { 250, 70, 190, 160, 70, 8, 34, 85, 6, 3, 0, 85, 720, 1110, "One tree, one nap. Supper takes the whole evening." },
+    { 75, 80, 80, 70, 120, 6, 54, 115, 5, 4, 6, 110, 830, 1020, "They work in the mornings and ride the wind until it is dark." },
+    { 90, 45, 60, 20, 240, 4, 74, 75, 5, 6, 6, 120, 770, 1070, "In and out of the water all day. They sing to the tide at dusk." },
 };
 
 /*            -  Folk Sylv Stou Grim Orc Ogre Sky Mer */
@@ -59,6 +59,7 @@ static const struct { uint8_t l, r, up; } kRoom[BL_COUNT] = {
     [BL_BARRACKS] = { 21, 25, 24 }, [BL_MARKET] = { 19, 20, 16 }, [BL_DOCK] = { 19, 20, 12 }, [BL_LIBRARY] = { 17, 19, 23 },
     [BL_WALL] = { 7, 7, 8 }, [BL_MILL] = { 18, 19, 36 }, [BL_BARN] = { 20, 22, 24 }, [BL_WELL] = { 9, 10, 16 },
     [BL_TAVERN] = { 20, 24, 28 }, [BL_FISHERY] = { 19, 22, 20 }, [BL_HEALER] = { 16, 18, 24 }, [BL_MONUMENT] = { 11, 11, 26 },
+    [BL_SCAFFOLD] = { 21, 21, 46 }, [BL_WONDER] = { 21, 21, 46 },
 };
 #define REACH 4      /* no building's room goes further than this many tiles */
 
@@ -101,6 +102,48 @@ int site_free(const FwWorld *w, int x, int y, int building)
         if (w->pan.rift[i].alive && iabs(w->pan.rift[i].x - x) <= 4 && iabs(w->pan.rift[i].y - y) <= 3)
             return 0;
     return 1;
+}
+
+/* room for something great where there is none: the place with the fewest
+   homes in the way, which are given up for it. 1: it was found and cleared */
+int make_room(FwWorld *w, int v, uint32_t r, int building, int *ox, int *oy)
+{
+    const FwVillage *V = &w->vil[v];
+    int best = 6, bx = -1, by = -1;
+    for (int pass = 0; pass < 2; pass++)
+        for (int k = 0; k < (pass ? 1 : 300); k++) {
+            uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k * 59);
+            int x = pass ? bx : V->cx + (int)(q % 21) - 10, y = pass ? by : V->cy + (int)((q >> 8) % 21) - 10, n = 0, bad = 0;
+            const FwTile *t;
+            if (!fw_in(w, x, y) || (!pass && clash(x, y, building, V->cx, V->cy, BL_HALL)))
+                continue;
+            t = fw_ctile(w, x, y);
+            if (t->village != v + 1 || is_water(t->terrain) || t->terrain == T_LAVA || (t->flags & (TF_ROAD | TF_RIVER)) || !ground_for(w, x, y, V->race))
+                continue;
+            for (int dy = -REACH; dy <= REACH && !bad; dy++)
+                for (int dx = -REACH; dx <= REACH; dx++) {
+                    FwTile *o;
+                    if (!fw_in(w, x + dx, y + dy) || !(o = fw_tile(w, x + dx, y + dy))->building || o->building == BL_RUIN ||
+                        ((dx || dy) && !clash(x, y, building, x + dx, y + dy, o->building == BL_HUT ? BL_HOUSE : o->building)))
+                        continue;
+                    if (o->building == BL_HUT || o->building == BL_HOUSE || o->building == BL_WALL || o->building == BL_TOWER) {
+                        n++;
+                        if (pass) o->building = BL_NONE;
+                    } else {
+                        bad = 1;
+                        break;
+                    }
+                }
+            for (int i = 0; i < FW_MAX_WARDS && !bad; i++)
+                bad = w->pan.ward[i].alive && iabs(w->pan.ward[i].x - x) <= REACH && iabs(w->pan.ward[i].y - y) <= REACH &&
+                      clash(x, y, building, w->pan.ward[i].x, w->pan.ward[i].y, BL_SHRINE);
+            if (!pass && !bad && n < best) best = n, bx = x, by = y;
+            if (pass) {
+                *ox = x, *oy = y;
+                return 1;
+            }
+        }
+    return 0;
 }
 
 int under_building(const FwWorld *w, int x, int y)
@@ -156,6 +199,7 @@ static int wants(int b)
     case BL_GRANARY: case BL_SMITHY: return 6;
     case BL_BARN: case BL_MILL: case BL_BARRACKS: return 9;
     case BL_TOWER: return 10;
+    case BL_WONDER: return 6;
     }
     return 7;
 }
@@ -166,7 +210,7 @@ FwTile *site(FwWorld *w, int v, uint32_t r, int b, int (*ok)(const FwWorld *, in
     const FwVillage *V = &w->vil[v];
     int rad = clampi(5 + V->houses / 3, 5, 12), best = 1 << 30, bx = 0, by = 0;
     if (b == BL_LUMBER || b == BL_MINE || b == BL_DOCK || b == BL_FISHERY) rad = 13;
-    for (int k = 0; k < 48; k++) {
+    for (int k = 0; k < (b == BL_WONDER ? 600 : 48); k++) {
         uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k * 131);
         int x = V->cx + (int)(q % (uint32_t)(2 * rad + 1)) - rad, y = V->cy + (int)((q >> 8) % (uint32_t)(2 * rad + 1)) - rad;
         int d, s, home = b == BL_HUT, near = 0;
