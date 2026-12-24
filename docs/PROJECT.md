@@ -1220,7 +1220,7 @@ Design: [design/games-and-input.md](design/games-and-input.md).
     - [x] A first version in the game (2026-12-23: `land_tile` in render.c, `art/tools/scenery.py`; rivers by a wandering distance in world.c; buildings level their ground)
     - [x] Roomier worlds (2026-12-23: `settle_gap` 36 to 42 tiles and more between peoples that dislike each other; 22 towns a match before, 15 after)
     - [x] The balance looked at again after it (2026-12-23: 40 matches of four, each god in 20; places 1.9 to 3.0 on average and every god wins; counters added, nothing taken away: Vorr's storm brings rain and hammers rifts shut, Ysolde's towns among trees eat well and her Hunt's roots draw a rift together, Ombrine is whispered to after dark). `firmament-matchtest` prints where each god's Glory comes from. The Long Night with nobody home is lost on night 8, held by two able gods
-    - [ ] Streets that bend with the terraces; no house across a face
+    - [x] Streets that bend with the terraces; no house across a face (2026-12-24: paths pay for each step they climb unless steps are there; a building looks for ground on one terrace)
     - [x] Grimling huts of clay and thatch; plants, props and all fifty kinds of animals and monsters drawn anew (`plants.py`, `beasts.py`), light on the people (2026-12-23)
     - [x] From afar the same land made small (2026-12-23: `far_bake`), woods, houses and mountains as pictures from zoom 4; soft edges between warm and cold water, ice floes
     - [x] Burning land: flames standing on charred ground, its outline free of the tiles (2026-12-23)

@@ -109,6 +109,7 @@ int tx_wrap(const Canvas *c, int font, int x, int y, int w, const char *s, uint3
 /* panview.c: the pantheon on the map */
 /* a sheet sprite at num/den of its size, its top left at (x, y); L is the
    light (NULL: as drawn), alpha 0 to 255 */
+extern _Thread_local int spr_snow;         /* how much snow lies on what is green in it, 0 to 256 */
 void spr_draw(const Canvas *c, const FwSprite *sp, int x, int y, int num, int den, uint32_t team, uint32_t god, const int *L,
               int alpha);
 void pv_ward(const FwWorld *w, const FwView *v, const Canvas *c, int ward, int sx, int sy, const int *L, uint32_t frame);

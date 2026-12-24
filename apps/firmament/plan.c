@@ -164,8 +164,35 @@ static void sides(const FwWorld *w, const FwVillage *V, int v, int *farm, int *w
     if (dry[*works] < 40) *works = *farm < 2 ? 2 : 0;
 }
 
+/* the terrace a tile lies on, near enough to how the picture cuts the land
+   into steps (land_level in render.c), in whole numbers */
+static int step_at(const FwWorld *w, int x, int y)
+{
+    int sum = 0, n = 0;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+            if (fw_in(w, x + dx, y + dy)) sum += fw_ctile(w, x + dx, y + dy)->height, n++;
+    sum /= n;
+    return sum < 116 ? 1 : 2 + (sum - 116) / 17 + (sum >= 150);
+}
+
+/* how many steps of the land run through where a building would stand */
+static int steps_under(const FwWorld *w, int x, int y)
+{
+    int lo = 99, hi = 0;
+    for (int dy = -2; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+            if (fw_in(w, x + dx, y + dy)) {
+                int l = step_at(w, x + dx, y + dy);
+                if (l < lo) lo = l;
+                if (l > hi) hi = l;
+            }
+    return hi - lo;
+}
+
 /* a path from (x, y) to the town's square: along the streets there are,
-   then along those planned, round every building; rivers are bridged */
+   then along those planned, round every building; rivers are bridged. It
+   keeps to its terrace for as long as it can, and climbs where others do */
 void plan_path(FwWorld *w, int v, int x, int y)
 {
     enum { N = 31, M = 15 };
@@ -173,6 +200,7 @@ void plan_path(FwWorld *w, int v, int x, int y)
     const Plan *p = plan_of(V);
     int cost[N * N], dist[N * N], from[N * N], q[N * N], head = 0, tail = 0, n = 0, goal, at, diag = kStyle[V->race % FW_RACES] >= PL_RINGS;
     uint8_t in[N * N];
+    int8_t step[N * N];
     x -= V->cx, y -= V->cy;
     if (x < -M || x > M || y < -M || y > M)
         return;
@@ -180,7 +208,7 @@ void plan_path(FwWorld *w, int v, int x, int y)
         for (int dx = -M; dx <= M; dx++) {
             int i = (dy + M) * N + dx + M, c = 7, pt = iabs(dx) <= PR && iabs(dy) <= PR ? AT(p, dx, dy) : LT_NONE;
             const FwTile *t;
-            dist[i] = BIG, from[i] = -1, in[i] = 0, cost[i] = 0;
+            dist[i] = BIG, from[i] = -1, in[i] = 0, cost[i] = 0, step[i] = 0;
             if (!fw_in(w, V->cx + dx, V->cy + dy))
                 continue;
             t = fw_ctile(w, V->cx + dx, V->cy + dy);
@@ -194,7 +222,7 @@ void plan_path(FwWorld *w, int v, int x, int y)
             if (t->flags & TF_RIVER) c += 12;
             if (t->flags & TF_ROAD) c = 1;
             else if (under_building(w, V->cx + dx, V->cy + dy)) c += 14;
-            cost[i] = c;
+            cost[i] = c, step[i] = (int8_t)step_at(w, V->cx + dx, V->cy + dy);
         }
     for (int i = 0; i < FW_MAX_WARDS; i++) {
         const FwWard *W = &w->pan.ward[i];
@@ -215,6 +243,7 @@ void plan_path(FwWorld *w, int v, int x, int y)
             if (nx < 0 || ny < 0 || nx >= N || ny >= N || !cost[j])
                 continue;
             c = dist[i] + (d < 4 ? cost[j] * 2 : cost[j] * 3);
+            if (cost[i] != 1 || cost[j] != 1) c += iabs(step[i] - step[j]) * (d < 4 ? 14 : 22);      /* steps there are cost nothing */
             if (c >= dist[j])
                 continue;
             dist[j] = c, from[j] = i;
@@ -311,6 +340,10 @@ FwTile *site(FwWorld *w, int v, uint32_t r, int b, int (*ok)(const FwWorld *, in
                 }
             }
             if (s >= best || !site_free(w, x, y, b))
+                continue;
+            /* on one terrace, not across the face between two */
+            s += steps_under(w, x, y) * (stands ? 12 : 26);
+            if (s >= best)
                 continue;
             /* never two of a kind side by side, homes apart */
             if (!home)

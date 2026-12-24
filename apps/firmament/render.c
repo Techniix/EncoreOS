@@ -175,7 +175,8 @@ int text_wrap(const Canvas *c, int x, int y, int w, const char *s, uint32_t col)
 /* in the Age of Frost snow lies on the land and on whatever stands on it: how
    much there is (0 to 256, it comes and goes slowly), and how much on the
    thing that is being drawn */
-static int gSnow, gSnowy;
+static int gSnow;
+static _Thread_local int gSnowy;            /* several threads draw at once */
 
 static void blit(const Canvas *c, const Stamp *s, int fx, int fy, int u, int flip, const int *L, uint32_t tint,
                  int tint_t, int flash, int alpha)
@@ -1873,7 +1874,7 @@ static int on_border(const FwWorld *w, int ax, int ay, float px, int *whose)
 static inline uint32_t snowed(uint32_t c, int ax, int ay)
 {
     int r = (int)(c >> 16 & 255), g = (int)(c >> 8 & 255), b = (int)(c & 255), lie, n;
-    if (g < b + 6 || g < r - 14) return c;
+    if (g < b + 6 || g < r - (b < g - 50 && b < 110 ? 30 : 14)) return c;      /* grass, green or parched; not paths, sand or earth */
     n = vnoise(ax * 7, ay * 7, 39) + (vnoise(ax * 29, ay * 29, 40) - 128) / 4;
     lie = n > 104 ? 226 : n > 84 ? 150 : n > 64 ? 80 : 36;
     return mix(c, shade(0xe2ebf5, (g - 128) / 3), lie * gSnow >> 8);
@@ -3423,7 +3424,9 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
         }
         if (o->type == OB_MASSIF) {
             light_at(tx * 256 + 128, ty * 256 + 128, L);
+            spr_snow = gSnow;
             spr_draw(c, o->spr, o->x - o->spr->fx * z / 16, o->y - o->spr->fy * z / 16, z, 16, 0, 0, L, 255);
+            spr_snow = 0;
             continue;
         }
         if (o->type == OB_GROWTH) {

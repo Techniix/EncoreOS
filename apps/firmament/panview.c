@@ -120,6 +120,15 @@ static uint32_t resolve(uint32_t p, uint32_t team, uint32_t god, int *emit)
     return rgb(r, g, b);
 }
 
+_Thread_local int spr_snow;
+
+/* the grass at the foot of the mountains, under snow */
+static uint32_t whitened(uint32_t c)
+{
+    int r = (int)(c >> 16 & 255), g = (int)(c >> 8 & 255), b = (int)(c & 255);
+    return g > r + 8 && g > b + 8 ? mix(c, 0xe2ebf5, 40 + spr_snow * 170 / 256) : c;
+}
+
 void spr_draw(const Canvas *c, const FwSprite *sp, int x, int y, int num, int den, uint32_t team, uint32_t god, const int *L,
               int alpha)
 {
@@ -148,6 +157,7 @@ void spr_draw(const Canvas *c, const FwSprite *sp, int x, int y, int num, int de
                     if ((p >> 24) < 128)
                         continue;
                     col = resolve(p, team, god, &emit);
+                    if (spr_snow && !emit) col = whitened(col);
                     if (L && !emit) col = litc(col, L);
                     r += (int)(col >> 16 & 255);
                     g += (int)(col >> 8 & 255);
