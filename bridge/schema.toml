@@ -557,10 +557,18 @@ returns = { changes = "uint", rows = "array<text>", more = "uint", cursor = "uin
 doc = "Text for the program in the terminal, as typed; pasted: 1 for text from the Clipboard (line ends made right, marked for programs that want to know)"
 args = { session = "uint", text = "text", pasted = "uint" }
 returns = {}
+[services.term.methods.drop]
+doc = "Files dropped on the window, named as Mac OS has them (VOLUME:FOLDER:NAME): their paths on the PC are typed, quoted for the shell. Errors: not-on-pc (a disk Linux cannot see), not-found; nothing is typed then"
+args = { session = "uint", files = "array<text>" }
+returns = {}
 [services.term.methods.key]
 doc = "A key that is no character: up, down, left, right, home, end, insert, delete, pageup, pagedown, word-left, word-right, backtab, f1 to f12"
 args = { session = "uint", key = "text" }
 returns = {}
+[services.term.methods.mouse]
+doc = "The mouse button at a place, for programs that asked for the mouse. what: down, drag (held, on another place), up. taken: 1 when the program in the terminal wants the mouse (at down: send the rest too), 0 when the click is the window's own"
+args = { session = "uint", what = "text", row = "uint", column = "uint", control = "uint" }
+returns = { taken = "uint" }
 [services.term.methods.resize]
 doc = "The window has another size"
 args = { session = "uint", rows = "uint", columns = "uint" }

@@ -2999,6 +2999,37 @@ int eb_term_write(eb_conn *c, uint32_t session, const char *text, uint32_t paste
     return EB_OK;
 }
 
+struct eb_term_drop_args {
+    uint32_t session;
+    const char *const *files;
+    int files_count;
+};
+static CborError eb_term_drop_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_term_drop_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "session");
+    e |= cbor_encode_uint(m, a->session);
+    e |= cbor_encode_text_stringz(m, "files");
+    {
+        CborEncoder s;
+        e |= cbor_encoder_create_array(m, &s, (size_t)a->files_count);
+        for (int i = 0; i < a->files_count; i++) e |= cbor_encode_text_stringz(&s, a->files[i]);
+        e |= cbor_encoder_close_container(m, &s);
+    }
+    return e;
+}
+int eb_term_drop(eb_conn *c, uint32_t session, const char *const *files, int files_count)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_term_drop_args a = { session, files, files_count };
+    int r = eb_call(c, "term.drop", eb_term_drop_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 struct eb_term_key_args {
     uint32_t session;
     const char *key;
@@ -3021,6 +3052,45 @@ int eb_term_key(eb_conn *c, uint32_t session, const char *key)
     int r = eb_call(c, "term.key", eb_term_key_encode, &a, &ok, &p);
     if (r != EB_OK) return r;
     (void)v;
+    return EB_OK;
+}
+
+struct eb_term_mouse_args {
+    uint32_t session;
+    const char *what;
+    uint32_t row;
+    uint32_t column;
+    uint32_t control;
+};
+static CborError eb_term_mouse_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_term_mouse_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "session");
+    e |= cbor_encode_uint(m, a->session);
+    e |= cbor_encode_text_stringz(m, "what");
+    e |= cbor_encode_text_stringz(m, a->what);
+    e |= cbor_encode_text_stringz(m, "row");
+    e |= cbor_encode_uint(m, a->row);
+    e |= cbor_encode_text_stringz(m, "column");
+    e |= cbor_encode_uint(m, a->column);
+    e |= cbor_encode_text_stringz(m, "control");
+    e |= cbor_encode_uint(m, a->control);
+    return e;
+}
+int eb_term_mouse(eb_conn *c, uint32_t session, const char *what, uint32_t row, uint32_t column, uint32_t control, uint32_t *taken)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_term_mouse_args a = { session, what, row, column, control };
+    int r = eb_call(c, "term.mouse", eb_term_mouse_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "taken", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (taken) *taken = (uint32_t)x;
+    }
     return EB_OK;
 }
 

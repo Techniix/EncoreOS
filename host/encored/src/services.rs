@@ -32,7 +32,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
     ("install", 1, &["disks", "plan", "schedule", "cancel"]),
-    ("term", 1, &["open", "read", "write", "key", "resize", "close"]),
+    ("term", 1, &["open", "read", "write", "drop", "key", "mouse", "resize", "close"]),
 ];
 
 /// Settings that take effect at once on the host; the rest wait for the
@@ -197,7 +197,22 @@ fn term(st: &State, id: &Value, what: &str, args: &Value) -> Value {
                  ("ended", int(s.ended.into()))]
         }),
         "write" => crate::term::write(n, str_arg(args, "text"), uint_arg(args, "pasted") != 0).map(|()| vec![]),
+        "drop" => {
+            let on = st.settings.get("disks-pc").map(String::as_str) != Some("0");
+            let home = st.settings.get("disks-home").map(String::as_str) != Some("0");
+            let vols = crate::pcdisks::refresh(&st.sysfs, on, home, &st.dir);
+            let mut typed = String::new();
+            for f in get(args, "files").and_then(Value::as_array).into_iter().flatten().take(32) {
+                match crate::documents::find(&vols, f.as_text().unwrap_or("")) {
+                    Ok(p) => typed.push_str(&format!("{} ", crate::term::quoted(&p.to_string_lossy()))),
+                    Err(e) => return reply_err(id, e, "a file dropped on Prompter"),
+                }
+            }
+            crate::term::write(n, &typed, true).map(|()| vec![])
+        }
         "key" => crate::term::key(n, str_arg(args, "key")).map(|()| vec![]),
+        "mouse" => crate::term::mouse(n, str_arg(args, "what"), uint_arg(args, "row"), uint_arg(args, "column"), uint_arg(args, "control") != 0)
+            .map(|t| vec![("taken", int(t.into()))]),
         "resize" => crate::term::resize(n, rows, cols).map(|()| vec![]),
         _ => crate::term::close(n).map(|()| vec![]),
     };
@@ -366,7 +381,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         "sound.devices" => reply_ok(&id, map(vec![
             ("devices", Value::Array(crate::sound::devices().iter().map(|l| text(l)).collect())),
         ])),
-        "term.open" | "term.read" | "term.write" | "term.key" | "term.resize" | "term.close" => term(st, &id, &method[5..], args),
+        "term.open" | "term.read" | "term.write" | "term.drop" | "term.mouse" | "term.key" | "term.resize" | "term.close" => term(st, &id, &method[5..], args),
         "restore.list" | "restore.ask" | "restore.remove" => match crate::library::restore(&method[8..], str_arg(args, "what"), str_arg(args, "id"), &st.dir, &{
             let on = st.settings.get("disks-pc").map(String::as_str) != Some("0");
             let home = st.settings.get("disks-home").map(String::as_str) != Some("0");

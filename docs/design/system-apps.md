@@ -132,8 +132,8 @@ opens a shell on the Linux base system.
   - Dropping a Finder icon onto the window types its host path (the
     filesystem bridge knows the mapping).
   - Prompter is scriptable: AppleScript `do script "ls -l"` runs a
-    command and returns the output, so classic AppleScripts can drive
-    Linux tools.
+    command in a new window (built 2026-12-24). Returning the output, so
+    classic AppleScripts can drive Linux tools, is still to come.
   - A worksheet mode in the style of MPW (Enter runs the selected
     lines) is a stretch goal.
 - **Security:** the shell has the EncoreOS user's rights, no more.

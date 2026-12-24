@@ -1,0 +1,18 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Prompter's scripting terms ('aete'), written out as Script Editor reads
+ * them: one suite, "Prompter", with one event, "do script" ('misc' 'dosc',
+ * the event Terminal programs have had since System 7), whose direct
+ * parameter is text. */
+data 'aete' (0, purgeable) {
+	$"01000000000000010850726F6D707465"
+	$"721F576861742050726F6D7074657220"
+	$"646F657320666F722073637269707473"
+	$"2E006D69736300010001000109646F20"
+	$"7363726970743E52756E73206120636F"
+	$"6D6D616E6420696E2061206E65772077"
+	$"696E646F772C20617320696620697420"
+	$"686164206265656E2074797065642074"
+	$"686572652E006D697363646F73636E75"
+	$"6C6C00008000544558540B7468652063"
+	$"6F6D6D616E6410000000000000000000"
+};

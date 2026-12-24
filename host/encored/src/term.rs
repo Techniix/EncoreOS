@@ -391,6 +391,58 @@ pub fn write(id: u64, text: &str, pasted: bool) -> Result<(), String> {
     })
 }
 
+/// The mouse button, for a program that asked for the mouse (xterm's
+/// protocol); whether there is one.
+pub fn mouse(id: u64, what: &str, row: u64, col: u64, control: bool) -> Result<bool, String> {
+    use vt100::MouseProtocolMode as M;
+    with(id, |s| {
+        let (mode, encoding) = {
+            let p = lock(&s.shared.parser);
+            (p.screen().mouse_protocol_mode(), p.screen().mouse_protocol_encoding())
+        };
+        if mode == M::None {
+            return Ok(false);
+        }
+        let wanted = match what {
+            "down" => true,
+            "up" => mode != M::Press,
+            _ => matches!(mode, M::ButtonMotion | M::AnyMotion),
+        };
+        if wanted {
+            send(s, &mouse_report(encoding, what, row, col, control))?;
+        }
+        Ok(true)
+    })
+}
+
+fn mouse_report(encoding: vt100::MouseProtocolEncoding, what: &str, row: u64, col: u64, control: bool) -> Vec<u8> {
+    use vt100::MouseProtocolEncoding as E;
+    let up = what == "up";
+    let button = if what == "drag" { 32 } else { 0 } + if control { 16 } else { 0 };
+    let (x, y) = (col.min(999) + 1, row.min(999) + 1);
+    if encoding == E::Sgr {
+        return format!("\x1b[<{button};{x};{y}{}", if up { 'm' } else { 'M' }).into_bytes();
+    }
+    let mut v = b"\x1b[M".to_vec();
+    // the old form does not say which button came up
+    for n in [button + if up { 3 } else { 0 }, x, y] {
+        match encoding {
+            E::Utf8 => v.extend(char::from_u32(n as u32 + 32).unwrap_or(' ').to_string().bytes()),
+            _ => v.push((n + 32).min(255) as u8),
+        }
+    }
+    v
+}
+
+/// A path as a shell takes it: as it is when it is plain, else between
+/// apostrophes.
+pub fn quoted(path: &str) -> String {
+    if !path.is_empty() && path.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+,:@%".contains(c)) {
+        return path.to_string();
+    }
+    format!("'{}'", path.replace('\'', "'\\''"))
+}
+
 /// To the shell, without waiting for one that does not read.
 fn send(s: &mut Session, mut bytes: &[u8]) -> Result<(), String> {
     while !bytes.is_empty() {
@@ -584,6 +636,36 @@ mod tests {
         let t = Instant::now();
         let r = write(id, &"x".repeat(100_000), true);
         assert!(r.is_err() && t.elapsed() < Duration::from_secs(3), "{r:?} {:?}", t.elapsed());
+        close(id).unwrap();
+    }
+
+    #[test]
+    fn paths_are_quoted_for_the_shell() {
+        assert_eq!(quoted("/home/a-b_1.txt"), "/home/a-b_1.txt");
+        assert_eq!(quoted("/a b"), "'/a b'");
+        assert_eq!(quoted("/it's; $(x)"), "'/it'\\''s; $(x)'");
+        assert_eq!(quoted("/é"), "'/é'");
+    }
+
+    #[test]
+    fn programs_that_ask_get_the_mouse() {
+        use vt100::MouseProtocolEncoding as E;
+        assert_eq!(mouse_report(E::Sgr, "down", 2, 4, false), b"\x1b[<0;5;3M");
+        assert_eq!(mouse_report(E::Sgr, "drag", 2, 4, true), b"\x1b[<48;5;3M");
+        assert_eq!(mouse_report(E::Sgr, "up", 2, 4, false), b"\x1b[<0;5;3m");
+        assert_eq!(mouse_report(E::Default, "up", 0, 0, false), b"\x1b[M#!!");
+        assert_eq!(mouse_report(E::Default, "down", 0, 300, false), b"\x1b[M \xff!");
+        assert_eq!(mouse_report(E::Utf8, "down", 0, 200, false), "\x1b[M \u{e9}!".as_bytes());
+
+        let id = sh("echo plain; read x; stty raw -echo; printf '\\033[?1000h\\033[?1006hasks'; head -c 9 | cat -v; sleep 9", 5, 20);
+        let mut s = Vec::new();
+        until(id, &mut s, |s, _| s.first().is_some_and(|r| r.contains("plain")));
+        assert_eq!(mouse(id, "down", 1, 1, false), Ok(false));
+        write(id, "\r", false).unwrap();
+        until(id, &mut s, |s, _| s.iter().any(|r| r.contains("asks")));
+        assert_eq!(mouse(id, "down", 1, 1, false), Ok(true));
+        assert_eq!(mouse(id, "drag", 1, 2, false), Ok(true));   // not asked for: not sent
+        until(id, &mut s, |s, _| s.iter().any(|r| r.contains("^[[<0;2;2M")));
         close(id).unwrap();
     }
 

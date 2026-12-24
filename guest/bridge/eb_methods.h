@@ -361,8 +361,14 @@ int eb_term_read(eb_conn *c, uint32_t session, uint32_t seen, uint32_t up, uint3
 /* Text for the program in the terminal, as typed; pasted: 1 for text from the Clipboard (line ends made right, marked for programs that want to know) */
 int eb_term_write(eb_conn *c, uint32_t session, const char *text, uint32_t pasted);
 
+/* Files dropped on the window, named as Mac OS has them (VOLUME:FOLDER:NAME): their paths on the PC are typed, quoted for the shell. Errors: not-on-pc (a disk Linux cannot see), not-found; nothing is typed then */
+int eb_term_drop(eb_conn *c, uint32_t session, const char *const *files, int files_count);
+
 /* A key that is no character: up, down, left, right, home, end, insert, delete, pageup, pagedown, word-left, word-right, backtab, f1 to f12 */
 int eb_term_key(eb_conn *c, uint32_t session, const char *key);
+
+/* The mouse button at a place, for programs that asked for the mouse. what: down, drag (held, on another place), up. taken: 1 when the program in the terminal wants the mouse (at down: send the rest too), 0 when the click is the window's own */
+int eb_term_mouse(eb_conn *c, uint32_t session, const char *what, uint32_t row, uint32_t column, uint32_t control, uint32_t *taken);
 
 /* The window has another size */
 int eb_term_resize(eb_conn *c, uint32_t session, uint32_t rows, uint32_t columns);

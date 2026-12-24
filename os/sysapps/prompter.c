@@ -13,6 +13,8 @@
  *
  * Each window is a shell of its own. Control with a letter works as on any
  * terminal; Command-period is Control-C, as it cancels things on a Mac.
+ * A file dropped on a window types its path, scripts can say "do script",
+ * and programs that want the mouse get it (Option-click selects text then).
  */
 #include "sysapp.h"
 
@@ -411,6 +413,109 @@ static void NewTerm(void)
     ShowWindow(t->win);
 }
 
+/* ---- files dropped on a window ---- */
+
+/* "VOLUME:FOLDER:NAME" in UTF-8 */
+static Boolean MacPath(const FSSpec *f, char *utf8, size_t cap)
+{
+    char path[1024];
+    size_t at = sizeof path - 1;
+    long dir = f->parID;
+    CInfoPBRec pb;
+    Str63 name;
+    path[at] = 0;
+    if (f->name[0] > at) return false;
+    at -= f->name[0];
+    memcpy(path + at, f->name + 1, f->name[0]);
+    while (dir != 1) {                          /* fsRtParID */
+        memset(&pb, 0, sizeof pb);
+        name[0] = 0;
+        pb.dirInfo.ioNamePtr = name;
+        pb.dirInfo.ioVRefNum = f->vRefNum;
+        pb.dirInfo.ioFDirIndex = -1;
+        pb.dirInfo.ioDrDirID = dir;
+        if (PBGetCatInfoSync(&pb) != noErr || (size_t)name[0] + 1 > at) return false;
+        path[--at] = ':';
+        at -= name[0];
+        memcpy(path + at, name + 1, name[0]);
+        dir = pb.dirInfo.ioDrParID;
+    }
+    wc_mac_to_utf8(path + at, sizeof path - 1 - at, utf8, cap);
+    return true;
+}
+
+enum { kMaxDrops = 32 };
+static FSSpec gDrops[kMaxDrops];
+static short gDropCount;
+static WindowPtr gDropWin;
+
+/* Taken here, passed on from the event loop: the Bridge is not to be waited
+   for inside the Drag Manager. */
+static pascal OSErr DropHandler(WindowRef w, void *refcon, DragRef drag)
+{
+    UInt16 n = 0, i;
+    (void)refcon;
+    if (gDropCount) return dragNotAcceptedErr;
+    CountDragItems(drag, &n);
+    for (i = 1; i <= n && gDropCount < kMaxDrops; i++) {
+        DragItemRef item;
+        HFSFlavor f;
+        Size size = sizeof f;
+        if (GetDragItemReferenceNumber(drag, i, &item) == noErr && GetFlavorData(drag, item, flavorTypeHFS, &f, &size, 0) == noErr)
+            gDrops[gDropCount++] = f.fileSpec;
+    }
+    gDropWin = w;
+    return gDropCount ? noErr : dragNotAcceptedErr;
+}
+
+static void TypeDrops(void)
+{
+    static char path[kMaxDrops][768];
+    static const char *files[kMaxDrops];
+    Term *t = TermOf(gDropWin);
+    eb_conn *c = wm_conn(&gBridge);
+    size_t n = 0;
+    for (short i = 0; i < gDropCount; i++)
+        if (MacPath(&gDrops[i], path[n], sizeof path[0])) files[n] = path[n], n++;
+    gDropCount = 0;
+    if (!t || t->ended || !c || !n) { Oops(); return; }
+    if (t->back) Look(t, 0);
+    if (wm_done(&gBridge, eb_term_drop(c, t->session, files, n)) != EB_OK) {
+        if (!strcmp(c->error, "not-on-pc"))
+            wm_alert(ModalApp, "Linux cannot see that file.", "It is on a disk that only Mac OS has. Copy it to Linux Home first.", "OK", NULL);
+        else Oops();
+        return;
+    }
+    SelectWindow(t->win);
+    t->nextRead = TickCount() + 1;
+}
+
+/* ---- scripts ---- */
+
+static pascal OSErr DoScript(const AppleEvent *e, AppleEvent *r, long refcon)
+{
+    static char mac[1024];
+    static char utf8[3100];
+    DescType type;
+    Size got = 0;
+    int before = 0, after = 0, i;
+    Term *t = NULL;
+    (void)r; (void)refcon;
+    if (AEGetParamPtr((AppleEvent *)e, keyDirectObject, typeChar, &type, mac, sizeof mac, &got) != noErr) return errAEDescNotFound;
+    if (got > (Size)sizeof mac) return errAEParamMissed;        /* longer than a line may be */
+    for (i = 0; i < kMaxWindows; i++) before += gTerms[i] != NULL;
+    NewTerm();
+    for (i = 0; i < kMaxWindows; i++) {
+        after += gTerms[i] != NULL;
+        if (gTerms[i] && gTerms[i]->win == FrontWindow()) t = gTerms[i];
+    }
+    if (after == before || !t) return -10000;       /* errAEEventFailed */
+    utf8[wc_mac_to_utf8(mac, (size_t)got, utf8, sizeof utf8 - 2)] = 0;
+    strcat(utf8, "\r");
+    Send(t, utf8, 0);
+    return noErr;
+}
+
 /* ---- selecting, copying, pasting ---- */
 
 static long At(const Term *t, Point p)
@@ -440,6 +545,39 @@ static void Select(Term *t, long a, long b)
     t->selB = b;
     for (long r = lo / t->cols; r <= hi / t->cols && r < t->rows; r++) t->dirty[r] = true;
     DrawDirty(t);
+}
+
+/* A click for the program in the window, when it asked for the mouse; false:
+   it did not, and the click selects text. With Option it always does. */
+static Boolean Mouseable(Term *t, EventRecord *ev)
+{
+    eb_conn *c = wm_conn(&gBridge);
+    uint32_t taken = 0, ctl = (ev->modifiers & 0x1000 /* controlKey */) != 0;
+    Point p = ev->where;
+    short r, k, r0, k0;
+    if (!c || t->ended || t->back || ev->modifiers & (optionKey | shiftKey)) return false;
+    SetPort(t->win);
+    GlobalToLocal(&p);
+#define PLACE(v, m, n) ((short)((v) < kMargin ? 0 : ((v) - kMargin) / (m) >= (n) ? (n) - 1 : ((v) - kMargin) / (m)))
+    r = r0 = PLACE(p.v, gCellH, t->rows);
+    k = k0 = PLACE(p.h, gCellW, t->cols);
+    if (wm_done(&gBridge, eb_term_mouse(c, t->session, "down", (uint32_t)r, (uint32_t)k, ctl, &taken)) != EB_OK || !taken) return false;
+    t->selA = t->selB = 0;
+    t->lastNews = TickCount();
+    while (StillDown()) {
+        GetMouse(&p);
+        r = PLACE(p.v, gCellH, t->rows);
+        k = PLACE(p.h, gCellW, t->cols);
+        if (r != r0 || k != k0) {
+            wm_done(&gBridge, eb_term_mouse(c, t->session, "drag", (uint32_t)r, (uint32_t)k, ctl, &taken));
+            r0 = r, k0 = k;
+        }
+        if ((long)(TickCount() - t->nextRead) >= 0) Read(t);
+    }
+#undef PLACE
+    wm_done(&gBridge, eb_term_mouse(c, t->session, "up", (uint32_t)r0, (uint32_t)k0, ctl, &taken));
+    t->nextRead = TickCount() + 1;
+    return true;
 }
 
 static void Drag(Term *t, EventRecord *ev)
@@ -648,7 +786,7 @@ static void Mouse(EventRecord *ev)
                 if (!action) action = NewControlActionUPP(Scrolled);
                 TrackControl(c, p, action);
             }
-        } else if (p.h < w->portRect.right - kBar + 1) Drag(t, ev);
+        } else if (p.h < w->portRect.right - kBar + 1 && !Mouseable(t, ev)) Drag(t, ev);
     }
 }
 
@@ -656,6 +794,7 @@ int main(void)
 {
     MenuHandle m;
     EventRecord ev;
+    long drags = 0;
     sa_start("\pAbout Prompter\311");
     m = GetMenuHandle(kFileMenu);
     while (CountMItems(m)) DeleteMenuItem(m, 1);
@@ -667,6 +806,9 @@ int main(void)
     InsertMenu(m, 0);
     CheckItem(m, 1, true);
     DrawMenuBar();
+    AEInstallEventHandler('misc', 'dosc', NewAEEventHandlerUPP(DoScript), 0, false);
+    if (Gestalt('drag', &drags) == noErr && (drags & 1) && (long)InstallReceiveHandler != 0)
+        InstallReceiveHandler(NewDragReceiveHandlerUPP(DropHandler), NULL, NULL);       /* on any window of ours */
     GetFNum("\pMonaco", &gFont);
     Measure();
     NewTerm();
@@ -699,6 +841,7 @@ int main(void)
         }
         case kHighLevelEvent: AEProcessAppleEvent(&ev); break;
         }
+        if (gDropCount) TypeDrops();
         for (int i = 0; i < kMaxWindows; i++)
             if (gTerms[i] && !gTerms[i]->ended && (long)(TickCount() - gTerms[i]->nextRead) >= 0) Read(gTerms[i]);
     }
