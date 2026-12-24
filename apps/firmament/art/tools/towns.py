@@ -896,6 +896,149 @@ def stout(tier, v):
     return c, (cx, yb)
 
 
+# ------------------------------------------------------------- grimlings
+
+def clay_hut(c, cx, yb, r, h, rh, lean=0.0, door=True, band=True, flag=0):
+    """a round house of clay under a cap of thatch laid in rings; a painted
+    band and the flag show the kingdom"""
+    clay = ramp(0xe2cda6, 5)
+    ry = max(2, r * 0.30)
+    for y in range(yb - h, yb + int(ry) + 1):
+        for x in range(cx - r, cx + r + 1):
+            nx = (x + 0.5 - cx) / (r + 0.5)
+            foot = yb + ry * math.sqrt(max(0, 1 - nx * nx))
+            if y > foot:
+                continue
+            v = 3.6 - (nx + 0.45) * 1.7
+            if y < yb - h + 3:
+                v -= 1.5                               # under the eaves
+            if y > foot - 2:
+                v -= 0.9
+            if hsh(x // 2, y // 2, r) % 13 == 0:
+                v -= 0.8
+            if hsh(x, y // 5, 7) % 29 == 0:
+                v -= 1.2                               # a crack
+            c.put(x, y, clay[max(0, min(4, int(v)))])
+            if band and yb - h + 3 <= y - ry * (math.sqrt(max(0, 1 - nx * nx)) - 1) * 0.6 - ry * 0.6 < yb - h + 6 and (x // 2 + y) % 3:
+                c.put(x, y, TEAM(int(226 - (nx + 0.5) * 60)))
+    if door:
+        dx = cx + int(r * 0.25)
+        dw, dh = max(2, r // 4 + 1), h - 1
+        fy = yb + ry * 0.86
+        for y in range(int(fy - dh), int(fy) + 1):
+            for x in range(dx - dw - 1, dx + dw + 2):
+                top = fy - dh + (x - dx) ** 2 / (dw + 0.5)
+                if y < top:
+                    continue
+                edge = abs(x - dx) > dw or y < top + 1.3
+                c.put(x, y, ((150, 106, 64) if x <= dx else (112, 76, 46)) if edge else (48, 34, 30))
+        wx = cx - int(r * 0.55)
+        c.rect(wx - 1, yb - h // 2 - 1, wx + 2, yb - h // 2 + 2, (128, 88, 54))
+        c.rect(wx, yb - h // 2, wx + 1, yb - h // 2 + 1, WINDOW)
+    t = ramp(0xc88f46, 6) if False else [shade(rgb(0xc8904a), f) for f in (0.50, 0.68, 0.84, 1.0, 1.16, 1.34)]
+    ye, rings = yb - h + 2, max(3, rh // 5)
+    for y in range(ye - rh, ye + int(ry) + 2):
+        for x in range(cx - r - 4, cx + r + 5):
+            f_mid = (ye - y) / rh
+            # which ring this point lies on: each is an ellipse, seen from above its front
+            best = None
+            for q in range(rings):
+                g0 = q / rings
+                w = (r + 3.4) * (1 - g0) ** 0.72 + 0.8
+                yy = ye - rh * g0
+                nx = (x + 0.5 - cx - lean * (rh * g0)) / w
+                if abs(nx) <= 1:
+                    low = yy + max(1.4, w * 0.30) * math.sqrt(1 - nx * nx)
+                    top = yy - rh / rings - 1.5
+                    if top <= y <= low:
+                        best = (q, nx, low - y)
+            if best is None:
+                continue
+            q, nx, up = best
+            v = 4.0 - (nx + 0.5) * 1.9 + q * 0.16
+            if up < 1.2:
+                v -= 1.9
+            elif up < 2.2:
+                v -= 0.7
+            if (x + q * 2) % 4 == 0:
+                v -= 0.7
+            if hsh(x, y // 2, q) % 7 == 0:
+                v += 0.7
+            c.put(x, y, t[max(0, min(5, int(v)))])
+    ax, ay = int(cx + lean * rh), ye - rh
+    c.rect(ax - 1, ay - 3, ax + 1, ay + 1, (122, 84, 50))
+    if flag:
+        c.vline(ax, ay - 3 - flag, ay - 2, (112, 78, 48))
+        c.vline(ax + 1, ay - 3 - flag, ay - 2, (84, 58, 36))
+        for k in range(9):
+            for j in range(5 - (k > 6)):
+                y = ay - 3 - flag + j + int(math.sin(k * 0.8) * 1.2 + 0.5)
+                if k == 8 and j == 2:
+                    continue
+                c.put(ax + 2 + k, y, TEAM(238 - j * 16 - (k % 4 == 3) * 26))
+
+
+def fence(c, x0, x1, yb):
+    for x in range(x0, x1, 5):
+        c.rect(x, yb - 7, x + 1, yb, (140, 98, 58))
+        c.vline(x + 1, yb - 7, yb, (102, 70, 42))
+    c.hline(x0, x1 - 3, yb - 5, (156, 110, 66))
+    c.hline(x0, x1 - 3, yb - 2, (126, 88, 52))
+
+
+def pot(c, x, yb, col=0xb0683e):
+    t = ramp(col, 4)
+    c.ellipse(x, yb - 3, 3, 3.2, lambda nx, ny, px, py: t[3 if nx < -0.3 else 2 if nx < 0.4 else 1])
+    c.hline(x - 1, x + 1, yb - 7, t[2])
+
+
+def grim(tier, v):
+    c = Canvas(130, 110)
+    cx, yb = 60, YB + 34
+    if tier == 0:
+        clay_hut(c, cx, yb, 8 + v, 9, 11, 0.12 if v else -0.1, flag=0 if v else 6)
+        if v:
+            pot(c, cx - 13, yb + 2)
+    elif tier == 1:
+        if v == 0:
+            clay_hut(c, cx, yb, 12, 13, 16, 0.05, flag=9)
+        elif v == 1:                                   # a store built on at its side
+            clay_hut(c, cx + 13, yb - 1, 7, 8, 9, 0.1, door=False)
+            clay_hut(c, cx - 3, yb, 11, 13, 15, -0.05, flag=8)
+        else:
+            clay_hut(c, cx, yb, 11, 16, 17, 0.14, flag=7)
+            pot(c, cx - 16, yb + 1)
+            pot(c, cx - 14, yb + 4, 0x8a5a3a)
+    elif tier == 2:
+        if v == 0:                                     # three under one yard
+            clay_hut(c, cx + 13, yb - 3, 8, 12, 12, 0.08, door=False)
+            clay_hut(c, cx - 14, yb - 3, 7, 10, 11, -0.08, door=False)
+            clay_hut(c, cx, yb, 12, 18, 18, 0, flag=9)
+        else:                                          # two storeys, one cap upon the other
+            clay_hut(c, cx + 1, yb - 17, 9, 11, 16, 0.08, door=False, flag=9)
+            clay_hut(c, cx, yb, 15, 15, 11, 0)
+            clay_hut(c, cx + 1, yb - 23, 8, 6, 15, 0.08, door=False, flag=9)
+            fence(c, cx - 24, cx - 14, yb + 4)
+    else:
+        g = tier == 4
+        if g:
+            for s in (-1, 1):
+                clay_hut(c, cx + s * 27, yb - 8, 9, 24, 16, s * 0.06, door=False, flag=7)
+        for s in (-1, 1):
+            clay_hut(c, cx + s * (18 + g * 2), yb - 1, 9, 13, 13, s * 0.08, door=False)
+        clay_hut(c, cx, yb, 18 + g * 3, 20 + g * 4, 14, 0)
+        clay_hut(c, cx, yb - 30 - g * 5, 10 + g * 2, 9, 17, 0.05, door=False, flag=11)
+        for s in (-1, 1):                              # lamps of glowing fungus on poles
+            x = cx + s * (24 + g * 6)
+            c.rect(x, yb - 13, x + 1, yb + 5, (112, 78, 48))
+            c.ellipse(x + 0.5, yb - 16, 3, 3, lambda nx, ny, px, py: (196, 255, 150) if nx * nx + ny * ny < 0.45 else (112, 214, 104))
+            for yy in range(yb - 19, yb - 13):
+                for xx in range(x - 3, x + 5):
+                    if c.solid(xx, yy):
+                        c.a[yy, xx, 3] = 254
+    return c, (cx, yb + 2)
+
+
 # ----------------------------------------------------------- walls and gates
 
 def wall_piece(kind, stone):
@@ -1230,15 +1373,13 @@ def char(c, seed):
 
 def draw(sheet):
     kinds = (("hut", 2), ("house", 3), ("manor", 2), ("hall", 1), ("keep", 1))
-    for name, m in (("folk", FOLK), ("grim", GRIM)):
+    for name, m in (("folk", FOLK),):
         for tier, (k, n) in enumerate(kinds):
             for v in range(n):
                 c, foot = (hut_of, house_of, manor_of)[tier](m, v) if tier < 3 else (hall_of(m) if tier == 3 else keep_of(m))
-                if m is GRIM:
-                    c = crook(c, 1 if (tier + v) % 2 else -1)
                 c.outline(OUTLINE)
                 sheet.add(f"{k}_{name}_{v}", c, foot)
-    for name, fn in (("sylvan", sylvan), ("stout", stout), ("orc", orc), ("ogre", ogre), ("sky", sky), ("mer", mer)):
+    for name, fn in (("grim", grim), ("sylvan", sylvan), ("stout", stout), ("orc", orc), ("ogre", ogre), ("sky", sky), ("mer", mer)):
         for tier, (k, n) in enumerate(kinds):
             for v in range(n):
                 c, foot = fn(tier, v)

@@ -457,6 +457,20 @@ int found_village(FwWorld *w, FwCreature *c)
             c->kingdom = 0;
             V->pop = 1;
             fw_tile(w, c->x, c->y)->building = BL_HUT;
+            /* the ground is worked: level in the middle, gentler towards the edge,
+               so that a town stands on a terrace or two, not across ten */
+            for (int dy = -15; dy <= 15; dy++)
+                for (int dx = -15; dx <= 15; dx++) {
+                    int d = iabs(dx) > iabs(dy) ? iabs(dx) : iabs(dy), keep = d <= 5 ? 0 : (d - 5) * 26;
+                    FwTile *g;
+                    if (!fw_in(w, c->x + dx, c->y + dy) || dx * dx + dy * dy > 225)
+                        continue;
+                    g = fw_tile(w, c->x + dx, c->y + dy);
+                    if (is_water(g->terrain) || g->terrain == T_MOUNTAIN || g->terrain == T_SNOW || g->height < 98 || t->height < 98)
+                        continue;
+                    if (keep > 256) keep = 256;
+                    g->height = (uint8_t)clampi((g->height * keep + t->height * (256 - keep)) / 256, 98, 255);
+                }
             /* the square is cleared first */
             for (int dy = -2; dy <= 3; dy++)
                 for (int dx = -2; dx <= 2; dx++)
