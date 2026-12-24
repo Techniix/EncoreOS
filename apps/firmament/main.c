@@ -37,7 +37,7 @@ enum { mApple = 128, mFile, mWorld, mGods, mBrush };
 enum { iAbout = 1 };
 enum { iNew = 1, iOpen, iClose, iSep1, iSave, iSaveAs, iSep2, iOthers, iJoin, iLeave, iSep6, iQuit };
 enum { iPause = 1, iSep3, iSlow, iNormal, iFast, iFastest, iSep4, iZoomIn, iZoomOut, iSep5,
-       iOvNone, iOvKingdoms, iOvFaith, iOvPlague, iSep7, iMinimap, iNight, iNames, iSep11, iSounds, iListen, iSep12, iSide };
+       iOvNone, iOvKingdoms, iOvFaith, iOvPlague, iSep7, iMinimap, iNight, iNames, iSep11, iSounds, iListen, iSep13, iMusicOff, iMusicSoft, iMusicFull, iSep12, iSide };
 enum { iEvolution = 1, iChronicle, iKingdoms, iInspector, iHistory, iLaws, iSep8, iWar, iPeace, iSep9,
        iTasks, iTalk, iStandings, iSep10, iAddGod, iGodsGo };
 
@@ -97,10 +97,11 @@ static struct {
     uint64_t token;
     uint32_t deeds;
     uint16_t trials, gods;
-    uint8_t guided, quiet, side;
+    uint8_t guided, quiet, side, music;           /* music: 0 none, 1 soft, 2 full */
 } gKept;
 static int gListen;                         /* to what beats beneath the stone */
 
+static const uint8_t kMusic[3] = { 0, 90, 190 };
 static const int kTicksPerSecond[4] = { 5, 10, 20, 40 };
 
 /* the palette's width at the left, and how far down the map goes */
@@ -512,6 +513,7 @@ static void update_menus(void)
     CheckItem(gMenus[2], iNames, !gView.no_names);
     CheckItem(gMenus[2], iSounds, !gKept.quiet);
     CheckItem(gMenus[2], iSide, gKept.side);
+    for (int k = 0; k < 3; k++) CheckItem(gMenus[2], (short)(iMusicOff + k), (gKept.music > 2 ? 1 : gKept.music) == k);
     CheckItem(gMenus[2], iListen, gListen);
     if (gKept.quiet) DisableItem(gMenus[2], iListen); else EnableItem(gMenus[2], iListen);
     /* in a network game the world is everyone's: the host sets the pace,
@@ -562,7 +564,7 @@ static void make_menus(void)
                "Open to Others;Join a Game...;Leave the Network Game;(-;Quit/Q");
     gMenus[2] = NewMenu(mWorld, "\pWorld");
     AppendMenu(gMenus[2], "\pPause/P;(-;Slow;Normal;Fast;Very Fast;(-;Zoom In/=;Zoom Out/-;(-;"
-               "Plain Map;Kingdoms/K;Faith/F;Plagues/L;(-;Minimap/M;Day and Night;Names;(-;Sounds;Listen Beneath the Stone/B;(-;Palette at the Side");
+               "Plain Map;Kingdoms/K;Faith/F;Plagues/L;(-;Minimap/M;Day and Night;Names;(-;Sounds;Listen Beneath the Stone/B;(-;No Music;Soft Music;Full Music;(-;Palette at the Side");
     gMenus[3] = NewMenu(mGods, "\pGods");
     AppendMenu(gMenus[3], "\pEvolution.../E;Chronicle/R;Kingdoms/J;Inspector/I;History/Y;World Laws...;(-;"
                "Declare War;Make Peace;(-;Tasks and Standings/H;Talk to the Gods/T;The Standings.../G;(-;"
@@ -760,8 +762,8 @@ static void *keep_read(const char *name, long *len)
 static void keep(void)
 {
     char t[400];
-    int n = snprintf(t, sizeof t, "name=%s\raddress=%s\rtoken=%llu\rdeeds=%u\rtrials=%u\rgods=%u\rguided=%u\rquiet=%u\rside=%u\r", gKept.name, gKept.address,
-                     (unsigned long long)gKept.token, gKept.deeds, gKept.trials, gKept.gods, gKept.guided, gKept.quiet, gKept.side);
+    int n = snprintf(t, sizeof t, "name=%s\raddress=%s\rtoken=%llu\rdeeds=%u\rtrials=%u\rgods=%u\rguided=%u\rquiet=%u\rside=%u\rmusic=%u\r", gKept.name, gKept.address,
+                     (unsigned long long)gKept.token, gKept.deeds, gKept.trials, gKept.gods, gKept.guided, gKept.quiet, gKept.side, gKept.music);
     keep_write("Firmament Preferences", 0x70726566u /* 'pref' */, t, n);
 }
 
@@ -783,6 +785,7 @@ static void recall(void)
             else if (!strcmp(p, "guided")) gKept.guided = (uint8_t)atoi(v);
             else if (!strcmp(p, "quiet")) gKept.quiet = (uint8_t)atoi(v);
             else if (!strcmp(p, "side")) gKept.side = (uint8_t)atoi(v);
+            else if (!strcmp(p, "music")) gKept.music = (uint8_t)atoi(v);
         }
         p = e ? e + 1 : NULL;
     }
@@ -1131,6 +1134,7 @@ static void quit_now(void)
 {
     keep_world();
     if (gNet) leave_game();
+    sound_close();
     exit(0);
 }
 
@@ -1339,6 +1343,10 @@ static void do_menu(long choice)
             sound_off(gKept.quiet);
             if (gKept.quiet) gListen = 0;
             else sound_play(TN_TALK, 200, now());
+            keep();
+        } else if (item >= iMusicOff && item <= iMusicFull) {
+            gKept.music = (uint8_t)(item - iMusicOff);
+            music_volume(kMusic[gKept.music]);
             keep();
         } else if (item == iSide) {
             gKept.side = !gKept.side;
@@ -1969,6 +1977,61 @@ static void hear(double t)
     (void)me;
 }
 
+/* The musicians. The title has its own piece. A game begins with the theme of
+   the god one plays; after it come pieces that belong to everyone, chosen
+   by how the world is, with a little quiet between them, and now and then
+   the theme again. An open rift near the end of a day cuts in. */
+static void conduct(double t)
+{
+    static int was = -1, title = -1, common, since, alarmed;
+    static double quiet;
+    static uint32_t world;
+    int now_playing = music_tick(t), want = -1, me, deity, open = 0;
+    if (!gKept.music) return;
+    if (now_playing != was) {
+        if (now_playing >= 0 && !gInfo[0]) snprintf(gInfo, sizeof gInfo, "Music: %s", music_names[now_playing]);
+        if (now_playing < 0) quiet = t + (gPlaying ? 9 : 5);
+        was = now_playing;
+    }
+    if (!gPlaying || (gPageShown && title == 1)) {
+        if (title != 1) title = 1, music_play(MU_TITLE, t);
+        else if (now_playing < 0 && t > quiet) music_play(common++ & 1 ? MU_TITLE : MU_STONES, t);
+        return;
+    }
+    me = my_god(), deity = gW->mode >= FW_ASCENSION || gW->pan.god[me].joined ? gW->pan.god[me].deity : D_NONE;
+    if (title != 0 || world != (uint32_t)gW->seed) {
+        title = 0, world = (uint32_t)gW->seed, common = (int)(fw_mix(gW->seed) % 4), since = 0, alarmed = 0;
+        music_play(deity > D_NONE && deity < D_ALL ? MU_MAREN + deity - 1 : MU_FIELDS, t);
+        return;
+    }
+    for (int i = 0; i < FW_MAX_RIFTS; i++) open += gW->pan.rift[i].alive && gW->pan.rift[i].state == RA_OPEN;
+    if (!open && !fw_is_night(gW)) alarmed = 0;
+    if (open && !alarmed && (gW->mode == FW_NIGHT || open > 1) && now_playing != MU_NIGHT) {
+        /* once a night, and without waiting for the piece to end */
+        alarmed = 1;
+        music_play(MU_NIGHT, t);
+        return;
+    }
+    if (now_playing >= 0 || t < quiet) return;
+    {
+        static const uint8_t pool[4] = { MU_FIELDS, MU_ROADS, MU_STONES, MU_FESTIVAL };
+        FwStats st;
+        fw_stats(gW, &st);
+        since++;
+        if (gW->pan.over) want = MU_TITLE;
+        else if (open && fw_is_night(gW)) want = MU_NIGHT;
+        else if (gW->pan.event.kind == WE_FESTIVAL && since % 2) want = MU_FESTIVAL;
+        else if (gW->mode == FW_ASCENSION && fw_last_act(gW)) want = MU_EMBERS;
+        else if (deity > D_NONE && deity < D_ALL && since % 4 == 0) want = MU_MAREN + deity - 1;
+        else if (since % 2 && gW->era == ERA_FROST) want = MU_FROST;
+        else if (since % 2 && (gW->era == ERA_EMBERS || gW->era == ERA_CHAOS || st.wars * 3 > st.kingdoms * 2)) want = MU_EMBERS;
+        else if (since % 2 && gW->era == ERA_WONDERS) want = MU_FESTIVAL;
+        else if (since % 2 && (gW->era == ERA_FAITH || gW->era == ERA_TWILIGHT || gW->era == ERA_PLAGUES)) want = MU_STONES;
+        else want = pool[common++ % 4];
+        music_play(want, t);
+    }
+}
+
 /* the heart beneath the stone: even while the seals hold, faltering while
    a rift stands open, and more with each one */
 static void beat(double t)
@@ -2033,7 +2096,10 @@ int main(void)
     OffsetRect(&r, (short)((screen.right - screen.left - gCW) / 2), 44);
     gWin = NewCWindow(NULL, &r, "\pFirmament", true, noGrowDocProc, (WindowPtr)-1, true, 0);
     gPx = calloc((size_t)gCW * (size_t)gCH, sizeof *gPx);
+    gKept.music = 2;
     recall();
+    if (gKept.music > 2) gKept.music = 2;
+    music_volume(kMusic[gKept.music]);
     gSide = gKept.side || gCW < 760;             /* a small screen has no room for the tray */
     gView.x = side_w();
     gView.y = 0;
@@ -2260,6 +2326,7 @@ int main(void)
             show_page(PG_CLOSING);
         }
         beat(t);
+        conduct(t);
         /* the guide goes on when a step is done */
         if (gView.coach && gPlaying && fw_coach_done(gW, my_god(), gView.coach - 1)) {
             gView.coach++;
