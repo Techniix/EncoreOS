@@ -1300,13 +1300,16 @@ Design: [design/games-and-input.md](design/games-and-input.md).
     - [x] The server online (2026-12-24): `game-rooms` on the owner's Cloudflare account, put there from this repository (a push deploys it); its address is built in. A whole match through it from the workspace, in step
     - [ ] A match between two homes over it
     - [ ] A guest whose line breaks comes back by itself (now: Join again with the same code, the seat is kept)
-    - [ ] Discord invitations that carry the code; Steam's only if it is sold there
+    - [x] Invitations (2026-12-24): a click on the code copies a line with a link (`/j/CODE` on the rooms' server) for Discord or any chat; its page opens the game through `gracedread://join/CODE` (registered by the game on Windows, by its Info.plist on the Mac), and a whole invitation can be pasted where a code is asked for. Seen on Linux and in Wine from the program's start with the link; the click itself is tested by `gracedread.yml` on real Windows and macOS
+      - [ ] EncoreOS: a link opened in the Linux browser brings up the game in Mac OS 9 (now: paste it)
+      - [ ] A second click while the game runs on Windows goes to that copy instead of opening another
+      - [ ] *Ask to join* on the owner's Discord profile: needs an application in his Discord account; the link does without. Steam's only if it is sold there
   - [ ] Lowest priority (owner, 2026-12-24): a build for real Mac OS 9 machines. Looked at: the rules compile for PowerPC and run about five times slower; the hash and the saved world are in little-endian memory order and would need converting; about 30 MB of world and a drawing path without a native surface; the way to a room would have to go without TLS or through a helper
   - [ ] Grace & Dread on Windows, on Macs with Apple's own processors and on other Linux systems, sharing matches with EncoreOS (owner, 2026-12-24; `apps/gracedread/desk`)
     - [x] One source for all (2026-12-24): `desk.c` gives main.c the part of Mac OS's Toolbox that it uses, on SDL3 (windows, menus, files, sounds, the clipboard), with menus and window frames of the game's own; `sock.h` gives the net play one set of names for sockets
     - [x] Windows with Clang and MinGW-w64 from Linux: a program that needs nothing beside it but the music's file (2026-12-24; in Wine here: title, table, a match)
     - [x] One match between the Windows version and the Linux version, joined by code through the server on the internet: the same year, people, towns, wars and standings on both (2026-12-24, Wine)
-    - [ ] CI (`gracedread.yml`): all three built, the rules' output equal on real Windows, macOS and Linux machines, a match between a Windows machine and a Mac
+    - [x] CI (`gracedread.yml`, 2026-12-24): all three built, the rules' output equal on real Windows, macOS (Intel) and Linux machines, a match between a Windows machine and a Mac over the live rooms in step to its end; the Mac program is for Apple silicon and Intel, its Apple-silicon half still to be run (`macos-arm`, when GitHub has a machine)
     - [ ] Tried on a real Windows PC and a real Mac: the picture on a screen of high resolution, sound, the file dialogs, the firewall's question
     - [ ] Signed, so that Windows and macOS open it without a warning (needs certificates of the owner's; Apple's costs 99 dollars a year)
     - [ ] Invitations through Steam or Discord, so that nobody has to set up a router (Steam's networking carries the game between friends; it needs the game to have its page there)

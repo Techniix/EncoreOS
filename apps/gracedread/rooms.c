@@ -786,7 +786,19 @@ const char *rm_address(void)
 
 int rm_code(const char *text, char *code)
 {
+    const char *link = strstr(text, "/j/");
+    char one[12];
     int n = 0;
+    if (!link) link = strstr(text, "join/");
+    if (link) {                                 /* "https://rooms/j/CODE", "gracedread://join/CODE": what follows, up to the next space or sign */
+        size_t len;
+        link += *link == '/' ? 3 : 5;
+        len = strcspn(link, " /?#&\r\n)");
+        if (len >= sizeof one) return 0;
+        memcpy(one, link, len);
+        one[len] = 0;
+        text = one;
+    }
     for (const char *p = text; *p; p++) {
         char c = *p >= 'a' && *p <= 'z' ? (char)(*p - 32) : *p;
         if (c == ' ' || c == '-') continue;
@@ -795,6 +807,13 @@ int rm_code(const char *text, char *code)
     }
     code[n] = 0;
     return n == 6;
+}
+
+int rm_link(const char *code, char *link, int cap)
+{
+    const char *a = rm_address(), *host = a ? strstr(a, "://") : NULL;
+    if (!host || strlen(code) < 6) return 0;
+    return snprintf(link, (size_t)cap, "http%s%s/j/%s", strncmp(a, "wss", 3) ? "" : "s", host, code) < cap;
 }
 
 FwRooms *rm_host(const char *address)

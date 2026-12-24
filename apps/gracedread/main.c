@@ -1093,7 +1093,7 @@ static void draw_page(uint32_t frame)
         if (why && gPg.code[0]) snprintf(gPg.code_note, sizeof gPg.code_note, "line broken, trying again");
         else if (why) snprintf(gPg.code_note, sizeof gPg.code_note, "%s", why);
         else if (!gPg.code[0]) snprintf(gPg.code_note, sizeof gPg.code_note, "Asking for a code for friends elsewhere...");
-        else if (now() - gCopiedAt < 2) snprintf(gPg.code_note, sizeof gPg.code_note, "copied");
+        else if (now() - gCopiedAt < 2) snprintf(gPg.code_note, sizeof gPg.code_note, "copied: paste it anywhere");
     }
     if (gNet) {
         const char *st = fwn_status(gNet);
@@ -1606,7 +1606,15 @@ static void page_button(int b)
     case PB_CHAT: start_typing(TY_SAY, ""); break;
     case PB_NAME: start_typing(TY_NAME, gKept.name); break;
     case PB_CODE:
-        if (gPg.code[0] && ZeroScrap() == noErr && PutScrap((LONGINT)strlen(gPg.code), 'TEXT', (Ptr)(void *)gPg.code) == noErr) gCopiedAt = now();
+        if (gPg.code[0]) {
+            /* an invitation, for any chat: the link opens the game with the code */
+            char bare[8], link[120], t[240];
+            if (rm_code(gPg.code, bare) && rm_link(bare, link, sizeof link))
+                snprintf(t, sizeof t, "Join my game of Grace & Dread: %s (code %s)", link, gPg.code);
+            else
+                snprintf(t, sizeof t, "%s", gPg.code);
+            if (ZeroScrap() == noErr && PutScrap((LONGINT)strlen(t), 'TEXT', (Ptr)(void *)t) == noErr) gCopiedAt = now();
+        }
         break;
     case PB_ADDRESS: start_typing(TY_ADDRESS, gKept.address); break;
     case PB_KEEP_PLAYING:
@@ -1729,18 +1737,45 @@ static void type_key(char c);
 /* text from the Clipboard into what is being typed */
 static void paste(void)
 {
-    char t[120];
+    char t[300], code[8];
     LONGINT off = 0, n;
     Handle h = NewHandle(0);
     if (!h) return;
     n = GetScrap(h, 0x54455854u /* 'TEXT' */, &off);
     if (n > 0) {
-        n = EncoreGetHandleData(h, 0, t, n < (LONGINT)sizeof t ? n : (LONGINT)sizeof t);
+        n = EncoreGetHandleData(h, 0, t, n < (LONGINT)sizeof t ? n : (LONGINT)sizeof t - 1);
+        t[n > 0 ? n : 0] = 0;
+        if (gTyping == TY_ADDRESS && rm_code(t, code)) {        /* a whole invitation: its code is enough */
+            n = snprintf(t, sizeof t, "%.3s-%.3s", code, code + 3);
+            gTypeLen = gType[0] = 0;
+        }
         for (long i = 0; i < n && gTyping; i++)
             if (t[i] >= 32) type_key(t[i]);
     }
     DisposeHandle(h);
 }
+
+#ifdef FW_DESK
+/* a friend's link was opened: to that table, or, in the middle of a world,
+   to the page where Return does it */
+static void invited(void)
+{
+    char link[200], code[8];
+    while (EncoreNextInvitation(link, sizeof link)) {
+        if (!rm_code(link, code)) continue;
+        snprintf(gType, sizeof gType, "%.3s-%.3s", code, code + 3);
+        if (!gPlaying && !gNet) {
+            join_at(gType);
+        } else {
+            char at[12];
+            snprintf(at, sizeof at, "%s", gType);
+            show_page(PG_JOIN);
+            start_typing(TY_ADDRESS, at);
+        }
+        if (gPageShown) draw_page(0);
+    }
+}
+#endif
 
 static void do_menu(long choice)
 {
@@ -2733,6 +2768,9 @@ int main(void)
         free(kept);
         show_page(PG_TITLE);
     }
+#ifdef FW_DESK
+    invited();
+#endif
     last_tick = now();
 
     while (!EncoreQuitRequested()) {
@@ -2743,6 +2781,9 @@ int main(void)
             case kHighLevelEvent:
                 while (EncoreNextDocument(&doc, &print))
                     open_spec(&doc);
+#ifdef FW_DESK
+                invited();
+#endif
                 break;
             case updateEvt:
                 w = EncoreEventWindow(&ev);

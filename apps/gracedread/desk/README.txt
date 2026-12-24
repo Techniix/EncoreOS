@@ -18,6 +18,9 @@ To play together
   - On the same network, the others find the game under "Join a Game".
   - Anywhere else, they choose "Join with a code..." there and type the code
     from the host's table. Nothing has to be changed on anybody's router.
+  - Or send them an invitation: click the code on your table, and paste into
+    Discord or any other chat. On Windows and the Mac the link in it opens
+    the game at your table, once the game has been started there before.
   Windows, Mac, Linux and EncoreOS play with each other. All need the same
   version of the game.
 

@@ -15,6 +15,11 @@
   <key>NSHighResolutionCapable</key><true/>
   <key>NSHumanReadableCopyright</key><string>Copyright (c) 2026 Techniix</string>
   <key>NSLocalNetworkUsageDescription</key><string>To find games that others on your network have opened, and to let them join yours.</string>
+  <key>CFBundleURLTypes</key>
+  <array><dict>
+    <key>CFBundleURLName</key><string>Invitation to Grace &amp; Dread</string>
+    <key>CFBundleURLSchemes</key><array><string>gracedread</string></array>
+  </dict></array>
   <key>CFBundleDocumentTypes</key>
   <array><dict>
     <key>CFBundleTypeName</key><string>World of Grace &amp; Dread</string>

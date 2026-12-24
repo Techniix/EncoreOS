@@ -38,6 +38,14 @@ function open(url) {
 }
 
 async function checks(at) {
+  const web = at.replace(/^ws/, "http");
+  const card = await fetch(`${web}/j/bcd-fgh`), text = await card.text();
+  assert.equal(card.status, 200);
+  assert.match(card.headers.get("content-type"), /^text\/html/);
+  assert.match(text, /gracedread:\/\/join\/BCDFGH"/);
+  assert.match(text, /BCD-FGH/);
+  for (const bad of ["/j/", "/j/AAAAAA", "/j/BCDFGH%22%3E", "/j/BCDFGHJ"]) assert.equal((await fetch(web + bad)).status, 426);
+
   const host = await open(`${at}/v1/host`);
   const [, code, key] = /^code (\w+) ([0-9a-f]{32})$/.exec(await host.next());
   assert.equal(readCode(code), code);

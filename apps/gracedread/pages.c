@@ -266,7 +266,7 @@ static void table(const Canvas *c, uint32_t frame)
             if (gP->code[0]) {
                 tx(c, 0, cx + 8, 348, "Code for friends elsewhere", DIM);
                 tx(c, 2, cx + (cw - tx_w(2, gP->code)) / 2, 363, gP->code, 0x5a2a90);
-                tx(c, 0, cx + 8, 388, gP->code_note[0] ? gP->code_note : "click to copy it", on ? 0x3060c0 : DIM);
+                tx(c, 0, cx + 8, 388, gP->code_note[0] ? gP->code_note : "click: copy an invitation", on ? 0x3060c0 : DIM);
                 hot(cx, 344, cw, 62, PB_CODE);
             } else {
                 tx_wrap(c, 0, cx + 8, 348, cw - 14, gP->code_note, DIM);

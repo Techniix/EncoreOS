@@ -3,11 +3,12 @@
 //   GET /v1/host                      a WebSocket; opens a room under a new code
 //   GET /v1/host?code=CODE&key=KEY    the same room again, after a broken line
 //   GET /v1/join/CODE                 a WebSocket; comes into that room
+//   GET /j/CODE                       an invitation: a page that opens the game
 //   GET /                             a word for people who look here
 //
 // SPDX-License-Identifier: MIT
 import { DurableObject } from "cloudflare:workers";
-import { Room, newCode, readCode } from "./room.js";
+import { PAGE_HEADERS, Room, invitation, invited, newCode, readCode } from "./room.js";
 
 const say = (status, text) => new Response(text + "\n", { status, headers: { "content-type": "text/plain; charset=utf-8" } });
 
@@ -67,6 +68,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/") return say(200, "Game rooms. Nothing to see here: the game talks to this address by itself.");
+    const asked = invited(url.pathname);
+    if (asked) return new Response(invitation(asked), { headers: PAGE_HEADERS });
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return say(426, "this address speaks WebSocket");
     const who = request.headers.get("cf-connecting-ip") ?? "?";
     if (env.DOOR && !(await env.DOOR.limit({ key: who })).success) return say(429, "too many tries");

@@ -79,6 +79,10 @@
 /* a short rest: what has been drawn is shown first */
 void desk_rest(unsigned microseconds);
 #define usleep(us) desk_rest(us)
+/* the next link of a friend's that was opened, 0: none */
+int EncoreNextInvitation(char *link, int cap);
+/* Windows: have such links open this program */
+void desk_take_links(void);
 /* how many processors there are */
 int desk_processors(void);
 /* the room for the game's own window: all that is under the menu bar */

@@ -6,8 +6,18 @@ hearing where you were bored, lost or annoyed, even when nothing broke.
 
 ## Starting
 
-Grace & Dread is in the *Applications (Mac OS 9)* folder of the Mac disk in
-EncoreOS. The title opens by itself; the arrow keys and Return work there as
+It runs in EncoreOS, on Windows 10 and later, and on Macs with macOS 11 or
+later (Apple silicon and Intel); all of them play with each other, as long as
+they have the same version.
+
+- **EncoreOS:** in the *Applications (Mac OS 9)* folder of the Mac disk.
+- **Windows:** unpack the whole folder, open *Grace & Dread*. Windows does not
+  know the program: choose *More info*, then *Run anyway*.
+- **Mac:** open *Grace & Dread*. The first time the Mac refuses it, because
+  Apple has not looked at it: System Settings, Privacy & Security, *Open
+  Anyway*.
+
+The title opens by itself; the arrow keys and Return work there as
 well as the mouse.
 
 1. **First World** takes ten minutes and shows the main things. Please play
@@ -26,6 +36,10 @@ well as the mouse.
   choose **Join a Game**, then **Join with a code**. Nothing has to be changed
   on anybody's router. This has not been tried between two homes yet, so
   whether it worked is worth a line.
+- Quicker still: click the code on the table. An invitation with a link is
+  copied; paste it into Discord or any other chat. On Windows and the Mac the
+  link opens the game at that table (once the game has been started there
+  before); elsewhere, paste the invitation where the code is asked for.
 - **T** talks to the others. If somebody drops out, they can join again and
   take their god up where it was.
 

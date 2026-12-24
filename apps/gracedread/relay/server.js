@@ -8,12 +8,14 @@ import { readFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import { WebSocketServer } from "ws";
-import { Room, MAX_MESSAGE, newCode, readCode } from "./room.js";
+import { MAX_MESSAGE, PAGE_HEADERS, Room, invitation, invited, newCode, readCode } from "./room.js";
 
 export function serve({ port = 8787, host, cert, key, perMinute = 30 } = {}) {
   const rooms = new Map();
   const knocks = new Map();
   const page = (q, r) => {
+    const asked = invited(new URL(q.url, "http://room").pathname);
+    if (asked) return r.writeHead(200, PAGE_HEADERS).end(invitation(asked));
     r.writeHead(q.url === "/" ? 200 : 426, { "content-type": "text/plain" });
     r.end(q.url === "/" ? "Game rooms. Nothing to see here: the game talks to this address by itself.\n" : "this address speaks WebSocket\n");
   };

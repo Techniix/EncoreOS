@@ -64,7 +64,7 @@ elseif(FW_DESKTOP)               # Windows, macOS, Linux: desk/
         set(FW_DRESS ${CMAKE_CURRENT_BINARY_DIR}/gracedread.icns)
         set_source_files_properties(${FW_DRESS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     endif()
-    add_executable(GraceDread WIN32 MACOSX_BUNDLE ${FW_GAME} desk/desk.c ${FW_DRESS} ${CMAKE_CURRENT_BINARY_DIR}/gracedread.pack)
+    add_executable(GraceDread WIN32 MACOSX_BUNDLE ${FW_GAME} desk/desk.c desk/winlink.c ${FW_DRESS} ${CMAKE_CURRENT_BINARY_DIR}/gracedread.pack)
     set_target_properties(GraceDread PROPERTIES MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/desk/Info.plist.in)
     target_include_directories(GraceDread PRIVATE . ../../sdk/include)
     target_compile_options(GraceDread PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter)

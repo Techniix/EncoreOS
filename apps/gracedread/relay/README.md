@@ -5,6 +5,9 @@ computer opens a WebSocket to this small server and gets a **code** of six
 letters; whoever types the code into *Join a Game* comes into the same room.
 Every connection goes outward, so no port has to be opened anywhere.
 
+An invitation is a link to `/j/CODE` here: a page that shows the code and
+opens the game with it (`gracedread://join/CODE`).
+
 The server hands bytes from one side to the other. It keeps nothing, has no
 accounts, and only takes guests that speak the game's greeting.
 

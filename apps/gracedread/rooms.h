@@ -24,6 +24,10 @@ const char *rm_address(void);
 /* 1 if text is a room's code, as people type one ("bcd-fgh"); it is put into
    code (7 bytes) as the server knows it */
 int rm_code(const char *text, char *code);
+/* the link for a code, to send to a friend: a page that opens the game. An
+   invitation or a link pasted where a code is asked for does as well as the
+   code. 0: this build has no rooms */
+int rm_link(const char *code, char *link, int cap);
 
 /* open a room. Returns at once; the code comes when the server has answered.
    If the line breaks the room is opened again, under the same code */

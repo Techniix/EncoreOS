@@ -47,6 +47,48 @@ export function readCode(text) {
   return s.length === CODE && [...s].every((c) => LETTERS.includes(c)) ? s : null;
 }
 
+// the page behind an invitation's link: it opens the game, or says how to
+// come in by hand. Only a code that readCode has read gets into it
+export const GAME = "https://github.com/Techniix/EncoreOS/releases";
+export const PAGE_HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+  "cache-control": "public, max-age=300",
+};
+export function invitation(code) {
+  const said = `${code.slice(0, 3)}-${code.slice(3)}`;
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Join a game of Grace &amp; Dread</title>
+<meta property="og:title" content="Join a game of Grace &amp; Dread">
+<meta property="og:description" content="Code ${said}. Up to eight gods, one sky.">
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #1b1430; color: #f1e6cf; font: 17px/1.5 Georgia, serif; }
+  main { max-width: 26rem; padding: 2rem 1.25rem; text-align: center; }
+  h1 { font-size: 1.7rem; font-weight: normal; margin: 0 0 .25rem; color: #f3c969; }
+  .code { font: 700 2.4rem/1.2 ui-monospace, Consolas, monospace; letter-spacing: .08em; margin: 1.25rem 0; color: #fff; }
+  .go { display: inline-block; padding: .7rem 1.6rem; border-radius: 6px; background: #6b3fb5; color: #fff; text-decoration: none; }
+  .go:hover, .go:focus-visible { background: #7f52cb; }
+  p { margin: 1rem 0; } a { color: #c9b3f5; } small { color: #b5a9c9; font-size: .9rem; }
+</style></head><body><main>
+<h1>You are invited to a game</h1>
+<div>Grace &amp; Dread: The Eightfold Sky</div>
+<div class="code">${said}</div>
+<p><a class="go" href="gracedread://join/${code}">Open the game</a></p>
+<p><small>If nothing opens, start the game yourself, choose <b>Join a Game</b>, then <b>Join with a code</b>, and type the code above.</small></p>
+<p><small>No game yet? <a href="${GAME}">Get it here</a>. The code works while your friend's table is open.</small></p>
+</main></body></html>
+`;
+}
+// the code in "/j/CODE", or null
+export function invited(path) {
+  const m = /^\/j\/([A-Za-z0-9-]{6,8})\/?$/.exec(path);
+  return m && readCode(m[1]);
+}
+
 export function newKey(random = (n) => crypto.getRandomValues(new Uint8Array(n))) {
   return [...random(16)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }

@@ -87,6 +87,13 @@ jobs:
           screencapture -x mac.png || true
           kill -0 $p || { cat start.txt; exit 1; }
           kill $p
+      - name: An invitation's link opens it
+        run: |
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$PWD/Grace and Dread/Grace & Dread.app"
+          open "gracedread://join/BCDFGH"
+          sleep 25
+          screencapture -x mac-link.png || true
+          pkill GraceDread
       - uses: actions/upload-artifact@v4
         with: { name: GraceAndDread-Mac, path: GraceAndDread-Mac.zip }
       - uses: actions/upload-artifact@v4
@@ -95,7 +102,7 @@ jobs:
         with: { name: steps-macos, path: "steps-macos.txt" }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: picture-macos, path: mac.png, if-no-files-found: ignore }
+        with: { name: picture-macos, path: "mac*.png", if-no-files-found: ignore }
 
   macos-arm:
     needs: macos
@@ -182,11 +189,25 @@ jobs:
           $i.Save("$PWD\windows.png")
           if ($p.HasExited) { Write-Error "it ended by itself: $($p.ExitCode)"; exit 1 }
           Stop-Process $p
+      - name: An invitation's link opens it
+        shell: pwsh
+        run: |
+          Start-Process "gracedread://join/BCDFGH"
+          Start-Sleep 25
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $i.Save("$PWD\windows-link.png")
+          $p = Get-Process | Where-Object { $_.Path -like "*Grace & Dread.exe" }
+          if (!$p) { Write-Error "the link opened nothing"; exit 1 }
+          (Get-CimInstance Win32_Process -Filter "ProcessId=$($p[0].Id)").CommandLine
+          $p | Stop-Process
       - uses: actions/upload-artifact@v4
         with: { name: steps-windows, path: "steps-windows.txt" }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: picture-windows, path: windows.png, if-no-files-found: ignore }
+        with: { name: picture-windows, path: windows*.png, if-no-files-found: ignore }
 
   same-rules:
     needs: [macos, linux, windows-tests]

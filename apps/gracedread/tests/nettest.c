@@ -144,6 +144,13 @@ int main(int argc, char **argv)
         CHECK(fwn_code(host)[0], "no code: %s", fwn_room_trouble(host) ? fwn_room_trouble(host) : "?");
         snprintf(code, sizeof code, "%s", fwn_code(host));
         printf("the code is %s\n", code);
+        {
+            char link[120], t[200], back[8];
+            snprintf(t, sizeof t, "Join my game of Grace & Dread: %s (code BCD-FGH)", rm_link("BCDFGH", link, sizeof link) ? link : "?");
+            CHECK(rm_code(t, back) && !strcmp(back, "BCDFGH"), "an invitation gives no code: %s", t);
+            CHECK(rm_code("gracedread://join/bcd-fgh/", back) && !strcmp(back, "BCDFGH"), "the game's own link gives no code");
+            CHECK(!rm_code("https://example.com/j/<script>alert(1)", back) && !rm_code("gracedread://join/", back), "a wrong link gives a code");
+        }
         CHECK(rm_code(code, none) && !rm_code("192.168.1.5", none) && !rm_code("BCDFG", none), "codes are not told from addresses");
         CHECK(!fwn_join(!strcmp(code, "BBB-BBB") ? "ccc ccc" : "bbb bbb", PORT, "Nobody", 5, err, sizeof err), "came into a room that is not there");
         printf("%s\n", err);

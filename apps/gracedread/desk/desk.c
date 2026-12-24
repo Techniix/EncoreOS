@@ -86,10 +86,33 @@ static uint32_t gInk;
 static int gPenX, gPenY;
 static char gDocs[8][1024];
 static int gNDocs;
+static char gInvited[200];                            /* a friend's link that was opened */
 static SDL_Cursor *gWatch;
 static SDL_IOStream *gPack;
 
+static int there(const char *path);
+
 /* ------------------------------------------------------------ small things */
+
+/* a world, or a friend's link, given to the game by the system */
+static int opened(const char *what)
+{
+    if (!strncmp(what, "gracedread:", 11)) {
+        snprintf(gInvited, sizeof gInvited, "%s", what);
+        return 1;
+    }
+    if (gNDocs >= 8 || !there(what)) return 0;
+    snprintf(gDocs[gNDocs++], sizeof gDocs[0], "%s", what);
+    return 1;
+}
+
+int EncoreNextInvitation(char *link, int cap)
+{
+    if (!gInvited[0]) return 0;
+    snprintf(link, (size_t)cap, "%s", gInvited);
+    gInvited[0] = 0;
+    return 1;
+}
 
 static WindowPtr ptr_of(int i) { return (WindowPtr)(uintptr_t)(i + 1); }
 static Win *win_of(WindowPtr w)
@@ -435,7 +458,7 @@ static void pump(void)
                     if (*p >= 32 && *p < 127) happen(keyDown, *p, modifiers());
             break;
         case SDL_EVENT_DROP_FILE:
-            if (gNDocs < 8 && e.drop.data) snprintf(gDocs[gNDocs++], sizeof gDocs[0], "%s", e.drop.data), happen(kHighLevelEvent, 0, 0);
+            if (e.drop.data && opened(e.drop.data)) happen(kHighLevelEvent, 0, 0);
             break;
         default: break;
         }
@@ -1358,7 +1381,10 @@ int main(int argc, char **argv)
     SDL_StartTextInput(gWindow);
     measure();
     places_begin();
-    for (int i = 1; i < argc && gNDocs < 8; i++) if (there(argv[i])) snprintf(gDocs[gNDocs++], sizeof gDocs[0], "%s", argv[i]);
+    for (int i = 1; i < argc; i++) opened(argv[i]);
+#ifdef _WIN32
+    desk_take_links();
+#endif
     w = fw_main();
     SDL_Quit();
     return w;
