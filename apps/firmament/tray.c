@@ -331,7 +331,7 @@ static void age_panel(const FwWorld *w, const Canvas *c, const Plan *p)
         if (night) disc(c, cx + 2, cy - 2, 4, 0x141216, 255, 0);
     }
     snprintf(s, sizeof s, "%c%s", age[0] >= 'a' && age[0] <= 'z' ? age[0] - 32 : age[0], age[0] ? age + 1 : "");
-    text_c(c, x, y + 16, s, kGold);
+    text_c(c, x, y + 16, fw_text_width(s) > wd && !strncmp(s, "The ", 4) ? s + 4 : s, kGold);
     gauge(c, x, y + 27, wd, 7, (int)(w->tick % 100), 100, 0x68a8d8);
     y += 42;
     {

@@ -150,7 +150,12 @@ static void god_card(const Canvas *c, int x, int y, int w, int d)
             const FwSprite *sp = fw_sprite(wn[(d - 1) * 3 + 1 + k]);
             int cx = x + w / 6 + k * (w / 3);
             if (sp) spr_draw(c, sp, cx - sp->w / 2, y + 244 - sp->h, 1, 1, 0, mix(dc, 0xffffff, 60), NULL, 255);
-            tx_mid(c, 0, cx, y + 246, fw_wards[(d - 1) * 3 + 1 + k].name, INK);
+            {
+                /* the outer two stay inside the card */
+                const char *nm = fw_wards[(d - 1) * 3 + 1 + k].name;
+                int half = tx_w(0, nm) / 2 + 4;
+                tx_mid(c, 0, clampi(cx, x + half, x + w - half), y + 246, nm, INK);
+            }
         }
     }
 }
