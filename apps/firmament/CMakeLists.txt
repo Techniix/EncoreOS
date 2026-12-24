@@ -6,7 +6,7 @@ file(GLOB FW_PACKED ${CMAKE_CURRENT_SOURCE_DIR}/music/*.ogg ${CMAKE_CURRENT_SOUR
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/firmament.pack
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/pack.py ${CMAKE_CURRENT_BINARY_DIR}/firmament.pack ${FW_PACKED}
     DEPENDS ${FW_PACKED} ${CMAKE_CURRENT_SOURCE_DIR}/tools/pack.py VERBATIM)
-add_application(Firmament main.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c render.c panview.c pages.c title.c tray.c art.c sheets.c assets.c net.c present.c hearing.c pack.c bank.c music.c sounds.c DATA firmament.pack CREATOR "EnFm" ICON icon.png OPENS FwLd SURFACE)
+add_application(Firmament main.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c render.c panview.c pages.c title.c tray.c art.c sheets.c assets.c net.c present.c hearing.c pack.c bank.c music.c sounds.c DATA firmament.pack CREATOR "EnFm" ICON icon.png DOC_ICON icon-world.png OPENS FwLd SURFACE)
 target_compile_options(Firmament.program PRIVATE -O2 -Wall -Wextra -Wno-unused-parameter)
 target_link_libraries(Firmament.program PRIVATE m)
 

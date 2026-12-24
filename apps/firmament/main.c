@@ -392,6 +392,7 @@ static void draw_world(uint32_t frame)
         fw_render_map(gW, &gView, gPx, gCW, frame);
         EncoreDrawPixels(gWin, 0, 0, (short)gCW, (short)(gCH - STATUS_H), gPx, gCW);
         ms = (now() - a) * 1000;
+        if (ms > 400) ms = gDrawMs;                /* a menu was held down: that is not drawing */
         gDrawMs = gDrawMs * 0.95 + ms * 0.05;
         gDrawMost = ms > gDrawMost ? ms : gDrawMost * 0.99;          /* half forgotten in three seconds */
     }

@@ -193,6 +193,27 @@ def test_pack_opens():
     assert out.finder_flags & nativepack.HAS_BUNDLE
 
 
+def test_pack_doc_icon(tmp_path):
+    """Documents get the second icon, the application keeps the first."""
+    pytest.importorskip("PIL")
+    import struct
+    from PIL import Image
+    a, b = tmp_path / "a.png", tmp_path / "b.png"
+    Image.new("RGBA", (256, 256), (200, 40, 40, 255)).save(a)
+    Image.new("RGBA", (256, 256), (40, 40, 200, 255)).save(b)
+    host = macbinary.encode("H", b"APPL", b"EnNA", b"pef", b"")
+    out = macbinary.decode(nativepack.pack(host, _elf(), b"", "Demo", b"DeMo", icon=str(a), opens=[b"DmDo"], doc_icon=str(b)))
+    fork = ResourceFork(out.rsrc)
+    assert fork.get("FREF", 128).data[:6] == b"APPL\0\0"
+    assert fork.get("FREF", 129).data[:6] == b"DmDo\0\1"
+    assert fork.get("icl8", 128).data != fork.get("icl8", 129).data
+    bndl = fork.get("BNDL", 128).data
+    i = bndl.index(b"ICN#")
+    assert struct.unpack(">hhhhh", bndl[i + 4:i + 14]) == (1, 0, 128, 1, 129)
+    with pytest.raises(ValueError):
+        nativepack.pack(host, _elf(), b"", "Demo", b"DeMo", doc_icon=str(b))
+
+
 def test_addicon(tmp_path):
     pytest.importorskip("PIL")
     from PIL import Image

@@ -689,6 +689,21 @@ void pv_over_map(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int
                 disc(c, x, y, z / 2 + 2, col[(k + 7 + i) & 3], 50, 1);
             }
         }
+    /* an eclipse darkens everything */
+    if (E->kind == WE_ECLIPSE) {
+        int in = (int)(w->tick - E->starts), out = (int)(E->ends > w->tick ? E->ends - w->tick : 0);
+        int a = in < 60 ? in : out < 60 ? out : 60;
+        for (int y = c->y0; y < c->y1; y++) {
+            uint32_t *p = &c->px[(size_t)y * (size_t)c->stride + c->x0];
+            for (int x = c->x0; x < c->x1; x++, p++) *p = mix(*p, 0x1a0a30, a * 2);
+        }
+    }
+}
+
+/* what the mouse has to say, over names and all */
+void pv_pointer(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy)
+{
+    int z = v->zoom, sx, sy;
     /* a ward about to be placed, or the one under the mouse */
     if (v->ghost && fw_in(w, v->gx, v->gy)) {
         int here = fw_ward_at(w, v->gx, v->gy);
@@ -730,15 +745,6 @@ void pv_over_map(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int
             if (v->ghost == PP_UP && nl < 8) snprintf(ln[nl++], 96, W->level < 3 ? "Click to strengthen it" : "It is as strong as it gets");
             if (v->ghost == PP_SELL && nl < 8) snprintf(ln[nl++], 96, "Click to take it down");
             label(v, c, sx + z + 10, sy - 10, nl, ln);
-        }
-    }
-    /* an eclipse darkens everything */
-    if (E->kind == WE_ECLIPSE) {
-        int in = (int)(w->tick - E->starts), out = (int)(E->ends > w->tick ? E->ends - w->tick : 0);
-        int a = in < 60 ? in : out < 60 ? out : 60;
-        for (int y = c->y0; y < c->y1; y++) {
-            uint32_t *p = &c->px[(size_t)y * (size_t)c->stride + c->x0];
-            for (int x = c->x0; x < c->x1; x++, p++) *p = mix(*p, 0x1a0a30, a * 2);
         }
     }
 }
@@ -908,7 +914,8 @@ static int hud_rows(const FwWorld *w, int g, char out[][100], uint32_t *col, int
     if (!P->joined)
         return 0;
     if (w->mode == FW_NIGHT)
-        snprintf(out[n], 100, "The Long Night: night %u of %u", w->pan.night, w->pan.length / 1200);
+        if (w->pan.night) snprintf(out[n], 100, "The Long Night: night %u of %u", w->pan.night, w->pan.length / 1200);
+        else snprintf(out[n], 100, "The Long Night: %u nights", w->pan.length / 1200);
     else if (w->mode == FW_TRIAL && w->pan.trial) {
         int have = fw_trial_have(w, &need);
         snprintf(out[n], 100, "%s: %d of %d", fw_trials[w->pan.trial - 1].name, have, need);

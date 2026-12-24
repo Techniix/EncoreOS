@@ -140,7 +140,8 @@ ordinary application, with its own icon.
 whole classic icon family from it (32-bit for Mac OS 8.5 and later, 8-bit
 and 1-bit with masks, large and small) and the Finder's bundle
 (`'BNDL'`, `'FREF'` and the signature resource), so the Finder shows it.
-Draw something that reads at 16 and 32 pixels.
+Draw something that reads at 16 and 32 pixels. `DOC_ICON` gives the types
+in `OPENS` an icon of their own, for documents with your creator.
 
 ## 3. The Toolbox from native code
 
@@ -350,7 +351,7 @@ Not yet: an SDL3 backend built on native surfaces (M12).
 ## 9. Building, packaging and installing
 
 `add_application(Name sources... [RESOURCES files.r] [CREATOR "xxxx"]
-[TYPE "APPL"] [ICON icon.png] [OPENS TYPE...])` builds the x86-64
+[TYPE "APPL"] [ICON icon.png] [DOC_ICON doc.png] [OPENS TYPE...])` builds the x86-64
 program, compiles the resources, and packs both with the SDK's app host
 into `Name.bin` (MacBinary). The app host is a small PowerPC program
 that is the same for every native app; it carries your program inside

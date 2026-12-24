@@ -8,13 +8,13 @@
 # Pascal string literals, as classic Mac compilers had them) and defines
 #
 #   add_application(Name source... [RESOURCES file.r...] [CREATOR "xxxx"]
-#                   [TYPE "APPL"] [ICON icon.png] [OPENS TEXT ...] [SURFACE]
+#                   [TYPE "APPL"] [ICON icon.png] [DOC_ICON doc.png] [OPENS TEXT ...] [SURFACE]
 #                   [DATA file])
 #
 # which builds the program, compiles the resources with Retro68's Rez and
 # packs both with the app host into Name.bin (MacBinary). ICON makes the
 # Finder icon (all classic sizes and depths) and the Finder bundle from a
-# square PNG (needs Python's Pillow). DATA puts a file of any size inside
+# square PNG (needs Python's Pillow); DOC_ICON one for its documents. DATA puts a file of any size inside
 # the application, for EncoreReadAppData (the program is limited to 12 MB);
 # it may be the output of a custom command.
 #
@@ -115,7 +115,7 @@ function(encore_surface_library)
 endfunction()
 
 function(add_application name)
-    cmake_parse_arguments(A "SURFACE" "CREATOR;TYPE;ICON;DATA" "RESOURCES;OPENS" ${ARGN})
+    cmake_parse_arguments(A "SURFACE" "CREATOR;TYPE;ICON;DOC_ICON;DATA" "RESOURCES;OPENS" ${ARGN})
     if(NOT A_CREATOR)
         set(A_CREATOR "????")
     endif()
@@ -167,6 +167,11 @@ function(add_application name)
         get_filename_component(A_ICON "${A_ICON}" ABSOLUTE)
         list(APPEND res_args --icon "${A_ICON}")
         list(APPEND res_deps "${A_ICON}")
+    endif()
+    if(A_DOC_ICON)
+        get_filename_component(A_DOC_ICON "${A_DOC_ICON}" ABSOLUTE)
+        list(APPEND res_args --doc-icon "${A_DOC_ICON}")
+        list(APPEND res_deps "${A_DOC_ICON}")
     endif()
     if(A_DATA)
         get_filename_component(A_DATA "${A_DATA}" ABSOLUTE BASE_DIR "${CMAKE_CURRENT_BINARY_DIR}")

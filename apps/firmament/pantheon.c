@@ -950,6 +950,10 @@ static void rift_wake(FwWorld *w, int i, int hold)
     R->wait = (uint8_t)hold;
     R->opened = w->tick;
     R->until = w->tick + 460;
+    /* what stood too near withers */
+    for (int dy = -2; dy <= 2; dy++)
+        for (int dx = -3; dx <= 3; dx++)
+            if (fw_in(w, R->x + dx, R->y + dy) && fw_ctile(w, R->x + dx, R->y + dy)->terrain == T_FOREST) fw_tile(w, R->x + dx, R->y + dy)->terrain = T_GRASS;
     chronicle(w, EV_RIFT, R->flavour, i + 1, R->town, R->x, R->y, 0);
     fx(w, FX_ERA, R->x, R->y, 12, 0, 0);
     fx(w, FX_QUAKE, R->x, R->y, 6, 0, 0);

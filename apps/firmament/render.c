@@ -1838,10 +1838,13 @@ static void land_moves(const FwWorld *w, int tx, int ty, uint32_t frame, GroundT
             c = ocean(w, (float)g->p[k] / 255, (float)g->q[k] / 60 - 1, ax, ay, frame, &emit);
             break;
         case MV_RIVER: {
-            int fl = vnoise(ax * 13 + (int)frame, ay * 30 - (int)frame * 3, 70);
-            c = mix(0x3d9db0, 0x5cbcc0, fl);
+            /* slow light and dark in it, and short bright ripples carried along */
+            int fl = vnoise(ax * 11 + (int)frame, ay * 17 - (int)frame * 2, 70), rp = vnoise(ax * 47, ay * 88 - (int)frame * 7, 79);
+            c = mix(0x3a98ad, 0x56b6bf, fl);
             if (g->p[k]) c = 0xc4ecec;
-            else if (fl > 186) c = 0xb8eaea;
+            else if (rp > 206) c = 0xaee4e6;
+            else if (rp > 178) c = mix(c, 0x8fd4d8, 130);
+            else if (rp < 52) c = shade(c, -12);
             /* foam below a fall */
             if (g->q[k] && vnoise(ax * 34, ay * 34 + (int)frame * 14, 72) > 96 + g->q[k] * 9) c = 0xf2fcfc;
             break;
@@ -2818,7 +2821,7 @@ static void collect_hd(const FwWorld *w, const FwView *v, int ox, int oy)
         for (int tx = v->cam_x - 2; tx <= v->cam_x + v->w / z + 2; tx++) {
             const FwTile *t;
             uint32_t h;
-            int sx, sy, id = tx | ty << 16;
+            int sx, sy, id = (int)((uint32_t)tx | (uint32_t)ty << 16);
             if (!fw_in(w, tx, ty))
                 continue;
             t = fw_ctile(w, tx, ty);
@@ -4303,6 +4306,7 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
     pv_over_map(w, v, &c, ox, oy, frame);
     draw_names(w, v, &c, ox, oy, frame);
     draw_particles(v, &c, ox, oy);
+    pv_pointer(w, v, &c, ox, oy);
     step_particles();
 
     if (gFlash > 0)
@@ -5481,6 +5485,10 @@ static void draw_toasts(const FwView *v, const Canvas *c)
         blend(c, x + 16, y + 12, 0x000000, a);
         blend(c, x + 16, y + 15, 0x000000, a);
         snprintf(s, sizeof s, "%.139s", gToast[i].text);
+        if (fw_text_width(s) > wd - 36) {
+            size_t n = strlen(s);
+            while (n > 4 && fw_text_width(s) > wd - 36) s[--n] = 0, memcpy(s + n - 3, "...", 3);
+        }
         if (a > 128) text_sh(c, x + 28, y + 9, s, 0xeee4c8);
     }
 }
@@ -5643,6 +5651,7 @@ static void draw_era(const FwWorld *w, const FwView *v, const Canvas *c)
 {
     char s[80];
     int tw;
+    if (v->w < 560) return;                  /* the panel of tasks is there */
     snprintf(s, sizeof s, "Year %u, %s", w->tick / 100, w->era < ERA_COUNT ? fw_era_names[w->era] : "");
     if (s[strlen(s) - 1] && strstr(s, "the ")) { char *p = strstr(s, "the "); *p = 'T'; }
     tw = fw_text_width(s);

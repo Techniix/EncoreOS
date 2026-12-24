@@ -37,28 +37,33 @@ def pstr(s: str) -> bytes:
     return bytes([len(b)]) + b
 
 
-def icon_resources(png_path, creator: bytes, ftype: bytes, credit: str, opens=()) -> list:
+def icon_resources(png_path, creator: bytes, ftype: bytes, credit: str, opens=(), doc_icon=None) -> list:
     """The Finder bundle for an application: its icon family (when there is
     artwork), 'FREF's for its own type and for the document types it opens
     (so the Finder lets those be dropped on it and opens them with it),
     'BNDL' and the signature resource."""
     res = []
-    if png_path:
+    art = [p for p in (png_path, doc_icon) if p]
+    if doc_icon and not png_path:
+        raise ValueError("an icon for documents needs one for the application as well")
+    for n, p in enumerate(art):
         from pathlib import Path
 
         from encoreos.icons import convert
-        fam = convert.convert(convert.load_source(Path(png_path))).elements
-        res.append(("icns", 128, None, convert.encode_icns(fam)))
+        fam = convert.convert(convert.load_source(Path(p))).elements
+        res.append(("icns", 128 + n, None, convert.encode_icns(fam)))
         for t in ("ICN#", "ics#", "icl8", "ics8"):
-            res.append((t, 128, None, fam[t]))
+            res.append((t, 128 + n, None, fam[t]))
     types = [ftype] + [t for t in opens if t != ftype]
     for i, t in enumerate(types):
-        # local icon 0 (the application's icon) for its own type; documents
-        # of other creators keep their own icons
-        res.append(("FREF", 128 + i, None, t + struct.pack(">h", 0) + pstr("")))
+        # local icon 0 (the application's icon) for its own type, 1 for its
+        # documents if they have one; documents of other creators keep theirs
+        res.append(("FREF", 128 + i, None, t + struct.pack(">h", 1 if i and doc_icon else 0) + pstr("")))
     bndl = creator + struct.pack(">hh", 0, 1)
-    if png_path:
-        bndl += b"ICN#" + struct.pack(">hhh", 0, 0, 128)
+    if art:
+        bndl += b"ICN#" + struct.pack(">h", len(art) - 1)
+        for n in range(len(art)):
+            bndl += struct.pack(">hh", n, 128 + n)
     else:
         bndl += b"ICN#" + struct.pack(">h", -1)
     bndl += b"FREF" + struct.pack(">h", len(types) - 1)
@@ -95,7 +100,7 @@ def append_data(host: bytes, data: bytes) -> bytes:
 
 
 def pack(host_bin: bytes, program: bytes, resources: bytes, name: str, creator: bytes,
-         ftype: bytes = b"APPL", icon: str | None = None, opens=(), data: bytes = b"") -> bytes:
+         ftype: bytes = b"APPL", icon: str | None = None, opens=(), data: bytes = b"", doc_icon: str | None = None) -> bytes:
     if program[:4] != b"\x7fELF" or program[4:6] != b"\x02\x01":
         raise ValueError("the program must be a 64-bit little-endian ELF (x86-64)")
     if len(program) > 12 << 20:
@@ -116,8 +121,8 @@ def pack(host_bin: bytes, program: bytes, resources: bytes, name: str, creator: 
             if r.type == "cfrg" or (r.type, r.id) == ("ELF ", 128):
                 raise ValueError("resource %r %d is reserved by the SDK" % (r.type, r.id))
             merged[(r.type, r.id)] = (r.type, r.id, r.name, r.data)
-    if icon or opens:
-        for r in icon_resources(icon, creator, ftype, name, opens):
+    if icon or opens or doc_icon:
+        for r in icon_resources(icon, creator, ftype, name, opens, doc_icon):
             merged.setdefault((r[0], r[1]), r)     # the app's own resources win
     if data:
         key = next(k for k in merged if k[0] == "cfrg")
@@ -138,6 +143,7 @@ def main(argv=None):
     ap.add_argument("--creator", required=True)
     ap.add_argument("--type", default="APPL")
     ap.add_argument("--icon", help="PNG artwork for the Finder icon (square, 256 px or more)")
+    ap.add_argument("--doc-icon", help="PNG artwork for the icon of its documents (needs --icon)")
     ap.add_argument("--opens", action="append", default=[],
                     help="a document type the application opens (four characters, '****' for any); repeatable")
     ap.add_argument("--data", help="a file of any size to put inside the application (EncoreReadAppData)")
@@ -162,7 +168,7 @@ def main(argv=None):
     if a.data:
         with open(a.data, "rb") as f:
             data = f.read()
-    out = pack(host, program, res, a.name, creator, ftype, a.icon, opens, data)
+    out = pack(host, program, res, a.name, creator, ftype, a.icon, opens, data, a.doc_icon)
     with open(a.output, "wb") as f:
         f.write(out)
     return 0

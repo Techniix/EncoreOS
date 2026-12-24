@@ -19,7 +19,7 @@
 #include <string.h>
 
 #define EXPECT_RULES 6
-#define EXPECT_MATCH 0x2607544d603883f8ull
+#define EXPECT_MATCH 0x3387af2cbf0a14d6ull
 #define EXPECT_NIGHT 0x9603a5fbfd6c08cull
 
 /* a build whose worlds others could not read does not compile */
