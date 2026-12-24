@@ -455,18 +455,19 @@ static void help(const Canvas *c)
         { "The idea",
           "You are a god. You cannot give orders: you change the land, the weather and the odds, and the peoples decide what it means.\n \n"
           "People who see kindness (Rain, Forest, Blessing, Healing Light, Harvest Bounty) turn to you and give Grace; a town thanks you once in "
-          "ten seconds. People who see wrath give Dread. Grace pays for wards, and both pay for the evolution of your powers.",
+          "ten seconds. People who see wrath give Dread. Grace pays for wards. Either pays for a great work or a stronger ward, and both for the evolution of your powers.",
           "Light standing over a town is a prayer, and it waits forty seconds. Rain answers hunger and fire, healing answers sickness, lightning "
           "answers monsters, a blessing answers war and everything but monsters. Missed, it costs faith.\n \n"
           "Folk and Merfolk love life and rain, Sylvans, Orcs and Skyborn the storm, Stoutkin and Ogres the earth, Grimlings fire." },
         { "Nights, rifts and wards",
           "The old scars in the ground are rifts asleep. At dusk the sky darkens over one, and you see what is coming and which town "
           "it will walk to; in the dark it opens. Any power used on it pushes it shut, by day too, though a sleeping one gives half as "
-          "easily. Priests, soldiers and heroes go by themselves and hold it, but only a god closes it for good.\n \n"
+          "easily. Priests, soldiers and heroes go by themselves and hold it, but only a god closes it for good. The strong ones send "
+          "theirs out in bands, and a herald at the head of the worst: while it stands, the others get up again.\n \n"
           "One left alone sleeps again at dawn, wider and stronger, and spoils the country round it.",
           "Wards stand near your towns and act by themselves. Each god has three. Within four tiles of each other they combine by what they "
           "are made of: storm beside water shocks a crowd, fire beside storm spreads, life beside earth mends itself, chance beside "
-          "anything might do anything. Point at a ward to read its combinations." },
+          "anything might do anything. A town whose wards work together through a night of open rifts thanks you at dawn. Point at a ward to read its combinations." },
         { "What was here before",
           "Someone was here before the peoples, and left seals: rings of worn stones. When enough people linger about one it is lit, and "
           "a remembrance is given to their god. It waits in the Pantheon tab until it is called on, once: a hill gets up, a road comes "

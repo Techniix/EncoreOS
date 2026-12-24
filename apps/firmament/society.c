@@ -437,7 +437,7 @@ int settle_gap(int race, const FwVillage *o)
 }
 
 /* somewhere a people would like to live, far enough from everyone */
-static int settle_here(const FwWorld *w, int x, int y, int race)
+int settle_here(const FwWorld *w, int x, int y, int race)
 {
     if (!home_land(w, x, y, race) || fw_ctile(w, x, y)->village)
         return 0;
@@ -661,6 +661,7 @@ static void prayers(FwWorld *w, int v, uint32_t r)
     if (want) {
         V->prayer = (uint8_t)want;
         V->prayer_left = 400;
+        if (pan_patient(w, V->patron)) V->prayer_left = 700;
         if (V->patron || V->pop >= 30)
             chronicle(w, EV_PRAYER, want, v + 1, 0, V->cx, V->cy, 0);
         fx(w, FX_PRAYER, V->cx, V->cy, want, 0, 0);
@@ -1571,7 +1572,7 @@ void kingdoms(FwWorld *w)
             q = (uint32_t)fw_mix(r + (uint32_t)j * 77);
             if (w->rel[k][j] >= 10) {
                 /* a truce runs its days, then it is peace like any other */
-                if (k < j) w->rel[k][j] = w->rel[j][k] = (uint8_t)(w->rel[k][j] == 10 ? 0 : w->rel[k][j] - 1);
+                if (k < j) w->rel[k][j] = w->rel[j][k] = (uint8_t)(w->rel[k][j] == 10 ? (q % 4 == 0 && fw_race_like[K->race % FW_RACES][J->race % FW_RACES] >= 0 ? 2 : 0) : w->rel[k][j] - 1);   /* or it was the beginning of a friendship */
                 continue;
             }
             /* wars end: the sooner where the two are not even neighbours */

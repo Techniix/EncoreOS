@@ -18,9 +18,9 @@
 #include <stdio.h>
 #include <string.h>
 
-#define EXPECT_RULES 5
-#define EXPECT_MATCH 0x752d0d5ecb863ee8ull
-#define EXPECT_NIGHT 0x8c59dfd8a18e6f8bull
+#define EXPECT_RULES 6
+#define EXPECT_MATCH 0x2607544d603883f8ull
+#define EXPECT_NIGHT 0x9603a5fbfd6c08cull
 
 /* a build whose worlds others could not read does not compile */
 #define SAME(what, n) _Static_assert((what) == (n), #what)

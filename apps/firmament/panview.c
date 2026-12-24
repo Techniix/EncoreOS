@@ -829,11 +829,11 @@ void fw_pal_help(const FwWorld *w, int god, int p, char *out, int cap)
     else if (p > PP_WARD && p < PP_WARD + WD_COUNT) {
         if (limited) snprintf(out, (size_t)cap, "%s Costs %d Grace.", fw_wards[p - PP_WARD].help, total);
         else snprintf(out, (size_t)cap, "%s", fw_wards[p - PP_WARD].help);
-    } else if (p == PP_UP) snprintf(out, (size_t)cap, "Makes a ward stronger, twice. %s", limited ? "It costs what the ward did, and then twice that." : "");
+    } else if (p == PP_UP) snprintf(out, (size_t)cap, "Makes a ward stronger, twice. %s", limited ? "It costs what the ward did, and then twice that, in Grace or in Dread." : "");
     else if (p == PP_WONDER) {
         int n = snprintf(out, (size_t)cap, "The %s, in a town of yours with twenty people, or eight Ogres. It takes a minute and a half, and everyone will know. "
                          "Glory when it stands, and every day to whoever holds the town.", fw_wonder_name(w->pan.god[god % FW_MAX_GODS].deity));
-        if (limited && n < cap) snprintf(out + n, (size_t)(cap - n), " Costs %d Grace.", fw_wonder_cost(w, god % FW_MAX_GODS));
+        if (limited && n < cap) snprintf(out + n, (size_t)(cap - n), " Costs %d Grace, or Dread.", fw_wonder_cost(w, god % FW_MAX_GODS));
     } else if (p == PP_SELL) snprintf(out, (size_t)cap, "Takes one of your wards down%s", limited ? ", for part of its Grace." : ".");
     else if (p >= PP_REMEMBER && p < PP_REMEMBER + RM_COUNT) {
         int have = w->pan.god[god % FW_MAX_GODS].remember[p - PP_REMEMBER];

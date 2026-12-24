@@ -5346,7 +5346,7 @@ static int worth_telling(const FwEvent *e)
     case EV_GOD: case EV_RIFT: case EV_RIFT_SEALED: case EV_RIFT_SHUT: case EV_WARD_LOST: case EV_TASK: case EV_WORLD:
     case EV_WORLD_WON: case EV_GODS_PACT: case EV_GODS_BREAK: case EV_GODS_GIFT: case EV_LAST_ACT: case EV_ASCENDING: case EV_MATCH_END:
     case EV_NIGHTFALL: case EV_NIGHT_END: case EV_TRIAL:
-    case EV_OMEN: case EV_TAKEN: case EV_SEAL: case EV_REMEMBER: case EV_SAINT: case EV_JOINT: case EV_GIANT_LIES: case EV_WONDER:
+    case EV_OMEN: case EV_TAKEN: case EV_SEAL: case EV_REMEMBER: case EV_SAINT: case EV_JOINT: case EV_GIANT_LIES: case EV_WONDER: case EV_WING: case EV_HERALD:
         return 1;
     }
     return 0;
@@ -5359,7 +5359,7 @@ static uint32_t tell_colour(int type)
     case EV_PACT: case EV_PEACE: return 0x30a040;
     case EV_PLAGUE: return 0x70b030;
     case EV_FORSAKEN: case EV_FORSAKEN_END: case EV_RIFT: case EV_NIGHTFALL: case EV_OMEN:
-    case EV_TAKEN: return 0xa040e0;
+    case EV_TAKEN: case EV_HERALD: return 0xa040e0;
     case EV_WARD_LOST: case EV_GODS_BREAK: return 0xd03030;
     case EV_GODS_PACT: case EV_GODS_GIFT: case EV_RIFT_SEALED: return 0x30a040;
     case EV_ERA: return 0x60a0e0;

@@ -25,7 +25,7 @@ const FwDeity fw_deities[D_COUNT] = {
     [D_NONE] = { "A god", "", "", "", "", "", "", FAM_NONE, 0, 150, 150, 150 },
     [D_MAREN] = { "Maren", "the Tide",
         "Silver Nets", "Towns of hers near water never want for fish.",
-        "The Tide Comes In", "A great wave: fires out, monsters and hostile soldiers beaten and thrown back, the ground left wet.",
+        "The Tide Comes In", "A great wave: fires out, monsters and hostile soldiers beaten and thrown back, a rift half drowned.",
         "She was the sea before the sea had shores, and she is patient with those who drink.",
         FAM_STORM, K_MER, 40, 120, 200 },
     [D_VORR] = { "Vorr", "the Storm",
@@ -35,22 +35,22 @@ const FwDeity fw_deities[D_COUNT] = {
         FAM_STORM, K_SKY, 110, 90, 190 },
     [D_BRANNOC] = { "Brannoc", "the Stone",
         "Good Foundations", "Ruins in his towns are built up again, there is always stone, and great works cost less and rise faster.",
-        "Raise the Ramparts", "A ring of standing wall rises around the place, and what it guards mends.",
+        "Raise the Ramparts", "A wall rises around the place, what it guards mends, and a rift gets a lid.",
         "He has been building the same mountain since the beginning and is nearly happy with it.",
         FAM_EARTH, K_STOUT, 140, 105, 70 },
     [D_YSOLDE] = { "Ysolde", "the Wild",
-        "Friend of Beasts", "No beast hunts her faithful, burnt land turns green, and towns among trees eat well and give her Grace.",
+        "Friend of Beasts", "No beast hunts her faithful, burnt land turns green, and towns among trees eat well and give Grace and Glory.",
         "The Wild Hunt", "Great bears and boars come out of the trees and fight whatever threatens the land, and roots draw a rift together.",
         "Everything with teeth has eaten from her hand. Some of it was grateful.",
         FAM_HOST, K_SYLVAN, 70, 150, 60 },
     [D_KAZMAR] = { "Kazmar", "the Forge",
         "Gift of the Forge", "His towns make weapons and armour of their own, and fire does not take their houses.",
-        "Heart of the Forge", "Everyone faithful nearby is armed and armoured in steel, and a golem rises to stand with them.",
+        "Heart of the Forge", "The faithful nearby are clad in steel, a golem rises to help them, a rift is hammered shut a way.",
         "He gave the peoples fire to see what they would do. He is still watching.",
         FAM_FIRE, K_ORC, 215, 95, 30 },
     [D_OMBRINE] = { "Ombrine", "the Shade",
         "Hidden by Night", "After dark, monsters do not see half of her faithful, and whispered prayers earn her Grace.",
-        "Long Shadow", "Monsters caught in it turn on one another; those who worship another god lose heart.",
+        "Long Shadow", "Monsters in it, and the next out of a rift, turn on each other; rivals' faithful lose heart.",
         "Nobody prays to her out loud, which is how she knows they mean it.",
         FAM_PLAGUE, K_GRIM, 90, 50, 110 },
     [D_SOLENNE] = { "Solenne", "the Dawn",
@@ -73,29 +73,29 @@ const FwDeity fw_deities[D_COUNT] = {
 const FwWardKind fw_wards[WD_COUNT] = {
     /*                 name             what it does                               tag      range period power hp cost */
     [WD_TIDE_POOL] = { "Tide Pool", "Drags at whatever crosses it and puts out fires.", TG_WATER, 5, 10, 7, 260, 35 },
-    [WD_MAELSTROM] = { "Maelstrom", "Pulls enemies into its middle and grinds them.", TG_WATER | TG_STORM, 6, 15, 12, 260, 60 },
-    [WD_CORAL] = { "Coral Wall", "Takes a great deal of beating, and cuts those who beat it.", TG_WATER | TG_EARTH, 1, 8, 12, 900, 30 },
+    [WD_MAELSTROM] = { "Maelstrom", "Pulls enemies into its middle, holds them there and grinds them.", TG_WATER | TG_STORM, 6, 15, 12, 260, 60 },
+    [WD_CORAL] = { "Coral Wall", "Raiders stop to break it. It takes a great deal of breaking, and cuts.", TG_WATER | TG_EARTH, 1, 8, 12, 900, 30 },
     [WD_SPIRE] = { "Storm Spire", "Lightning at the nearest enemy.", TG_STORM, 8, 12, 45, 220, 50 },
-    [WD_WIND_GATE] = { "Wind Gate", "Blows enemies back the way they came.", TG_STORM, 6, 14, 5, 260, 40 },
+    [WD_WIND_GATE] = { "Wind Gate", "Blows enemies back the way they came and leaves them winded.", TG_STORM, 6, 14, 5, 260, 40 },
     [WD_CONDUIT] = { "Conduit", "Does nothing itself: the wards beside it strike harder and further.", TG_STORM | TG_WATER, 4, 50, 0, 200, 40 },
     [WD_STONES] = { "Standing Stones", "Hurls rock, slowly and hard.", TG_EARTH, 7, 20, 65, 420, 45 },
     [WD_BULWARK] = { "Bulwark", "Draws enemies to itself and stands there.", TG_EARTH, 8, 10, 0, 1600, 40 },
-    [WD_DRUM] = { "Earth Drum", "Shakes everything hostile around it at once.", TG_EARTH | TG_LIFE, 4, 20, 18, 320, 55 },
+    [WD_DRUM] = { "Earth Drum", "Shakes everything hostile around it off its feet, all at once.", TG_EARTH | TG_LIFE, 4, 20, 18, 320, 55 },
     [WD_THORNS] = { "Forest Thorns", "Tears at everything hostile that comes close.", TG_LIFE, 3, 8, 11, 340, 35 },
     [WD_ELDER] = { "Elder Tree", "Heals people and mends wards in its shade.", TG_LIFE, 7, 20, 6, 400, 50 },
     [WD_SPORES] = { "Spore Ring", "Poisons, and sometimes confuses.", TG_LIFE | TG_SHADE, 5, 12, 7, 240, 45 },
-    [WD_FORGE] = { "Fire Basin", "Throws fire that spreads to those beside.", TG_FIRE, 6, 14, 24, 260, 50 },
+    [WD_FORGE] = { "Fire Basin", "Throws fire that spreads to those beside, and they go on burning.", TG_FIRE, 6, 14, 24, 260, 50 },
     [WD_SENTINEL] = { "Iron Sentinel", "Strikes what reaches it, very hard.", TG_FIRE | TG_EARTH, 2, 14, 95, 700, 60 },
     [WD_BELLOWS] = { "Great Bellows", "Makes the wards beside it strike harder and further.", TG_FIRE, 4, 50, 0, 240, 40 },
-    [WD_LANTERN] = { "Soul Lantern", "Burns quietly. What dies in its light becomes Dread.", TG_SHADE, 6, 10, 14, 220, 45 },
+    [WD_LANTERN] = { "Soul Lantern", "Whatever stands in its light is hit harder by every ward. What dies there becomes Dread.", TG_SHADE, 6, 10, 14, 220, 45 },
     [WD_VEIL] = { "Veil", "Enemies who walk into it forget which side they are on.", TG_SHADE | TG_LIFE, 5, 24, 0, 240, 50 },
-    [WD_WELL] = { "Shadow Well", "Swallows the weak whole.", TG_SHADE, 4, 50, 100, 280, 55 },
+    [WD_WELL] = { "Shadow Well", "Swallows the weak whole, and whoever is nearly beaten.", TG_SHADE, 4, 50, 100, 280, 55 },
     [WD_MIRROR] = { "Sun Mirror", "A beam of light, a long way.", TG_LIGHT, 10, 14, 34, 200, 50 },
     [WD_FLAME] = { "Dawn Flame", "Burns the undead twice as hard and warms everyone else.", TG_LIGHT | TG_FIRE, 5, 14, 20, 260, 45 },
     [WD_HALO] = { "Halo", "Heals people and wards together.", TG_LIGHT | TG_WATER, 6, 18, 8, 280, 50 },
     [WD_DICE] = { "Loaded Dice", "Hits for almost nothing or for almost everything.", TG_CHANCE, 7, 18, 1, 240, 40 },
     [WD_POOL] = { "Wishing Pool", "A trickle of Grace. Now and then a monster is turned into a chicken.", TG_CHANCE | TG_WATER, 6, 60, 0, 240, 55 },
-    [WD_PIPER] = { "Will o' Lights", "Enemies follow the lights to it and away from town.", TG_CHANCE, 14, 20, 0, 600, 40 },
+    [WD_PIPER] = { "Will o' Lights", "Enemies follow the lights to it. Beside another ward, some arrive as chickens.", TG_CHANCE, 14, 20, 0, 600, 40 },
 };
 
 const char *const fw_combo_names[CB_COUNT] = { "Live Water", "Fanned Flames", "Steam", "Garden", "Magma", "Half-Light",
@@ -334,7 +334,16 @@ void pan_convert(FwWorld *w, int god, int v)
 
 void pan_betray(FwWorld *w, int god) { glory(w, god, -2); }
 
-void pan_evolved(FwWorld *w, int god) { glory(w, god, 5); }
+/* a power that is hard to come by is something to be proud of */
+void pan_evolved(FwWorld *w, int god, int tier) { glory(w, god, 5 * tier); }
+
+/* the task to win a town's hearts: while it runs, that town hears the god twice as well */
+int pan_courts(const FwWorld *w, int god, int v)
+{
+    for (int k = 0; k < FW_TASKS; k++)
+        if (w->pan.god[god].task[k].kind == TK_COURT && w->pan.god[god].task[k].town == v + 1) return 2;
+    return 1;
+}
 
 static void sainthood(FwWorld *w, const FwCreature *c);
 void pan_fallen(FwWorld *w, const FwCreature *c)
@@ -345,6 +354,15 @@ void pan_fallen(FwWorld *w, const FwCreature *c)
     if (FW_IS_PERSON(c->kind)) sainthood(w, c);
     if (FW_IS_MONSTER(c->kind)) {
         v = fw_ctile(w, x, y)->village;
+        /* and at the lip of a rift, for every god whose hand is on it */
+        if (!(c->carry_kind & FW_MADE))
+            for (int i = 0; i < FW_MAX_RIFTS; i++) {
+                const FwRift *R = &w->pan.rift[i];
+                if (!R->alive || R->state != RA_OPEN || dist2(R->x, R->y, x, y) > 8) continue;
+                for (int g = 0; g < FW_MAX_GODS; g++)
+                    if (R->by[g] && !(v && w->vil[v - 1].patron == g + 1)) count(w, g, CN_SLAIN, 1);
+                break;
+            }
         if (v && w->vil[v - 1].patron && !(c->carry_kind & FW_MADE && c->kind != K_FORSAKEN)) {
             int g = w->vil[v - 1].patron - 1;
             count(w, g, CN_SLAIN, 1);
@@ -378,6 +396,15 @@ int pan_spares(const FwWorld *w, const FwCreature *a, const FwCreature *b)
 }
 
 /* ---------------------------------------------------------------- wards */
+
+/* whom gods of the first level lead: the towns of a person who is behind wait longer for an answer */
+int pan_patient(const FwWorld *w, int patron)
+{
+    if (!patron || w->mode != FW_ASCENSION || w->pan.god[patron - 1].ai) return 0;
+    for (int g = 0; g < FW_MAX_GODS; g++)
+        if (w->pan.god[g].joined && w->pan.god[g].ai == 1 && w->pan.god[g].glory > w->pan.god[patron - 1].glory) return 1;
+    return 0;
+}
 
 static void rift_hold(FwWorld *w, int i, int god, int n);
 
@@ -485,12 +512,29 @@ static void ward_lost(FwWorld *w, int i, int by_god)
     ward_neighbours(w);
 }
 
+/* a monster stands still for a while; what is great is not held */
+static void daze(const FwWorld *w, FwCreature *c, int ticks)
+{
+    if (FW_IS_MONSTER(c->kind) && !FW_IS_GREAT(c->kind)) c->parent = w->tick + (uint32_t)ticks;
+}
+
+/* the lights of lanterns that lie on a place */
+static int lit_up(const FwWorld *w, int god, int x, int y)
+{
+    for (int j = 0; j < FW_MAX_WARDS; j++) {
+        const FwWard *L = &w->pan.ward[j];
+        if (L->alive && L->kind == WD_LANTERN && dist2(L->x, L->y, x, y) <= fw_ward_range(w, j) && fw_pact(w, L->god, god)) return 1;
+    }
+    return 0;
+}
+
 static void ward_strike(FwWorld *w, int i, FwCreature *c, int dmg, uint32_t r)
 {
     FwWard *W = &w->pan.ward[i];
     int was = c->kind;
     if (!was)
         return;
+    if (W->kind != WD_LANTERN && lit_up(w, W->god, c->x, c->y)) dmg = dmg * 4 / 3;     /* seen, it is hit */
     if ((W->combos & (1 << CB_FORTUNE)) && r % 5 == 0) dmg *= 3;
     if ((W->combos & (1 << CB_ECLIPSE)) && (r >> 6) % 24 == 0 && !FW_IS_GREAT(was)) {
         fx(w, FX_MAGIC, c->x, c->y, 2, 0, 0);
@@ -505,6 +549,22 @@ static void ward_strike(FwWorld *w, int i, FwCreature *c, int dmg, uint32_t r)
     }
 }
 
+/* a monster is a chicken now */
+static void fowl(FwWorld *w, int i, FwCreature *c)
+{
+    FwWard *W = &w->pan.ward[i];
+    c->kind = K_CHICKEN;
+    c->hp = 10;
+    c->level = 0;
+    c->traits = 0;
+    c->carry = 0;
+    c->parent = 0;
+    c->task = TASK_WANDER;
+    if (W->kills < 65535) W->kills++;
+    count(w, W->god, CN_SLAIN, 1);
+    fx(w, FX_MAGIC, c->x, c->y, 2, 0, 0);
+}
+
 static void ward_act(FwWorld *w, int i)
 {
     static const uint8_t percent[4] = { 0, 100, 160, 240 };
@@ -513,6 +573,7 @@ static void ward_act(FwWorld *w, int i)
     uint32_t r = fw_rand(w, (uint32_t)i, W->built, 0x91);
     int range = fw_ward_range(w, i), hit[24], n, tx, ty, splash;
     int dmg = K->power * percent[W->level] / 100 * (4 + W->boost) / 4;
+    if (W->kind == WD_CORAL) range = 2 + (range > K->range);
     W->wait = (uint8_t)((W->combos & (1 << CB_STEAM)) ? K->period * 3 / 4 : K->period);
     if (W->combos & (1 << CB_MAGMA)) dmg = dmg * 3 / 2;
     if (relic(w, W->god, RL_LANTERN) && fw_is_night(w)) dmg = dmg * 5 / 4;
@@ -551,15 +612,7 @@ static void ward_act(FwWorld *w, int i)
         if (r % 5 == 0) w->god[W->god].grace += W->level;
         n = around(w, W->x, W->y, range, W->god, 1, hit, 8);
         if (n && (r >> 8) % 6 == 0 && !FW_IS_GREAT(w->cr[hit[0]].kind) && FW_IS_MONSTER(w->cr[hit[0]].kind)) {
-            FwCreature *c = &w->cr[hit[0]];
-            c->kind = K_CHICKEN;
-            c->hp = 10;
-            c->level = 0;
-            c->traits = 0;
-            c->task = TASK_WANDER;
-            W->kills++;
-            count(w, W->god, CN_SLAIN, 1);
-            fx(w, FX_MAGIC, c->x, c->y, 2, 0, 0);
+            fowl(w, i, &w->cr[hit[0]]);
         }
         return;
     }
@@ -598,6 +651,7 @@ static void ward_act(FwWorld *w, int i)
         for (int k = 0; k < n && k < 16; k++) {
             FwCreature *c = &w->cr[hit[k]];
             if (dist2(c->x, c->y, W->x, W->y) > 1) shove(w, c, sgn(W->x - c->x), sgn(W->y - c->y), 2);
+            if (dist2(c->x, c->y, W->x, W->y) <= 1) daze(w, c, W->wait + 2);     /* in its middle, held until the next turn */
             ward_strike(w, i, c, dmg, (uint32_t)fw_mix(r + (uint32_t)k));
         }
         fx(w, FX_SPLASH, W->x, W->y, 3, 0, 0);
@@ -606,9 +660,13 @@ static void ward_act(FwWorld *w, int i)
         for (int k = 0; k < n && k < 6 + 3 * W->level; k++) {
             FwCreature *c = &w->cr[hit[k]];
             int dx = sgn(c->x - W->x), dy = sgn(c->y - W->y);
+            int wx = c->x, wy = c->y, hard;
             if (!dx && !dy) dx = 1;
             shove(w, c, dx, dy, 3 + W->level);
-            ward_strike(w, i, c, dmg, (uint32_t)fw_mix(r + (uint32_t)k));
+            /* thrown against something it cannot pass, it is hurt; and it lies winded */
+            hard = dist2(wx, wy, c->x, c->y) < 3 + W->level && !FW_IS_GREAT(c->kind) ? 25 : 0;
+            daze(w, c, 10);
+            ward_strike(w, i, c, dmg + hard, (uint32_t)fw_mix(r + (uint32_t)k));
         }
         fx(w, FX_DUST, tx, ty, 2, 0, 0);
         return;
@@ -619,6 +677,12 @@ static void ward_act(FwWorld *w, int i)
             uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k);
             if (W->kind == WD_FLAME && (c->kind == K_SKELETON || c->kind == K_ZOMBIE || c->kind == K_WRAITH)) d *= 2;
             if (W->kind == WD_SPORES && q % 12 == 0 && FW_IS_MONSTER(c->kind)) c->traits |= TR_MAD;
+            if (W->kind == WD_DRUM) daze(w, c, 6);
+            if (W->kind == WD_CORAL && FW_IS_MONSTER(c->kind) && !FW_IS_GREAT(c->kind)) {
+                /* they stop to break it */
+                c->task = TASK_RAID;
+                c->tx = W->x, c->ty = W->y;
+            }
             ward_strike(w, i, c, d, q);
         }
         fx(w, W->kind == WD_DRUM ? FX_QUAKE : W->kind == WD_FLAME ? FX_SPARK : W->kind == WD_SPORES ? FX_ACID : FX_DUST,
@@ -642,6 +706,8 @@ static void ward_act(FwWorld *w, int i)
             c->task = TASK_RAID;
             c->tx = W->x;
             c->ty = W->y;
+            /* chance beside chance: some of those who arrive are chickens now */
+            if ((W->combos & (1 << CB_FORTUNE)) && dist2(c->x, c->y, W->x, W->y) <= 1 && (uint32_t)fw_mix(r + (uint32_t)k) % 6 == 0) fowl(w, i, c);
         }
         if (r % 3 == 0) fx(w, FX_MAGIC, W->x, W->y, 1, 0, 0);
         return;
@@ -654,7 +720,7 @@ static void ward_act(FwWorld *w, int i)
         return;
     case WD_WELL:
         for (int k = 0, left = W->level; k < n && left; k++)
-            if (w->cr[hit[k]].hp <= dmg && !FW_IS_GREAT(w->cr[hit[k]].kind)) {
+            if ((w->cr[hit[k]].hp <= dmg || w->cr[hit[k]].hp * 3 < max_hp(&w->cr[hit[k]])) && !FW_IS_GREAT(w->cr[hit[k]].kind)) {
                 ward_strike(w, i, &w->cr[hit[k]], 5000, 1);
                 fx(w, FX_DREAD, w->cr[hit[k]].x, w->cr[hit[k]].y, 2, W->god, 0);
                 left--;
@@ -670,6 +736,10 @@ static void ward_act(FwWorld *w, int i)
     }
     /* one target, and with some combinations those beside it */
     ward_strike(w, i, &w->cr[hit[0]], dmg, r);
+    if (W->kind == WD_FORGE)
+        /* and they go on burning */
+        for (int k = 0; k < n; k++)
+            if (FW_IS_MONSTER(w->cr[hit[k]].kind) && dist2(w->cr[hit[k]].x, w->cr[hit[k]].y, tx, ty) <= splash) w->cr[hit[k]].carry = (uint8_t)(8 + 2 * W->level);
     if (splash)
         for (int k = 1; k < n; k++)
             if (dist2(w->cr[hit[k]].x, w->cr[hit[k]].y, tx, ty) <= splash)
@@ -682,6 +752,13 @@ static void ward_act(FwWorld *w, int i)
 
 static void wards_step(FwWorld *w)
 {
+    if (w->tick % 5 == 0)
+        for (int i = 0; i < w->ncr; i++)
+            if (w->cr[i].carry && FW_IS_MONSTER(w->cr[i].kind) && w->cr[i].x >= 0) {
+                w->cr[i].carry--;
+                if (w->tick % 10 == 0) fx(w, FX_SPARK, w->cr[i].x, w->cr[i].y, 1, w->cr[i].x, w->cr[i].y);
+                hurt(w, &w->cr[i], 3);
+            }
     for (int i = 0; i < FW_MAX_WARDS; i++) {
         FwWard *W = &w->pan.ward[i];
         if (!W->alive)
@@ -719,7 +796,7 @@ static void ward_build(FwWorld *w, int god, int kind, int x, int y)
         had = popcount(W->combos);
         count(w, god, CN_WARDS, 1);
         count(w, god, CN_COMBOS, had);
-        glory(w, god, had);
+        w->pan.god[god].glory += w->pan.over || !w->pan.god[god].joined ? 0 : had;      /* not twice in the last act: it is given back as it was */
         fx(w, FX_BUILD, x, y, 2, 0, 0);
         if (had) fx(w, FX_MAGIC, x, y, 3, 0, 0);
         return;
@@ -859,6 +936,7 @@ static void rift_ready(FwWorld *w, int i, int strength)
     memcpy(R->kinds, out[R->flavour % RF_COUNT], sizeof R->kinds);
     R->boss = R->strength >= 8 ? K_DRAGON : R->strength >= 4 ? K_TROLL : 0;    /* the last is the worst */
     R->left = (uint16_t)((4 + 3 * R->strength) * (12 + towns) / 16);           /* a fuller world draws more of them */
+    if (w->mode == FW_NIGHT) R->left = (uint16_t)(R->left * (16 + clampi((int)w->pan.let_through, 0, 24)) / 16);
     R->out = 0;
     R->town = (uint16_t)(v + 1);
     R->need = (uint16_t)(80 + 30 * R->strength);
@@ -1035,20 +1113,29 @@ static void rifts_step(FwWorld *w)
         if (R->state == RA_OMEN)
             continue;
         if (R->wait) {
-            R->wait--;
-        } else if (R->left) {
+            if (--R->wait == 12 && R->left > 1) fx(w, FX_QUAKE, R->x, R->y, 4, 0, 0);       /* the ground gives warning */
+        } else {
+          /* the stronger ones let them go in bands: as many in a night, but together */
+          int band = R->strength >= 3 || (w->mode == FW_NIGHT && w->pan.night >= 3) ? 2 + R->strength / 2 : 1;
+          int led = band > 1 && R->left > 1 && (R->strength >= 6 || (w->mode == FW_NIGHT && w->pan.night >= 7));
+          if (R->left) R->wait = (uint8_t)clampi(clampi(34 - 3 * R->strength, 8, 40) * band, 8, 250);
+          if (w->mode == FW_NIGHT) band += clampi((int)w->pan.let_through, 0, 24) / 6;       /* what is let through calls more */
+          for (int m = 0; m < band && R->left; m++) {
             uint32_t r = fw_rand(w, (uint32_t)i, R->out, 0x95);
             int kind = R->left == 1 && R->boss ? R->boss : R->kinds[(r >> 4) % FW_RIFT_KINDS];
             FwCreature *c = spawn(w, kind, R->x + (int)(r % 3) - 1, R->y + (int)((r >> 2) % 3) - 1);
-            R->wait = (uint8_t)clampi(34 - 3 * R->strength, 8, 40);
             R->left--;
             R->out++;
+            if (c && m == 0 && led && !FW_IS_GREAT(kind)) c->traits |= TR_GIANT | TR_TOUGH | TR_STRONG;
+            if (c && R->pad[0]) R->pad[0]--, c->traits |= TR_MAD;      /* Ombrine has whispered to them */
             if (c) {
                 c->level = (uint8_t)(R->strength * 2 / 3);
                 c->hp = (uint16_t)max_hp(c);
                 raid_target(w, r, c, R->town);
                 fx(w, FX_SMOKE, c->x, c->y, 2, 0, 0);
+                if (R->out == 1 && led) chronicle(w, EV_HERALD, 0, R->town, 0, c->x, c->y, c->id);
             }
+          }
         }
         if (w->tick >= R->until) {
             /* dawn: it sleeps again, and is the stronger for the night */
@@ -1062,6 +1149,17 @@ static void rifts_step(FwWorld *w)
             fx(w, FX_SMOKE, R->x, R->y, 4, 0, 0);
         }
     }
+    /* a herald: while it stands, those round it get up again */
+    if (w->tick % 20 == 3)
+        for (int i = 0; i < w->ncr; i++) {
+            const FwCreature *h = &w->cr[i];
+            if (!(h->traits & TR_GIANT) || h->task != TASK_RAID || h->x < 0 || !FW_IS_MONSTER(h->kind) || h->kind == K_GOLEM || (h->traits & TR_MAD)) continue;
+            for (int k = 0; k < w->ncr; k++) {
+                FwCreature *c = &w->cr[k];
+                if (k == i || !FW_IS_MONSTER(c->kind) || c->x < 0 || c->task != TASK_RAID || dist2(c->x, c->y, h->x, h->y) > 5) continue;
+                if (c->hp < max_hp(c)) c->hp = (uint16_t)clampi(c->hp + 12, 0, max_hp(c));
+            }
+        }
     /* raiders who have arrived look for the next town */
     if (w->tick % 40 == 7)
         for (int i = 0; i < w->ncr; i++) {
@@ -1542,6 +1640,30 @@ static void joint(FwWorld *w, int god, int x, int y)
     P->sign_y = (int16_t)y;
 }
 
+/* a signature used at a rift does something of its own to it (Solenne's, Vorr's and Ysolde's have always) */
+static void sign_rift(FwWorld *w, int god, int d, int x, int y)
+{
+    uint32_t r = fw_rand(w, (uint32_t)god, (uint32_t)(x * 512 + y), 0xb1);
+    for (int i = 0; i < FW_MAX_RIFTS; i++) {
+        FwRift *R = &w->pan.rift[i];
+        if (!R->alive || dist2(R->x, R->y, x, y) > 10) continue;
+        fx(w, FX_EVOLVE, R->x, R->y, 4, 0, god);
+        switch (d) {
+        case D_BRANNOC:                      /* a lid of stone: nothing comes out for ten seconds */
+            if (R->state == RA_OPEN && R->wait < 100) R->wait = 100;
+            rift_push(w, i, god, 60);
+            break;
+        case D_OMBRINE:                      /* and the next four that come out turn on the others */
+            R->pad[0] = 4;
+            rift_push(w, i, god, 60);
+            break;
+        case D_PIM: rift_push(w, i, god, 20 * (1 + (int)(r % 6))); break;
+        case D_MAREN: rift_push(w, i, god, 70); break;
+        case D_KAZMAR: rift_push(w, i, god, 70); break;
+        }
+    }
+}
+
 static void sign(FwWorld *w, int god, int which, int x, int y)
 {
     FwPanGod *P = &w->pan.god[god];
@@ -1630,7 +1752,7 @@ static void sign(FwWorld *w, int god, int which, int x, int y)
         }
         /* roots take hold of a rift and draw it together */
         for (int i = 0; i < FW_MAX_RIFTS; i++)
-            if (w->pan.rift[i].alive && dist2(w->pan.rift[i].x, w->pan.rift[i].y, x, y) <= 9) rift_push(w, i, god, 90);
+            if (w->pan.rift[i].alive && dist2(w->pan.rift[i].x, w->pan.rift[i].y, x, y) <= 9) rift_push(w, i, god, 130);
         witness(w, god, P_FOREST, x, y, 6);
         break;
     case D_KAZMAR:
@@ -1677,6 +1799,7 @@ static void sign(FwWorld *w, int god, int which, int x, int y)
         dice(w, god, x, y);
         break;
     }
+    if (d != D_SOLENNE && d != D_VORR && d != D_YSOLDE) sign_rift(w, god, d, x, y);
     pan_event_cast(w, god, P_BLESS, x, y);
     pan_cast(w, god, P_BLESS, x, y, 4, 0);
 }
@@ -1752,11 +1875,11 @@ static void gifts_step(FwWorld *w)
                 trees += fw_ctile(w, x, y)->terrain == T_FOREST;
             }
             if (trees >= 2) {
-                w->god[g].grace += trees >= 4 ? 2 : 1;
+                w->god[g].grace += trees >= 4 ? 3 : 2;
                 if (V->res[RES_FOOD] < 300) V->res[RES_FOOD] += 3 + V->pop / 10;
             }
         }
-        if (is_a(w, g, D_OMBRINE) && fw_is_night(w)) w->god[g].grace += 2;       /* whispered prayers */
+        if (is_a(w, g, D_OMBRINE) && fw_is_night(w)) w->god[g].grace += 3;       /* whispered prayers */
         if (is_a(w, g, D_KAZMAR)) {
             if (V->res[RES_WEAPONS] < 40) V->res[RES_WEAPONS]++;
             if (V->res[RES_ARMOR] < 30 && r % 2) V->res[RES_ARMOR]++;
@@ -1801,7 +1924,7 @@ static void gifts_step(FwWorld *w)
 
 /* ------------------------------------------------------------ great works */
 
-const char *const fw_wonder_why[5] = { "", "Not enough Grace", "A great work needs a town of your own with twenty people, or eight Ogres",
+const char *const fw_wonder_why[5] = { "", "Not enough Grace, nor Dread", "A great work needs a town of your own with twenty people, or eight Ogres",
                                        "One is under way, or stands here already", "This town has no room for it" };
 
 const char *fw_wonder_name(int deity)
@@ -1835,7 +1958,7 @@ int fw_may_wonder(const FwWorld *w, int god, int x, int y)
         return 2;
     if (has_building(&w->vil[v], BL_WONDER) || has_building(&w->vil[v], BL_SCAFFOLD))
         return 3;
-    return w->god[god].grace < fw_wonder_cost(w, god) ? 1 : 0;
+    return w->god[god].grace < fw_wonder_cost(w, god) && w->god[god].dread < fw_wonder_cost(w, god) ? 1 : 0;
 }
 
 static void wonder_begin(FwWorld *w, int god, int x, int y)
@@ -1845,7 +1968,9 @@ static void wonder_begin(FwWorld *w, int god, int x, int y)
     uint32_t r = fw_rand(w, (uint32_t)v, (uint32_t)god, 0x30d);
     if (fw_may_wonder(w, god, x, y) || (!site(w, v, r, BL_WONDER, NULL, &bx, &by) && !make_room(w, v, r, BL_WONDER, &bx, &by)))
         return;
-    w->god[god].grace -= fw_wonder_cost(w, god);
+    /* a work of fear, where there is not the Grace for it */
+    if (w->god[god].grace >= fw_wonder_cost(w, god)) w->god[god].grace -= fw_wonder_cost(w, god);
+    else w->god[god].dread -= fw_wonder_cost(w, god);
     raise_building(w, bx, by, BL_SCAFFOLD);
     P->building = 1;
     P->wonder_x = (int16_t)bx, P->wonder_y = (int16_t)by;
@@ -1938,6 +2063,11 @@ void pan_event_cast(FwWorld *w, int god, int power, int x, int y)
         }
         if (!add || (w->pan.handled[god] && w->tick - w->pan.handled[god] < 20)) return;
         w->pan.handled[god] = w->tick + !w->tick;
+        if (w->mode == FW_ASCENSION && w->pan.length && w->tick - w->pan.start > w->pan.length / 2) {
+            /* between two, in the second half: the star falls where it is needed */
+            int order[8];
+            if (fw_standings(w, order) == 2 && order[1] == god) add *= 2;
+        }
         E->favour[god] = (uint16_t)clampi(E->favour[god] + add, 0, 60000);
     }
 }
@@ -1991,7 +2121,7 @@ void fw_task_text(const FwWorld *w, const FwTask *t, char *out, int cap)
     case TK_KIND: snprintf(out, (size_t)cap, "Be seen being kind, %d times", t->need); break;
     case TK_CONVERT: snprintf(out, (size_t)cap, "Win over %d town%s", t->need, s); break;
     case TK_SEAL: snprintf(out, (size_t)cap, "Seal %d rift%s", t->need, s); break;
-    case TK_SLAY: snprintf(out, (size_t)cap, "See %d monster%s slain on your ground", t->need, s); break;
+    case TK_SLAY: snprintf(out, (size_t)cap, "See %d monster%s slain in your towns or at your rifts", t->need, s); break;
     case TK_WARD: snprintf(out, (size_t)cap, "Raise %d ward%s", t->need, s); break;
     case TK_COMBO: snprintf(out, (size_t)cap, t->need == 1 ? "Set wards so that they combine" : "Set wards so that they combine, %d times", t->need); break;
     case TK_FOLLOW: snprintf(out, (size_t)cap, "Hold the faith of %d town%s", t->need, s); break;
@@ -2031,7 +2161,7 @@ static void deal(FwWorld *w, int g, int slot)
         case TK_KIND: need = 6 + 3 * level; pay = 10 + 2 * level; break;
         case TK_CONVERT: need = 1 + level / 2; pay = 15 + 8 * (level / 2); mode_ok = court != 0; break;
         case TK_SEAL: need = 1 + level / 3; pay = 20 * need; mode_ok = w->pan.rifts != RS_OFF || w->mode == FW_NIGHT; break;
-        case TK_SLAY: need = 6 + 6 * level; pay = 12 + 5 * level;
+        case TK_SLAY: need = 3 + 3 * level; pay = 12 + 5 * level;
             mode_ok = w->pan.rifts != RS_OFF || w->mode == FW_NIGHT || fw_law(w, LAW_MONSTERS); break;
         case TK_WARD: need = 2 + level / 2; pay = 10 + 2 * level; break;
         case TK_COMBO: need = 1 + level / 2; pay = 14 + 4 * level; break;
@@ -2361,8 +2491,9 @@ int pan_command(FwWorld *w, const FwCommand *c, int god)
             W->alive = 0;
             fx(w, FX_DUST, W->x, W->y, 2, 0, 0);
             ward_neighbours(w);
-        } else if (W->level < 3 && w->god[god].grace >= cost) {
-            w->god[god].grace -= cost;
+        } else if (W->level < 3 && (w->god[god].grace >= cost || w->god[god].dread >= cost)) {
+            if (w->god[god].grace >= cost) w->god[god].grace -= cost;
+            else w->god[god].dread -= cost;
             W->level++;
             W->hp = (uint16_t)(fw_wards[W->kind].hp * W->level);
             fx(w, FX_BUILD, W->x, W->y, 3, 0, 0);
@@ -2466,20 +2597,22 @@ static int ai_ward(FwWorld *w, int g, uint32_t r)
 
 static void ai_step(FwWorld *w, int g)
 {
-    static const uint8_t rest[4] = { 0, 80, 40, 18 };
+    static const uint8_t rest[4] = { 0, 110, 40, 18 };
     FwPanGod *P = &w->pan.god[g];
     FwGod *G = &w->god[g];
     uint32_t r = fw_rand(w, (uint32_t)g, 3, 0x9e);
     int lvl = P->ai, d = P->deity, own = 0, best = -1, order[8], nplay = fw_standings(w, order), lead = nplay ? order[0] : g;
-    int home = -1;
+    int home = -1, spare = 1;                /* spare: no rift will want the signature tonight */
     if (!lvl || !P->joined || w->pan.over || w->winner || w->tick < P->next_think)
         return;
+    if (d == D_ALL) d = D_MAREN + (int)((r >> 24) % 8);        /* any of them, each time */
     P->next_think = w->tick + rest[lvl] + r % 12;
     for (int v = 0; v < FW_MAX_VILLAGES; v++)
         if (w->vil[v].alive && w->vil[v].patron == g + 1) {
             own++;
             if (home < 0 || w->vil[v].pop > w->vil[home].pop) home = v;
         }
+    for (int i = 0; i < FW_MAX_RIFTS; i++) spare &= !w->pan.rift[i].alive;
     /* pacts: a god who trails both of them is a friend */
     if (w->mode == FW_ASCENSION && nplay > 2)
         for (int o = 0; o < FW_MAX_GODS; o++) {
@@ -2526,7 +2659,7 @@ static void ai_step(FwWorld *w, int g)
     if ((r >> 7) % 4 < (uint32_t)lvl)
         for (int i = 0; i < FW_MAX_RIFTS; i++)
             if (w->pan.rift[i].alive && (w->pan.rift[i].state == RA_OPEN || (r >> 21) % 40 == 0)) {
-                if ((d == D_SOLENNE || d == D_VORR || d == D_YSOLDE) && w->tick >= P->sign_ready) ai_do(w, g, C_SIGN, d, w->pan.rift[i].x, w->pan.rift[i].y, 0);
+                if (w->tick >= P->sign_ready) ai_do(w, g, C_SIGN, d, w->pan.rift[i].x, w->pan.rift[i].y, 0);
                 else ai_do(w, g, C_POWER, P_RAIN, w->pan.rift[i].x, w->pan.rift[i].y, 1);
                 P->next_think = w->tick + 9 + (uint32_t)(3 - lvl) * 8;
                 return;
@@ -2546,7 +2679,7 @@ static void ai_step(FwWorld *w, int g)
             return;
         }
     }
-    if (d == D_YSOLDE && lvl >= 2 && home >= 0 && w->tick >= P->sign_ready && (r >> 23) % 8 == 0) {
+    if (d == D_YSOLDE && lvl >= 2 && home >= 0 && w->tick >= P->sign_ready && (r >> 23) % 8 == 0 && spare) {
         int at = home;
         for (int k = 0; k < 12; k++) {
             int v = (int)((uint32_t)fw_mix(r + (uint32_t)k * 11) % FW_MAX_VILLAGES);
@@ -2617,7 +2750,8 @@ static void ai_step(FwWorld *w, int g)
         ai_do(w, g, C_POWER, P_ANOINT, w->vil[home].cx, w->vil[home].cy, 0);
         return;
     }
-    if (G->grace > 60 && (r >> 18) % 4 < 2 && ai_ward(w, g, r))
+    /* the ablest save for a great work before they set more wards */
+    if (G->grace > 60 && (r >> 18) % 4 < 2 && !(lvl >= 3 && w->mode == FW_ASCENSION && own > 2 && !P->building && G->grace > fw_wonder_cost(w, g) / 2 && G->grace < fw_wonder_cost(w, g) + 80) && ai_ward(w, g, r))
         return;
     /* grace to spare goes into a great work, the abler gods sooner */
     if (home >= 0 && !P->building && G->grace > fw_wonder_cost(w, g) + (lvl >= 3 ? 80 : lvl == 2 ? 200 : 500) && (r >> 15) % 2 == 0) {
@@ -2663,6 +2797,21 @@ static void ai_step(FwWorld *w, int g)
             return;
         }
     }
+    /* the ablest look at what is asked of them */
+    if (lvl >= 3)
+        for (int k = 0; k < FW_TASKS; k++) {
+            const FwTask *T = &P->task[k];
+            int at = -1;
+            if ((T->kind == TK_WARD || T->kind == TK_COMBO) && ai_ward(w, g, r)) return;
+            if (T->kind == TK_COURT && T->town) at = T->town - 1;
+            if (at < 0 || !w->vil[at].alive || w->tick - w->vil[at].graced_at < 100) continue;
+            for (int p = 0; p < 3; p++) {
+                static const uint8_t gentle[3] = { P_BLESS, P_BOUNTY, P_RAIN };
+                if (!ai_ready(w, g, gentle[p])) continue;
+                ai_do(w, g, C_POWER, gentle[p], w->vil[at].cx, w->vil[at].cy, 1);
+                return;
+            }
+        }
     /* kindness to a town it could win: the nearest to home that is unsure */
     best = -1;
     {
@@ -2686,7 +2835,7 @@ static void ai_step(FwWorld *w, int g)
                 return;
             }
     }
-    if (d == D_PIM && home >= 0 && w->tick >= P->sign_ready) ai_do(w, g, C_SIGN, d, w->vil[home].cx, w->vil[home].cy, 0);
+    if (d == D_PIM && home >= 0 && spare && w->tick >= P->sign_ready) ai_do(w, g, C_SIGN, d, w->vil[home].cx, w->vil[home].cy, 0);
 }
 
 /* -------------------------------------------------- matches and nights */
@@ -2717,6 +2866,40 @@ static void finish(FwWorld *w, int how)
 {
     w->pan.over = (uint8_t)how;
     w->pan.done_at = w->tick;
+}
+
+/* dawn: a town that had an open rift not far off and a pair of wards that
+   work together beside it has slept well, and says whom it thanks */
+static void quiet_night(FwWorld *w)
+{
+    int n[FW_MAX_GODS] = { 0 };
+    /* Ysolde's towns among trees wake to birdsong */
+    for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+        const FwVillage *V = &w->vil[v];
+        int trees = 0;
+        if (!V->alive || !V->patron || !is_a(w, V->patron - 1, D_YSOLDE)) continue;
+        for (int dy = -9; dy <= 9; dy++)
+            for (int dx = -9; dx <= 9; dx++) trees += fw_in(w, V->cx + dx, V->cy + dy) && fw_ctile(w, V->cx + dx, V->cy + dy)->terrain == T_FOREST;
+        if (trees >= 30) glory(w, V->patron - 1, trees >= 90 ? 2 : 1);
+    }
+    for (int v = 0; v < FW_MAX_VILLAGES; v++) {
+        FwVillage *V = &w->vil[v];
+        int near = 0, kept = 0, g = V->patron - 1;
+        if (!V->alive || !V->patron || n[g] >= 4 || !w->pan.god[g].joined) continue;
+        for (int i = 0; i < FW_MAX_RIFTS && !near; i++) {
+            const FwRift *R = &w->pan.rift[i];
+            near = R->opened && w->tick - R->opened < 600 && w->tick > 600 && R->out && dist2(R->x, R->y, V->cx, V->cy) <= 40;
+        }
+        for (int i = 0; i < FW_MAX_WARDS && near && !kept; i++) {
+            const FwWard *W = &w->pan.ward[i];
+            kept = W->alive && W->combos && fw_pact(w, W->god, g) && dist2(W->x, W->y, V->cx, V->cy) <= 14;
+        }
+        if (!kept) continue;
+        n[g]++;
+        glory(w, g, 1);
+        V->faith = (uint8_t)clampi(V->faith + 3, 0, 100);
+        fx(w, FX_FAITH, V->cx, V->cy, 3, g, 0);
+    }
 }
 
 static void match_step(FwWorld *w)
@@ -2753,6 +2936,12 @@ static void match_step(FwWorld *w)
     if (gone && gone % 600 == 0)
         for (int g = 0; g < FW_MAX_GODS; g++)
             if (w->pan.god[g].joined) glory(w, g, (int)w->god[g].followers);
+    /* a family of powers brought to its height is spoken of every day */
+    if (gone && gone % 1200 == 0)
+        for (int g = 0; g < FW_MAX_GODS; g++)
+            for (int f = 0; f < FAM_COUNT; f++)
+                if (w->god[g].tier[f] >= 3) glory(w, g, 3);
+    if (DAY_TICK(w) == 1180) quiet_night(w);
     if (w->winner) {                         /* the world itself decided (society.c) */
         finish(w, 1);
         return;

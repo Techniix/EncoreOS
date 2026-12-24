@@ -535,6 +535,8 @@ enum {
     EV_OMEN, EV_TAKEN, EV_SEAL, EV_REMEMBER, EV_SAINT, EV_JOINT, EV_GIANT_LIES,
     EV_WONDER,    /* a8 the god, a the town + 1, b 0 begun, 1 finished, 2 lost, 3 in other hands */
     EV_BORDER,    /* kingdom a warns kingdom b off its land (x, y) */
+    EV_WING,        /* Skyborn leave the besieged town a for a new home (x, y) */
+    EV_HERALD,      /* a herald leads what comes out of a rift */
     EV_ASCENDING,   /* a god holds enough of the world, and the count has begun */
     EV_COUNT
 };
@@ -616,7 +618,7 @@ typedef struct FwWorld {
 #define FW_MAGIC 0x46774c33u          /* 'FwL3' */
 /* the rules, for games on a network: raise it whenever the same world and the
    same commands could come out differently (tests/steptest.sum tells) */
-#define FW_RULES 5
+#define FW_RULES 6
 #define FW_BUILD 100                  /* 1.0.0 */
 #define FW_VERSION 4                  /* fw_load also opens 3, which had no pantheon. Raise it whenever the
                                          size or meaning of the state changes, and teach fw_load the old one */

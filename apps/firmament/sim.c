@@ -324,7 +324,7 @@ static void evolve(FwWorld *w, int god, int fam, int tier, int branch, int x, in
         g->branch[fam] &= (uint8_t)~(1u << (tier - 1));
     chronicle(w, EV_EVOLVE, god, fam, (tier - 1) * 2 + branch, x, y, 0);
     fx(w, FX_EVOLVE, x, y, 6, fam, god);
-    pan_evolved(w, god);
+    pan_evolved(w, god, tier);
 }
 
 /* 0 neutral (shaping the land, making peoples), 1 kind, 2 wrath */
@@ -396,11 +396,16 @@ void witness(FwWorld *w, int god, int power, int x, int y, int r)
         if (iabs(V->cx - x) > reach || iabs(V->cy - y) > reach)
             continue;
         lean = fam == FAM_NONE ? 2 : leaning(V->race, fam);
+        if (mood == 1 && w->pan.god[god].deity) {
+            /* they see whose hand it is: a people that likes what this god stands for takes any kindness of his well */
+            int own = fw_deities[w->pan.god[god].deity].family;
+            if (own != FAM_NONE && own != FAM_STORM && own != FAM_LIFE && leaning(V->race, own) > lean) lean = leaning(V->race, own);
+        }
         if (V->prayer && answers(V->prayer, power)) {
             /* a prayer answered: the strongest faith there is */
             g->grace += (w->mode >= FW_ASCENSION ? 8 + V->pop / 8 : 25 + V->pop) * lean / 2;
             g->answered++;
-            sway(w, v, god, 40 * lean / 2);
+            sway(w, v, god, 40 * lean / 2 * pan_courts(w, god, v));
             V->prayer = PR_NONE;
             V->prayer_left = 0;
             V->graced_at = w->tick;
@@ -436,7 +441,7 @@ void witness(FwWorld *w, int god, int power, int x, int y, int r)
         } else if (mood == 1 && w->tick - V->graced_at >= 100) {
             g->grace += (1 + V->pop / 16) * lean / 2;
             V->graced_at = w->tick;
-            sway(w, v, god, 5 * lean / 2);
+            sway(w, v, god, 5 * lean / 2 * pan_courts(w, god, v));
             fx(w, FX_FAITH, V->cx, V->cy, 1, god, 0);
             pan_kind(w, god);
             if (w->pan.event.kind == WE_FESTIVAL) {      /* at the festival, twice the thanks */
@@ -1674,6 +1679,8 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
         in->ty = c->ty;
         if (!c->kind || c->x < 0 || FW_IS_THING(c->kind))
             continue;
+        if (FW_IS_MONSTER(c->kind) && c->parent > w->tick)
+            continue;                        /* held, winded or shaken by a ward (pantheon.c) */
         if (kKind[c->kind].role == RO_GRAZER)
             goto wander;
         /* the Titan goes where it is led */
@@ -1697,7 +1704,9 @@ static void think(FwWorld *w, int i0, int i1, void *ctx)
                 in->target = e;
                 continue;
             }
-            if (iabs(o->x - c->x) <= 1 && iabs(o->y - c->y) <= 1) {
+            /* a guard of the Skyborn strikes first, from above */
+            int arm = c->kind == K_SKY && c->job == JOB_SOLDIER ? 2 : 1;
+            if (iabs(o->x - c->x) <= arm && iabs(o->y - c->y) <= arm) {
                 in->act = ACT_ATTACK;
                 in->target = e;
                 continue;

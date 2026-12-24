@@ -2444,6 +2444,29 @@ static void click_kingdoms(EventRecord *ev)
    the god one plays; after it come pieces that belong to everyone, chosen
    by how the world is, with a little quiet between them, and now and then
    the theme again. An open rift near the end of a day cuts in. */
+/* Grace that lies about: once in a game the hand is told what it could become */
+static void nudge(double t)
+{
+    static uint32_t told;
+    static double since;
+    int me = my_god();
+    if (!gPlaying || gTitle || gW->mode < FW_ASCENSION || gW->mode == FW_TRIAL || gW->pan.over || told == (uint32_t)gW->seed || gW->pan.god[me].wonders || gW->pan.god[me].building) {
+        since = t;
+        return;
+    }
+    if (gW->god[me].grace < fw_wonder_cost(gW, me)) since = t;
+    if (t - since < 45) return;
+    for (int v = 0; v < FW_MAX_VILLAGES; v++)
+        if (gW->vil[v].alive && gW->vil[v].patron == me + 1 && !fw_may_wonder(gW, me, gW->vil[v].cx, gW->vil[v].cy)) {
+            char s[120];
+            snprintf(s, sizeof s, "The people of %s would build something great for you: Great Work, in the Pantheon tab.", gW->vil[v].name);
+            fw_render_say("", s, 0xffd040, gW->vil[v].cx, gW->vil[v].cy);
+            told = (uint32_t)gW->seed;
+            return;
+        }
+    since = t;
+}
+
 static void conduct(double t)
 {
     static int was = -1, title = -1, common, since, alarmed, over, last = -1;
@@ -2865,6 +2888,7 @@ int main(void)
         }
         beat(t);
         conduct(t);
+        nudge(t);
         if (!gKept.quiet) {
             FwView stage;
             if (gTitle && gStage && fw_title_view(&stage)) hear_view(gStage, &stage, !gKept.nobeds, 1, t);

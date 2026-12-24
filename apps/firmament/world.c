@@ -576,6 +576,12 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         snprintf(out, (size_t)cap, "%s%s keeps the name of %s, saint %s.", year, va ? va->name : "A town",
                  e->a && e->a <= FW_SAINTS ? w->pan.saint[e->a - 1].name : "one of its own", fw_saint_names[e->a8 % ST_COUNT]);
         break;
+    case EV_WING:
+        snprintf(out, (size_t)cap, "%sSkyborn of %s take wing from the siege, to begin again on other heights.", year, va ? va->name : "a town");
+        break;
+    case EV_HERALD:
+        snprintf(out, (size_t)cap, "%sA herald leads them out of the rift near %s. While it stands, the others get up again.", year, va ? va->name : "a town");
+        break;
     case EV_BORDER:
         snprintf(out, (size_t)cap, "%s%s warns %s off its land.", year, ka ? ka->name : "A kingdom", kb ? kb->name : "another");
         break;

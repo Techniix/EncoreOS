@@ -589,6 +589,34 @@ void kingdom_falls(FwWorld *w, int k, int x, int y)
     chronicle(w, EV_FALL, 0, k + 1, 0, x, y, 0);
 }
 
+/* Skyborn do not wait for the end of a siege: some of them fly off and begin again
+   on other heights, a long way away */
+static void take_wing(FwWorld *w, int v)
+{
+    FwVillage *V = &w->vil[v];
+    uint32_t r = fw_rand(w, (uint32_t)v, 0, 0x4b);
+    int x = -1, y = 0, n = 0;
+    for (int k = 0; k < 300 && x < 0; k++) {
+        uint32_t q = (uint32_t)fw_mix(r + (uint32_t)k);
+        int tx = (int)(q % (uint32_t)w->w), ty = (int)((q >> 14) % (uint32_t)w->h);
+        if (dist(tx, ty, V->cx, V->cy) >= (k < 200 ? 40 : 24) && settle_here(w, tx, ty, K_SKY) && fw_walkable(w, tx, ty, K_SKY)) x = tx, y = ty;
+    }
+    if (x < 0) return;
+    for (int i = 0; i < w->ncr && n < 8 && n < V->pop / 2; i++) {
+        FwCreature *c = &w->cr[i];
+        if (c->kind != K_SKY || c->village != v + 1 || c->army || c->x < 0 || c->age < 6 || (c->flags & (CF_RULER | CF_PROPHET | CF_DEAD))) continue;
+        c->x = (int16_t)x, c->y = (int16_t)y;
+        c->tx = c->x, c->ty = c->y;
+        c->task = TASK_FOUND;
+        c->kingdom = V->kingdom;
+        n++;
+    }
+    if (!n) return;
+    fx(w, FX_DUST, V->cx, V->cy, 4, 0, 0);
+    fx(w, FX_DUST, x, y, 4, 0, 0);
+    chronicle(w, EV_WING, 0, v + 1, 0, x, y, 0);
+}
+
 /* every tenth tick: armies and bands move, besiege, raid */
 void armies_step(FwWorld *w)
 {
@@ -642,6 +670,7 @@ void armies_step(FwWorld *w)
             if (A->state == AR_SIEGE) {
                 int defenders = gJobs[A->target - 1][JOB_SOLDIER];
                 fx(w, FX_CLASH, T->cx, T->cy, 2, 0, 0);
+                if (T->race == K_SKY && T->pop >= 8 && fw_rand(w, (uint32_t)a, 1, 0x4a) % 12 == 0) take_wing(w, A->target - 1);
                 /* a town that cannot hold out against an army twice its guard opens its gates */
                 if (size >= 2 * defenders + 3 && fw_rand(w, (uint32_t)a, 0, 0x48) % 15 == 0) {
                     int old = T->kingdom;
