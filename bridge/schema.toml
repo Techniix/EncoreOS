@@ -522,6 +522,19 @@ doc = "Save an SDL mapping line for a controller SDL does not know; used by Mac 
 args = { line = "text" }
 returns = {}
 
+# Real hardware for Mac OS 9 (host/encored/src/realhw.rs, the Real Hardware
+# control panel)
+[services.hardware]
+version = 1
+[services.hardware.methods.list]
+doc = "Devices of this PC that Mac OS can have to itself: key TAB name TAB kind (serial, sound, printer, camera, other) TAB use (none, modem, printer, mac) TAB state (empty: the PC has it; on: Mac OS has it; waiting; absent: not plugged in; else why it did not work)"
+args = {}
+returns = { devices = "array<text>" }
+[services.hardware.methods.choose]
+doc = "Give a device to Mac OS: a serial port as modem or printer port (the one that port had goes back), a USB device as mac; none: back to the PC. At once, and whenever it is plugged in"
+args = { device = "text", use = "text" }
+returns = {}
+
 # Install EncoreOS inside the live Mac OS (docs/design/live-session.md,
 # os/installer): the person chooses in Mac OS; the disk work is Setup's
 # (tools/encoreos/setup.py) and runs once Mac OS has stopped, so the Mac OS

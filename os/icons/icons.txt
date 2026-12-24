@@ -11,6 +11,7 @@ EncoreOS/Web Browser.bin	web-browser.png
 System Folder/Control Panels/EncoreOS.bin	encoreos-panel.png
 System Folder/Control Panels/Game Controllers.bin	game-controllers.png
 System Folder/Control Panels/PC Network.bin	pc-network.png
+System Folder/Control Panels/Real Hardware.bin	real-hardware.png
 System Folder/Control Panels/Startup System.bin	startup-system.png
 System Folder/Control Panels/Wi-Fi.bin	wi-fi.png
 System Folder/Startup Items/Linux Windows.bin	linux-windows.png

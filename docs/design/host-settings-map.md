@@ -47,6 +47,7 @@ Mac OS. This table is the completeness checklist; every row is a task in
 | **Bluetooth** | Bluetooth control panel + Control Strip module: discover, pair, connect, forget, battery of devices | BlueZ |
 | **Keyboard: layout, repeat, function keys, keyboard light, Caps Lock/Command mapping** | Keyboard (Apple's) made real for layout and repeat; an EncoreOS "Keyboard Extras" section for the PC-only parts (Fn behaviour, backlight) | evdev/udev hwdb, /sys/class/leds |
 | **Mouse and trackpad: speed, tap to click, scrolling direction, two-finger click, palm rejection** | Mouse (Apple's) made real for speed; "Trackpad" panel in the style of PowerBook's | the touchpad helper's libinput settings |
+| **Serial ports and adapters, USB devices for Mac OS alone** | Real Hardware panel | sysfs, macrt (chardev-change, usb-host) |
 | **Game controllers** | Game Controllers panel (InputSprocket mapping) | evdev, SDL |
 | **Date, time, time zone, network time** | Date & Time (Apple's) made real | timedatectl, chrony |
 | **Language and region, keyboard input methods (CJK)** | Text, Numbers, Keyboard (Apple's) synced to the PC's locale; input methods for Linux apps follow the Keyboard menu | localectl, fcitx5/IBus |

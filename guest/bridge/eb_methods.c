@@ -2790,6 +2790,51 @@ int eb_pads_add_mapping(eb_conn *c, const char *line)
     return EB_OK;
 }
 
+int eb_hardware_list(eb_conn *c, void (*devices_each)(void *user, const char *item), void *devices_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "hardware.list", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "devices", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (devices_each) devices_each(devices_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_hardware_choose_args {
+    const char *device;
+    const char *use;
+};
+static CborError eb_hardware_choose_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_hardware_choose_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "device");
+    e |= cbor_encode_text_stringz(m, a->device);
+    e |= cbor_encode_text_stringz(m, "use");
+    e |= cbor_encode_text_stringz(m, a->use);
+    return e;
+}
+int eb_hardware_choose(eb_conn *c, const char *device, const char *use)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_hardware_choose_args a = { device, use };
+    int r = eb_call(c, "hardware.choose", eb_hardware_choose_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 int eb_install_disks(eb_conn *c, uint32_t *live, void (*lines_each)(void *user, const char *item), void *lines_user)
 {
     CborParser p;

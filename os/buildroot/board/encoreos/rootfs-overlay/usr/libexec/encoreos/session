@@ -538,7 +538,7 @@ run_macrt() {
         ihd="-drive file=$data/infinite-hd/infinite-hd.dsk,format=raw,if=none,id=ihd,snapshot=on
              -device virtio-blk-pci,drive=ihd"
     fi
-    rm -f "$qmp"
+    rm -f "$qmp" /run/encoreos/hardware-qmp.sock
     # SDL draws on the card holding the chosen screen
     conn=$(display_connector)
     case "$conn" in */card[0-9]*-*) card_index=${conn##*/card}; export SDL_KMSDRM_DEVICE_INDEX=${card_index%%-*} ;; esac
@@ -562,10 +562,11 @@ run_macrt() {
         -audiodev "$audio,id=snd0" -device virtio-sound-pci,audiodev=snd0 \
         -prom-env "encoreos-proxy=$proxy" \
         -rtc base=localtime -name encoreos,debug-threads=on -no-reboot \
-        -serial none -parallel none -monitor none \
+        -chardev null,id=modem -serial chardev:modem -chardev null,id=printer -serial chardev:printer -parallel none -monitor none \
         -qmp "unix:$qmp,server,wait=off" \
         ${autoqmp:+-qmp unix:$autoqmp,server,wait=off} \
         -qmp "unix:/run/encoreos/zap-qmp.sock,server,wait=off" \
+        -qmp "unix:/run/encoreos/hardware-qmp.sock,server,wait=off" \
         ${keys:+-fw_cfg name=opt/encoreos/startup-keys,string=$keys} \
         -display "$display" -full-screen ${ENCOREOS_EXTRA:-} >&2 &
     qpid=$!

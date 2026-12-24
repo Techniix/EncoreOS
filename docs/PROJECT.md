@@ -59,7 +59,8 @@ part of the work.
 *Updated 2026-12-24.*
 
 - **2026-12-24, evening** (next image): the Mac's serial ports work (macrt
-  0043 and 0044), the first step towards real hardware for Mac OS 9.
+  0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
+  serial adapter or a USB device of the PC while it runs.
 
 - **2026-12-24, afternoon** (in the preview of this evening): macrt 0041 and 0042 (AltiVec
   sums, branch slots that survive rewritten code); links in Linux apps open
@@ -1245,9 +1246,10 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] sdl2-compat and sdl12-compat on top of SDL3
 - [ ] SDL2 backend for Retro68 PowerPC apps over the bridge
 - [ ] Real Hardware: a control panel that hands chosen devices of the PC to Mac OS 9 (owner idea 2026-12-24). Off by default, one device at a time, never the PC's only display or its system disk, and back to the PC when Mac OS shuts down
-  - [ ] USB devices with Mac OS 9 drivers (usb-host; macrt has no libusb yet): MIDI interfaces, scanners, dongles, printers
+  - [x] The Real Hardware control panel (2026-12-24, `os/sysapps/realhardware.c`, `host/encored/src/realhw.rs`): lists serial ports, serial adapters and USB devices the PC can do without; what is chosen goes to Mac OS at once, follows the plug and is remembered. Checked on 9.2.2 with a pseudo-terminal as the adapter: chosen, 9 KB both ways complete, unplugged, plugged in, restarted
+  - [ ] USB devices with Mac OS 9 drivers: built (usb-host, macrt with libusb, in the panel); try the hand-over in the image with an emulated device, then real ones: MIDI interfaces, scanners, dongles, printers
   - [x] The Mac's two serial ports work in Mac OS 9 (2026-12-24, patches 0043 and 0044): writing to one hung the Mac, as the chip's DMA was missing. Checked on 9.2.2 with a program using terminal programs' calls: both ports, 9600 and 57600 baud, 42 writes and 500 bytes received at once complete, in three starts
-  - [ ] Serial: a USB serial adapter as the modem or printer port: chosen in the panel, passed by the session; with a real adapter: break, handshake, an old modem or a Palm cradle
+  - [ ] Serial with a real adapter: handshake, break, an old modem, a Palm cradle; MIDI interfaces with a serial plug need the port's external clock (31250 baud), which is missing
   - [ ] A port whose 64-byte standard buffer has overflowed receives nothing more until it is opened again (seen once, 9600 baud during startup): find out whether a real Mac does the same
   - [ ] SCSI and optical drives as real ones (scsi-generic), for burning, Zip, MO and scanners
   - [ ] PCI cards with vfio-pci (macrt is built with it; the kernel needs VFIO and the IOMMU drivers), in a slot or a Thunderbolt or USB4 PCI box: FireWire, SCSI and sound cards first

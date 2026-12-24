@@ -200,6 +200,19 @@ def game_controllers():
     save(img, "game-controllers")
 
 
+def real_hardware():
+    """A round serial plug, as on the back of a Mac, and its cable."""
+    img, d = new()
+    for w, c in ((74, INK), (46, GREY)):
+        d.line([(256, 300), (256, 420), (150, 420), (150, 512)], fill=c, width=w, joint="curve")
+    d.ellipse([76, 28, 436, 388], fill=GREY, outline=INK, width=W)
+    d.ellipse([124, 76, 388, 340], fill=(84, 84, 96), outline=INK, width=W // 2)
+    for x, y in ((196, 148), (256, 136), (316, 148), (182, 210), (330, 210), (214, 274), (298, 274)):
+        d.ellipse([x - 17, y - 17, x + 17, y + 17], fill=(250, 210, 90), outline=INK, width=W // 2)
+    d.rectangle([238, 190, 274, 232], fill=GREY, outline=INK, width=W // 2)
+    save(img, "real-hardware")
+
+
 def startup_system():
     img, d = new()
     d.rounded_rectangle([70, 150, 442, 380], radius=24, fill=GREY, outline=INK, width=W)
@@ -462,6 +475,7 @@ if __name__ == "__main__":
     web_browser()
     control_panel()
     game_controllers()
+    real_hardware()
     startup_system()
     wifi()
     linux_windows()

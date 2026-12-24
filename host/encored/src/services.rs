@@ -31,6 +31,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("linux", 1, &["poll", "send", "open", "drop", "drag_get", "allow", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
+    ("hardware", 1, &["list", "choose"]),
     ("install", 1, &["disks", "plan", "schedule", "cancel"]),
     ("term", 1, &["open", "read", "write", "drop", "key", "run", "output", "stop", "mouse", "resize", "close"]),
 ];
@@ -234,6 +235,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         Some(Value::Text(m)) => m.as_str(),
         _ => return reply_err(&id, "bad-request", "no method"),
     };
+    crate::realhw::mac_called();
     let empty = Value::Map(vec![]);
     let args = get(msg, "args").unwrap_or(&empty);
     match method {
@@ -804,6 +806,15 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             crate::pads::write_hidden(&st.run, &st.dir);
             reply_ok(&id, map(vec![("pads", Value::Array(
                 crate::pads::list(&st.run, &st.dir).iter().map(|l| text(l)).collect()))]))
+        }
+        "hardware.list" => reply_ok(&id, map(vec![("devices", Value::Array(
+            crate::realhw::list(&st.dir, &st.sysfs).iter().map(|l| text(l)).collect()))])),
+        "hardware.choose" => {
+            let s = |k: &str| get(args, k).and_then(|v| v.as_text()).unwrap_or("");
+            match crate::realhw::choose(&st.dir, &st.sysfs, &st.run, s("device"), s("use")) {
+                Ok(()) => reply_ok(&id, map(vec![])),
+                Err((code, message)) => reply_err(&id, &code, &message),
+            }
         }
         "pads.learned" => {
             let (count, held, inputs) = crate::pads::learned(&st.run);

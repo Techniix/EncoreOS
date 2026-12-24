@@ -12,6 +12,9 @@ QEMU_OPTS += --audio-drv-list=pipewire
 endif
 QEMU_OPTS += --enable-virtfs --enable-plugins
 QEMU_DEPENDENCIES += libcap-ng attr
+# USB devices given to Mac OS (Real Hardware control panel)
+QEMU_OPTS += --enable-libusb
+QEMU_DEPENDENCIES += libusb
 
 # SDL's own drivers for game controllers (HIDAPI, over hidraw). Buildroot
 # turns them off; with them a DualSense or Switch Pro shows its player

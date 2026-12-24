@@ -108,6 +108,7 @@ jobs:
             cp /tmp/sya/EncoreOSUpdate.bin "out/guest/mac/EncoreOS/EncoreOS Update.bin" &&
             cp /tmp/sya/WebBrowser.bin "out/guest/mac/EncoreOS/Web Browser.bin" &&
             cp /tmp/sya/StartupSystem.bin "out/guest/mac/System Folder/Control Panels/Startup System.bin" &&
+            cp /tmp/sya/RealHardware.bin "out/guest/mac/System Folder/Control Panels/Real Hardware.bin" &&
             cp /tmp/sya/GameControllers.bin "out/guest/mac/System Folder/Control Panels/Game Controllers.bin" &&
             cp /tmp/sya/PCNetwork.bin "out/guest/mac/System Folder/Control Panels/PC Network.bin" &&
             # opened by EncoreOS Disks when the power key is pressed

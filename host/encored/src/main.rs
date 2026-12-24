@@ -23,6 +23,7 @@ mod infinitehd;
 mod install;
 mod library;
 mod pcdisks;
+mod realhw;
 mod report;
 mod picture;
 mod power;
@@ -119,6 +120,15 @@ fn main() {
     {
         let s = state.lock().unwrap();
         network::keep_airplane(&s.sysfs, &s.dir_path());
+    }
+    // devices Mac OS was given follow the plug
+    {
+        let s = state.lock().unwrap();
+        let (dir, sysfs, run) = (s.dir_path(), s.sysfs.clone(), s.run.clone());
+        std::thread::spawn(move || loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            realhw::apply(&dir, &sysfs, &run);
+        });
     }
     // the PC's disks are looked at when udev says that they changed
     hotplug::spawn();

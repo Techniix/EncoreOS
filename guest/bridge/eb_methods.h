@@ -6,7 +6,7 @@
 #include "eb.h"
 
 #define EB_PROTOCOL_VERSION 1
-#define EB_SERVICE_COUNT 19
+#define EB_SERVICE_COUNT 20
 
 #define EB_BRIDGE_VERSION 1
 
@@ -340,6 +340,13 @@ int eb_pads_learned(eb_conn *c, uint32_t *count, uint32_t *held, char *inputs, s
 
 /* Save an SDL mapping line for a controller SDL does not know; used by Mac OS and Linux apps alike */
 int eb_pads_add_mapping(eb_conn *c, const char *line);
+#define EB_HARDWARE_VERSION 1
+
+/* Devices of this PC that Mac OS can have to itself: key TAB name TAB kind (serial, sound, printer, camera, other) TAB use (none, modem, printer, mac) TAB state (empty: the PC has it; on: Mac OS has it; waiting; absent: not plugged in; else why it did not work) */
+int eb_hardware_list(eb_conn *c, void (*devices_each)(void *user, const char *item), void *devices_user);
+
+/* Give a device to Mac OS: a serial port as modem or printer port (the one that port had goes back), a USB device as mac; none: back to the PC. At once, and whenever it is plugged in */
+int eb_hardware_choose(eb_conn *c, const char *device, const char *use);
 #define EB_INSTALL_VERSION 1
 
 /* Whether this is a live EncoreOS (live 1: installing is possible) and the disks Setup can install on, as setup.py probe --lines gives them (disk, part, free, option, losing, note, global, secureboot lines) */

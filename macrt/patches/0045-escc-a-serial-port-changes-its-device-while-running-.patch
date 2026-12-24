@@ -1,0 +1,130 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 18:15:46 -0500
+Subject: [PATCH] escc: a serial port changes its device while running, DTR,
+ break
+
+"chardev-change" gives the port another backend: a serial adapter that is
+plugged in, or none when it is taken away. The settings of the port and
+its outputs go to the new one.
+
+A Mac's port has one handshake output, the chip's DTR, which the usual
+cables join to DTR and RTS of the other side: both follow it now, so a
+modem hangs up when Mac OS wants it to. Break is passed on, too.
+---
+ hw/char/escc.c | 66 +++++++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 62 insertions(+), 4 deletions(-)
+
+diff --git a/hw/char/escc.c b/hw/char/escc.c
+index 69f6caa..c84ff22 100644
+--- a/hw/char/escc.c
++++ b/hw/char/escc.c
+@@ -112,6 +112,8 @@
+ #define W_TXCTRL2 5
+ #define TXCTRL2_TXCRC  0x01
+ #define TXCTRL2_TXEN   0x08
++#define TXCTRL2_BREAK  0x10
++#define TXCTRL2_DTR    0x80
+ #define TXCTRL2_BITMSK 0x60
+ #define TXCTRL2_5BITS  0x00
+ #define TXCTRL2_7BITS  0x20
+@@ -549,6 +551,29 @@ static void escc_update_parameters(ESCCChannelState *s)
+     qemu_chr_fe_ioctl(&s->chr, CHR_IOCTL_SERIAL_SET_PARAMS, &ssp);
+ }
+ 
++/*
++ * The outputs of a serial channel on a real port. A Mac's port has one
++ * handshake output, HSKo, which is the chip's DTR; the usual cable for a
++ * modem or a PC joins it to both DTR and RTS of the other side.
++ */
++static void escc_update_outputs(ESCCChannelState *s)
++{
++    int flags, brk = !!(s->wregs[W_TXCTRL2] & TXCTRL2_BREAK);
++
++    if (s->type != escc_serial) {
++        return;
++    }
++    qemu_chr_fe_ioctl(&s->chr, CHR_IOCTL_SERIAL_SET_BREAK, &brk);
++    if (qemu_chr_fe_ioctl(&s->chr, CHR_IOCTL_SERIAL_GET_TIOCM, &flags) < 0) {
++        return;
++    }
++    flags &= ~(CHR_TIOCM_DTR | CHR_TIOCM_RTS);
++    if (s->wregs[W_TXCTRL2] & TXCTRL2_DTR) {
++        flags |= CHR_TIOCM_DTR | CHR_TIOCM_RTS;
++    }
++    qemu_chr_fe_ioctl(&s->chr, CHR_IOCTL_SERIAL_SET_TIOCM, &flags);
++}
++
+ static void escc_mem_write(void *opaque, hwaddr addr,
+                            uint64_t val, unsigned size)
+ {
+@@ -556,6 +581,7 @@ static void escc_mem_write(void *opaque, hwaddr addr,
+     ESCCChannelState *s;
+     uint32_t saddr;
+     int newreg, channel;
++    uint8_t changed;
+ 
+     val &= 0xff;
+     saddr = (addr >> reg_shift(serial)) & 1;
+@@ -619,8 +645,14 @@ static void escc_mem_write(void *opaque, hwaddr addr,
+             escc_update_parameters(s);
+             break;
+         case W_TXCTRL2:
++            changed = s->wregs[s->reg] ^ val;
+             s->wregs[s->reg] = val;
+-            escc_update_parameters(s);
++            if (changed & TXCTRL2_BITMSK) {
++                escc_update_parameters(s);
++            }
++            if (changed & (TXCTRL2_BREAK | TXCTRL2_DTR)) {
++                escc_update_outputs(s);
++            }
+             if (s->tx_dma && (val & TXCTRL2_TXEN)) {
+                 qemu_bh_schedule(s->tx_bh);
+             }
+@@ -1288,6 +1320,34 @@ static void escc_init1(Object *obj)
+     sysbus_init_mmio(dev, &s->mmio);
+ }
+ 
++/*
++ * Another backend for a port while the machine runs ("chardev-change"):
++ * a serial adapter that was plugged in, or taken away.
++ */
++static int escc_be_change(void *opaque);
++
++static void escc_attach(ESCCChannelState *s)
++{
++    qemu_chr_fe_set_handlers(&s->chr, serial_can_receive, serial_receive1,
++                             serial_event, escc_be_change, s, NULL, true);
++}
++
++static int escc_be_change(void *opaque)
++{
++    ESCCChannelState *s = opaque;
++
++    escc_attach(s);
++    escc_update_parameters(s);
++    escc_update_outputs(s);
++    if (s->tx_watch) {
++        /* the old backend took no more: the new one may */
++        g_source_remove(s->tx_watch);
++        s->tx_watch = 0;
++        qemu_bh_schedule(s->tx_bh);
++    }
++    return 0;
++}
++
+ static void escc_realize(DeviceState *dev, Error **errp)
+ {
+     ESCCState *s = ESCC(dev);
+@@ -1308,9 +1368,7 @@ static void escc_realize(DeviceState *dev, Error **errp)
+                                           escc_dma_tx_done, &s->chn[i]);
+         if (qemu_chr_fe_backend_connected(&s->chn[i].chr)) {
+             s->chn[i].clock = s->frequency / 2;
+-            qemu_chr_fe_set_handlers(&s->chn[i].chr, serial_can_receive,
+-                                     serial_receive1, serial_event, NULL,
+-                                     &s->chn[i], NULL, true);
++            escc_attach(&s->chn[i]);
+         }
+     }
+ 
