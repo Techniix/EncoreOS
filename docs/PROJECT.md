@@ -58,14 +58,14 @@ part of the work.
 
 *Updated 2026-12-24.*
 
-- **2026-12-24, night: Firmament's review.** A separate reviewer for each
-  part; graphics, rules, multiplayer, interface, names and texts, and sound
-  are done and their findings fixed (about 120; the list is in the
-  Firmament checklist). Speed and saved worlds, and balance, are being
-  written up. Then the scrutiny pass, the polish pass, a preview for the
-  owner's friends (`docs/firmament-alpha.md`), and the rest of the roadmap.
-  The rules have a version of their own now (`FW_RULES`, held by
-  `tests/rulestest.c`): raise it when a rule changes after a preview.
+- **2026-12-24: Firmament 1.0 is ready for its first testers.** Reviewed by
+  part (graphics, rules, balance, multiplayer, interface, texts, sound, speed
+  and saved worlds), then a scrutiny and a polish pass; the lists are in the
+  Firmament checklist. A preview for the owner's friends goes out with the
+  next image (`docs/firmament-alpha.md`). The rules have a version of their
+  own (`FW_RULES` 6, held by `tests/rulestest.c`): raise it when a rule
+  changes after the preview, and `FW_VERSION` when the state does. Windows and
+  Apple-silicon builds and invites come after this version.
 
 - **2026-12-23, evening:** the image of a35ab25, installed by its own Setup,
   saved its first restore point by itself with a real 9.2.2 disk, backed it
@@ -1265,8 +1265,8 @@ Design: [design/games-and-input.md](design/games-and-input.md).
     - [x] Speed, memory, saved worlds (2026-12-24): twelve findings; land is painted within a time limit a frame (a jump of the view cost 160 to 1,800 ms, now under 45), things on the map are drawn on every core, saved worlds carry a sum and say what is wrong with them, the kept world and preferences are never deleted before the new ones are written. 18 ms a picture in Mac OS 9 on two cores at 1024 by 768. Left: a real 4K screen with many cores, an old laptop, a full disk
     - [x] Sound and music (2026-12-24): twenty findings; what is small makes room for what matters, defeat sounds like defeat, the night's music ends with the night, what one does is heard. Left: a real listen by the owner; three sliders and towns that sound like their people are ideas for later
     - [x] Balance (2026-12-24): three passes with some 400 matches played by the computer and by scripted players. Rules 6: kindness counts as the god's own family, every signature does something to a rift, rifts send bands and heralds, wards that did nothing do something, works of fear, quiet nights, level 3 plays for its tasks. Nobody at home loses the Long Night on nights 5 to 9 in 7 games of 9 (it held itself in all before), a scripted beginner holds 2 of 6, an able one 6 of 6; no god wins more than 1.7 times its share (Solenne had 2.5). Left: Ysolde and Ombrine are a little behind among four gods at the highest level; real players decide
-  - [ ] Scrutiny pass (owner, 2026-12-23): after the review and apart from it; the reviewed game gone through again critically, the fixes included
-  - [ ] Final polish pass (owner, 2026-12-23): after the scrutiny and apart from it, before the rest of the roadmap goes on
+  - [x] Scrutiny pass (owner, 2026-12-23; done 2026-12-24): after the review and apart from it; the reviewed game gone through again critically, the fixes included: random commands, saves and views under the sanitizers (clean), a network game with a Linux host, a lost night to its closing page, screens of 640x480, 1024x768 and 1920x1080 changed while playing, thousands and 256 colours, quitting and Continue. Found and fixed: news and tips drawn over each other, buttons below a small screen, ponds of pale water in rivers, trees over open rifts. Left: 16 and 8 bit screens take 54 ms a picture instead of 22 (QuickDraw converts), see the SDK's list
+  - [x] Final polish pass (owner, 2026-12-23; done 2026-12-24): after the scrutiny and apart from it: icons for the game and its worlds, Evolution, Inspector, History and World Laws on the same paper as the pages, chronicle lines that name the place, long names inside their cards
   - [ ] The name (found in review, 2026-12-24): a commercial game called Firmament exists (Cyan Worlds, 2023). Decide, before anything is sold or put on a store page, whether this one keeps its name with "Classic" or gets another
   - [ ] After this version (owner, 2026-12-24): Firmament on Windows and on Macs with Apple's own processors, sharing matches with EncoreOS: a second shell on SDL3 (zlib licence) in place of main.c's toolbox calls, present.c, sounds.c's Sound Manager and the file windows; menus drawn by the game; the rules, the picture and the net play stay the same files
     - [ ] The shell's work divided: what is the game's (views, pages, tools, the musicians, what is heard) moved out of main.c, what is the system's behind a small set of functions
