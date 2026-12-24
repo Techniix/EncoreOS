@@ -557,6 +557,7 @@ static void FollowPCClock(void)
  * volume for a moment), and again every 20 seconds, for a sound device that
  * was plugged in meanwhile. */
 extern pascal OSErr GetSoundOutputInfo(Component outputDevice, OSType selector, void *infoPtr);
+extern pascal OSErr SetSoundOutputInfo(Component outputDevice, OSType selector, const void *infoPtr);
 
 /* Mac OS leaves remembering the volume to the sound hardware's driver, and
  * would start at full every time. The PC keeps it ("sound-volume", left and
@@ -564,6 +565,20 @@ extern pascal OSErr GetSoundOutputInfo(Component outputDevice, OSType selector, 
  * has been the same for two seconds. The startup chime follows it as well. */
 struct volume { long left, right; short mute; };
 static LONGINT gUnmuted;            /* the volume the Mute key took away */
+
+/* The Mute box of the Sound control panel ('hmut'): the device is silent and
+ * keeps its volume. The Mute key ticks the same box. False: this sound
+ * device has none; then muting is a volume of nothing, and gUnmuted has the
+ * volume from before. */
+static Boolean PanelMuted(short *mute)
+{
+    return GetSoundOutputInfo(NULL, 'hmut', mute) == noErr;
+}
+
+static Boolean SetPanelMute(short mute)
+{
+    return SetSoundOutputInfo(NULL, 'hmut', (void *)(long)mute) == noErr;
+}
 
 static void VolumeSetting(void *user, const char *key, const char *value)
 {
@@ -592,8 +607,8 @@ static void KeepVolume(long left, long right, short mute)
         started = true;
         if (v.left < 0) return;                     /* never kept before */
         /* muted: silent, and the Mute key or a volume key brings it back */
-        gUnmuted = v.mute ? (LONGINT)v.left << 16 | (unsigned short)v.right : 0;
-        SetDefaultOutputVolume(v.mute ? 0 : (LONGINT)v.left << 16 | (unsigned short)v.right);
+        if (v.mute && !SetPanelMute(1)) gUnmuted = (LONGINT)v.left << 16 | (unsigned short)v.right;
+        SetDefaultOutputVolume(gUnmuted ? 0 : (LONGINT)v.left << 16 | (unsigned short)v.right);
         kept = v;
         return;
     }
@@ -816,13 +831,14 @@ static void SpecialKeys(void)
     static unsigned short done[4];
     static Boolean beep;
     LONGINT vol;
-    short k;
+    short k, mute;
 
     for (k = 0; k < 4; k++) {
         while (done[k] != gPressed[k]) {
             done[k]++;
             if (kSpecial[k] == kVKPower) { OpenPowerAlert(); continue; }
             if (GetDefaultOutputVolume(&vol) != noErr) continue;
+            if (kSpecial[k] == kVKMute && !gUnmuted && PanelMuted(&mute) && SetPanelMute(!mute)) continue;
             if (kSpecial[k] == kVKMute) {
                 if (vol) { gUnmuted = vol; vol = 0; }
                 else vol = gUnmuted ? gUnmuted : (LONGINT)(kFullVolume / 2) << 16 | kFullVolume / 2;
@@ -831,6 +847,7 @@ static void SpecialKeys(void)
             }
             if (!vol && gUnmuted) vol = gUnmuted;   /* a volume key ends Mute */
             gUnmuted = 0;
+            if (PanelMuted(&mute) && mute) SetPanelMute(0);
             StepVolume(vol, kSpecial[k]);
             beep = true;
         }
