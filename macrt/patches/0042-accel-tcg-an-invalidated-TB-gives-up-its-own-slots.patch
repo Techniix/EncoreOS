@@ -1,0 +1,202 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 15:11:11 -0500
+Subject: [PATCH] accel/tcg: an invalidated TB gives up its own slots, not all
+ of them
+
+0040 took over RetroBoot's rule that any invalidated translation makes
+every cached branch destination stale. Programs that keep writing small
+pieces of code then empty all of them each time: Mac OS 9's alert after an
+improper shutdown rewrites one spot 11,000 times a second while it waits,
+and a tenth of the time went into filling slots again. Each TB now has the
+list of slots that hold it, and only those are given up; flushes of
+mappings still end all of them. When the arena is used up (code made anew
+for minutes on end), one flush starts it afresh instead of leaving new code
+without slots until the code buffer is full.
+
+That alert's loop: 11,400 to 11,800 rounds a second before, 19,100 to
+20,600 now. cpubench and fpbench the same, 479/479 probes; with an arena of
+8192 slots Mac OS 9 started and ran through 172 such flushes.
+---
+ accel/tcg/cpu-exec.c             | 41 ++++++++++++++++++++++++++++++++
+ accel/tcg/tb-maint.c             |  2 +-
+ accel/tcg/translate-all.c        |  1 +
+ include/exec/tb-slot.h           | 30 ++++++++++++++++-------
+ include/exec/translation-block.h |  3 +++
+ 5 files changed, 67 insertions(+), 10 deletions(-)
+
+diff --git a/accel/tcg/cpu-exec.c b/accel/tcg/cpu-exec.c
+index de624a8..592e36e 100644
+--- a/accel/tcg/cpu-exec.c
++++ b/accel/tcg/cpu-exec.c
+@@ -32,6 +32,7 @@
+ #include "exec/mmap-lock.h"
+ #include "exec/translation-block.h"
+ #include "exec/tb-slot.h"
++#include "exec/tb-flush.h"
+ #include "tcg/tcg.h"
+ #include "qemu/atomic.h"
+ #include "qemu/rcu.h"
+@@ -427,6 +428,14 @@ TBSlot *tcg_tb_slot_new(uint64_t pc, uint32_t flags)
+     }
+     i = qatomic_fetch_inc(&tb_slot_next);
+     if (i >= TB_SLOT_ARENA) {
++        /*
++         * Used up by code that has been made anew again and again (slots of
++         * dead TBs are not reused: one of those may be running). Without
++         * them it all still works, but slower: start afresh, once.
++         */
++        if (i == TB_SLOT_ARENA) {
++            queue_tb_flush(current_cpu);
++        }
+         return NULL;
+     }
+     s = &tb_slot_arena[i];
+@@ -434,9 +443,31 @@ TBSlot *tcg_tb_slot_new(uint64_t pc, uint32_t flags)
+     s->flags = flags;
+     s->gen = 0;
+     s->code = NULL;
++    s->tb = NULL;           /* tb_flush dropped the lists with their TBs */
+     return s;
+ }
+ 
++static void tb_slot_unlink(TBSlot *s)
++{
++    if (s->tb) {
++        *s->prev = s->next;
++        if (s->next) {
++            s->next->prev = s->prev;
++        }
++        s->tb = NULL;
++    }
++}
++
++void tcg_tb_slot_drop(TranslationBlock *tb)
++{
++    while (tb->slots) {
++        TBSlot *s = tb->slots;
++
++        s->gen = 0;
++        tb_slot_unlink(s);
++    }
++}
++
+ void tcg_tb_gen_bump(void)
+ {
+     qatomic_inc(&tcg_tb_gen);
+@@ -472,6 +503,16 @@ const void *HELPER(lookup_tb_slot)(CPUArchState *env, void *p)
+     if (tb == NULL) {
+         return tcg_code_gen_epilogue;
+     }
++    if (slot->tb != tb) {
++        tb_slot_unlink(slot);
++        slot->tb = tb;
++        slot->prev = &tb->slots;
++        slot->next = tb->slots;
++        if (slot->next) {
++            slot->next->prev = &slot->next;
++        }
++        tb->slots = slot;
++    }
+     slot->code = tb->tc.ptr;
+     slot->gen = gen;
+     return tb->tc.ptr;
+diff --git a/accel/tcg/tb-maint.c b/accel/tcg/tb-maint.c
+index c2347fb..77d93e1 100644
+--- a/accel/tcg/tb-maint.c
++++ b/accel/tcg/tb-maint.c
+@@ -942,7 +942,7 @@ static void tb_jmp_cache_inval_tb(TranslationBlock *tb)
+ {
+     CPUState *cpu;
+ 
+-    tcg_tb_gen_bump();
++    tcg_tb_slot_drop(tb);
+ 
+     if (tb_cflags(tb) & CF_PCREL) {
+         /* A TB may be at any virtual address */
+diff --git a/accel/tcg/translate-all.c b/accel/tcg/translate-all.c
+index 3dbc510..8dde5ec 100644
+--- a/accel/tcg/translate-all.c
++++ b/accel/tcg/translate-all.c
+@@ -484,6 +484,7 @@ TranslationBlock *tb_gen_code(CPUState *cpu, TCGTBCPUState s)
+     /* init jump list */
+     qemu_spin_init(&tb->jmp_lock);
+     tb->jmp_list_head = (uintptr_t)NULL;
++    tb->slots = NULL;
+     tb->jmp_list_next[0] = (uintptr_t)NULL;
+     tb->jmp_list_next[1] = (uintptr_t)NULL;
+     tb->jmp_dest[0] = (uintptr_t)NULL;
+diff --git a/include/exec/tb-slot.h b/include/exec/tb-slot.h
+index 0d16502..d1539e9 100644
+--- a/include/exec/tb-slot.h
++++ b/include/exec/tb-slot.h
+@@ -3,27 +3,36 @@
+  *
+  * A slot caches the host code of the TB for (pc, flags) exactly as a jump
+  * cache entry would, and is valid while tcg_tb_gen still equals the
+- * generation it was filled in.  The generation advances whenever an entry
+- * of any CPU's jump cache could become stale: a whole or partial jump cache
+- * flush (TLB flushes, tb_flush), a page or class of pages cleared from it,
+- * or a TB invalidated.  tb_flush also recycles the slot arena; a slot that
+- * is reused only ever matches a pc, flags and generation it was filled for.
++ * generation it was filled in.  The generation advances whenever the
++ * mapping behind an entry of any CPU's jump cache could have changed: a
++ * whole or partial jump cache flush (TLB flushes, tb_flush), or a page or
++ * class of pages cleared from it.  When a single TB is invalidated, only the
++ * slots that hold it are given up: they hang on the TB in a list (EncoreOS;
++ * RetroBoot advances the generation then as well, and a program that keeps
++ * writing small pieces of code, ten thousand a second while Mac OS 9 shows
++ * an alert at startup, emptied every slot each time).  tb_flush also
++ * recycles the slot arena; a slot that is reused only ever matches a pc,
++ * flags and generation it was filled for.
+  *
+  * Translated code checks the generation (and, for a slot it did not
+  * allocate itself, pc and flags) and jumps to the cached code; otherwise it
+- * calls helper_lookup_tb_slot, which looks the TB up like
+- * helper_lookup_tb_ptr_fast and refills the slot.  The cached TB is the one
+- * found through the translating CPU's mappings, so translators use slots
+- * only while there is a single vCPU.
++ * calls helper_lookup_tb_slot, which looks the TB up and refills the slot.
++ * The cached TB is the one found through the translating CPU's mappings, so
++ * translators use slots only while there is a single vCPU, whose thread is
++ * the only one to touch the lists.
+  */
+ #ifndef EXEC_TB_SLOT_H
+ #define EXEC_TB_SLOT_H
+ 
++#include "exec/translation-block.h"
++
+ typedef struct TBSlot {
+     uint64_t pc;
+     uint32_t flags;
+     uint32_t gen;           /* 0: never valid */
+     const void *code;
++    TranslationBlock *tb;   /* the TB in whose list it hangs, or NULL */
++    struct TBSlot *next, **prev;
+ } TBSlot;
+ 
+ /* starts at 1, never 0 in practice (2^32 invalidations) */
+@@ -32,6 +41,9 @@ extern uint32_t tcg_tb_gen;
+ /* a fresh slot for (pc, flags), or NULL when the arena is used up */
+ TBSlot *tcg_tb_slot_new(uint64_t pc, uint32_t flags);
+ 
++/* a TB is invalidated: give up the slots that hold it */
++void tcg_tb_slot_drop(TranslationBlock *tb);
++
+ /* every cached destination may be stale */
+ void tcg_tb_gen_bump(void);
+ 
+diff --git a/include/exec/translation-block.h b/include/exec/translation-block.h
+index f552e40..78b9b81 100644
+--- a/include/exec/translation-block.h
++++ b/include/exec/translation-block.h
+@@ -144,6 +144,9 @@ struct TranslationBlock {
+     uintptr_t jmp_list_head;
+     uintptr_t jmp_list_next[2];
+     uintptr_t jmp_dest[2];
++
++    /* the TB slots that hold this TB (exec/tb-slot.h) */
++    struct TBSlot *slots;
+ };
+ 
+ /* The alignment given to TranslationBlock during allocation. */

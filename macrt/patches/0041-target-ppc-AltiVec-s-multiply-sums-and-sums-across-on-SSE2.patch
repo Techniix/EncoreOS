@@ -1,0 +1,283 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 14:25:09 -0500
+Subject: [PATCH] target/ppc: AltiVec's multiply-sums and sums across on SSE2
+
+vmsumubm, vmsummbm, vmsumuhm, vmsumshm, vmsumuhs, vmsumshs, vsum4ubs,
+vsum4sbs and vsum4shs: sound mixers, filters, picture comparison and
+scalers live on them, and each went lane by lane in C. The saturating forms
+are taken when no lane saturates (found from the sum's carry or overflow);
+otherwise the original code runs and sets VSCR[SAT]. vmsumshs: pmaddwd
+wraps for four times -32768, which is left to the original as well. Off
+with ENCOREOS_COMPATIBLE=1.
+
+vintdiff --bench, best of six, millions a second in user mode:
+  vmsumubm 111 -> 173, vmsummbm 112 -> 173, vmsumuhm 137 -> 170,
+  vmsumshm 138 -> 185, vmsumuhs 110 -> 144, vmsumshs 105 -> 167,
+  vsum4ubs 90 -> 161, vsum4sbs 89 -> 173, vsum4shs 126 -> 181
+vintdiff: 5 million operand triples, saturating corners among them, the
+same results, VSCR[SAT] and CR6 for all 102 instructions as before.
+---
+ target/ppc/int_helper.c | 188 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 188 insertions(+)
+
+diff --git a/target/ppc/int_helper.c b/target/ppc/int_helper.c
+index 93153fc..2e53a7c 100644
+--- a/target/ppc/int_helper.c
++++ b/target/ppc/int_helper.c
+@@ -1329,11 +1329,167 @@ VMRG(w, u32, VsrW)
+ #undef VMRG_DO
+ #undef VMRG
+ 
++/*
++ * EncoreOS: the multiply-sums and sums across on the host's SSE2. The
++ * element pairs lie next to each other in the host's order as well, so
++ * pmaddwd adds the right ones. The saturating forms are done here only when
++ * no lane saturates; the original code does the rest and sets VSCR[SAT].
++ */
++#if defined(__x86_64__)
++#include <emmintrin.h>
++
++static inline __m128i enc_vs_ld(const ppc_avr_t *a)
++{
++    return _mm_loadu_si128((const __m128i *)a);
++}
++
++/* store x + y unless a lane overflows as signed (or unsigned) 32 bits */
++static inline bool enc_vs_add(ppc_avr_t *r, __m128i x, __m128i y, bool uns)
++{
++    __m128i t = _mm_add_epi32(x, y), over;
++
++    if (uns) {
++        /* the carry out: (x & y) | ((x | y) & ~t) */
++        over = _mm_or_si128(_mm_and_si128(x, y),
++                            _mm_andnot_si128(t, _mm_or_si128(x, y)));
++    } else {
++        over = _mm_and_si128(_mm_xor_si128(x, t), _mm_xor_si128(y, t));
++    }
++    if (_mm_movemask_ps(_mm_castsi128_ps(over))) {
++        return false;
++    }
++    _mm_storeu_si128((__m128i *)r, t);
++    return true;
++}
++
++/* the even and odd bytes of each half-word as signed or unsigned 16 bits */
++static inline __m128i enc_vs_b0(__m128i a, bool sign)
++{
++    a = _mm_slli_epi16(a, 8);
++    return sign ? _mm_srai_epi16(a, 8) : _mm_srli_epi16(a, 8);
++}
++
++static inline __m128i enc_vs_b1(__m128i a, bool sign)
++{
++    return sign ? _mm_srai_epi16(a, 8) : _mm_srli_epi16(a, 8);
++}
++
++/* four byte products added up in each word; b is unsigned in both forms */
++static inline __m128i enc_vs_msumb(ppc_avr_t *a, ppc_avr_t *b, bool sign)
++{
++    __m128i x = enc_vs_ld(a), y = enc_vs_ld(b);
++
++    return _mm_add_epi32(_mm_madd_epi16(enc_vs_b0(x, sign), enc_vs_b0(y, false)),
++                         _mm_madd_epi16(enc_vs_b1(x, sign), enc_vs_b1(y, false)));
++}
++
++/* the two unsigned half-word products of each word */
++static inline void enc_vs_mulu(ppc_avr_t *a, ppc_avr_t *b, __m128i *p0,
++                               __m128i *p1)
++{
++    __m128i x = enc_vs_ld(a), y = enc_vs_ld(b);
++    __m128i lo = _mm_mullo_epi16(x, y), hi = _mm_mulhi_epu16(x, y);
++
++    *p0 = _mm_or_si128(_mm_srli_epi32(_mm_slli_epi32(lo, 16), 16),
++                       _mm_slli_epi32(hi, 16));
++    *p1 = _mm_or_si128(_mm_srli_epi32(lo, 16),
++                       _mm_slli_epi32(_mm_srli_epi32(hi, 16), 16));
++}
++
++static bool enc_vmsum_mod(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
++                          ppc_avr_t *c, int op)
++{
++    __m128i t, p1;
++
++    if (encore_compatible) {
++        return false;
++    }
++    switch (op) {
++    case 0:                             /* vmsumubm */
++        t = enc_vs_msumb(a, b, false);
++        break;
++    case 1:                             /* vmsummbm */
++        t = enc_vs_msumb(a, b, true);
++        break;
++    case 2:                             /* vmsumuhm */
++        enc_vs_mulu(a, b, &t, &p1);
++        t = _mm_add_epi32(t, p1);
++        break;
++    default:                            /* vmsumshm */
++        t = _mm_madd_epi16(enc_vs_ld(a), enc_vs_ld(b));
++        break;
++    }
++    _mm_storeu_si128((__m128i *)r, _mm_add_epi32(t, enc_vs_ld(c)));
++    return true;
++}
++
++static bool enc_vmsum_shs(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b, ppc_avr_t *c)
++{
++    __m128i t = _mm_madd_epi16(enc_vs_ld(a), enc_vs_ld(b));
++
++    /* 0x80000000 only comes from four times -32768: really +2^31 */
++    if (encore_compatible ||
++        _mm_movemask_epi8(_mm_cmpeq_epi32(t, _mm_set1_epi32(INT32_MIN)))) {
++        return false;
++    }
++    return enc_vs_add(r, t, enc_vs_ld(c), false);
++}
++
++static bool enc_vmsum_uhs(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b, ppc_avr_t *c)
++{
++    __m128i p0, p1;
++    ppc_avr_t t;
++
++    if (encore_compatible) {
++        return false;
++    }
++    enc_vs_mulu(a, b, &p0, &p1);
++    return enc_vs_add(&t, p0, p1, true) &&
++           enc_vs_add(r, enc_vs_ld(&t), enc_vs_ld(c), true);
++}
++
++static bool enc_vsum4(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b, int op)
++{
++    __m128i x = enc_vs_ld(a);
++
++    if (encore_compatible) {
++        return false;
++    }
++    if (op != 2) {                      /* 0: vsum4ubs, 1: vsum4sbs */
++        x = _mm_add_epi16(enc_vs_b0(x, op == 1), enc_vs_b1(x, op == 1));
++    }                                   /* 2: vsum4shs */
++    return enc_vs_add(r, _mm_madd_epi16(x, _mm_set1_epi16(1)), enc_vs_ld(b),
++                      op == 0);
++}
++#else
++static bool enc_vmsum_mod(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
++                          ppc_avr_t *c, int op)
++{
++    return false;
++}
++static bool enc_vmsum_shs(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b, ppc_avr_t *c)
++{
++    return false;
++}
++static bool enc_vmsum_uhs(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b, ppc_avr_t *c)
++{
++    return false;
++}
++static bool enc_vsum4(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b, int op)
++{
++    return false;
++}
++#endif
++
+ void helper_VMSUMMBM(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b, ppc_avr_t *c)
+ {
+     int32_t prod[16];
+     int i;
+ 
++    if (likely(enc_vmsum_mod(r, a, b, c, 1))) {
++        return;
++    }
++
+     for (i = 0; i < ARRAY_SIZE(r->s8); i++) {
+         prod[i] = (int32_t)a->s8[i] * b->u8[i];
+     }
+@@ -1349,6 +1505,10 @@ void helper_VMSUMSHM(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b, ppc_avr_t *c)
+     int32_t prod[8];
+     int i;
+ 
++    if (likely(enc_vmsum_mod(r, a, b, c, 3))) {
++        return;
++    }
++
+     for (i = 0; i < ARRAY_SIZE(r->s16); i++) {
+         prod[i] = a->s16[i] * b->s16[i];
+     }
+@@ -1365,6 +1525,10 @@ void helper_VMSUMSHS(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a,
+     int i;
+     int sat = 0;
+ 
++    if (likely(enc_vmsum_shs(r, a, b, c))) {
++        return;
++    }
++
+     for (i = 0; i < ARRAY_SIZE(r->s16); i++) {
+         prod[i] = (int32_t)a->s16[i] * b->s16[i];
+     }
+@@ -1385,6 +1549,10 @@ void helper_VMSUMUBM(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b, ppc_avr_t *c)
+     uint16_t prod[16];
+     int i;
+ 
++    if (likely(enc_vmsum_mod(r, a, b, c, 0))) {
++        return;
++    }
++
+     for (i = 0; i < ARRAY_SIZE(r->u8); i++) {
+         prod[i] = a->u8[i] * b->u8[i];
+     }
+@@ -1400,6 +1568,10 @@ void helper_VMSUMUHM(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b, ppc_avr_t *c)
+     uint32_t prod[8];
+     int i;
+ 
++    if (likely(enc_vmsum_mod(r, a, b, c, 2))) {
++        return;
++    }
++
+     for (i = 0; i < ARRAY_SIZE(r->u16); i++) {
+         prod[i] = a->u16[i] * b->u16[i];
+     }
+@@ -1416,6 +1588,10 @@ void helper_VMSUMUHS(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a,
+     int i;
+     int sat = 0;
+ 
++    if (likely(enc_vmsum_uhs(r, a, b, c))) {
++        return;
++    }
++
+     for (i = 0; i < ARRAY_SIZE(r->u16); i++) {
+         prod[i] = a->u16[i] * b->u16[i];
+     }
+@@ -2372,6 +2548,10 @@ void helper_vsum4sbs(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b)
+     int i, j;
+     int sat = 0;
+ 
++    if (likely(enc_vsum4(r, a, b, 1))) {
++        return;
++    }
++
+     for (i = 0; i < ARRAY_SIZE(r->s32); i++) {
+         int64_t t = (int64_t)b->s32[i];
+ 
+@@ -2391,6 +2571,10 @@ void helper_vsum4shs(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b)
+     int sat = 0;
+     int i;
+ 
++    if (likely(enc_vsum4(r, a, b, 2))) {
++        return;
++    }
++
+     for (i = 0; i < ARRAY_SIZE(r->s32); i++) {
+         int64_t t = (int64_t)b->s32[i];
+ 
+@@ -2408,6 +2592,10 @@ void helper_vsum4ubs(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b)
+     int i, j;
+     int sat = 0;
+ 
++    if (likely(enc_vsum4(r, a, b, 0))) {
++        return;
++    }
++
+     for (i = 0; i < ARRAY_SIZE(r->u32); i++) {
+         uint64_t t = (uint64_t)b->u32[i];
+ 

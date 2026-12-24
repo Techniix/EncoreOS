@@ -1241,6 +1241,8 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [x] RetroBoot's address-space contexts and cheaper guarded stores (2026-12-24, macrt patches 0037 and 0038): Mac OS 9's interrupts no longer empty the soft TLB and the jump cache (24 flushes in four minutes instead of 229,000); idle Mac OS 9 takes 10.4 to 11.5 % of a core instead of 13.3 to 14.2 %, calls and jump tables 7 to 10 % faster at best and more in the median, 479/479 probes. Off with Compatible
 - [x] Their hot data pages: not needed, our icbi mode (0007) does more (2026-12-24)
 - [x] RetroBoot's branch cache against our inline probe (2026-12-24, macrt patch 0040): slots for cross-page branches and for each blr and bctr, which keep their first destination; Toolbox calls +27 %, calls across fragments +31 %, switches +16 %, calls +9 %, nothing slower, 479/479 probes. Their return-address stack (15 % slower than our probe) and refilling at each change (switches at half speed) not taken
+- [x] Programs that keep rewriting code (2026-12-24, patch 0042): a discarded translation gives up only its own branch slots; Mac OS 9's alert after an improper shutdown, the worst case found, runs its loop 62 to 75 % faster
+- [ ] The rest of a start of Mac OS 9 by profile, with the disk shut down properly before (the test script's pulled plug adds that alert)
 - [ ] RetroBoot's FP fast paths against ours: measure, keep the better per case (reuse audit B1)
 - [x] Idle of the whole EncoreOS desktop looked at by program (2026-12-24): 11 to 12 % of a core with the sound card, about what plain Mac OS 9 takes. Without a virtio-sound device EncoreOS Disks' volume check costs 10 % (Apple's own sound component is opened each time, 25 ms a call): test machines need the card
 - [x] A jump cache four times as large, now that it is hardly ever emptied: no gain in idle use or `cpubench`, not kept (2026-12-24)
@@ -1256,7 +1258,7 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] FPU: one FPSCR fast-state check per block instead of per instruction
 - [ ] FPU: slow-path helpers return results instead of writing FRT (flag F1; needed before FPRs live in host registers)
 - [x] AltiVec: conversions, roundings, estimates, float compares and packs on SSE (2026-12-24, patch 0036; `research/ppc-fpu/vintdiff.c`, 102 instructions bit for bit the same). Found with it: upstream's `vexptefp` is far off for |x| above 10 (2^104 gave 7e15); fixed
-- [ ] AltiVec: `vmsum*` and `vsum*` (85 to 110 M/s, half of an inline instruction)
+- [x] AltiVec: `vmsum*` and `vsum4*` on SSE2 (2026-12-24, patch 0041): 24 to 93 % faster, 5 million cases bit for bit the same. `vsum2sws` and `vsumsws` stay (nothing to gain, or rare)
 - [x] CPU: inline jump-cache probe for indirect branches (3–4× on calls/returns/jump tables; `probe/cpubench`) (2026-12-17)
 - [x] CPU: BAT invalidation full-flush above 16 pages (~20% less host CPU per OS 9 session) (2026-12-17)
 - [x] CPU: return-address prediction for `blr` and CFM glue (`bctr`): by a slot per site instead (2026-12-24, patch 0040)

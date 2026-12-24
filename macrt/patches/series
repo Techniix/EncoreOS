@@ -38,3 +38,5 @@
 0038-target-ppc-keep-the-translations-of-the-last-five-address-spaces.patch
 0039-hw-display-ati-textures-sampled-from-what-the-card-has-drawn.patch
 0040-target-ppc-cached-destinations-for-cross-page-branches-blr-and-bctr.patch
+0041-target-ppc-AltiVec-s-multiply-sums-and-sums-across-on-SSE2.patch
+0042-accel-tcg-an-invalidated-TB-gives-up-its-own-slots.patch
