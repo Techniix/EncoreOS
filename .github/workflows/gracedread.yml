@@ -51,7 +51,7 @@ jobs:
         with: { name: tests-windows, path: tests }
 
   macos:
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -186,7 +186,7 @@ jobs:
   match-macos:
     needs: [windows, macos]
     if: github.event_name != 'pull_request'
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
       - uses: actions/download-artifact@v4
         with: { name: tests-macos }
