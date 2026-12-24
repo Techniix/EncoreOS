@@ -5378,7 +5378,7 @@ void fw_render_laws(const FwWorld *w, int hover, uint32_t *px, int stride, uint3
         disc(&c, 18, ry + 10, 6, w->pan.rifts || w->mode == FW_NIGHT ? 0x9040d0 : 0xa0a0a0, 255, 0);
         snprintf(s, sizeof s, "Rifts: %s", w->mode == FW_NIGHT ? "every night, and worse" : fw_rift_settings[w->pan.rifts % RS_COUNT]);
         text_bold(&c, 32, ry + 3, s, fixed ? 0x707070 : 0x000000);
-        text_c(&c, 32, ry + 13, "Cracks in the firmament, after dark. Click for more or fewer.", 0x505050);
+        text_c(&c, 32, ry + 13, "Cracks in the firmament, after dark. Click to change.", 0x505050);
     }
     y = LAW_TOP + (LAW_COUNT + 1) * LAW_ROW + 8;
     fill(&c, 8, y, FW_LAWS_W - 16, 1, 0x888888);

@@ -35,7 +35,7 @@
 
 enum { mApple = 128, mFile, mWorld, mGods, mBrush };
 enum { iAbout = 1 };
-enum { iNew = 1, iOpen, iSep1, iSave, iSaveAs, iSep2, iOthers, iJoin, iLeave, iSep6, iQuit };
+enum { iNew = 1, iOpen, iClose, iSep1, iSave, iSaveAs, iSep2, iOthers, iJoin, iLeave, iSep6, iQuit };
 enum { iPause = 1, iSep3, iSlow, iNormal, iFast, iFastest, iSep4, iZoomIn, iZoomOut, iSep5,
        iOvNone, iOvKingdoms, iOvFaith, iOvPlague, iSep7, iMinimap, iNight, iNames, iSep11, iSounds, iListen, iSep12, iSide };
 enum { iEvolution = 1, iChronicle, iKingdoms, iInspector, iHistory, iLaws, iSep8, iWar, iPeace, iSep9,
@@ -546,7 +546,7 @@ static void make_menus(void)
     AppendMenu(gMenus[0], "\pAbout Firmament...;(-");
     AppendResMenu(gMenus[0], 0x44525652u);      /* 'DRVR': desk accessories */
     gMenus[1] = NewMenu(mFile, "\pFile");
-    AppendMenu(gMenus[1], "\pNew Game.../N;Open World.../O;(-;Save/S;Save As...;(-;"
+    AppendMenu(gMenus[1], "\pNew Game.../N;Open World.../O;Close Window/W;(-;Save/S;Save As...;(-;"
                "Open to Others;Join a Game...;Leave the Network Game;(-;Quit/Q");
     gMenus[2] = NewMenu(mWorld, "\pWorld");
     AppendMenu(gMenus[2], "\pPause/P;(-;Slow;Normal;Fast;Very Fast;(-;Zoom In/=;Zoom Out/-;(-;"
@@ -1292,6 +1292,12 @@ static void do_menu(long choice)
         switch (item) {
         case iNew: gPg.can_continue = gPlaying; show_page(PG_TITLE); break;
         case iOpen: open_dialog(); break;
+        case iClose: {
+            WindowPtr f = FrontWindow();           /* the world itself stays: Quit is for that */
+            if (f == gPageWin && gPlaying) hide_page();
+            else if (f && f != gWin && f != gPageWin) HideWindow(f);
+            break;
+        }
         case iSave: if (gHaveFile) save_to(&gFile); else save_as(); break;
         case iSaveAs: save_as(); break;
         case iOthers: open_to_others(); break;
@@ -2118,8 +2124,11 @@ int main(void)
                     if (w == gWin && gPageShown)
                         w = gPageWin;            /* the page is dealt with first */
                     if (w != FrontWindow()) {
+                        /* a click on another window only brings it forward, but the tray answers at once */
+                        Point at;
                         SelectWindow(w);
-                        break;
+                        EncoreGetMouseInWindow(w, &at);
+                        if (w != gWin || gSide || at.v < map_h()) break;
                     }
                     if (w == gWin)
                         click_world(&ev, &painting, &last_tx, &last_ty);

@@ -367,7 +367,7 @@ static void mend(char *s, int vowels)
     int v = 0, c = 0, o = 0;
     for (int i = 0; s[i]; i++) {
         char ch = (char)(s[i] | 32);
-        int is = strchr("aeiou", ch) != NULL, letter = ch >= 'a' && ch <= 'z';
+        int is = strchr("aeiouy", ch) != NULL, letter = ch >= 'a' && ch <= 'z';
         v = is ? v + 1 : 0, c = letter && !is ? c + 1 : 0;
         if (v > vowels || c > 3 || (ch == 'h' && o && (s[o - 1] | 32) == 'h') || (o > 1 && (s[o - 1] | 32) == ch && (s[o - 2] | 32) == ch)) continue;
         s[o++] = s[i];

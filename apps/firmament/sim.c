@@ -1453,7 +1453,7 @@ static void land_rows(FwWorld *w, int y0, int y1, void *ctx)
                 else if (r % 60 == 0 && n.terrain == T_GRASS) n.terrain = T_ASH;
             }
             if (o->fire) {
-                n.fire = o->wet ? 0 : (uint8_t)(o->fire - 1);
+                n.fire = o->wet ? 0 : (uint8_t)(o->fire - (w->tick & 1));
                 if (!n.fire) {
                     /* stone and a whole town with buckets: a great work mostly outlives a fire */
                     /* a burned building leaves its frame; what is all of stone stands */
@@ -1462,22 +1462,25 @@ static void land_rows(FwWorld *w, int y0, int y1, void *ctx)
                     if (n.terrain == T_GRASS || n.terrain == T_FOREST || n.terrain == T_FARM) n.terrain = T_ASH;
                 }
             } else if (flammable(o) && !o->wet) {
-                int heat = 0;
+                int heat = 0, strong = 0;       /* a fire passes on what it has left: it burns itself out in time */
                 for (int dy = -1; dy <= 1; dy++)
                     for (int dx = -1; dx <= 1; dx++) {
                         int xx = x + dx, yy = y + dy;
                         if ((dx || dy) && fw_in(w, xx, yy)) {
                             const FwTile *t = fw_ctile(w, xx, yy);
                             heat += t->fire ? 2 : t->terrain == T_LAVA ? 3 : 0;
+                            if (t->fire > strong) strong = t->fire;
+                            else if (t->terrain == T_LAVA && strong < 24) strong = 24;
                         }
                     }
-                if (heat) {
+                strong -= o->biome == B_SAVANNA ? 1 : 2 + (int)((r >> 9) % 3);
+                if (heat && strong > 2) {
                     /* dry lands burn faster, jungle and tundra slower */
                     int chance = o->terrain == T_FOREST ? 9 : o->building ? 7 : 4;
                     if (o->biome == B_SAVANNA || o->biome == B_DESERT) chance += 3;
                     if (o->biome == B_JUNGLE || o->biome == B_TUNDRA) chance -= 2;
                     if ((int)(r % 100) < heat * chance)
-                        n.fire = (uint8_t)(o->terrain == T_FOREST ? 28 : 16);
+                        n.fire = (uint8_t)(o->terrain == T_FOREST ? strong : strong < 16 ? strong : 16);
                 }
             }
             if (n.fire)
