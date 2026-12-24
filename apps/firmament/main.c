@@ -1153,10 +1153,12 @@ static void deal_gods(FwTable *T)
 static void table_changed(void)
 {
     /* eight gods on a small world leave the last without a town */
-    if (gPg.table.mode == FW_ASCENSION && gPg.table.size == SZ_SMALL && !gPg.table.started) {
+    if (gPg.table.mode == FW_ASCENSION && !gPg.table.started) {
+        static int was;
         int n = 0;
         for (int g = 0; g < FW_MAX_GODS; g++) n += gPg.table.seat[g].kind == SEAT_PERSON || gPg.table.seat[g].kind == SEAT_COMPUTER;
-        if (n > 4) gPg.table.size = SZ_MEDIUM;
+        if (n > 4 && was <= 4 && gPg.table.size == SZ_SMALL) gPg.table.size = SZ_MEDIUM;
+        was = n;
     }
     deal_gods(&gPg.table);
     if (gNet && fwn_is_host(gNet)) {
@@ -1566,13 +1568,64 @@ static void page_button(int b)
     }
 }
 
+/* a pop-up menu under the mouse; the item chosen, from 0, or -1 */
+static int pop_up(const char *const *what, int n, int now_at)
+{
+    MenuHandle m = NewMenu(200, "\p");
+    Point p;
+    long got;
+    unsigned char t[64];
+    for (int i = 0; i < n; i++) {
+        AppendMenu(m, "\px");
+        pstr(t, what[i]);
+        SetMenuItemText(m, (short)(i + 1), t);
+    }
+    if (now_at >= 0) CheckItem(m, (short)(now_at + 1), true);
+    InsertMenu(m, -1);
+    EncoreGetMouseInWindow(gPageWin, &p);
+    SetPortWindowPort(gPageWin);
+    LocalToGlobal(&p);
+    fwn_busy(gNet, 1);
+    got = PopUpMenuSelect(m, (short)(p.v - 8), (short)(p.h - 30), (short)(now_at + 1));
+    fwn_busy(gNet, 0);
+    DeleteMenu(200);
+    DisposeMenu(m);
+    return got >> 16 ? (int)(got & 0xffff) - 1 : -1;
+}
+
+/* the world's terms at the table are chosen from menus; 1 if this was one */
+static int table_menu(int b)
+{
+    static const char *const sizes[] = { "Small", "Medium", "Large", "Huge" }, *const rifts[] = { "Off", "Rare", "Nightly", "Relentless" };
+    static const char *const nights[] = { "Five nights", "Ten nights", "Twenty nights" }, *const evo[] = { "Earned by use", "All free" };
+    static const char *const lengths[] = { "15 minutes", "30 minutes", "60 minutes", "120 minutes", "No end" };
+    static const uint8_t len[] = { 15, 30, 60, 120, 0 }, nlen[] = { 10, 0, 40 };
+    FwTable *T = &gPg.table;
+    int k, at = 0;
+    if ((gNet && !fwn_is_host(gNet)) || (b != PB_SIZE && b != PB_RIFTS && b != PB_MINUTES && b != PB_ALMIGHTY)) return 0;
+    if (gNet) *T = *fwn_table(gNet);
+    if (b == PB_SIZE) { if ((k = pop_up(sizes, 4, T->size)) >= 0) T->size = (uint8_t)k; }
+    else if (b == PB_RIFTS) { if ((k = pop_up(rifts, 4, T->rifts)) >= 0) T->rifts = (uint8_t)k; }
+    else if (b == PB_ALMIGHTY) { if ((k = pop_up(evo, 2, T->almighty != 0)) >= 0) T->almighty = (uint8_t)k; }
+    else if (T->mode == FW_NIGHT) {
+        while (at < 3 && nlen[at] != T->minutes) at++;
+        if ((k = pop_up(nights, 3, at < 3 ? at : -1)) >= 0) T->minutes = nlen[k];
+    } else {
+        while (at < 5 && len[at] != T->minutes) at++;
+        if ((k = pop_up(lengths, 5, at < 5 ? at : -1)) >= 0) T->minutes = len[k];
+    }
+    table_changed();
+    draw_page(0);
+    return 1;
+}
+
 static void click_page(void)
 {
     Point p;
     int b;
     EncoreGetMouseInWindow(gPageWin, &p);
     b = fw_page_hit(p.h, p.v);
-    if (!b)
+    if (!b || table_menu(b))
         return;
     /* pressed while the mouse is on it; it acts when the button comes up there */
     gPg.down = gPg.hover = b;

@@ -1245,9 +1245,9 @@ Design: [design/games-and-input.md](design/games-and-input.md).
     - [x] Rules and mechanics (2026-12-24): twenty findings; the grid before the first command, endless Glory, unseen ways to wipe a town out, wars without end, trials won by looking on, the world after a match
     - [x] Multiplayer (2026-12-24): eighteen findings; protocol 4 (net.h), seats kept with the world, silence noticed, one way out, the world waits for a slow machine
     - [x] Interface, first hour, behaviour as a Mac program (2026-12-24): twenty findings; nothing replaced without a question, the guide, prayers out of sight, a card at the start, small screens, the window follows the screen
-      - [ ] Pop-up menus at the table instead of values that step on with each click
+      - [x] Pop-up menus at the table instead of values that step on with each click (2026-12-24)
       - [ ] A saved world's own icon in the Finder, seen on a new installation
-      - [ ] History: lines that share a scale, and not through the legend
+      - [x] History: lines that share a scale, and not through the legend (2026-12-24)
     - [x] Names and texts (2026-12-24): twenty findings; syllables, half a hundred sentences, descriptions that the rules did not keep
     - [ ] Speed, memory, saved worlds
     - [ ] Sound and music

@@ -5480,16 +5480,19 @@ static void graph(const Canvas *c, int x, int y, int w, int h, const char *title
                   int count, const uint32_t *cols, const char *const *names)
 {
     char s[64];
-    int lx = x + 8;
+    int lx = x + 8, top = 1;
     well(c, x, y + 12, w, h - 12, 0xf8f8f4);
     text_bold(c, x, y, title, 0x000000);
+    /* one scale for all of them: eight towns stand higher than one kingdom */
+    for (int i = 0; i < count * nser; i++)
+        if (vals[i / nser * stride + i % nser] > top) top = vals[i / nser * stride + i % nser];
     for (int sidx = 0; sidx < nser; sidx++) {
         int mx = 1, last = count ? vals[(count - 1) * stride + sidx] : 0, px0 = -1, py0 = -1;
         for (int i = 0; i < count; i++)
             if (vals[i * stride + sidx] > mx) mx = vals[i * stride + sidx];
         for (int i = 0; i < count; i++) {
             int gx = x + 2 + (count > 1 ? i * (w - 4) / (count - 1) : 0);
-            int gy = y + h - 3 - vals[i * stride + sidx] * (h - 18) / mx;
+            int gy = y + h - 3 - vals[i * stride + sidx] * (h - 32) / top;       /* the legend's line stays free */
             if (sidx == 0)
                 for (int yy = gy; yy < y + h - 2; yy++) blend(c, gx, yy, cols[0], 50);
             if (px0 >= 0) line(c, px0, py0, gx, gy, cols[sidx], 255, 0);
