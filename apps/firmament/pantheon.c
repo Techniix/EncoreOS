@@ -1149,7 +1149,7 @@ static void rifts_step(FwWorld *w)
             R->seal = (uint16_t)(R->seal / 3);
             for (int g = 0; g < FW_MAX_GODS; g++) R->by[g] /= 3;
             w->pan.let_through++;
-            chronicle(w, EV_RIFT_SHUT, R->flavour, R->out, 0, R->x, R->y, 0);
+            chronicle(w, EV_RIFT_SHUT, R->flavour, R->out, R->town, R->x, R->y, 0);
             fx(w, FX_SMOKE, R->x, R->y, 4, 0, 0);
         }
     }

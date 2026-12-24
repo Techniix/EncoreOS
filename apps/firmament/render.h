@@ -107,8 +107,8 @@ void fw_draw_icon(uint32_t *px, int stride, int x, int y, int power);
 
 /* --- the Evolution window: seven families, three tiers, two branches --- */
 
-#define FW_EVO_W 612
-#define FW_EVO_H 400
+#define FW_EVO_W 660              /* a page like the others (pages.c) */
+#define FW_EVO_H 460
 void fw_render_evolution(const FwWorld *w, int god, int hover_fam, int hover_tier, int hover_branch,
                          uint32_t *px, int stride, uint32_t frame);
 /* the card under a point: 1 and family, tier (1-3), branch (0-1); 0 none */
@@ -123,7 +123,7 @@ typedef struct {
     int index;               /* a town's or kingdom's index */
 } FwSelection;
 #define FW_INSPECT_W 300
-#define FW_INSPECT_H 360
+#define FW_INSPECT_H 384
 enum { INS_NONE, INS_FOLLOW, INS_HOME, INS_KINGDOM, INS_GO, INS_CAPITAL };
 /* what is at a tile: a creature first, then a town; 0 nothing */
 int fw_select_at(const FwWorld *w, int tx, int ty, FwSelection *s);
@@ -143,12 +143,12 @@ int fw_toast_hit(const FwView *v, int px, int py, int *tx, int *ty);
 
 /* --- History: the world in graphs --- */
 #define FW_HIST_W 460
-#define FW_HIST_H 330
+#define FW_HIST_H 350
 void fw_render_history(const FwWorld *w, int god, uint32_t *px, int stride);
 
 /* --- World Laws, and the age the world is in --- */
 #define FW_LAWS_W 360
-#define FW_LAWS_H (30 + (LAW_COUNT + 1) * 24 + 80)
+#define FW_LAWS_H (38 + (LAW_COUNT + 1) * 27 + 72)
 void fw_render_laws(const FwWorld *w, int hover, uint32_t *px, int stride, uint32_t frame);
 int fw_laws_hit(int x, int y);   /* a law + 1, LAW_COUNT + 1 the rifts, 0 none */
 

@@ -345,7 +345,8 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         snprintf(out, (size_t)cap, "%sThe kingdom of %s has fallen.", year, ka ? ka->name : "?");
         break;
     case EV_KING:
-        snprintf(out, (size_t)cap, "%s%s is crowned ruler of %s.", year, name, ka ? ka->name : "?");
+        if (!strcmp(name, "someone")) snprintf(out, (size_t)cap, "%sA new ruler is crowned in %s.", year, ka ? ka->name : "?");
+        else snprintf(out, (size_t)cap, "%s%s is crowned ruler of %s.", year, name, ka ? ka->name : "?");
         break;
     case EV_REBEL:
         snprintf(out, (size_t)cap, "%s%s breaks away from %s and stands alone.", year,
@@ -509,7 +510,7 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         if (e->a == 1)
             snprintf(out, (size_t)cap, "%sThe Reckoning! Every people marches to the last battle.", year);
         else
-            snprintf(out, (size_t)cap, "%s%s begins. %s", year, fw_era_names[e->a8 < ERA_COUNT ? e->a8 : 0],
+            snprintf(out, (size_t)cap, "%sT%s begins. %s", year, fw_era_names[e->a8 < ERA_COUNT ? e->a8 : 0] + 1,
                      fw_era_text[e->a8 < ERA_COUNT ? e->a8 : 0]);
         break;
     case EV_ITEM: {
@@ -549,7 +550,7 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
             snprintf(out, (size_t)cap, "%s%s closes a rift for good.", year, fw_deity_name(w, e->a8));
         break;
     case EV_RIFT_SHUT:
-        snprintf(out, (size_t)cap, "%sMorning. A rift sleeps again, and is stronger; %u came through.", year, e->a);
+        snprintf(out, (size_t)cap, "%sMorning. The rift by %s sleeps again, the stronger for it; %u came through.", year, e->b && e->b <= FW_MAX_VILLAGES ? w->vil[e->b - 1].name : "a town", e->a);
         break;
     case EV_OMEN:
         snprintf(out, (size_t)cap, "%sThe sky darkens over %s. It will wake tonight, near %s.", year, fw_rift_names[e->a8 % RF_COUNT],
@@ -580,7 +581,7 @@ void fw_event_text(const FwWorld *w, const FwEvent *e, char *out, int cap)
         snprintf(out, (size_t)cap, "%sSkyborn of %s take wing from the siege, to begin again on other heights.", year, va ? va->name : "a town");
         break;
     case EV_HERALD:
-        snprintf(out, (size_t)cap, "%sA herald leads them out of the rift near %s. While it stands, the others get up again.", year, va ? va->name : "a town");
+        snprintf(out, (size_t)cap, "%sA herald leads them out of the rift near %s.", year, va ? va->name : "a town");
         break;
     case EV_BORDER:
         snprintf(out, (size_t)cap, "%s%s warns %s off its land.", year, ka ? ka->name : "A kingdom", kb ? kb->name : "another");

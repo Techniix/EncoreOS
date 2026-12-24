@@ -557,3 +557,113 @@ void fw_render_page(const FwWorld *w, const FwPages *p, uint32_t *px, int stride
         if (frame / 12 % 2 == 0) fill(&c, x + 17 + tw, y + 29, 1, 15, 0x000000);
     }
 }
+
+/* -------------------------------------------------- the evolution of powers */
+
+#define EVO_X 118
+#define EVO_Y 64
+#define EVO_W 83
+#define EVO_H 34
+#define EVO_ROW 44
+
+static void card_rect(int fam, int tier, int branch, int *x, int *y)
+{
+    *x = EVO_X + (tier - 1) * (2 * EVO_W + 9) + branch * (EVO_W + 3);
+    *y = EVO_Y + fam * EVO_ROW;
+}
+
+int fw_evolution_hit(int x, int y, int *fam, int *tier, int *branch)
+{
+    for (int f = 0; f < FAM_COUNT; f++)
+        for (int t = 1; t <= 3; t++)
+            for (int b = 0; b < 2; b++) {
+                int cx, cy;
+                card_rect(f, t, b, &cx, &cy);
+                if (x >= cx && y >= cy && x < cx + EVO_W && y < cy + EVO_H) {
+                    *fam = f, *tier = t, *branch = b;
+                    return 1;
+                }
+            }
+    return 0;
+}
+
+static uint32_t coin(char kind) { return kind == 'g' ? 0xf0c030 : 0xd03830; }
+
+void fw_render_evolution(const FwWorld *w, int god, int hf, int ht, int hb, uint32_t *px, int stride, uint32_t frame)
+{
+    static const uint8_t face[FAM_COUNT] = { P_EARTHQUAKE, P_RAIN, P_FIRE, P_METEOR, P_PLAGUE, P_HEAL, P_FOLK };
+    static const char *const tiers[3] = { "First", "Second", "Third" };
+    Canvas cv = { px, stride, 0, 0, FW_EVO_W, FW_EVO_H }, *c = &cv;
+    int free_all = w->almighty && w->mode == FW_SANDBOX, best = -1;
+    const FwGod *g = &w->god[god % FW_MAX_GODS];
+    const FwPanGod *P = &w->pan.god[god % FW_MAX_GODS];
+    uint32_t gc = P->deity ? (uint32_t)(fw_deities[P->deity].r << 16 | fw_deities[P->deity].g << 8 | fw_deities[P->deity].b) : fw_god_colour[god % FW_MAX_GODS];
+    char s[160];
+    god %= FW_MAX_GODS;
+    if (P->deity && P->deity < D_ALL) best = fw_deities[P->deity].family;
+    parchment(c);
+    heading(c, "Evolution", free_all ? "almighty: every one is free, and can be changed" : "use a kind of power to master it; then choose one of two, for good");
+    /* what there is to spend */
+    snprintf(s, sizeof s, "%d Grace", g->grace);
+    disc(c, W - 184, 25, 4, 0x3a2410, 255, 0), disc(c, W - 184, 25, 3, coin('g'), 255, 0);
+    tx(c, 1, W - 176, 19, s, INK);
+    snprintf(s, sizeof s, "%d Dread", g->dread);
+    disc(c, W - 98, 25, 4, 0x3a2410, 255, 0), disc(c, W - 98, 25, 3, coin('d'), 255, 0);
+    tx(c, 1, W - 90, 19, s, INK);
+    for (int t = 0; t < 3; t++) tx(c, 0, EVO_X + t * (2 * EVO_W + 9), 47, tiers[t], DIM);
+    for (int f = 0; f < FAM_COUNT; f++) {
+        int y = EVO_Y + f * EVO_ROW, next = fw_mastery_needed[g->tier[f] < 3 ? g->tier[f] + 1 : 3], have = g->mastery[f] > (uint32_t)next ? next : (int)g->mastery[f];
+        if (f) fill(c, 20, y - 5, W - 40, 1, 0xd2c2a0);
+        well(c, 20, y + 3, 28, 28, 0x3a3640);
+        fw_draw_icon(px, stride, 22, y + 5, face[f]);
+        tx(c, 1, 54, y + 3, fw_family_names[f], f == best ? shade(gc, -40) : INK);
+        fill(c, 54, y + 21, 58, 7, 0x4a3a28), fill(c, 55, y + 22, 56, 5, 0xc8b894);
+        fill(c, 55, y + 22, next ? 56 * have / next : 56, 5, have >= next ? 0x58a040 : gc);
+        for (int t = 1; t <= 3; t++)
+            for (int b = 0; b < 2; b++) {
+                int x, cy, chosen = fw_evolved(w, god, f, t, b), can = fw_can_evolve(w, god, f, t, b), on = f == hf && t == ht && b == hb, ready = can == EVO_OK && !chosen;
+                char kind = fw_evolution_cost_kind[f][t - 1][b];
+                card_rect(f, t, b, &x, &cy);
+                for (int yy = 0; yy < EVO_H; yy++)
+                    for (int xx = 0; xx < EVO_W; xx++) {
+                        int rim = !xx || !yy || xx == EVO_W - 1 || yy == EVO_H - 1, corner = (xx == 0 || xx == EVO_W - 1) && (yy == 0 || yy == EVO_H - 1);
+                        uint32_t col = chosen ? mix(shade(gc, 24), shade(gc, -34), yy * 256 / EVO_H) : ready ? mix(0xfffaea, 0xf0e2c0, yy * 256 / EVO_H) : 0xd8ccb0;
+                        if (corner) continue;
+                        if (rim) col = on ? 0x3060c0 : chosen ? 0x241a10 : ready ? 0xb48230 : 0xa89878;
+                        else if (yy == 1) col = mix(col, 0xffffff, chosen ? 70 : 130);
+                        else if (on && (xx == 1 || xx == EVO_W - 2 || yy == EVO_H - 2)) col = 0x3060c0;
+                        put(c, x + xx, cy + yy, col);
+                    }
+                if (ready)                   /* it can be had: its rim is alight */
+                    for (int xx = 0; xx < EVO_W; xx++) {
+                        int a = tri((int)frame * 8 + xx * 5) * 3 / 4;
+                        glow(c, x + xx, cy, 0xffd040, a), glow(c, x + xx, cy + EVO_H - 1, 0xffd040, a);
+                    }
+                tx_mid(c, 0, x + EVO_W / 2, cy + 4, fw_evolution_names[f][t - 1][b], chosen ? 0xffffff : ready ? INK : 0x7a6e58);
+                if (chosen) tx_mid(c, 1, x + EVO_W / 2, cy + 18, "Yours", 0xffe8a0);
+                else if (!free_all) {
+                    snprintf(s, sizeof s, "%d", fw_evolution_cost[t]);
+                    disc(c, x + EVO_W / 2 - 14, cy + 24, 4, 0x3a2410, ready ? 255 : 120, 0), disc(c, x + EVO_W / 2 - 14, cy + 24, 3, coin(kind), ready ? 255 : 150, 0);
+                    tx(c, 1, x + EVO_W / 2 - 7, cy + 18, s, ready ? INK : 0x7a6e58);
+                }
+            }
+    }
+    /* what the card under the mouse does */
+    well(c, 20, H - 78, W - 40, 62, 0xf4ecd8);
+    if (hf >= 0 && hf < FAM_COUNT && ht >= 1 && ht <= 3 && hb >= 0 && hb <= 1) {
+        static const char *const why[] = { "", "It takes more mastery: use these powers more.", "There is not enough yet.",
+                                           "The one before it comes first.", "It is yours." };
+        int can = fw_can_evolve(w, god, hf, ht, hb), mine = fw_evolved(w, god, hf, ht, hb);
+        tx(c, 1, 30, H - 71, fw_evolution_names[hf][ht - 1][hb], INK);
+        snprintf(s, sizeof s, "%d %s", free_all ? 0 : fw_evolution_cost[ht], fw_evolution_cost_kind[hf][ht - 1][hb] == 'g' ? "Grace" : "Dread");
+        tx(c, 0, 38 + tx_w(1, fw_evolution_names[hf][ht - 1][hb]), H - 71, s, DIM);
+        tx_wrap(c, 0, 30, H - 55, W - 60, fw_evolution_text[hf][ht - 1][hb], INK);
+        if (mine || can != EVO_OK) snprintf(s, sizeof s, "%s", mine ? why[4] : why[can]);
+        else snprintf(s, sizeof s, "Click to choose it. It gives %d Glory.", 5 * ht);
+        tx(c, 1, W - 30 - tx_w(1, s), H - 71, s, mine || can == EVO_OK ? 0x2a6a20 : 0x902818);
+    } else {
+        tx_wrap(c, 0, 30, H - 71, W - 60,
+                "Folk and Merfolk love life and rain, Sylvans, Orcs and Skyborn the storm, Stoutkin and Ogres the earth, Grimlings fire. "
+                "Kindness that people see earns Grace; wrath earns Dread. Point at a card to read it.", INK);
+    }
+}

@@ -509,6 +509,15 @@ static void draw_kingdoms(void)
     TextSize(0);
 }
 
+/* on a small screen what is at the bottom of a window counts for more than its
+   title: that slides under the menu bar */
+static int in_view(int y, int h)
+{
+    Rect screen;
+    EncoreGetScreenBounds(&screen);
+    return y + h > screen.bottom - screen.top - 4 ? screen.bottom - screen.top - 4 - h : y;
+}
+
 static WindowPtr open_window(WindowPtr *wp, int w, int h, int x, int y, const char *title)
 {
     Rect r;
@@ -520,7 +529,7 @@ static WindowPtr open_window(WindowPtr *wp, int w, int h, int x, int y, const ch
     }
     pstr(t, title);
     SetRect(&r, 0, 0, (short)w, (short)h);
-    OffsetRect(&r, (short)x, (short)y);
+    OffsetRect(&r, (short)x, (short)in_view(y, h));
     *wp = NewCWindow(NULL, &r, t, true, noGrowDocProc, (WindowPtr)-1, true, 0);
     return *wp;
 }
@@ -2615,7 +2624,7 @@ static void follow_screen(void)
         centre_on(cx, cy);
     }
     if (gPageWin) {
-        MoveWindow(gPageWin, (short)((screen.right - screen.left - FW_PAGE_W) / 2), (short)((screen.bottom - screen.top - FW_PAGE_H) / 2 + 10 < 44 ? 44 : (screen.bottom - screen.top - FW_PAGE_H) / 2 + 10), false);
+        MoveWindow(gPageWin, (short)((screen.right - screen.left - FW_PAGE_W) / 2), (short)in_view((screen.bottom - screen.top - FW_PAGE_H) / 2 + 10 < 44 ? 44 : (screen.bottom - screen.top - FW_PAGE_H) / 2 + 10, FW_PAGE_H), false);
     }
     gToolbarDirty = 1;
 }

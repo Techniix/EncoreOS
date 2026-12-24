@@ -38,7 +38,8 @@ well as the mouse.
 - Did two of you ever see different things on your screens?
 - Music and sounds: too loud, too quiet, tiring? (World menu: Sounds, Nature
   and Towns; No, Soft and Full Music.)
-- Did the picture ever stutter? Please add your processor and the screen's
+- Did the picture ever stutter? Please add the numbers at the end of the line
+  under the map ("... a picture"), your processor and the screen's
   size.
 
 ## When something goes wrong
