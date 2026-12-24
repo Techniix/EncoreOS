@@ -1597,6 +1597,7 @@ void kingdoms(FwWorld *w)
                         chronicle(w, EV_BORDER, 0, k + 1, j + 1, C ? C->cx : 0, C ? C->cy : 0, 0);
                     }
                 }
+                if (w->tick - w->pan.start < 2400 && chance > 0) chance = (chance + 3) / 4;       /* they have only just met */
                 if ((int)(q % 400) < chance) {
                     w->rel[k][j] = w->rel[j][k] = 1;
                     w->stats_wars++;

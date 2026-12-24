@@ -31,6 +31,7 @@ typedef struct {
     int hud_god;             /* the god whose card is open under the standings, + 1 */
     int host;                /* this player decides about the computer's gods */
     const char *typing;      /* what is being typed to the other gods, NULL not typing */
+    int brief;               /* the card at the start of a match, a night or a trial is up */
     int coach;               /* the guided first world: which step it is at, + 1; 0 none */
     int lit;                 /* a kingdom whose borders shine, + 1 */
     int mouse_x, mouse_y;    /* where the mouse is, in the picture; for what explains itself when pointed at */

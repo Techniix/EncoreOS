@@ -175,7 +175,7 @@ static void table(const Canvas *c, uint32_t frame)
             continue;
         for (int g = 0; g < FW_MAX_GODS; g++)
             taken |= T->mode == FW_ASCENSION && g != gP->me && T->seat[g].deity == d &&
-                     (T->seat[g].kind == SEAT_PERSON || T->seat[g].kind == SEAT_COMPUTER);
+                     (T->seat[g].kind == SEAT_PERSON || (T->seat[g].kind == SEAT_COMPUTER && !host));       /* the computer gives way to the host */
         if (gP->hover == id) show = d;
         fill(c, x - 1, y - 1, 52, 52, me->deity == d ? 0xe0a020 : gP->hover == id ? 0xfff0c0 : 0x5a4830);
         if (me->deity == d) fill(c, x, y, 50, 50, 0xffd860);
@@ -289,7 +289,8 @@ static void joining(const Canvas *c, uint32_t frame)
         char s[128];
         int y = 52 + i * 32, on = gP->hover == PB_FOUND + i;
         if (on) fill(c, 22, y, W - 44, 30, 0xd8e4f8);
-        tx(c, 1, 32, y + 2, F->name, INK);
+        tx(c, 1, 32, y + 2, F->name, F->other ? DIM : INK);
+        if (F->other) tx(c, 0, W - 40 - tx_w(0, "another version of Firmament"), y + 2, "another version of Firmament", 0xa04030);
         snprintf(s, sizeof s, "%s, %d %s%s   %s", modes[F->mode % FW_MODES], F->people, F->people == 1 ? "person" : "people",
                  F->started ? ", under way" : ", waiting", F->address);
         tx(c, 0, 32, y + 16, s, DIM);
@@ -399,6 +400,16 @@ static void closing(const Canvas *c, const FwWorld *w, uint32_t frame)
     /* what happened: the great lines of the chronicle */
     {
         int y = 122 + (n < 4 ? 4 : n) * 24 + 14, left = (404 - y) / 13;
+        if (w->mode == FW_TRIAL && w->pan.trial) {
+            /* how near it was, and the hint once more */
+            int need, have = fw_trial_have(w, &need);
+            const FwTrial *T = &fw_trials[w->pan.trial - 1];
+            y = 122 + 4 * 24 + 14;
+            snprintf(s, sizeof s, "%s  %d of %d", T->text, have, need);
+            y += tx_wrap(c, 1, 30, y - 2, 290, s, 0xe8c890) + 4;
+            if (w->pan.over != 1) y += tx_wrap(c, 0, 30, y, 290, T->teaches, 0xd8cce8) + 8;
+            left = (404 - y) / 13;
+        }
         tx(c, 1, 30, y - 2, "As it will be told", 0xe8c890);
         y += 14;
         for (uint32_t i = w->nchron; i > 0 && w->nchron - i < FW_CHRONICLE - 1 && left > 1; i--) {
@@ -415,6 +426,7 @@ static void closing(const Canvas *c, const FwWorld *w, uint32_t frame)
         }
     }
     push(c, 20, 434, 130, "Keep the world", PB_KEEP_PLAYING);
+    if (gP->online && !gP->host) tx(c, 0, 20, 418, "Waiting for the host: once more?", 0xc8bcd8);
     if (!gP->online || gP->host) push(c, 156, 434, 110, "Once more", PB_AGAIN);
     push(c, W - 160, 434, 140, "Title", PB_BACK);
 }

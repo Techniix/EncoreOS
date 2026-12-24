@@ -404,6 +404,7 @@ EncoreOS's own calls, beside the Toolbox:
 | `EncoreGetHandleData`, `EncoreSetHandleData` | Copy a handle's contents (64 KB per call) |
 | `EncoreDrawPixels(...)` | 32-bit pixels into a window |
 | `EncoreAlert(type, text, explanation)` | A Mac OS alert without resources (0 stop, 1 note, 2 caution) |
+| `EncoreAsk(question, explanation, yes, no, cancel)` | The same with buttons of your own, as in "Save changes?"; 1 yes, 2 cancel, 3 no; an empty string leaves a button out |
 | `EncoreSetCursorID(id)` | A `'CURS'` cursor by ID (4 is the watch), 0 for the arrow |
 | `EncoreQuitRequested()` | Mac OS has asked the application to quit |
 | `EncoreMacMicroseconds()` | Mac OS's microsecond clock |

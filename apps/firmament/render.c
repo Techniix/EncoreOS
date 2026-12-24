@@ -176,6 +176,7 @@ int text_wrap(const Canvas *c, int x, int y, int w, const char *s, uint32_t col)
    much there is (0 to 256, it comes and goes slowly), and how much on the
    thing that is being drawn */
 static int gSnow;
+static int gTellGod;                        /* whose towns' prayers are news */
 static _Thread_local int gGrey;             /* an overlay is on: what stands on the map steps back */
 static struct { uint32_t id; int up; } gTop[4096];          /* how high above its foot each creature was drawn */
 static _Thread_local int gSnowy;            /* several threads draw at once */
@@ -4009,6 +4010,7 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
         else if (frame != at) gSnow += want > gSnow ? 2 : want < gSnow ? -2 : 0;
         at = frame;
     }
+    gTellGod = v->god % FW_MAX_GODS;
     compute_sky(w, v);
     compute_light(w, v);
     soften_view(w, v, frame);
@@ -4628,7 +4630,7 @@ void fw_render_evolution(const FwWorld *w, int god, int hf, int ht, int hb, uint
     snprintf(s, sizeof s, "Grace %d    Dread %d", g->grace, g->dread);
     text_c(&c, 8, 8, s, 0x000000);
     text_c(&c, 8, 18, free_all ? "Almighty: every evolution is free, and can be changed."
-                               : "Use a family of powers to master it, then spend faith to evolve it.",
+                               : "Use a family of powers to master it; then Grace (yellow) or Dread (red) evolves it. One of each pair, for good.",
            0x404040);
     for (int t = 1; t <= 3; t++) {
         snprintf(s, sizeof s, "Tier %d", t);
@@ -4659,12 +4661,17 @@ void fw_render_evolution(const FwWorld *w, int god, int hf, int ht, int hb, uint
                 snprintf(nm, sizeof nm, "%s", fw_evolution_names[f][t - 1][b]);
                 text_c(&c, x + 3, cy + 3, nm, chosen || can == EVO_OK ? 0x000000 : 0x606060);
                 disc(&c, x + EVO_CARD_W - 6, cy + 14, 2, kind == 'g' ? 0xf0c030 : 0xd03030, 255, 0);
+                if (!chosen && !free_all) {
+                    char cost[8];
+                    snprintf(cost, sizeof cost, "%d", fw_evolution_cost[t]);
+                    text_c(&c, x + EVO_CARD_W - 11 - fw_text_width(cost), cy + 11, cost, kind == 'g' ? 0x806000 : 0x902020);
+                }
             }
     }
     /* what the card under the mouse does */
     fill(&c, 8, FW_EVO_H - 46, FW_EVO_W - 16, 1, 0x888888);
     if (hf >= 0 && hf < FAM_COUNT && ht >= 1 && ht <= 3 && hb >= 0 && hb <= 1) {
-        static const char *const why[] = { "", "Needs more mastery: use these powers more.", "Needs more faith.",
+        static const char *const why[] = { "", "Needs more mastery: use these powers more.", "Not enough yet.",
                                            "Choose the tier before it first.", "Chosen." };
         int can = fw_can_evolve(w, god, hf, ht, hb);
         char kind = fw_evolution_cost_kind[hf][ht - 1][hb];
@@ -4676,8 +4683,8 @@ void fw_render_evolution(const FwWorld *w, int god, int hf, int ht, int hb, uint
             text_c(&c, FW_EVO_W - 8 - fw_text_width(why[can]), FW_EVO_H - 40, why[can], 0x800000);
     } else {
         text_wrap(&c, 8, FW_EVO_H - 38, FW_EVO_W - 16,
-                  "Peoples lean towards the powers they love: Folk to Life and rain, Sylvans to Storm, Stoutkin to "
-                  "Earth, Grimlings to Fire and the Host. Kindness earns Grace; wrath earns Dread.",
+                  "Peoples lean towards the powers they love: Folk and Merfolk to Life and rain, Sylvans, Orcs and Skyborn to Storm, "
+                  "Stoutkin and Ogres to Earth, Grimlings to Fire. Kindness earns Grace; wrath earns Dread.",
                   0x202020);
     }
 }
@@ -5178,7 +5185,12 @@ void fw_render_events(const FwWorld *w)
         const FwEvent *e = &w->chron[gEvSeen % FW_CHRONICLE];
         Toast *t;
         gEvSeen++;
-        if (!worth_telling(e))
+        if (e->type == EV_PRAYER) {
+            /* one's own towns', and not one upon another */
+            static double last;
+            if (!e->a || e->a > FW_MAX_VILLAGES || w->vil[e->a - 1].patron != gTellGod + 1 || wall() - last < 12) continue;
+            last = wall();
+        } else if (!worth_telling(e))
             continue;
         if (gNToast == MAX_TOASTS) {
             memmove(gToast, gToast + 1, sizeof gToast[0] * (MAX_TOASTS - 1));

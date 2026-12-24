@@ -164,7 +164,7 @@ static void alliances(FwWorld *w)
             if (w->rel[a][e] == 1)
                 for (int b = 0; b < FW_MAX_KINGDOMS; b++)
                     if (b != a && b != e && w->kin[b].alive && w->kin[b].alliance == A->alliance && w->rel[b][e] == 0 &&
-                        fw_rand(w, (uint32_t)b, (uint32_t)e, 0x42) % 6 == 0)
+                        fw_rand(w, (uint32_t)b, (uint32_t)e, 0x42) % 18 == 0)
                         declare_war(w, b, e, 2);
     }
     for (int p = 0; p < FW_MAX_ALLIANCES; p++)

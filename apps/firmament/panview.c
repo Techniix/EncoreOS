@@ -748,6 +748,8 @@ void pv_minimap(const FwWorld *w, const Canvas *c, int x, int y, int mw, int mh,
             disc(c, px, py, 1 + awake * (1 + (int)(frame / 8 & 1)), awake ? 0xb050ff : 0x401870, 255, 0);
             if (awake) disc(c, px, py, 1, 0xffffff, 255, 0);
         }
+    for (int v = 0; v < FW_MAX_VILLAGES; v++)
+        if (w->vil[v].alive && w->vil[v].prayer) disc(c, x + w->vil[v].cx * mw / w->w, y + w->vil[v].cy * mh / w->h, 1 + (int)(frame / 10 & 1), 0xfff4b0, 220, 1);
     for (int i = 0; i < FW_MAX_SEALS; i++)
         if (w->pan.seal[i].alive && !w->pan.seal[i].spent) disc(c, x + w->pan.seal[i].x * mw / w->w, y + w->pan.seal[i].y * mh / w->h, 1, 0xffd890, 255, 0);
     if (w->pan.event.kind && w->pan.event.kind != WE_ECLIPSE && w->pan.event.kind != WE_FESTIVAL)
@@ -916,6 +918,13 @@ static int hud_rows(const FwWorld *w, int g, char out[][100], uint32_t *col, int
     if (w->mode == FW_TRIAL && w->pan.trial) {
         snprintf(out[n], 100, "%s", fw_trials[w->pan.trial - 1].text);
         col[n++] = 0xe8e4d8;
+        snprintf(out[n], 100, "%.99s", fw_trials[w->pan.trial - 1].teaches);
+        col[n++] = 0xb8b4a8;
+    }
+    if (w->pan.rifts != RS_OFF && w->mode >= FW_ASCENSION && !fw_is_night(w)) {
+        int day = (int)(w->tick % FW_DAY), s = (700 - day + FW_DAY) % FW_DAY / 10;
+        snprintf(out[n], 100, "Night falls in %d:%02d", s / 60, s % 60);
+        col[n++] = s < 20 ? 0xc890ff : 0xb0a8d0;
     }
     for (int k = 0; k < FW_TASKS; k++) {
         char t[80];
@@ -942,7 +951,7 @@ static const char *const kCoach[FW_COACH_STEPS][2] = {
     { "Let it rain", "Open the Sky tab, choose Rain and draw it over the town. Kindness that people see earns Grace, and their faith." },
     { "Raise a ward", "Open the Pantheon tab. The three wards of your god stand there; set one beside the town." },
     { "And another beside it", "Wards within four tiles of each other can combine. Choose the Conduit and move it close to the first: when the label at the mouse says Combines, click." },
-    { "What does not belong", "A rift is opening. The trail shows which way they will walk. Use any power on it, again and again, to push it shut, while your wards deal with what comes out." },
+    { "What does not belong", "A rift is opening. The trail shows which way they will walk. Lightning is in your hand: strike the rift, again and again, until it shuts. If you lose sight of it, click the violet mark at the edge." },
     { "Your signature", "The face in the sun, in the Pantheon tab, is your god's own power. Use it wherever you like." },
     { "That is all there is to it", "Prayers show as light above a town: answer them. Press I and click anyone to read about them. The rest is yours to find." },
 };
@@ -963,8 +972,35 @@ int fw_coach_done(const FwWorld *w, int god, int step)
     return 0;                                /* the others go on by a click */
 }
 
+/* what a match, a night or a trial is about, and what to do first */
+static void card_text(const FwWorld *w, int g, char *head, int hcap, char *text, int cap)
+{
+    const char *town = "your town";
+    int day = (int)(w->tick % FW_DAY), dusk = (700 - day + FW_DAY) % FW_DAY / 10, ward = w->pan.god[g].deity && w->pan.god[g].deity < D_ALL ? (w->pan.god[g].deity - 1) * 3 + 1 : 1;
+    for (int v = 0; v < FW_MAX_VILLAGES; v++)
+        if (w->vil[v].alive && w->vil[v].patron == g + 1) { town = w->vil[v].name; break; }
+    if (w->mode == FW_NIGHT) {
+        snprintf(head, (size_t)hcap, "The Long Night");
+        snprintf(text, (size_t)cap, "%u nights, each worse than the last. Night falls in %d:%02d. Set two wards beside %s now: %s first (Pantheon tab), another within four tiles. "
+                 "When a rift opens, strike it with any power until it shuts.", w->pan.length / 1200, dusk / 60, dusk % 60, town, fw_wards[ward].name);
+    } else if (w->mode == FW_TRIAL && w->pan.trial) {
+        const FwTrial *T = &fw_trials[w->pan.trial - 1];
+        snprintf(head, (size_t)hcap, "%s", T->name);
+        snprintf(text, (size_t)cap, "%s %s", T->text, T->teaches);
+    } else if (w->mode == FW_ASCENSION) {
+        snprintf(head, (size_t)hcap, "The Pantheon");
+        snprintf(text, (size_t)cap, "%s is yours. The most Glory wins when time runs out: the panel at the top left lists three tasks that pay it. "
+                 "Be kind where people see it (Rain is always at hand), answer prayers, and set a ward by your town before dark.", town);
+    } else {
+        snprintf(head, (size_t)hcap, "Free Play");
+        snprintf(text, (size_t)cap, "Nothing is locked and no one wins. To begin, choose a people in the Peoples tab and click on grass; put a few down, far apart, "
+                 "and watch what they make of each other. World Laws, in the Gods menu, says what may happen by itself.");
+    }
+}
+
+static int gPanelX, gPanelY, gPanelW, gPanelH, gLaterX, gLaterY, gLaterW;
 static int gSkipX, gSkipY, gSkipW, gSkipH, gEdgeN;
-static struct { int x, y, tx, ty; } gEdge[FW_MAX_RIFTS + 1];
+static struct { int x, y, tx, ty; } gEdge[FW_MAX_RIFTS + 4];
 static int gHudX, gHudY, gHudH;
 static struct { int x, y, w, h, id, god; } gBtn[16];
 static int gNBtn;
@@ -1006,7 +1042,7 @@ void pv_hud(const FwWorld *w, const FwView *v, const Canvas *c, uint32_t frame)
 {
     static char row[12][100];
     uint32_t col[12];
-    int g = v->god % FW_MAX_GODS, head, n = hud_rows(w, g, row, col, &head), h = tx_h(0), y, order[8], np;
+    int g = v->god % FW_MAX_GODS, head, n = hud_rows(w, g, row, col, &head), h = tx_h(0), y, order[8], np, relic;
     gEdgeN = 0;
     gNBtn = 0;
     gHudH = 0;
@@ -1016,6 +1052,24 @@ void pv_hud(const FwWorld *w, const FwView *v, const Canvas *c, uint32_t frame)
             edge_mark(v, c, w->pan.rift[i].x, w->pan.rift[i].y, kRiftColour, fw_spritef("rift", (int)(frame / 8 % 4)), frame);
     if (w->pan.event.kind && w->pan.event.kind != WE_FESTIVAL && w->pan.event.kind != WE_ECLIPSE)
         edge_mark(v, c, w->pan.event.x, w->pan.event.y, 0xffe070, fw_spritef("mark", w->pan.event.kind - 1), frame);
+    {
+        /* the two nearest of one's own towns that pray, when they are out of sight */
+        int cx = v->cam_x + v->w / v->zoom / 2, cy = v->cam_y + v->h / v->zoom / 2, took = -1;
+        for (int k = 0; k < 2; k++) {
+            int best = -1, bd = 0;
+            for (int i = 0; i < FW_MAX_VILLAGES; i++) {
+                int d = abs(w->vil[i].cx - cx) + abs(w->vil[i].cy - cy);
+                if (w->vil[i].alive && w->vil[i].prayer && w->vil[i].patron == g + 1 && i != took && (best < 0 || d < bd)) best = i, bd = d;
+            }
+            if (best < 0) break;
+            took = best;
+            edge_mark(v, c, w->vil[best].cx, w->vil[best].cy, 0xfff0a0, NULL, frame);
+            if (gEdgeN && gEdge[gEdgeN - 1].tx == w->vil[best].cx && gEdge[gEdgeN - 1].ty == w->vil[best].cy) {
+                static const uint8_t cure[PR_COUNT] = { P_RAIN, P_RAIN, P_HEAL, P_LIGHTNING, P_BLESS };
+                fw_draw_icon(c->px, c->stride, gEdge[gEdgeN - 1].x - 12, gEdge[gEdgeN - 1].y - 12, cure[w->vil[best].prayer % PR_COUNT]);
+            }
+        }
+    }
     if (n && v->w > 420) {
         const FwSprite *face = fw_spritef("god", w->pan.god[g].deity ? w->pan.god[g].deity : D_ALL);
         int ht = 44, lines[12];
@@ -1126,21 +1180,38 @@ void pv_hud(const FwWorld *w, const FwView *v, const Canvas *c, uint32_t frame)
         tx(c, 0, x0 + 40, y0 + 5, s, 0xffffff);
         if (frame / 12 % 2 == 0) fill(c, x0 + 41 + tx_w(0, s), y0 + 5, 1, 14, 0xffffff);
     }
-    /* the guide */
-    if (v->coach > 0 && v->coach <= FW_COACH_STEPS) {
-        int st = v->coach - 1, wd = 380, x0 = v->x + (v->w - wd) / 2, y0 = v->y + v->h - 108;
-        const char *b = st == 1 || st == FW_COACH_STEPS - 1 ? (st == 1 ? "Go on" : "Done") : "Skip the guide";
-        for (int yy = 0; yy < 92; yy++)
+    gPanelW = 0;
+    gLaterW = 0;
+    /* the guide, or the card at the start */
+    if ((v->coach > 0 && v->coach <= FW_COACH_STEPS) || v->brief) {
+        char head_[80], text_[400];
+        int brief = v->brief;
+        const char *title, *text;
+        int st = v->coach - 1, wd = 380, tall = brief ? 108 : 92, x0 = v->x + (v->w - wd) / 2, y0 = v->y + v->h - tall - 16;
+        const char *b = brief ? "Begin" : st == 1 ? "Go on" : st == FW_COACH_STEPS - 1 ? "Done" : NULL;
+        if (brief) card_text(w, g, head_, sizeof head_, text_, sizeof text_), title = head_, text = text_;
+        else title = kCoach[st][0], text = kCoach[st][1];
+        gPanelX = x0, gPanelY = y0, gPanelW = wd, gPanelH = tall;
+        for (int yy = 0; yy < tall; yy++)
             for (int xx = 0; xx < wd; xx++) {
-                int e = xx < 2 || yy < 2 || xx >= wd - 2 || yy >= 90;
+                int e = xx < 2 || yy < 2 || xx >= wd - 2 || yy >= tall - 2;
                 blend(c, x0 + xx, y0 + yy, e ? 0xc8a860 : 0x221c14, e ? 256 : 232);
             }
-        tx(c, 2, x0 + 14, y0 + 7, kCoach[st][0], 0xffe08a);
-        tx_wrap(c, 0, x0 + 14, y0 + 30, wd - 28, kCoach[st][1], 0xf4ecd8);
-        for (int k = 0; k < FW_COACH_STEPS; k++) disc(c, x0 + 18 + k * 12, y0 + 80, 3, k <= st ? 0xffd050 : 0x605038, 255, 0);
-        gSkipW = tx_w(1, b) + 18, gSkipH = 18, gSkipX = x0 + wd - gSkipW - 10, gSkipY = y0 + 69;
-        button(c, gSkipX, gSkipY, gSkipW, gSkipH, 0);
-        tx(c, 1, gSkipX + 9, gSkipY + 2, b, 0x000000);
+        tx(c, 2, x0 + 14, y0 + 7, title, 0xffe08a);
+        tx_wrap(c, 0, x0 + 14, y0 + 30, wd - 28, text, 0xf4ecd8);
+        for (int k = 0; k < FW_COACH_STEPS && !brief; k++) disc(c, x0 + 18 + k * 12, y0 + 80, 3, k <= st ? 0xffd050 : 0x605038, 255, 0);
+        if (b) {
+            gSkipW = tx_w(1, b) + 18, gSkipH = 18, gSkipX = x0 + wd - gSkipW - 10, gSkipY = y0 + tall - 23;
+            button(c, gSkipX, gSkipY, gSkipW, gSkipH, 0);
+            tx(c, 1, gSkipX + 9, gSkipY + 2, b, 0x000000);
+        }
+        if (!brief && st < FW_COACH_STEPS - 1) {
+            /* far from the button that goes on, and plainer */
+            static const char skip[] = "Skip the guide";
+            gLaterW = tx_w(0, skip) + 8, gLaterX = x0 + 122, gLaterY = y0 + 73;
+            tx(c, 0, gLaterX + 4, gLaterY, skip, 0xa89878);
+            fill(c, gLaterX + 4, gLaterY + 13, gLaterW - 8, 1, 0x685c48);
+        }
     }
     /* how it ended */
     if (w->pan.over || w->winner) {
@@ -1158,6 +1229,10 @@ int fw_hud_hit(const FwWorld *w, const FwView *v, int px, int py, int *tx_, int 
     (void)w, (void)v;
     if (gSkipW && px >= gSkipX && py >= gSkipY && px < gSkipX + gSkipW && py < gSkipY + gSkipH)
         return 3;
+    if (gLaterW && px >= gLaterX && py >= gLaterY - 2 && px < gLaterX + gLaterW && py < gLaterY + 16)
+        return 5;
+    if (gPanelW && px >= gPanelX && py >= gPanelY && px < gPanelX + gPanelW && py < gPanelY + gPanelH)
+        return 6;
     for (int i = gNBtn - 1; i >= 0; i--)
         if (px >= gBtn[i].x && py >= gBtn[i].y && px < gBtn[i].x + gBtn[i].w && py < gBtn[i].y + gBtn[i].h) {
             *tx_ = gBtn[i].god;

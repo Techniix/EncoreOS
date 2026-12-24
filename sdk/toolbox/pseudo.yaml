@@ -63,3 +63,6 @@
 - name: EncoreGetAppFile
   number: 35
   proto: "OSErr EncoreGetAppFile(FSSpec *spec)"
+- name: EncoreAsk
+  number: 36
+  proto: "short EncoreAsk(ConstStr255Param question, ConstStr255Param explanation, ConstStr255Param yes, ConstStr255Param no, ConstStr255Param cancel)"

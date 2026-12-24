@@ -17,7 +17,7 @@ enum {
     kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow, kEncoreDrawPixels,
     kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested,
     kEncoreSetUserItem, kEncoreNextDocument, kEncoreStartupKind,
-    kEncoreGetAppFile
+    kEncoreGetAppFile, kEncoreAsk
 };
 
 static void get_rect(Rect *r, const uint8_t *m)
@@ -208,6 +208,28 @@ short EncoreAlert(short alertType, ConstStr255Param error, ConstStr255Param expl
     encore_put32(&c, (uint32_t)(int32_t)alertType);
     encore_put_pstr(&c, error);
     encore_put_pstr(&c, explanation);
+    encore_call(&c);
+    r = (short)(int32_t)encore_get32(&c);
+    encore_end(&c);
+    return r;
+}
+
+/*
+ * A question with buttons of one's own (the Appearance Manager's standard
+ * alert): the default button at the right, "cancel" beside it and "no" at
+ * the left, as Save, Cancel and Don't Save stand. An empty string leaves a
+ * button out. Returns 1 yes, 2 cancel, 3 no.
+ */
+short EncoreAsk(ConstStr255Param question, ConstStr255Param explanation, ConstStr255Param yes, ConstStr255Param no, ConstStr255Param cancel)
+{
+    EncoreCall c;
+    short r;
+    encore_begin(&c, kEncoreAsk, 1);
+    encore_put_pstr(&c, question);
+    encore_put_pstr(&c, explanation);
+    encore_put_pstr(&c, yes);
+    encore_put_pstr(&c, no);
+    encore_put_pstr(&c, cancel);
     encore_call(&c);
     r = (short)(int32_t)encore_get32(&c);
     encore_end(&c);

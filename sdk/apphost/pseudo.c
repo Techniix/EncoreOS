@@ -16,12 +16,20 @@ enum {
     kGetWindowKind, kGetDialogWindow, kEncoreGetMouseInWindow, kEncoreDrawPixels,
     kEncoreMacMicroseconds, kEncoreAlert, kEncoreSetCursorID, kEncoreQuitRequested,
     kEncoreSetUserItem, kEncoreNextDocument, kEncoreStartupKind,
-    kEncoreGetAppFile
+    kEncoreGetAppFile, kEncoreAsk
 };
 
 /* Appearance Manager (documented; not in Retro68's interfaces) */
 extern pascal OSErr StandardAlert(short alertType, ConstStr255Param error, ConstStr255Param explanation,
                                   const void *param, short *outItemHit);
+
+typedef struct __attribute__((packed)) {     /* AlertStdAlertParamRec, laid out as on a 68K */
+    Boolean movable, helpButton;
+    ModalFilterUPP filterProc;
+    ConstStringPtr defaultText, cancelText, otherText;
+    short defaultButton, cancelButton;
+    unsigned short position;
+} EnAlertParam;
 
 /* Time Manager's microsecond clock (documented; not in Retro68's
    interfaces) */
@@ -200,6 +208,22 @@ int ah_dispatch_pseudo(uint32_t fn, AHIn *in, AHOut *out)
         if (type < 0 || type > 3) type = 1;
         InitCursor();
         StandardAlert(type, err, expl[0] ? expl : NULL, NULL, &hit);
+        ah_put32(out, (uint32_t)(int32_t)hit);
+        return 0;
+    }
+    case kEncoreAsk: {
+        const unsigned char *q = ah_take_pstr(in), *expl = ah_take_pstr(in), *yes = ah_take_pstr(in), *no = ah_take_pstr(in), *cancel = ah_take_pstr(in);
+        EnAlertParam p;
+        short hit = 2;
+        if (in->bad) return -2;
+        memset(&p, 0, sizeof p);
+        p.defaultText = yes;
+        p.cancelText = cancel[0] ? cancel : NULL;
+        p.otherText = no[0] ? no : NULL;
+        p.defaultButton = 1;
+        p.cancelButton = cancel[0] ? 2 : 0;
+        InitCursor();
+        if (StandardAlert(2 /* caution */, q, expl[0] ? expl : NULL, &p, &hit) != noErr) hit = 2;
         ah_put32(out, (uint32_t)(int32_t)hit);
         return 0;
     }

@@ -378,7 +378,7 @@ void fw_render_tray(const FwWorld *w, const FwView *v, const FwPalette *pal, con
             slot(&c, tx0, on ? 4 : 6, TAB_W - 2, on ? TAB_HT + 2 : TAB_HT, on, t->hover_what == TR_TAB && t->hover_arg == k);
             tab_icon(w, v, px, stride, &c, k, tx0 + (TAB_W - 26) / 2, on ? 7 : 9, frame);
             /* the guide of the first world points at the one it means */
-            if (v->coach && !on && k == (v->coach == 1 ? TAB_CREATURES : v->coach == 3 ? TAB_WEATHER : v->coach == 4 || v->coach == 5 || v->coach == 7 ? TAB_PANTHEON : -1)) {
+            if (v->coach && !on && k == (v->coach == 1 ? TAB_CREATURES : v->coach == 3 || v->coach == 6 ? TAB_WEATHER : v->coach == 4 || v->coach == 5 || v->coach == 7 ? TAB_PANTHEON : -1)) {
                 int g = 90 + tri((int)frame * 10) * 5 / 8;
                 for (int q = 0; q < 2; q++) {
                     for (int xx = q; xx < TAB_W - 2 - q; xx++) blend(&c, tx0 + xx, 6 + q, 0xffe08a, g), blend(&c, tx0 + xx, 5 + TAB_HT - q, 0xffe08a, g);
@@ -418,7 +418,11 @@ void fw_render_tray(const FwWorld *w, const FwView *v, const FwPalette *pal, con
         {
             int q = pal->hover >= 0 ? pal->hover : pal->power, y = 37 + rows * p.step + 3, room = p.brush_x - LEFT - 12;
             char buf[420], *cut = buf;
-            const char *nm = fw_pal_name(w, god, q);
+            const char *nm0 = fw_pal_name(w, god, q);
+            char nm[64];
+            int listed = pal->hover >= 0;
+            for (int i = 0; i < n && !listed; i++) listed = list[i] == q;
+            snprintf(nm, sizeof nm, "%s%s", listed ? "" : "In hand: ", nm0);      /* chosen in another tab */
             int nw = fw_text_width(nm) + 10;
             if (q >= PP_FIRST) fw_pal_help(w, god, q, buf, sizeof buf);
             else if (fw_power_help[q]) snprintf(buf, sizeof buf, "%s", fw_power_help[q]);
