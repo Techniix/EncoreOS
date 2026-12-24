@@ -81,8 +81,11 @@ void desk_rest(unsigned microseconds);
 #define usleep(us) desk_rest(us)
 /* the next link of a friend's that was opened, 0: none */
 int EncoreNextInvitation(char *link, int cap);
-/* Windows: have such links open this program */
-void desk_take_links(void);
+/* Windows: have such links open this program; heard gets those that a second
+   copy hands over, on the thread that draws */
+void desk_take_links(void (*heard)(const char *link));
+/* 1 if a copy that is open already has taken the link */
+int desk_hand_over(const char *link);
 /* how many processors there are */
 int desk_processors(void);
 /* the room for the game's own window: all that is under the menu bar */

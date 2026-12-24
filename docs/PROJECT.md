@@ -1302,7 +1302,7 @@ Design: [design/games-and-input.md](design/games-and-input.md).
     - [ ] A guest whose line breaks comes back by itself (now: Join again with the same code, the seat is kept)
     - [x] Invitations (2026-12-24): a click on the code copies a line with a link (`/j/CODE` on the rooms' server) for Discord or any chat; its page opens the game through `gracedread://join/CODE` (registered by the game on Windows, by its Info.plist on the Mac), and a whole invitation can be pasted where a code is asked for. Seen on Linux and in Wine from the program's start with the link; the click itself is tested by `gracedread.yml` on real Windows and macOS
       - [ ] EncoreOS: a link opened in the Linux browser brings up the game in Mac OS 9 (now: paste it)
-      - [ ] A second click while the game runs on Windows goes to that copy instead of opening another
+      - [x] A click while the game runs on Windows goes to that copy instead of opening another (2026-12-24, seen in Wine)
       - [ ] *Ask to join* on the owner's Discord profile: needs an application in his Discord account; the link does without. Steam's only if it is sold there
   - [ ] Lowest priority (owner, 2026-12-24): a build for real Mac OS 9 machines. Looked at: the rules compile for PowerPC and run about five times slower; the hash and the saved world are in little-endian memory order and would need converting; about 30 MB of world and a drawing path without a native surface; the way to a room would have to go without TLS or through a helper
   - [ ] Grace & Dread on Windows, on Macs with Apple's own processors and on other Linux systems, sharing matches with EncoreOS (owner, 2026-12-24; `apps/gracedread/desk`)

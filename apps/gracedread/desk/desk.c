@@ -1359,6 +1359,16 @@ OSErr SndPlay(SndChannelPtr c, Handle h, Boolean async)
     return ok ? noErr : -200;
 }
 
+#ifdef _WIN32
+static void heard(const char *link)
+{
+    if (!opened(link)) return;
+    happen(kHighLevelEvent, 0, 0);
+    SDL_RestoreWindow(gWindow);
+    SDL_RaiseWindow(gWindow);
+}
+#endif
+
 /* --------------------------------------------------------------- beginning */
 
 void EncoreInitToolbox(void) {}
@@ -1367,6 +1377,9 @@ int main(int argc, char **argv)
 {
     SDL_Rect use = { 0, 0, 1280, 800 };
     int w, h;
+#ifdef _WIN32
+    if (argc == 2 && !strncmp(argv[1], "gracedread:", 11) && desk_hand_over(argv[1])) return 0;
+#endif
     SDL_SetAppMetadata("Grace & Dread", "1.0", "io.github.techniix.gracedread");
     SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "0");
     if (!SDL_Init(SDL_INIT_VIDEO) || !SDL_InitSubSystem(SDL_INIT_AUDIO)) SDL_Log("%s", SDL_GetError());       /* without sound it plays on */
@@ -1383,7 +1396,7 @@ int main(int argc, char **argv)
     places_begin();
     for (int i = 1; i < argc; i++) opened(argv[i]);
 #ifdef _WIN32
-    desk_take_links();
+    desk_take_links(heard);
 #endif
     w = fw_main();
     SDL_Quit();

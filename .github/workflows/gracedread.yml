@@ -87,13 +87,24 @@ jobs:
           screencapture -x mac.png || true
           kill -0 $p || { cat start.txt; exit 1; }
           kill $p
-      - name: An invitation's link opens it
+      - name: As the Finder starts it, and by an invitation's link
         run: |
-          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$PWD/Grace and Dread/Grace & Dread.app"
-          open "gracedread://join/BCDFGH"
-          sleep 25
-          screencapture -x mac-link.png || true
-          pkill GraceDread
+          app="$PWD/Grace and Dread/Grace & Dread.app"
+          up() {
+            sleep 20
+            screencapture -x "mac-$1.png" || true
+            pgrep -x GraceDread && return
+            echo "$1: the game is not running"
+            log show --last 2m --style compact --predicate 'eventMessage CONTAINS[c] "gracedread" OR process == "GraceDread"' | tail -60
+            ls ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports || true
+            for r in ~/Library/Logs/DiagnosticReports/GraceDread*; do head -c 6000 "$r"; done
+            return 1
+          }
+          open "$app"; up finder
+          open "gracedread://join/BCDFGH"; up link-open
+          pkill -x GraceDread; sleep 3
+          open "gracedread://join/BCDFGH"; up link
+          pkill -x GraceDread
       - uses: actions/upload-artifact@v4
         with: { name: GraceAndDread-Mac, path: GraceAndDread-Mac.zip }
       - uses: actions/upload-artifact@v4

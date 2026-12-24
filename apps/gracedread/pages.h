@@ -58,7 +58,7 @@ typedef struct {
     int me;                                /* this machine's seat */
     int host, online;                      /* it may change the table; others may come */
     int can_continue;                      /* there is a world to go back to */
-    char net[96];                          /* a line about the network */
+    char net[160];                         /* a line about the network */
     char code[8];                          /* the table's code for friends elsewhere, "" none */
     char code_note[160];                   /* what there is to say instead of it, or of it */
     int rooms;                             /* this build knows of game rooms: codes can be typed */
