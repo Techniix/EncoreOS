@@ -84,6 +84,8 @@ jobs:
           /tmp/step-gcc 4 > /tmp/a.txt
           /tmp/step-clang 1 > /tmp/b.txt
           cmp /tmp/a.txt /tmp/b.txt
+          # the rules are those that FW_RULES names: two games of different rules never sit down together
+          build/app-firmament/firmament-rulestest
           # and a network game keeps every machine's world identical
           build/app-firmament/firmament-nettest
           # and its art draws (images of a world after 300 ticks)

@@ -33,6 +33,16 @@ typedef struct { uint8_t deity, ready; } Want;
 typedef struct { int16_t x, y; uint8_t from; char text[120]; } Talk;
 typedef struct { char magic[4]; uint32_t version, id; char name[32]; uint8_t people, seats, mode, started; } Beacon;
 
+/* every build says the same thing in the same bytes */
+#define SAME(what, n) _Static_assert((what) == (n), #what)
+SAME(sizeof(Hello), 48);
+SAME(sizeof(Welcome), 20);
+SAME(sizeof(Ping), 8);
+SAME(sizeof(Want), 2);
+SAME(sizeof(Talk), 126);
+SAME(sizeof(Beacon), 48);
+SAME(sizeof(FwTable), 268);
+
 typedef struct {
     int fd;
     uint8_t *in;          /* what has arrived, not yet whole messages */

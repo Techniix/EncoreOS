@@ -44,6 +44,9 @@ target_link_libraries(firmament-matchtest PRIVATE Threads::Threads)
 # the state of a match in numbers: every build must print the same
 add_executable(firmament-steptest tests/steptest.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c)
 target_link_libraries(firmament-steptest PRIVATE Threads::Threads)
+# and the numbers that belong to this version of the rules, so that a changed rule raises FW_RULES
+add_executable(firmament-rulestest tests/rulestest.c sim.c society.c politics.c pantheon.c life.c plan.c names.c world.c)
+target_link_libraries(firmament-rulestest PRIVATE Threads::Threads)
 # the music: every piece unpacks whole, none silent or clipped, and the effects with it
 add_executable(firmament-musictest tests/musictest.c pack.c music.c bank.c)
 target_link_libraries(firmament-musictest PRIVATE m)
