@@ -32,6 +32,8 @@ typedef struct {
     int host;                /* this player decides about the computer's gods */
     const char *typing;      /* what is being typed to the other gods, NULL not typing */
     int coach;               /* the guided first world: which step it is at, + 1; 0 none */
+    int lit;                 /* a kingdom whose borders shine, + 1 */
+    int card, card_x, card_y;   /* the town under the mouse, + 1, and where its card opens */
 } FwView;
 
 /* a day and a night, in ticks */
@@ -75,6 +77,26 @@ void fw_render_toolbar(const FwWorld *w, const FwView *v, const FwPalette *p, ui
                        int height, uint32_t frame);
 /* 1 a power, 2 a brush, 3 a tab, 4 the faith panel (opens Evolution); 0 nothing */
 int fw_toolbar_hit(const FwWorld *w, int god, const FwPalette *p, int height, int x, int y, int *power, int *brush, int *tab);
+
+/* --- the tray along the bottom, instead of the palette (tray.c) --- */
+
+#define FW_TRAY_H 128
+enum { TR_NONE, TR_POWER, TR_BRUSH, TR_TAB, TR_EVOLUTION, TR_PAUSE, TR_SPEED, TR_ZOOM, TR_OVERLAY, TR_WINDOW, TR_CLOSE, TR_TOWN };
+typedef struct {
+    int town;                /* the town whose page is open, -1 none */
+    int speed, paused;
+    int hover_what, hover_arg;   /* TR_*: what is under the mouse */
+} FwTray;
+/* W pixels wide, FW_TRAY_H high, from the start of px */
+void fw_render_tray(const FwWorld *w, const FwView *v, const FwPalette *p, const FwTray *t, uint32_t *px, int stride, int W,
+                    uint32_t frame);
+/* TR_* and which (a power, a brush, a tab, a speed, -1 or 1 to zoom, an
+   overlay; windows: 0 chronicle, 1 kingdoms, 2 history, 3 laws; a town's
+   buttons: 0 go there, 1 its kingdom, 2 more) */
+int fw_tray_hit(const FwWorld *w, int god, const FwPalette *p, const FwTray *t, int W, int x, int y, int *arg);
+const char *fw_tray_tip(int what, int arg);
+/* the town whose name plate is at a point of the map's pixels, + 1; 0 none */
+int fw_plate_hit(int px, int py);
 
 /* a power's icon, 24x24, at (x, y) */
 void fw_draw_icon(uint32_t *px, int stride, int x, int y, int power);

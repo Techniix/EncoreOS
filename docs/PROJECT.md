@@ -1208,16 +1208,21 @@ Design: [design/games-and-input.md](design/games-and-input.md).
   - [x] Personalities seen (owner, 2026-12-23, second priority; the video studied again): people lean from foot to foot as they hop, turn over like a card, breathe and sway when they stand, throw themselves into their work and their talk, lunge and reel in a fight, topple when they fall, sleep lying down; ten temperaments, dealt differently to each people, show in walk and idling and are named in the Inspector
   - [ ] The painted land (owner, 2026-12-23, night, with a picture he keeps coming back to): the same view, drawn as terraces with tall earth faces, steps and waterfalls, winding rivers and paths, clear water with foam and reefs, great mountains, standing crops. His answers: roomier (fewer, smaller towns, more wild land); roofs stay in the kingdom's colour, thatch for a people it suits (Grimlings: round clay huts); streets winding but still planned; all four of cliffs, rivers and paths, water, mountains and plants matter
     - [x] A first version in the game (2026-12-23: `land_tile` in render.c, `art/tools/scenery.py`; rivers by a wandering distance in world.c; buildings level their ground)
-    - [ ] Roomier worlds, then the balance looked at again
+    - [x] Roomier worlds (2026-12-23: `settle_gap` 36 to 42 tiles and more between peoples that dislike each other; 22 towns a match before, 15 after)
+    - [ ] The balance looked at again after it
     - [ ] Streets that bend with the terraces; no house across a face
     - [x] Grimling huts of clay and thatch; plants, props and all fifty kinds of animals and monsters drawn anew (`plants.py`, `beasts.py`), light on the people (2026-12-23)
     - [x] From afar the same land made small (2026-12-23: `far_bake`), woods, houses and mountains as pictures from zoom 4; soft edges between warm and cold water, ice floes
-    - [ ] Winter, burning land and the works buildings (smithy, mine, library and so on) looked at in the new finish
+    - [x] Burning land: flames standing on charred ground, its outline free of the tiles (2026-12-23)
+    - [ ] Winter and the works buildings (smithy, mine, library and so on) looked at in the new finish
     - [x] Speed: still land painted once, moving water apart (2026-12-23: 14-41 ms a frame on one core at zooms 6-32; a new world seen whole fills in over about a second)
-  - [ ] A tray along the bottom in place of the palette at the side (owner's GIF, 2026-12-23): picture tabs, pace buttons, an age panel, town plates with a card, a town's own page; the palette stays as a choice
+  - [x] A tray along the bottom in place of the palette at the side (owner's GIF; 2026-12-23: `tray.c`): picture tabs, pace and view buttons, faith and age panels, town plates with a card, a town's own page with its kingdom's borders lit; World > Palette at the Side keeps the old one (from the next opening; also used under 760 pixels of width). Seen in Mac OS 9: pace, zoom, plate, card, page, Go there
+  - [ ] The tray's remaining buttons, the side palette and both choices kept over a restart, in Mac OS 9
   - [ ] Names of their own for each people (owner, 2026-12-23, "later though"): people, towns and kingdoms named by rules of sound that differ for each of the eight peoples
   - [ ] See the new towns, borders, emblems, fights and temperaments in Mac OS 9 itself
-  - [ ] A polish pass over all of it (owner, 2026-12-23), before the rest of the roadmap goes on
+  - [ ] Review (owner, 2026-12-23), when every item above is done: a separate reviewer (agent) for each part, each with its own written findings: graphics and animation; rules and mechanics; balance; multiplayer (joining, lag, leaving, two Macs in step); interface and first hour of play; sound; speed and memory; saved worlds and old versions; behaviour as a Mac program (windows, menus, preferences, 16-bit screens); names and texts. Findings become items here and are fixed
+  - [ ] Scrutiny pass (owner, 2026-12-23): after the review and apart from it; the reviewed game gone through again critically, the fixes included
+  - [ ] Final polish pass (owner, 2026-12-23): after the scrutiny and apart from it, before the rest of the roadmap goes on
   - [x] Balance: many whole matches played by computer gods without a screen, in CI, looking at length, winners and which gods win (2026-12-23: `firmament-matchtest`, in CI)
 - [x] Host gamepad layer (2026-12-20): SDL2's game controller layer in macrt (ui/sdl2-pads.c; Xbox, PlayStation, Switch Pro, 8BitDo, generic; wired and Bluetooth through the kernel's drivers), up to four pads, player lights, battery, rumble; settings from Game Controllers through encored (pads service). SDL3 when macrt moves to it
 - [x] InputSprocket sees standard gamepads (2026-12-20): through a virtual USB HID game pad (hw/usb/dev-encore-pad.c) that InputSprocket 1.7's own HID support drives, named after the controller; checked on 9.2.2 (16 buttons, six axes, live state)

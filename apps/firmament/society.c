@@ -385,7 +385,8 @@ int new_kingdom(FwWorld *w, int race, uint32_t king)
 int settle_gap(int race, const FwVillage *o)
 {
     int like = fw_race_like[race % FW_RACES][o->race % FW_RACES];
-    return race == o->race ? 31 : like > 0 ? 32 : like == 0 ? 36 : 36 - 8 * like;
+    /* a town's own land reaches 13 to 17 tiles: what is left between two is wild */
+    return race == o->race ? 36 : like > 0 ? 37 : like == 0 ? 42 : 42 - 8 * like;
 }
 
 /* somewhere a people would like to live, far enough from everyone */
@@ -1187,11 +1188,11 @@ void villages(FwWorld *w)
         town_life(w, v, r, gSkiffs[v], gHas[v]);
         /* settlers leave a crowded town; by sea from the coast */
         if (V->pop * 90 >= (culture_has(w, V->culture, CT_NOMADIC) ? 12 : 16) * fw_races[V->race % FW_RACES].most && (r >> 20) % 12 == 0 && gNSeen[v] >= 3) {
-            int reach = culture_has(w, V->culture, CT_NOMADIC) ? 70 : 56;
+            int reach = culture_has(w, V->culture, CT_NOMADIC) ? 84 : 68;
             int tx = clampi(V->cx + (int)((r >> 4) % (uint32_t)(2 * reach + 1)) - reach, 0, w->w - 1);
             int ty = clampi(V->cy + (int)((r >> 12) % (uint32_t)(2 * reach + 1)) - reach, 0, w->h - 1);
             /* somewhere they would like, if they know of it */
-            for (int k = 0; k < 40 && !settle_here(w, tx, ty, V->race); k++) {
+            for (int k = 0; k < 60 && !settle_here(w, tx, ty, V->race); k++) {
                 uint32_t q = (uint32_t)fw_mix(r + 70 + (uint32_t)k);
                 tx = clampi(V->cx + (int)(q % (uint32_t)(2 * reach + 1)) - reach, 0, w->w - 1);
                 ty = clampi(V->cy + (int)((q >> 12) % (uint32_t)(2 * reach + 1)) - reach, 0, w->h - 1);

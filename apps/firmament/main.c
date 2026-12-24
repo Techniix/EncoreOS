@@ -37,7 +37,7 @@ enum { mApple = 128, mFile, mWorld, mGods, mBrush };
 enum { iAbout = 1 };
 enum { iNew = 1, iOpen, iSep1, iSave, iSaveAs, iSep2, iOthers, iJoin, iLeave, iSep6, iQuit };
 enum { iPause = 1, iSep3, iSlow, iNormal, iFast, iFastest, iSep4, iZoomIn, iZoomOut, iSep5,
-       iOvNone, iOvKingdoms, iOvFaith, iOvPlague, iSep7, iMinimap, iNight, iNames, iSep11, iSounds, iListen };
+       iOvNone, iOvKingdoms, iOvFaith, iOvPlague, iSep7, iMinimap, iNight, iNames, iSep11, iSounds, iListen, iSep12, iSide };
 enum { iEvolution = 1, iChronicle, iKingdoms, iInspector, iHistory, iLaws, iSep8, iWar, iPeace, iSep9,
        iTasks, iTalk, iStandings, iSep10, iAddGod, iGodsGo };
 
@@ -75,6 +75,8 @@ static uint8_t *gSaveBuf;
 static Present *gPres;            /* the map through a native surface, if EncoreOS gives one */
 static int gMacMapW, gMacMapH;    /* the map's size in the Mac window */
 static int gToolbarDirty = 1;
+static FwTray gTray = { -1, 1, 0, 0, 0 };
+static int gSide = 1;              /* the palette is at the side; or else the tray along the bottom */
 
 /* the pages: the title, the table, trials, the closing page */
 static WindowPtr gPageWin;
@@ -95,11 +97,15 @@ static struct {
     uint64_t token;
     uint32_t deeds;
     uint16_t trials, gods;
-    uint8_t guided, quiet;
+    uint8_t guided, quiet, side;
 } gKept;
 static int gListen;                         /* to what beats beneath the stone */
 
 static const int kTicksPerSecond[4] = { 5, 10, 20, 40 };
+
+/* the palette's width at the left, and how far down the map goes */
+static int side_w(void) { return gSide ? FW_TOOLBAR_W : 0; }
+static int map_h(void) { return gCH - STATUS_H - (gSide ? 0 : FW_TRAY_H); }
 
 static double now(void)
 {
@@ -226,11 +232,26 @@ static void aim(void)
     if (gPal.power < PP_WARD || gPal.power > PP_SELL || FrontWindow() != gWin)
         return;
     EncoreGetMouseInWindow(gWin, &p);
-    if (map_point(p, &tx, &ty)) {
+    if (!gView.card && map_point(p, &tx, &ty)) {
         gView.ghost = gPal.power >= PP_UP ? gPal.power : gPal.power - PP_WARD;
         gView.gx = tx;
         gView.gy = ty;
     }
+}
+
+static void draw_tray(uint32_t frame)
+{
+    gTray.speed = gSpeed, gTray.paused = gPaused;
+    if (gTray.town >= 0 && !gW->vil[gTray.town].alive) gTray.town = -1, gView.lit = 0;
+    fw_render_tray(gW, &gView, &gPal, &gTray, gPx + (size_t)map_h() * (size_t)gCW, gCW, gCW, frame);
+}
+
+/* a town's page in the tray, its kingdom's borders lit; -1 closes it */
+static void open_town(int town)
+{
+    gTray.town = town;
+    gView.lit = town >= 0 ? gW->vil[town].kingdom : 0;
+    gToolbarDirty = 1;
 }
 
 static void draw_world(uint32_t frame)
@@ -248,13 +269,19 @@ static void draw_world(uint32_t frame)
             present_end(gPres);
         }
         if (gToolbarDirty || frame % 10 == 0) {
-            fw_render_toolbar(gW, &gView, &gPal, gPx, gCW, gCH - STATUS_H, frame);
-            EncoreDrawPixels(gWin, 0, 0, FW_TOOLBAR_W, (short)(gCH - STATUS_H), gPx, gCW);
+            if (gSide) {
+                fw_render_toolbar(gW, &gView, &gPal, gPx, gCW, gCH - STATUS_H, frame);
+                EncoreDrawPixels(gWin, 0, 0, FW_TOOLBAR_W, (short)(gCH - STATUS_H), gPx, gCW);
+            } else {
+                draw_tray(frame);
+                EncoreDrawPixels(gWin, 0, (short)map_h(), (short)gCW, FW_TRAY_H, gPx + (size_t)map_h() * (size_t)gCW, gCW);
+            }
             gToolbarDirty = 0;
         }
         return;
     }
-    fw_render_toolbar(gW, &gView, &gPal, gPx, gCW, gCH - STATUS_H, frame);
+    if (gSide) fw_render_toolbar(gW, &gView, &gPal, gPx, gCW, gCH - STATUS_H, frame);
+    else draw_tray(frame);
     fw_render_map(gW, &gView, gPx, gCW, frame);
     EncoreDrawPixels(gWin, 0, 0, (short)gCW, (short)(gCH - STATUS_H), gPx, gCW);
 }
@@ -449,8 +476,12 @@ static void show_laws(void)
 /* what the Inspector shows, and the ring on the map */
 static void select_thing(const FwSelection *s)
 {
-    gSel = *s;
     gView.selected = s->kind == SEL_CREATURE ? s->id : 0;
+    if (!gSide && s->kind == SEL_TOWN) {
+        open_town(s->index);                /* its page in the tray; its More... button opens the Inspector */
+        return;
+    }
+    gSel = *s;
     show_inspector();
 }
 
@@ -468,6 +499,7 @@ static void update_menus(void)
     CheckItem(gMenus[2], iNight, !gView.no_night);
     CheckItem(gMenus[2], iNames, !gView.no_names);
     CheckItem(gMenus[2], iSounds, !gKept.quiet);
+    CheckItem(gMenus[2], iSide, gKept.side);
     CheckItem(gMenus[2], iListen, gListen);
     if (gKept.quiet) DisableItem(gMenus[2], iListen); else EnableItem(gMenus[2], iListen);
     /* in a network game the world is everyone's: the host sets the pace,
@@ -518,7 +550,7 @@ static void make_menus(void)
                "Open to Others;Join a Game...;Leave the Network Game;(-;Quit/Q");
     gMenus[2] = NewMenu(mWorld, "\pWorld");
     AppendMenu(gMenus[2], "\pPause/P;(-;Slow;Normal;Fast;Very Fast;(-;Zoom In/=;Zoom Out/-;(-;"
-               "Plain Map;Kingdoms/K;Faith/F;Plagues/L;(-;Minimap/M;Day and Night;Names;(-;Sounds;Listen Beneath the Stone/B");
+               "Plain Map;Kingdoms/K;Faith/F;Plagues/L;(-;Minimap/M;Day and Night;Names;(-;Sounds;Listen Beneath the Stone/B;(-;Palette at the Side");
     gMenus[3] = NewMenu(mGods, "\pGods");
     AppendMenu(gMenus[3], "\pEvolution.../E;Chronicle/R;Kingdoms/J;Inspector/I;History/Y;World Laws...;(-;"
                "Declare War;Make Peace;(-;Tasks and Standings/H;Talk to the Gods/T;The Standings.../G;(-;"
@@ -589,6 +621,8 @@ static void reset_view(void)
     gKingSel[0] = gKingSel[1] = 0;
     memset(&gSel, 0, sizeof gSel);
     gFollow = 0;
+    open_town(-1);
+    gView.card = 0;
     gView.selected = 0;
     gChronSeen = 0;
 }
@@ -713,8 +747,8 @@ static void *keep_read(const char *name, long *len)
 static void keep(void)
 {
     char t[400];
-    int n = snprintf(t, sizeof t, "name=%s\raddress=%s\rtoken=%llu\rdeeds=%u\rtrials=%u\rgods=%u\rguided=%u\rquiet=%u\r", gKept.name, gKept.address,
-                     (unsigned long long)gKept.token, gKept.deeds, gKept.trials, gKept.gods, gKept.guided, gKept.quiet);
+    int n = snprintf(t, sizeof t, "name=%s\raddress=%s\rtoken=%llu\rdeeds=%u\rtrials=%u\rgods=%u\rguided=%u\rquiet=%u\rside=%u\r", gKept.name, gKept.address,
+                     (unsigned long long)gKept.token, gKept.deeds, gKept.trials, gKept.gods, gKept.guided, gKept.quiet, gKept.side);
     keep_write("Firmament Preferences", 0x70726566u /* 'pref' */, t, n);
 }
 
@@ -735,6 +769,7 @@ static void recall(void)
             else if (!strcmp(p, "gods")) gKept.gods = (uint16_t)atoi(v);
             else if (!strcmp(p, "guided")) gKept.guided = (uint8_t)atoi(v);
             else if (!strcmp(p, "quiet")) gKept.quiet = (uint8_t)atoi(v);
+            else if (!strcmp(p, "side")) gKept.side = (uint8_t)atoi(v);
         }
         p = e ? e + 1 : NULL;
     }
@@ -1283,6 +1318,11 @@ static void do_menu(long choice)
             if (gKept.quiet) gListen = 0;
             else sound_play(TN_TALK, 200, now());
             keep();
+        } else if (item == iSide) {
+            gKept.side = !gKept.side;
+            keep();
+            snprintf(gInfo, sizeof gInfo, "%s", gKept.side == gSide ? "" : gKept.side ? "The palette will be at the side when Firmament is opened again."
+                                                                                     : "The tray will be along the bottom when Firmament is opened again.");
         } else if (item == iListen) {
             gListen = !gListen;
             snprintf(gInfo, sizeof gInfo, "%s", gListen ? "Something beats, a long way down." : "");
@@ -1343,7 +1383,7 @@ static void do_menu(long choice)
 static void to_view(Point p, int *vx, int *vy)
 {
     if (gPres) {
-        *vx = (p.h - FW_TOOLBAR_W) * gView.w / gMacMapW;
+        *vx = (p.h - side_w()) * gView.w / gMacMapW;
         *vy = p.v * gView.h / gMacMapH;
     } else {
         *vx = p.h;
@@ -1355,7 +1395,7 @@ static void to_view(Point p, int *vx, int *vy)
 static int map_point(Point p, int *tx, int *ty)
 {
     int vx, vy, x, y;
-    if (p.h < FW_TOOLBAR_W || p.v >= gCH - STATUS_H)
+    if (p.h < side_w() || p.v >= map_h())
         return 0;
     to_view(p, &vx, &vy);
     x = vx - gView.x;
@@ -1495,7 +1535,7 @@ static void key(char c, int cmd)
 static void hover(void)
 {
     Point p;
-    int pw = -1, br, tab;
+    int pw = -1, br, tab, hit;
     if (gPageShown && FrontWindow() == gPageWin) {
         EncoreGetMouseInWindow(gPageWin, &p);
         gPg.hover = fw_page_hit(p.h, p.v);
@@ -1524,8 +1564,29 @@ static void hover(void)
         return;
     }
     EncoreGetMouseInWindow(gWin, &p);
-    if (p.h >= 0 && p.h < FW_TOOLBAR_W && p.v >= 0 && p.v < gCH - STATUS_H &&
-        fw_toolbar_hit(gW, my_god(), &gPal, gCH - STATUS_H, p.h, p.v, &pw, &br, &tab) == 1) {
+    if (!gSide) {
+        /* over the tray: what a button is for; over the map: a town's card */
+        int arg = 0, what = p.v >= map_h() && p.v < gCH - STATUS_H ? fw_tray_hit(gW, my_god(), &gPal, &gTray, gCW, p.h, p.v - map_h(), &arg) : 0;
+        int card = 0, vx, vy;
+        if (what != gTray.hover_what || arg != gTray.hover_arg) {
+            const char *tip = what == TR_TAB ? fw_tab_names[arg] : fw_tray_tip(what, arg);
+            gTray.hover_what = what, gTray.hover_arg = arg;
+            if (what != TR_POWER) snprintf(gInfo, sizeof gInfo, "%s", tip);
+            gToolbarDirty = 1;
+        }
+        if (what == TR_POWER) pw = arg;
+        hit = what == TR_POWER;
+        if (p.v >= 0 && p.v < map_h() && p.h >= 0 && p.h < gCW && gPlaying && !Button()) {
+            to_view(p, &vx, &vy);
+            card = fw_plate_hit(vx, vy);
+            gView.card_x = vx, gView.card_y = vy;
+        }
+        gView.card = card;
+    } else {
+        hit = p.h >= 0 && p.h < FW_TOOLBAR_W && p.v >= 0 && p.v < gCH - STATUS_H &&
+              fw_toolbar_hit(gW, my_god(), &gPal, gCH - STATUS_H, p.h, p.v, &pw, &br, &tab) == 1;
+    }
+    if (hit) {
         if (pw != gPal.hover && pw >= PP_FIRST) {
             snprintf(gInfo, sizeof gInfo, "%s", fw_pal_name(gW, my_god(), pw));
         } else if (pw != gPal.hover) {
@@ -1555,8 +1616,44 @@ static void click_world(EventRecord *ev, int *painting, int *last_tx, int *last_
     Point p;
     int tx, ty, pw = gPal.power, br = gPal.brush, tab = gPal.tab, hit;
     EncoreGetMouseInWindow(gWin, &p);
-    if (p.h < FW_TOOLBAR_W) {
+    if (!gSide && p.v >= map_h()) {
+        int arg = 0, what = p.v < gCH - STATUS_H ? fw_tray_hit(gW, my_god(), &gPal, &gTray, gCW, p.h, p.v - map_h(), &arg) : 0;
+        int can_pace = !gNet || fwn_is_host(gNet);           /* the host sets the pace */
+        hit = 0;
+        switch (what) {
+        case TR_POWER: hit = 1, pw = arg; break;
+        case TR_BRUSH: hit = 2, br = arg; break;
+        case TR_TAB: hit = 3, tab = arg; break;
+        case TR_EVOLUTION: hit = 4; break;
+        case TR_PAUSE: if (can_pace) gPaused = !gPaused; break;
+        case TR_SPEED: if (can_pace) gSpeed = arg, gPaused = 0; break;
+        case TR_ZOOM: zoom(arg); break;
+        case TR_OVERLAY: gView.overlay = gView.overlay == arg ? OV_NONE : arg; break;
+        case TR_WINDOW:
+            if (arg == 0) open_window(&gChronWin, CHRON_W, CHRON_H, 30, 60, "Chronicle"), draw_chronicle();
+            else if (arg == 1) open_window(&gKingWin, KING_W, KING_H, 60, 90, "Kingdoms"), draw_kingdoms();
+            else if (arg == 2) show_history();
+            else show_laws();
+            break;
+        case TR_CLOSE: open_town(-1); break;
+        case TR_TOWN:
+            if (gTray.town < 0) break;
+            if (arg == 0) {
+                gFollow = 0;
+                centre_on(gW->vil[gTray.town].cx, gW->vil[gTray.town].cy);
+            } else {
+                gSel.kind = arg == 1 ? SEL_KINGDOM : SEL_TOWN;
+                gSel.index = arg == 1 ? gW->vil[gTray.town].kingdom - 1 : gTray.town;
+                if (gSel.index >= 0) show_inspector();
+            }
+            break;
+        }
+    } else if (p.h < side_w()) {
         hit = fw_toolbar_hit(gW, my_god(), &gPal, gCH - STATUS_H, p.h, p.v, &pw, &br, &tab);
+    } else {
+        hit = -1;
+    }
+    if (hit >= 0) {
         if (hit == 1) {
             if (pw >= PP_DEITY && pw < PP_REMEMBER) {
                 gPal.deity = pw - PP_DEITY;          /* all the gods: this one's powers */
@@ -1579,12 +1676,12 @@ static void click_world(EventRecord *ev, int *painting, int *last_tx, int *last_
     {
         int vx, vy;
         to_view(p, &vx, &vy);
-        if (p.v < gCH - STATUS_H && fw_toast_hit(&gView, vx, vy, &tx, &ty)) {
+        if (p.v < map_h() && fw_toast_hit(&gView, vx, vy, &tx, &ty)) {
             gFollow = 0;
             centre_on(tx, ty);
             return;
         }
-        if (p.v < gCH - STATUS_H && fw_minimap_hit(gW, &gView, vx, vy, &tx, &ty)) {
+        if (p.v < map_h() && fw_minimap_hit(gW, &gView, vx, vy, &tx, &ty)) {
             gFollow = 0;
             centre_on(tx, ty);
             return;
@@ -1594,7 +1691,7 @@ static void click_world(EventRecord *ev, int *painting, int *last_tx, int *last_
         int vx, vy, gx = 0, gy = 0, h;
         FwCommand c;
         to_view(p, &vx, &vy);
-        h = p.v < gCH - STATUS_H ? fw_hud_hit(gW, &gView, vx, vy, &gx, &gy) : 0;
+        h = p.v < map_h() ? fw_hud_hit(gW, &gView, vx, vy, &gx, &gy) : 0;
         memset(&c, 0, sizeof c);
         c.x = (int16_t)(gView.hud_god - 1);
         switch (h) {
@@ -1617,6 +1714,15 @@ static void click_world(EventRecord *ev, int *painting, int *last_tx, int *last_
                     centre_on(gW->vil[v].cx, gW->vil[v].cy);
                 }
             gFollow = 0;
+            return;
+        }
+    }
+    if (!gSide) {
+        /* a town's plate: its page */
+        int vx, vy, town;
+        to_view(p, &vx, &vy);
+        if (p.v < map_h() && (town = fw_plate_hit(vx, vy))) {
+            open_town(gTray.town == town - 1 ? -1 : town - 1);
             return;
         }
     }
@@ -1901,10 +2007,12 @@ int main(void)
     OffsetRect(&r, (short)((screen.right - screen.left - gCW) / 2), 44);
     gWin = NewCWindow(NULL, &r, "\pFirmament", true, noGrowDocProc, (WindowPtr)-1, true, 0);
     gPx = calloc((size_t)gCW * (size_t)gCH, sizeof *gPx);
-    gView.x = FW_TOOLBAR_W;
+    recall();
+    gSide = gKept.side || gCW < 760;             /* a small screen has no room for the tray */
+    gView.x = side_w();
     gView.y = 0;
-    gView.w = gCW - FW_TOOLBAR_W;
-    gView.h = gCH - STATUS_H;
+    gView.w = gCW - side_w();
+    gView.h = map_h();
     gView.minimap = 1;
     gView.threads = gThreads;
     gView.zoom = 4;
@@ -1912,14 +2020,13 @@ int main(void)
     gMacMapH = gView.h;
     {
         Rect area;
-        SetRect(&area, FW_TOOLBAR_W, 0, (short)gCW, (short)(gCH - STATUS_H));
+        SetRect(&area, (short)side_w(), 0, (short)gCW, (short)map_h());
         if ((gPres = present_new(gWin, &area))) {
             gView.x = 0;
             gView.y = 0;
             present_size(gPres, &gView.w, &gView.h);
         }
     }
-    recall();
     /* a world turning quietly behind the title */
     fw_generate(gW, (uint64_t)time(NULL) ^ ((uint64_t)getpid() << 32), SZ_SMALL);
     for (int g = 0; g < 3; g++) {

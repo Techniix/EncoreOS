@@ -172,7 +172,39 @@ def reeds(v):
     return c, (12, yb)
 
 
+def flames(f, big):
+    """a stand of flame, six frames: tongues that lean, split and let go"""
+    w, h = (30, 34) if big else (20, 22)
+    c = Canvas(w, h)
+    tone = [(0xc8, 0x34, 0x14), (0xf0, 0x6a, 0x1c), (0xff, 0x9e, 0x2c), (0xff, 0xd2, 0x58), (0xff, 0xf6, 0xc0)]
+    ph = f * math.pi / 3
+    tongues = [(0.50, 1.0, 0), (0.26, 0.66, 2.1), (0.74, 0.72, 4.0), (0.40, 0.84, 5.0), (0.62, 0.8, 1.2)]
+    heat = {}
+    for (tx, tall, p) in tongues:
+        reach = (h - 4) * tall * (0.82 + 0.18 * math.sin(ph + p))
+        for k in range(int(reach)):
+            t = k / reach
+            half = w * 0.17 * min(1, 0.45 + k * 0.2) * (1 - t) ** 0.75 * (1 + 0.25 * math.sin(t * 6 - ph * 2 + p)) + 0.4
+            cx = w * tx + math.sin(t * 4.2 - ph + p) * w * 0.07 * t * 1.6
+            for x in range(int(cx - half), int(cx + half) + 1):
+                q = 1 - abs(x + 0.5 - cx) / (half + 0.6)
+                v = q * (1.15 - t * 0.75)
+                y = h - 3 - k
+                if 0 <= x < w and 0 <= y < h:
+                    heat[(x, y)] = max(heat.get((x, y), 0), v)
+    for (x, y), v in heat.items():
+        c.put(x, y, tone[min(4, max(0, int(v * 5.4)))], 254)
+    for k in range(3):                                 # sparks let go
+        a = (f * 0.17 + k * 0.37) % 1
+        c.put(w * (0.3 + 0.2 * k) + math.sin(a * 7 + k) * 2, h * 0.4 * (1 - a), tone[3], 254)
+    return c, (w // 2, h - 3)
+
+
 def draw(sheet):
+    for f in range(6):
+        for big in range(2):
+            c, foot = flames(f, big)
+            sheet.add(f"flame{big}{f}", c, foot)
     sheet.add("massif0", *massif(11, 150, [(-0.12, 1.0, 0.86), (0.52, 0.62, 0.5), (-0.66, 0.5, 0.42)], PURPLE, 0.16))
     sheet.add("massif1", *massif(27, 130, [(0.16, 1.0, 0.82), (-0.5, 0.66, 0.52)], PURPLE, 0.0))
     sheet.add("massif2", *massif(43, 112, [(0.0, 0.95, 0.95), (0.6, 0.45, 0.4)], PURPLE, 0.2))

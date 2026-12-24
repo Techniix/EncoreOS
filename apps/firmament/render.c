@@ -439,6 +439,16 @@ static int decor_at(const FwWorld *w, int tx, int ty);
 enum { DE_NONE, DE_CAMPFIRE, DE_WELL, DE_HAY, DE_BUSH, DE_ROCK, DE_TENT, DE_BARREL };
 
 /* drawn over the map (the interface section, at the end) */
+/* where the towns' plates are, for the mouse */
+#define MAX_PLATES 256
+static int gPlate[MAX_PLATES][4], gNPlate;
+int fw_plate_hit(int px, int py)
+{
+    for (int i = gNPlate - 1; i >= 0; i--)
+        if (px >= gPlate[i][0] && py >= gPlate[i][1] && px < gPlate[i][0] + gPlate[i][2] && py < gPlate[i][1] + 15) return gPlate[i][3];
+    return 0;
+}
+
 static void draw_names(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy, uint32_t frame);
 static void draw_toasts(const FwView *v, const Canvas *c);
 static void draw_era(const FwWorld *w, const FwView *v, const Canvas *c);
@@ -1282,7 +1292,7 @@ typedef struct {
     int8_t lv[FH1][FW1];
     Seg river[96], road[96];
     int nriver, nroad, wet;
-    int ice;                       /* any near */
+    int ice, fire;                 /* any near */
 } Land;
 
 static float bspline(float u, int k) { return k < 0 ? 0.5f * (0.5f - u) * (0.5f - u) : k == 0 ? 0.75f - u * u : 0.5f * (0.5f + u) * (0.5f + u); }
@@ -1351,7 +1361,7 @@ static float seg_dist(const Seg *s, int n, float x, float y)
 static void land_make(const FwWorld *w, int tx, int ty, Land *L)
 {
     int ax0 = tx * 16 - 2, ay0 = ty * 16 - UP, lo = 255, hi = 0, wets = 0, dry = 0;
-    L->tx = tx, L->ty = ty, L->wet = 0, L->ice = 0;
+    L->tx = tx, L->ty = ty, L->wet = 0, L->ice = 0, L->fire = 0;
     for (int dy = -4; dy <= 2; dy++)
         for (int dx = -2; dx <= 2; dx++) {
             const FwTile *t = fw_ctile(w, clampi(tx + dx, 0, w->w - 1), clampi(ty + dy, 0, w->h - 1));
@@ -1359,6 +1369,7 @@ static void land_make(const FwWorld *w, int tx, int ty, Land *L)
             if (t->height > hi) hi = t->height;
             if (t->terrain == T_DEEP || t->terrain == T_SHALLOW || t->terrain == T_ICE) wets++; else dry++;
             if (t->terrain == T_ICE) L->ice = 1;
+            if (t->fire && dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1) L->fire = 1;
         }
     L->nriver = curves(w, tx, ty, TF_RIVER, L->river, 96);
     L->nroad = curves(w, tx, ty, TF_ROAD, L->road, 96);
@@ -1490,6 +1501,17 @@ static float water_share(const FwWorld *w, int ax, int ay, int sort)
             if (sort == 3 ? t->terrain == T_ICE : t->biome == B_CORAL || (sort == 1 && t->biome == B_JUNGLE)) sum += k;
         }
     return all > 0 ? sum / all : 0;
+}
+
+static float fire_share(const FwWorld *w, int ax, int ay)
+{
+    float x = ((float)ax + 0.5f + (float)(vnoise(ax * 22, ay * 22, 32) - 128) * 0.07f) / 16, y = ((float)ay + 0.5f + (float)(vnoise(ax * 22, ay * 22, 33) - 128) * 0.07f) / 16;
+    int cx = (int)floorf(x), cy = (int)floorf(y);
+    float ux = x - (float)cx - 0.5f, uy = y - (float)cy - 0.5f, sum = 0;
+    for (int dy = -1; dy <= 1; dy++)
+        for (int dx = -1; dx <= 1; dx++)
+            if (fw_in(w, cx + dx, cy + dy) && fw_ctile(w, cx + dx, cy + dy)->fire) sum += bspline(ux, dx) * bspline(uy, dy);
+    return sum;
 }
 
 /* drifting ice: white floes with a lit rim and a blue face to the south */
@@ -1700,7 +1722,12 @@ static void land_tile(const FwWorld *w, int tx, int ty, GroundTile *g, int step)
             else if (L.lv[j][i - 1] < lv) c = shade(c, 26);                      /* its sides: the one the light falls on */
             else if (L.lv[j][i + 1] < lv) c = shade(c, -52);                     /* and the other */
             else if (L.lv[j][i - 1] > lv || L.lv[j][i - 2] > lv) c = shade(c, -30);  /* which throws a little shade */
-            if (t->fire) MOVES(MV_FIRE, 0, 0);
+            if (L.fire) {
+                /* burning ground: charred at its edge, flames in the middle, its outline that of no tile */
+                float s = fire_share(w, ax, ay);
+                if (s > 0.46f) MOVES(MV_FIRE, s * 255, 0);
+                else if (s > 0.24f) c = mix(c, 0x241a18, (int)((s - 0.24f) * 1100) > 230 ? 230 : (int)((s - 0.24f) * 1100));
+            }
             if (t->wet) c = mix(c, 0x3a5a90, (t->wet & 0xf0) / 6);
             if (t->acid) c = mix(c, 0x80d020, (t->acid & 0xf8) / 4);
         done:
@@ -1736,9 +1763,11 @@ static void land_moves(const FwWorld *w, int tx, int ty, uint32_t frame, GroundT
             break;
         }
         case MV_FIRE: {
-            int f = (int)(fh(ax, ay, frame / 2) & 3) + (int)((ay & 15) < 8);
-            c = f > 3 ? 0xffe060 : f > 1 ? 0xff9020 : 0xd03010;
-            emit = 1;
+            /* tongues that climb, narrow at their tips; embers between */
+            int up = vnoise(ax * 46, ay * 26 + (int)frame * 22, 76), wide = vnoise(ax * 30 + (int)frame * 3, ay * 12 + (int)frame * 9, 78);
+            int f = (up * 2 + wide) / 3 + ((int)g->p[k] - 230) / 3;
+            c = f > 176 ? 0xfff2a8 : f > 152 ? 0xffcc48 : f > 130 ? 0xff9424 : f > 110 ? 0xe04e18 : f > 94 ? 0x8a2412 : fh(ax, ay, frame / 9) % 13 == 0 ? 0xd8501c : 0x2a1a16;
+            emit = f > 94;
             break;
         }
         default: continue;
@@ -1758,7 +1787,7 @@ static uint64_t land_key(const FwWorld *w, int tx, int ty)
     for (int dy = -4; dy <= 2; dy++)
         for (int dx = -2; dx <= 2; dx++) {
             const FwTile *t = fw_ctile(w, clampi(tx + dx, 0, w->w - 1), clampi(ty + dy, 0, w->h - 1));
-            key = (key ^ ((uint64_t)t->terrain | (uint64_t)t->height << 8 | (uint64_t)t->biome << 16 | (uint64_t)(t->flags & (TF_ROAD | TF_RIVER)) << 24)) * 0x9e3779b97f4a7c15ull;
+            key = (key ^ ((uint64_t)t->terrain | (uint64_t)t->height << 8 | (uint64_t)t->biome << 16 | (uint64_t)(t->flags & (TF_ROAD | TF_RIVER)) << 24 | (uint64_t)(t->fire != 0) << 40)) * 0x9e3779b97f4a7c15ull;
             key ^= key >> 29;
         }
     key ^= fw_mix(((uint64_t)(t0->wet >> 4) << 8 | (uint64_t)(t0->acid >> 3) << 16 | (uint64_t)(t0->fire != 0)) + 0x77);
@@ -1875,7 +1904,11 @@ static void draw_band_hd(const Band *b)
                 if (v->overlay == OV_NONE && !v->no_names) {
                     int who, e = on_border(w, ax, ay, z >= 12 ? 1.0f : 12.0f / (float)z, &who);
                     /* a light wash of the owner's colour, and a stitched line round it */
-                    if (who && e) c = mix(c, border_colour(w, &w->vil[who - 1]), e == 1 && (ax + ay) % 7 < 5 ? 225 : 80);
+                    if (v->lit && who && w->vil[who - 1].kingdom == v->lit) {
+                        /* the kingdom that is being looked at shines */
+                        uint32_t bc = border_colour(w, &w->vil[who - 1]);
+                        c = e ? mix(shade(bc, 60), 0xfff4c0, tri((int)b->frame * 8 + (ax + ay) * 6) / 2) : mix(c, bc, 34);
+                    } else if (who && e) c = mix(c, border_colour(w, &w->vil[who - 1]), e == 1 && (ax + ay) % 7 < 5 ? 225 : 80);
                     else if (who && !is_wet(t->terrain)) c = mix(c, border_colour(w, &w->vil[who - 1]), 10);
                 }
                 if (v->overlay == OV_KINGDOMS && t->village && w->vil[t->village - 1].kingdom) {
@@ -2057,7 +2090,7 @@ static void draw_band(const Band *b)
             } else {
                 c = ground(w, t, X, Y, tx * z + lx, ty * z + ly, z, b->frame, &emit);
             }
-            if (t->fire) {
+            if (t->fire && !(gFarOn && gFar[ty * w->w + tx].key && z >= 3)) {
                 int f = tri((int)(hash2(tx, ty, 3) & 511) + (int)b->frame * 40 + ly * 60 / (z ? z : 1));
                 c = mix(0xd02000, 0xffe060, f);
                 emit = 1;
@@ -2579,6 +2612,12 @@ static void collect_hd(const FwWorld *w, const FwView *v, int ox, int oy)
             if (t->village && h % 13 == 4 && t->terrain == T_GRASS && !(t->flags & (TF_ROAD | TF_RIVER)) && !t->fire && !under_building(w, tx, ty)) {
                 add_spr(fw_spritef(t->biome == B_TEMPERATE && h % 5 == 0 ? "tree_blossom" : tree_name(t->biome), (int)(h >> 8) % 6), sx + ((int)(h % 7) - 3) * z / 16, sy, id);
                 continue;
+            }
+            if (t->fire && t->terrain != T_LAVA && h % 5 < 3) {
+                char nm[12];
+                snprintf(nm, sizeof nm, "flame%d", h % 3 == 0);
+                add_spr(fw_spritef(nm, (int)((gFrameNow / 4 + h / 7) % 6)), sx + ((int)(h >> 5 & 7) - 3) * z / 14, sy + z / 6, id ^ 0x222);
+                if ((h & 0xc00) == 0xc00) add_spr(fw_spritef("flame0", (int)((gFrameNow / 4 + h / 3) % 6)), sx - ((int)(h >> 5 & 7) - 3) * z / 8, sy - z / 3, id ^ 0x333);
             }
             if (gPainted && t->terrain == T_FARM && !t->fire && !under_building(w, tx, ty)) {
                 uint32_t f = hash2((tx + 1000) / 5, (ty + 1000) / 4, 0xfa2);
@@ -3838,6 +3877,7 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
         draw_era(w, v, &c);
         draw_toasts(v, &c);
         pv_hud(w, v, &c, frame);
+        if (v->card) tray_card(w, v, &c, v->card - 1, v->card_x, v->card_y, frame);
     }
 }
 
@@ -4977,11 +5017,12 @@ static void draw_toasts(const FwView *v, const Canvas *c)
         toast_rect(v, i, &x, &y, &wd, &ht);
         for (int yy = 0; yy < ht; yy++)
             for (int xx = 0; xx < wd; xx++) {
-                uint32_t col = 0xe4e4e4;
-                if (xx == 0 || yy == 0 || xx == wd - 1 || yy == ht - 1) col = 0x000000;
-                else if (xx == 1 || yy == 1) col = 0xffffff;
-                else if (xx == wd - 2 || yy == ht - 2) col = 0x8a8a8a;
-                blend(c, x + xx, y + yy, col, a * 235 / 255);
+                uint32_t col = mix(0x46424c, 0x29262e, yy * 256 / ht);
+                if (xx == 0 || yy == 0 || xx == wd - 1 || yy == ht - 1) col = 0x141216;
+                else if (xx == 1 || yy == 1) col = 0xb48c44;
+                else if (xx == wd - 2 || yy == ht - 2) col = 0x6e5428;
+                else if (xx < 5) col = gToast[i].col;
+                blend(c, x + xx, y + yy, col, a * 236 / 255);
             }
         /* the warning triangle, in the event's colour */
         for (int yy = 0; yy < 12; yy++)
@@ -4992,7 +5033,7 @@ static void draw_toasts(const FwView *v, const Canvas *c)
         blend(c, x + 16, y + 12, 0x000000, a);
         blend(c, x + 16, y + 15, 0x000000, a);
         snprintf(s, sizeof s, "%s", gToast[i].text);
-        if (a > 128) text_c(c, x + 28, y + 9, s, 0x000000);
+        if (a > 128) text_sh(c, x + 28, y + 9, s, 0xeee4c8);
     }
 }
 
@@ -5044,6 +5085,7 @@ static void emblem(const Canvas *c, int x, int y, const FwWorld *w, int god, int
 static void draw_names(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy, uint32_t frame)
 {
     int z = v->zoom;
+    gNPlate = 0;
     if (v->no_names || v->overlay == OV_PLAGUE)
         return;
     if (z >= 3)
@@ -5054,26 +5096,31 @@ static void draw_names(const FwWorld *w, const FwView *v, const Canvas *c, int o
                 continue;
             to_screen(v, V->cx + 0.5f, V->cy + 0.5f, ox, oy, &sx, &sy);
             sy += z >= 12 ? z * 3 : z + 6;          /* below the square, not over it */
-            tw = fw_text_width(V->name);
-            x0 = sx - tw / 2 - 4;
-            y0 = sy;
-            if (x0 < c->x0 - 80 || x0 > c->x1 || y0 < c->y0 - 20 || y0 > c->y1)
-                continue;
-            for (int yy = 0; yy < 12; yy++)
-                for (int xx = 0; xx < tw + 8; xx++) {
-                    uint32_t col = 0xead8ae;
-                    if (xx == 0 || yy == 0 || xx == tw + 7 || yy == 11) col = 0x5a4224;
-                    else if (yy == 1) col = 0xf8ecc8;
-                    else if (yy == 10) col = 0xc8b088;
-                    blend(c, x0 + xx, y0 + yy, col, 225);
-                }
-            if (V->kingdom) {
-                fill(c, x0 + 2, y0 + 3, 2, 6, kingdom_colour(&w->kin[V->kingdom - 1]));
+            {
+                /* a plate of dark stone rimmed with brass: whose (the god's
+                   shield, or the kingdom's banner), the name, how many live there */
+                char num[8];
+                const FwKingdom *K = V->kingdom ? &w->kin[V->kingdom - 1] : NULL;
+                int god = V->patron && w->pan.god[V->patron - 1].joined, nw, wide, over = v->card == i + 1, lit = K && v->lit == V->kingdom;
+                snprintf(num, sizeof num, "%d", V->pop);
+                tw = fw_text_width(V->name), nw = fw_text_width(num);
+                wide = 17 + tw + 5 + nw + 7;
+                x0 = sx - wide / 2, y0 = sy;
+                if (x0 < c->x0 - wide || x0 > c->x1 || y0 < c->y0 - 20 || y0 > c->y1) continue;
+                for (int yy = 0; yy < 15; yy++)
+                    for (int xx = 0; xx < wide; xx++) {
+                        int rim = xx == 0 || yy == 0 || xx == wide - 1 || yy == 14, num_at = xx >= wide - nw - 8;
+                        uint32_t col = rim ? (over || lit ? 0xffe9a0 : V->capital ? 0xe0bc60 : 0x9a7a40) : yy == 1 ? 0x5a5560 : num_at ? 0x242127 : mix(0x46424c, 0x2e2b33, yy * 17);
+                        if ((xx == 0 || xx == wide - 1) && (yy == 0 || yy == 14)) continue;
+                        blend(c, x0 + xx, y0 + yy, col, rim ? 256 : 235);
+                    }
+                if (god) emblem(c, x0 + 4, y0 + 4, w, V->patron - 1, 1);
+                else if (K) banner(c, x0 + 3, y0 + 4, 11, 8, K, frame);
+                text_c(c, x0 + 18, y0 + 5, V->name, 0x141216);
+                text_c(c, x0 + 17, y0 + 4, V->name, V->capital ? 0xffdf80 : 0xf2ead2);
+                text_c(c, x0 + wide - nw - 4, y0 + 4, num, 0xb8ac90);
+                if (gNPlate < MAX_PLATES) gPlate[gNPlate][0] = x0, gPlate[gNPlate][1] = y0, gPlate[gNPlate][2] = wide, gPlate[gNPlate++][3] = i + 1;
             }
-            /* one's own faithful are marked in the god's colour */
-            if (V->patron && w->pan.god[V->patron - 1].joined) emblem(c, x0 - 13, y0 + 2, w, V->patron - 1, 1);
-            text_c(c, x0 + 5, y0 + 3, V->name, V->capital ? 0x6a1010 : 0x2a1c0c);
-            if (V->capital) text_c(c, x0 + 6, y0 + 3, V->name, 0x6a1010);
         }
     /* people of note, close up */
     for (int i = 0; i < w->ncr; i++) {
@@ -5104,6 +5151,19 @@ static void draw_names(const FwWorld *w, const FwView *v, const Canvas *c, int o
         else if (k->flags & (CF_CAPTAIN | CF_CHIEF)) col = 0xff9080;
         text_sh(c, sx - fw_text_width(nm) / 2, sy - (z >= 12 ? 2 * z + 8 : 22), nm, col);
     }
+}
+
+uint32_t fwr_kingdom_colour(const FwKingdom *K) { return kingdom_colour(K); }
+void fwr_emblem(const Canvas *c, int x, int y, const FwWorld *w, int god, int s) { emblem(c, x, y, w, god, s); }
+void fwr_banner(const Canvas *c, int x, int y, int fw, int fh, const FwKingdom *K, uint32_t frame) { banner(c, x, y, fw, fh, K, frame); }
+int fwr_tab_powers(int tab, int *out) { return tab_powers(tab, out); }
+
+void fwr_person(const Canvas *c, int x, int y, const FwWorld *w, const FwCreature *k, int u, uint32_t frame)
+{
+    static Stamp st;
+    FwCreature still = *k;
+    still.dir = 1, still.hurt = 0;
+    if (person_sprite(w, &still, 0, frame, 0, &st)) blit(c, &st, x, y, u, 0, NULL, 0, 0, 0, 255);
 }
 
 /* the year and the age, over the map */

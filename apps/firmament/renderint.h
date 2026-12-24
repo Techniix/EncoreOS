@@ -123,4 +123,14 @@ void pv_minimap(const FwWorld *w, const Canvas *c, int x, int y, int mw, int mh,
 void pv_icon(const FwWorld *w, const FwView *v, uint32_t *px, int stride, int x, int y, int power, uint32_t frame);
 int pv_tab(const FwWorld *w, int god, int deity, int *out);      /* the Pantheon tab's buttons */
 
+/* render.c, for the tray (tray.c) */
+uint32_t fwr_kingdom_colour(const FwKingdom *K);
+void fwr_emblem(const Canvas *c, int x, int y, const FwWorld *w, int god, int s);
+void fwr_banner(const Canvas *c, int x, int y, int fw, int fh, const FwKingdom *K, uint32_t frame);
+int fwr_tab_powers(int tab, int *out);
+/* a person standing at (x, y), each art pixel u wide */
+void fwr_person(const Canvas *c, int x, int y, const FwWorld *w, const FwCreature *k, int u, uint32_t frame);
+/* tray.c: the card of a town, on the map */
+void tray_card(const FwWorld *w, const FwView *v, const Canvas *c, int town, int px, int py, uint32_t frame);
+
 #endif
