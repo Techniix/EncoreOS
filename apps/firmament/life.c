@@ -85,6 +85,9 @@ int site_free(const FwWorld *w, int x, int y, int building)
             o = t->building == BL_HUT ? BL_HOUSE : t->building;
             if (o && !FW_IS_RUBBLE(o) && !((o == BL_WALL || o == BL_GATE || o == BL_TOWER) && (b == BL_WALL || b == BL_GATE || b == BL_TOWER)) && room_clash(x, y, b, x + dx, y + dy, o))
                 return 0;
+            /* a river under its walls would run in at the back and out at the door */
+            if ((t->flags & TF_RIVER) && dy <= 0 && dy >= -1 && iabs(dx) <= 1 && b != BL_WALL && b != BL_GATE && b != BL_TOWER && b != BL_DOCK && b != BL_FISHERY && b != BL_MILL && b != BL_WELL)
+                return 0;
             /* nor on a road's edge */
             if ((t->flags & TF_ROAD) && !dy && iabs(dx) <= 1 && b != BL_WALL && b != BL_GATE && b != BL_WELL && b != BL_FOUNTAIN && b != BL_MONUMENT)
                 return 0;

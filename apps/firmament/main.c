@@ -324,6 +324,7 @@ static void draw_world(uint32_t frame)
     gView.god = my_god();
     gView.host = !gNet || fwn_is_host(gNet);
     gView.backdrop = !gPlaying;
+    gView.dated = !gSide;
     gView.typing = gTyping == TY_SAY && !gPageShown ? gType : NULL;
     aim();
     if (gPres) {

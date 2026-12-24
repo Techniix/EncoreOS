@@ -330,11 +330,14 @@ static void menu(const Canvas *c, const FwPages *p, int w, int h, double secs)
     const char *what = NULL;
     /* the land grows dark on this side */
     for (int yy = y - 46; yy < h; yy++)
-        for (int xx = 0; xx < 300; xx++) {
-            int t = 232 * (300 - xx) / 300, up = yy - (y - 46);
+        for (int xx = 0; xx < 380 && xx < w; xx++) {
+            int t = 240 * (380 - xx) / 380, up = yy - (y - 46);
             if (up < 60) t = t * up / 60;
             blend(c, xx, yy, 0x0a0818, (t + dither(xx, yy) / 2) * seen >> 8);
         }
+    /* and along the foot, where the small words stand */
+    for (int yy = 0; yy < 52; yy++)
+        for (int xx = 0; xx < w; xx++) blend(c, xx, h - 1 - yy, 0x0a0818, ((yy < 30 ? 190 : (52 - yy) * 190 / 22) + dither(xx, yy) / 3) * seen >> 8);
     for (int i = 0; i < n; i++) {
         int k = i + from, on = p->hover == m[k].id, in = clampi((int)((secs - 0.6 - i * 0.07) * 700), 0, 256), dx = (256 - in) / 9 + (p->down == m[k].id && on ? 1 : 0);
         int yy = y + i * step;

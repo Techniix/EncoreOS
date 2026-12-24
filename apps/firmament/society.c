@@ -347,24 +347,55 @@ void prophet_preach(FwWorld *w, FwCreature *c)
 
 /* ------------------------------------------------------ kingdoms, towns */
 
+/* the colours of kingdoms, far enough apart to be told from each other as
+   roofs, clothes and borders, and for each three that go beside it on a flag */
+#define COLOURS 16
+static const uint8_t kColour[COLOURS][3] = {
+    { 204, 48, 44 }, { 40, 148, 84 }, { 232, 184, 46 }, { 128, 68, 200 }, { 138, 28, 54 }, { 70, 72, 88 }, { 84, 164, 232 }, { 30, 156, 160 },
+    { 228, 118, 34 }, { 48, 82, 200 }, { 204, 62, 158 }, { 236, 226, 196 }, { 134, 84, 48 }, { 240, 138, 158 }, { 150, 190, 52 }, { 176, 156, 232 },
+};
+static const uint8_t kPartner[COLOURS][3] = {
+    { 11, 2, 5 }, { 11, 2, 0 }, { 0, 9, 5 }, { 2, 11, 15 }, { 2, 11, 13 }, { 11, 2, 6 }, { 11, 9, 2 }, { 11, 2, 5 },
+    { 5, 11, 9 }, { 2, 11, 6 }, { 11, 2, 5 }, { 0, 9, 1 }, { 2, 11, 14 }, { 4, 11, 5 }, { 5, 1, 11 }, { 3, 11, 9 },
+};
+
+/* the one a new kingdom takes: its people's own if nobody near wears it, or
+   else the one worn least, and furthest away */
+static int free_colour(const FwWorld *w, int k, int race, int x, int y, uint32_t r)
+{
+    static const uint8_t own[FW_RACES] = { 0, 0, 1, 2, 3, 4, 5, 6, 7 };
+    int best = 0, least = INT32_MAX;
+    for (int c = 0; c < COLOURS; c++) {
+        int worn = c == own[race % FW_RACES] ? 0 : 60 + (int)(fw_mix(((uint64_t)r << 8) + (uint64_t)c) % 40);
+        for (int j = 0; j < FW_MAX_KINGDOMS; j++) {
+            const FwKingdom *O = &w->kin[j];
+            int d = 200;
+            if (j == k || !O->alive || O->r != kColour[c][0] || O->g != kColour[c][1] || O->b != kColour[c][2]) continue;
+            if (O->capital && x >= 0) {
+                const FwVillage *V = &w->vil[O->capital - 1];
+                d = iabs(V->cx - x) + iabs(V->cy - y);
+            }
+            worn += 150 + (d < 400 ? 400 - d : 0);
+        }
+        if (worn < least) least = worn, best = c;
+    }
+    return best;
+}
+
 int new_kingdom(FwWorld *w, int race, uint32_t king)
 {
     for (int k = 0; k < FW_MAX_KINGDOMS; k++)
         if (!w->kin[k].alive) {
             FwKingdom *K = &w->kin[k];
             uint32_t r = fw_rand(w, (uint32_t)k, (uint32_t)race, 3);
-            static const uint8_t base[FW_RACES][3] = {
-                { 0, 0, 0 }, { 200, 50, 45 }, { 50, 160, 80 }, { 200, 150, 40 }, { 130, 70, 190 },
-                { 150, 40, 30 }, { 100, 110, 125 }, { 110, 190, 230 }, { 30, 160, 160 },
-            };
             const FwCreature *founder = king ? fw_find(w, king) : NULL;
+            int hue = free_colour(w, k, race, founder ? founder->x : -1, founder ? founder->y : -1, r);
             memset(K, 0, sizeof *K);
             K->alive = 1;
             K->race = (uint8_t)race;
-            K->r = (uint8_t)clampi(base[race][0] + (int)(r & 63) - 32, 0, 255);
-            K->g = (uint8_t)clampi(base[race][1] + (int)((r >> 6) & 63) - 32, 0, 255);
-            K->b = (uint8_t)clampi(base[race][2] + (int)((r >> 12) & 63) - 32, 0, 255);
-            K->r2 = (uint8_t)(r >> 18); K->g2 = (uint8_t)(r >> 21); K->b2 = (uint8_t)(r >> 24);
+            K->r = kColour[hue][0], K->g = kColour[hue][1], K->b = kColour[hue][2];
+            hue = kPartner[hue][(r >> 18) % 3];
+            K->r2 = kColour[hue][0], K->g2 = kColour[hue][1], K->b2 = kColour[hue][2];
             K->flag = (uint8_t)((r >> 27) % 8);
             K->king = king;
             K->founded = w->tick;

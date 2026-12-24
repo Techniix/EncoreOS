@@ -33,6 +33,7 @@ typedef struct {
     const char *typing;      /* what is being typed to the other gods, NULL not typing */
     int coach;               /* the guided first world: which step it is at, + 1; 0 none */
     int lit;                 /* a kingdom whose borders shine, + 1 */
+    int dated;               /* the year is shown elsewhere: not on the map */
     int card, card_x, card_y;   /* the town under the mouse, + 1, and where its card opens */
 } FwView;
 

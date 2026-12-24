@@ -168,10 +168,11 @@ static void sides(const FwWorld *w, const FwVillage *V, int v, int *farm, int *w
    into steps (land_level in render.c), in whole numbers */
 static int step_at(const FwWorld *w, int x, int y)
 {
+    static const int8_t k5[5] = { 1, 3, 4, 3, 1 };
     int sum = 0, n = 0;
-    for (int dy = -1; dy <= 1; dy++)
-        for (int dx = -1; dx <= 1; dx++)
-            if (fw_in(w, x + dx, y + dy)) sum += fw_ctile(w, x + dx, y + dy)->height, n++;
+    for (int dy = -2; dy <= 2; dy++)
+        for (int dx = -2; dx <= 2; dx++)
+            if (fw_in(w, x + dx, y + dy)) sum += k5[dy + 2] * k5[dx + 2] * fw_ctile(w, x + dx, y + dy)->height, n += k5[dy + 2] * k5[dx + 2];
     sum /= n;
     return sum < 116 ? 1 : 2 + (sum - 116) / 17 + (sum >= 150);
 }
@@ -258,6 +259,16 @@ void plan_path(FwWorld *w, int v, int x, int y)
         if (t->terrain == T_FOREST || t->terrain == T_FARM) t->terrain = T_GRASS;
         if (t->building == BL_RUIN) t->building = BL_NONE;
     }
+    /* a street that goes on beyond a river crosses it */
+    for (int dy = -M; dy <= M; dy++)
+        for (int dx = -M; dx <= M; dx++) {
+            int tx = V->cx + dx, ty = V->cy + dy;
+            FwTile *t;
+            if (!fw_in(w, tx - 1, ty - 1) || !fw_in(w, tx + 1, ty + 1)) continue;
+            t = fw_tile(w, tx, ty);
+            if ((t->flags & (TF_RIVER | TF_ROAD)) != TF_RIVER || t->building) continue;
+            if (((fw_ctile(w, tx - 1, ty)->flags & fw_ctile(w, tx + 1, ty)->flags) | (fw_ctile(w, tx, ty - 1)->flags & fw_ctile(w, tx, ty + 1)->flags)) & TF_ROAD) t->flags |= TF_ROAD;
+        }
 }
 
 /* one more flagstone on the square of a town with a hall. 1: laid */

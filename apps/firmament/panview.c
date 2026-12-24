@@ -500,12 +500,29 @@ static void rift_above(const FwWorld *w, const FwView *v, const Canvas *c, int i
     to_screen(v, R->x + 0.5f, R->y + 0.5f, ox, oy, &sx, &sy);
     if (sx < c->x0 - 300 || sy < c->y0 - 300 || sx > c->x1 + 300 || sy > c->y1 + 300)
         return;
-    for (int k = 0; dark && k < 34; k++) {
-        uint32_t h = hash2(k, i, 0x5c0d);
-        float r = (float)z * (2.4f + (float)(h & 255) / 255.0f * 5.5f), a = (float)(h >> 8 & 1023) / 163.0f + (float)frame * 0.014f * 6.0f / (2.0f + r / (float)z);
-        int x = sx + (int)(cosf(a) * r), y = sy - z * 4 + (int)(sinf(a) * r * 0.45f), rad = z + (int)(h >> 20 & 7) * z / 5 + 1;
-        disc(c, x, y + z * 4, rad, 0x06030c, 20 * dark / 256, 0);
-        disc(c, x, y, rad, (h & 4) ? 0x2c1c44 : (h & 8) ? 0x181022 : 0x100a18, 74 * dark / 256, 0);
+    if (dark) {
+        /* a storm that turns above and behind it: arms of cloud with ragged
+           edges, open in the middle, its underside lit by what is below */
+        int step = z >= 32 ? 3 : z >= 16 ? 2 : 1, cy = sy - z * 5, rx = z * 8, ry = z * 7 / 2;
+        for (int y = cy - ry; y <= cy + ry; y += step)
+            for (int x = sx - rx; x <= sx + rx; x += step) {
+                float dx = (float)(x - sx) / (float)rx, dy = (float)(y - cy) / (float)ry, d2 = dx * dx + dy * dy, d, a, n;
+                int t, lit;
+                uint32_t col;
+                if (d2 >= 1 || x < c->x0 - step || y < c->y0 - step || x >= c->x1 || y >= c->y1) continue;
+                d = sqrtf(d2);
+                a = atan2f(dy, dx) - (float)frame * 0.012f + d * 3.2f;
+                n = 0.5f + 0.28f * sinf(a * 3 + (float)i) + 0.14f * sinf(a * 5 - d * 5 + (float)frame * 0.02f + (float)i * 2) + 0.12f * sinf((dx * 13 + dy * 9) + (float)frame * 0.013f) + 0.06f * sinf(dx * 31 - dy * 23);
+                n *= (1 - d2) * 1.5f;
+                if (d < 0.30f) n *= d / 0.30f;                                  /* its eye */
+                t = (int)((n - 0.22f) * 520);
+                if (t <= 0) continue;
+                t = (t > 206 ? 206 : t) * dark / 256;
+                lit = (int)((1 - d) * 150 + dy * 70);
+                col = mix(0x140e22, open ? 0x8a4cd8 : 0x40305c, lit < 0 ? 0 : lit > 170 ? 170 : lit);
+                for (int q = 0; q < step; q++)
+                    for (int p = 0; p < step; p++) blend(c, x + p, y + q, col, t);
+            }
     }
     if (open && hash2((int)(frame / 4), i, 0xb01) % 11 == 0) {
         int x = sx + (int)(hash2((int)(frame / 4), 1, 0xb02) % (uint32_t)(z * 6 + 1)) - z * 3, y = sy - z * 4;

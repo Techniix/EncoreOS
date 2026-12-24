@@ -321,7 +321,7 @@ static void age_panel(const FwWorld *w, const Canvas *c, const Plan *p)
     tx(c, 1, x, y - 2, s, kCream);
     /* the sun or the moon, and how far through its day it is */
     {
-        int cx = p->age_x + 116 - 20, cy = 21;
+        int cx = p->age_x + 116 - 18, cy = 19;
         disc(c, cx, cy, 10, 0x141216, 255, 0);
         for (int k = 0; k < 40; k++) {
             float a = (float)k * 0.15708f - 1.5708f;

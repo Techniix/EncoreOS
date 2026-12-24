@@ -96,7 +96,7 @@ static const uint8_t kFont[95][5] = {
     {0x00,0x00,0x00,0x00,0x00},{0x00,0x00,0x5F,0x00,0x00},{0x00,0x07,0x00,0x07,0x00},{0x14,0x7F,0x14,0x7F,0x14},
     {0x24,0x2A,0x7F,0x2A,0x12},{0x23,0x13,0x08,0x64,0x62},{0x36,0x49,0x55,0x22,0x50},{0x00,0x05,0x03,0x00,0x00},
     {0x00,0x1C,0x22,0x41,0x00},{0x00,0x41,0x22,0x1C,0x00},{0x08,0x2A,0x1C,0x2A,0x08},{0x08,0x08,0x3E,0x08,0x08},
-    {0x00,0x50,0x30,0x00,0x00},{0x08,0x08,0x08,0x08,0x08},{0x00,0x60,0x60,0x00,0x00},{0x20,0x10,0x08,0x04,0x02},
+    {0x00,0xA0,0x60,0x00,0x00},{0x08,0x08,0x08,0x08,0x08},{0x00,0x60,0x60,0x00,0x00},{0x20,0x10,0x08,0x04,0x02},
     {0x3E,0x51,0x49,0x45,0x3E},{0x00,0x42,0x7F,0x40,0x00},{0x42,0x61,0x51,0x49,0x46},{0x21,0x41,0x45,0x4B,0x31},
     {0x18,0x14,0x12,0x7F,0x10},{0x27,0x45,0x45,0x45,0x39},{0x3C,0x4A,0x49,0x49,0x30},{0x01,0x71,0x09,0x05,0x03},
     {0x36,0x49,0x49,0x49,0x36},{0x06,0x49,0x49,0x29,0x1E},{0x00,0x36,0x36,0x00,0x00},{0x00,0x56,0x36,0x00,0x00},
@@ -110,12 +110,12 @@ static const uint8_t kFont[95][5] = {
     {0x63,0x14,0x08,0x14,0x63},{0x03,0x04,0x78,0x04,0x03},{0x61,0x51,0x49,0x45,0x43},{0x00,0x00,0x7F,0x41,0x41},
     {0x02,0x04,0x08,0x10,0x20},{0x41,0x41,0x7F,0x00,0x00},{0x04,0x02,0x01,0x02,0x04},{0x40,0x40,0x40,0x40,0x40},
     {0x00,0x01,0x02,0x04,0x00},{0x20,0x54,0x54,0x54,0x78},{0x7F,0x48,0x44,0x44,0x38},{0x38,0x44,0x44,0x44,0x20},
-    {0x38,0x44,0x44,0x48,0x7F},{0x38,0x54,0x54,0x54,0x18},{0x08,0x7E,0x09,0x01,0x02},{0x08,0x14,0x54,0x54,0x3C},
-    {0x7F,0x08,0x04,0x04,0x78},{0x00,0x44,0x7D,0x40,0x00},{0x20,0x40,0x44,0x3D,0x00},{0x00,0x7F,0x10,0x28,0x44},
+    {0x38,0x44,0x44,0x48,0x7F},{0x38,0x54,0x54,0x54,0x18},{0x08,0x7E,0x09,0x01,0x02},{0x18,0xA4,0xA4,0xA4,0x7C},
+    {0x7F,0x08,0x04,0x04,0x78},{0x00,0x44,0x7D,0x40,0x00},{0x40,0x80,0x84,0x7D,0x00},{0x00,0x7F,0x10,0x28,0x44},
     {0x00,0x41,0x7F,0x40,0x00},{0x7C,0x04,0x18,0x04,0x78},{0x7C,0x08,0x04,0x04,0x78},{0x38,0x44,0x44,0x44,0x38},
-    {0x7C,0x14,0x14,0x14,0x08},{0x08,0x14,0x14,0x18,0x7C},{0x7C,0x08,0x04,0x04,0x08},{0x48,0x54,0x54,0x54,0x20},
+    {0xFC,0x24,0x24,0x24,0x18},{0x18,0x24,0x24,0x24,0xFC},{0x7C,0x08,0x04,0x04,0x08},{0x48,0x54,0x54,0x54,0x20},
     {0x04,0x3F,0x44,0x40,0x20},{0x3C,0x40,0x40,0x20,0x7C},{0x1C,0x20,0x40,0x20,0x1C},{0x3C,0x40,0x30,0x40,0x3C},
-    {0x44,0x28,0x10,0x28,0x44},{0x0C,0x50,0x50,0x50,0x3C},{0x44,0x64,0x54,0x4C,0x44},{0x00,0x08,0x36,0x41,0x00},
+    {0x44,0x28,0x10,0x28,0x44},{0x1C,0xA0,0xA0,0xA0,0x7C},{0x44,0x64,0x54,0x4C,0x44},{0x00,0x08,0x36,0x41,0x00},
     {0x00,0x00,0x7F,0x00,0x00},{0x00,0x41,0x36,0x08,0x00},{0x08,0x04,0x08,0x10,0x08},
 };
 
@@ -131,7 +131,7 @@ void text_c(const Canvas *c, int x, int y, const char *s, uint32_t col)
         if (ch < 32 || ch > 126)
             ch = '?';
         for (int cx = 0; cx < 5; cx++)
-            for (int cy = 0; cy < 7; cy++)
+            for (int cy = 0; cy < 8; cy++)                   /* a row below the line for g, p, q, y */
                 if (kFont[ch - 32][cx] >> cy & 1)
                     put(c, x + cx, y + cy, col);
     }
@@ -176,7 +176,15 @@ int text_wrap(const Canvas *c, int x, int y, int w, const char *s, uint32_t col)
    much there is (0 to 256, it comes and goes slowly), and how much on the
    thing that is being drawn */
 static int gSnow;
+static _Thread_local int gGrey;             /* an overlay is on: what stands on the map steps back */
+static struct { uint32_t id; int up; } gTop[4096];          /* how high above its foot each creature was drawn */
 static _Thread_local int gSnowy;            /* several threads draw at once */
+
+static uint32_t greyed(uint32_t c)
+{
+    int g = (int)((c >> 16 & 255) * 77 + (c >> 8 & 255) * 150 + (c & 255) * 29) >> 8;
+    return mix(c, rgb(g, g, g), 150);
+}
 
 static void blit(const Canvas *c, const Stamp *s, int fx, int fy, int u, int flip, const int *L, uint32_t tint,
                  int tint_t, int flash, int alpha)
@@ -194,7 +202,8 @@ static void blit(const Canvas *c, const Stamp *s, int fx, int fy, int u, int fli
                 if (deep == 1 || (deep == 2 && gSnowy > 90) || (deep == 3 && gSnowy > 180 && ((x * 7 + y * 3) & 3))) col = mix(col, deep == 3 ? 0xc8d6ea : 0xf2f7fc, 60 + gSnowy * 3 / 4);
             }
             if (tint_t) col = mix(col, tint, tint_t);
-            if (flash) col = mix(col, 0xf02818, 200);
+            if (gGrey) col = greyed(col);
+            if (flash) col = mix(col, 0xffe8dc, 120);
             if (!s->emit[y][x] && L) col = litc(col, L);
             px = fx + (flip ? s->fx - x : x - s->fx) * u - u / 2;
             py = fy - (s->fy - y) * u - u + 1;
@@ -212,7 +221,7 @@ static void blit(const Canvas *c, const Stamp *s, int fx, int fy, int u, int fli
 static void strike(uint32_t who, uint32_t whom, int x);
 static void fallen(int x, int y, int kind, int job, int village);
 
-enum { PT_SPARK, PT_SMOKE, PT_BLOOD, PT_DUST, PT_DROP, PT_ACID, PT_MOTE, PT_EMBER, PT_RING, PT_BOLT, PT_BEAM,
+enum { PT_PILLAR, PT_SPARK, PT_SMOKE, PT_BLOOD, PT_DUST, PT_DROP, PT_ACID, PT_MOTE, PT_EMBER, PT_RING, PT_BOLT, PT_BEAM,
        PT_CLOUD, PT_PRAYER, PT_SNOW };
 
 typedef struct {
@@ -329,7 +338,8 @@ void fw_render_take_fx(const FwWorld *w)
             burst(PT_SPARK, x, y, 14, 0.2f, 0.4f, 14, 0xd0e0ff);
             break;
         case FX_HEAL:
-            burst(PT_MOTE, x, y, 10 + f->size * 8, 0.04f + f->size * 0.03f, 0.05f, 50, 0xfff0a0);
+            if ((p = spawn(PT_PILLAR, x, y, 46, 0xffe9a0))) p->size = f->size;
+            burst(PT_MOTE, x, y, 14 + f->size * 12, 0.05f + f->size * 0.05f, 0.07f, 60, 0xfff0a0);
             break;
         case FX_SUNFALL:
             if ((p = spawn(PT_RING, x, y, 60, 0xfff0c0))) p->size = f->size;
@@ -482,7 +492,7 @@ static uint32_t biome_tint(uint32_t c, int terrain, int biome)
     case B_BLOSSOM: return terrain == T_FOREST ? mix(c, 0xe89ab8, 170) : green ? mix(c, 0xa8d070, 110) : c;
     case B_BADLANDS: return is_wet(terrain) ? c : mix(c, 0xb85c36, 170);
     case B_FUNGAL: return is_wet(terrain) ? c : mix(c, 0x6e6a8e, 150);
-    case B_CRYSTAL: return is_wet(terrain) ? c : mix(c, 0x9ab8d8, 130);
+    case B_CRYSTAL: return is_wet(terrain) ? c : mix(c, 0xa898b8, 170);
     case B_CORAL: return terrain == T_SHALLOW ? mix(c, 0x50e0d0, 110) : terrain == T_SAND ? mix(c, 0xf8dcc8, 130) : c;
     case B_DESERT: return terrain == T_GRASS || terrain == T_FOREST ? mix(c, 0xb8a860, 110) : c;
     case B_TUNDRA: return terrain == T_GRASS || terrain == T_FOREST || terrain == T_HILLS ? mix(c, 0xb8c8c0, 120) : c;
@@ -597,8 +607,10 @@ static void lamp(int i, int j, int r, int g, int b, int rad, int str)
             f = f * f / 255;
             L = &gLight[(y * gGW + x) * 3];
             L[0] += r * f >> 8;
-            L[1] += g * f >> 8;
-            L[2] += b * f >> 8;
+            /* light multiplies the ground: yellow on grass would be lime, so
+               what is warm keeps back its green */
+            L[1] += (r > b + 60 ? g * 4 / 5 : g) * f >> 8;
+            L[2] += (r > b + 60 ? b / 3 : b) * f >> 8;
         }
     }
 }
@@ -643,7 +655,7 @@ static void compute_light(const FwWorld *w, const FwView *v)
                 continue;
             t = fw_ctile(w, tx, ty);
             if (t->fire)
-                lamp(i, j, 255, 150, 60, 4, 120 + 120 * night / 256);
+                lamp(i, j, 255, 150, 60, 4, 60 + 160 * night / 256);
             else if (t->terrain == T_LAVA && ((tx + ty) & 1))
                 lamp(i, j, 255, 110, 30, 3, 70 + 110 * night / 256);
             if (!t->building || night < 24)
@@ -682,6 +694,11 @@ static void compute_light(const FwWorld *w, const FwView *v)
                 if (fw_in(w, tx, ty) && fw_ctile(w, tx, ty)->village && decor_at(w, tx, ty) == DE_CAMPFIRE)
                     lamp(i, j, 255, 150, 60, 3, 60 + 160 * night / 256);
             }
+    /* rifts that stand open light everything about them, violet */
+    for (int n = 0; n < FW_MAX_RIFTS; n++) {
+        const FwRift *R = &w->pan.rift[n];
+        if (R->alive && R->state == RA_OPEN) lamp(R->x - gGX, R->y - gGY, 190, 90, 255, 8, 110 + 110 * night / 256 + tri((int)w->tick * 9) / 12);
+    }
     /* creatures that shine */
     for (int n = 0; n < w->ncr; n++) {
         const FwCreature *k = &w->cr[n];
@@ -853,7 +870,7 @@ static uint32_t hd_grass(int biome, int tone)   /* tone 0 dark .. 3 light */
         { 0x7ea852, 0x98c05c, 0xa4cc66, 0xbadc7c },   /* blossom vale */
         { 0x9c5232, 0xb8683e, 0xc27648, 0xce8a58 },   /* badlands */
         { 0x565674, 0x6a6686, 0x767092, 0x8680a2 },   /* mushroom deeps */
-        { 0x6e8498, 0x88a0b2, 0x96aebe, 0xaac2ce },   /* crystal heights */
+        { 0x8c7f94, 0xaa9db0, 0xb9adbc, 0xd3c8d2 },   /* crystal heights */
         { 0x76a65a, 0x96bc66, 0xa2c470, 0xb2ce80 },   /* coral shore */
     };
     return g[biome % B_COUNT][tone & 3];
@@ -1150,7 +1167,15 @@ static uint32_t hd_ground(const FwWorld *w, int ax, int ay, uint32_t frame, int 
         case B_AUTUMN: if (h % (tw->terrain == T_FOREST ? 9u : 31u) == 0) c = (h >> 9) % 3 == 0 ? 0xc8502c : (h >> 9) % 3 == 1 ? 0xe09030 : 0xa8602c; break;
         case B_BLOSSOM: if (h % (tw->terrain == T_FOREST ? 11u : 41u) == 0) c = (h >> 9) & 1 ? 0xf8c8dc : 0xf0a0c0; break;
         case B_FUNGAL: if (h % 97 == 0) c = 0x70e0c8, *emit = 1; else if (h % 13 == 0) c = shade(c, -14); break;
-        case B_CRYSTAL: if (h % 157 == 0) c = 0xe8f8ff, *emit = 1; break;
+        case B_CRYSTAL: {
+            /* pale stone, warmer than water, with cracks running through it */
+            int crack = abs(vnoise(ax * 13, ay * 17, 57) - 128), facet = vnoise(ax * 30, ay * 40, 58);
+            c = mix(c, facet > 150 ? 0xb8a8c4 : facet > 100 ? 0xa898b6 : 0x9a8aaa, 190);
+            if (crack < 5) c = shade(c, -26);
+            else if (crack < 9) c = shade(c, 10);
+            if (h % 311 == 0) c = 0xf0e4ff, *emit = 1;
+            break;
+        }
         case B_BADLANDS: if (((ay + (patch >> 4)) / 4) % 5 == 0) c = shade(c, -16); break;
         case B_BOREAL: if (h % 17 == 0) c = 0x8a9a6a; break;
         }
@@ -1272,7 +1297,7 @@ typedef struct {
     uint8_t mv[256], p[256], q[256];
     uint8_t moving;
 } GroundTile;     /* the top byte: gives off light */
-#define FAR_OBJECTS 4       /* from this zoom up things have pictures of their own */
+#define FAR_OBJECTS 3       /* from this zoom up things have pictures of their own */
 #define GT_W 256
 #define GT_H 160
 static GroundTile *gGround;       /* by place */
@@ -1369,6 +1394,46 @@ static float seg_dist(const Seg *s, int n, float x, float y)
     return sqrtf(best);
 }
 
+/* the height of the land with small bumps taken out (a step two tiles wide is
+   a board in a lawn, not a terrace): five tiles by five, weighed towards the
+   middle. Kept for the whole world, a part of it gone over again each frame */
+static uint8_t *gSoft;
+static int gSoftN;
+static const FwWorld *gSoftW;
+static uint64_t gSoftSeed;
+
+static int soft_height(const FwWorld *w, int x, int y) { return gSoft ? gSoft[y * w->w + x] : fw_ctile(w, x, y)->height; }
+
+static void soften(const FwWorld *w, int x0, int y0, int x1, int y1)
+{
+    static const int k5[5] = { 1, 3, 4, 3, 1 };
+    for (int y = y0 < 0 ? 0 : y0; y < y1 && y < w->h; y++)
+        for (int x = x0 < 0 ? 0 : x0; x < x1 && x < w->w; x++) {
+            int sum = 72;
+            for (int j = -2; j <= 2; j++) {
+                const FwTile *row = fw_ctile(w, 0, clampi(y + j, 0, w->h - 1));
+                int r = 0;
+                for (int i = -2; i <= 2; i++) r += k5[i + 2] * row[clampi(x + i, 0, w->w - 1)].height;
+                sum += k5[j + 2] * r;
+            }
+            gSoft[y * w->w + x] = (uint8_t)(sum / 144);
+        }
+}
+
+static void soften_view(const FwWorld *w, const FwView *v, uint32_t frame)
+{
+    int n = w->w * w->h, all = gSoftW != w || gSoftSeed != w->seed || gSoftN != n;
+    if (gSoftN != n) free(gSoft), gSoft = malloc((size_t)n), gSoftN = gSoft ? n : 0;
+    if (!gSoft) return;
+    gSoftW = w, gSoftSeed = w->seed;
+    if (all) soften(w, 0, 0, w->w, w->h);
+    else {
+        /* what is in view, a sixteenth of its rows a frame */
+        int y0 = v->cam_y - 8, rows = v->h / v->zoom + 18, part = rows / 16 + 1, at = y0 + (int)(frame % 16) * part;
+        soften(w, v->cam_x - 6, at, v->cam_x + v->w / v->zoom + 8, at + part);
+    }
+}
+
 static void land_make(const FwWorld *w, int tx, int ty, Land *L)
 {
     int ax0 = tx * 16 - 2, ay0 = ty * 16 - UP, lo = 255, hi = 0, wets = 0, dry = 0;
@@ -1376,8 +1441,9 @@ static void land_make(const FwWorld *w, int tx, int ty, Land *L)
     for (int dy = -4; dy <= 2; dy++)
         for (int dx = -2; dx <= 2; dx++) {
             const FwTile *t = fw_ctile(w, clampi(tx + dx, 0, w->w - 1), clampi(ty + dy, 0, w->h - 1));
-            if (t->height < lo) lo = t->height;
-            if (t->height > hi) hi = t->height;
+            int sh = soft_height(w, clampi(tx + dx, 0, w->w - 1), clampi(ty + dy, 0, w->h - 1));
+            if (sh < lo) lo = sh;
+            if (sh > hi) hi = sh;
             if (t->terrain == T_DEEP || t->terrain == T_SHALLOW || t->terrain == T_ICE) wets++; else dry++;
             if (t->terrain == T_ICE) L->ice = 1;
             if (t->fire && dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1) L->fire = 1;
@@ -1404,10 +1470,12 @@ static void land_make(const FwWorld *w, int tx, int ty, Land *L)
                     const FwTile *t = fw_ctile(w, clampi(cx + dx, 0, w->w - 1), clampi(cy + dy, 0, w->h - 1));
                     float k = bspline(ux, dx) * bspline(uy, dy);
                     int wet = t->terrain == T_DEEP || t->terrain == T_SHALLOW || t->terrain == T_ICE;
-                    h += k * (float)t->height;
+                    h += k * (float)soft_height(w, clampi(cx + dx, 0, w->w - 1), clampi(cy + dy, 0, w->h - 1));
                     if (wet) sea += k;
                 }
             h += (float)(vnoise(ax * 5, ay * 5, 63) - 128) * 0.07f;
+            /* shores bend where the tiles would run straight */
+            if (sea > 0 && sea < 1) sea += 4 * sea * (1 - sea) * ((float)(vnoise(ax * 3, ay * 3, 64) - 128) * 0.0016f + (float)(vnoise(ax * 8, ay * 8, 65) - 128) * 0.0007f);
             L->h[j][i] = h, L->sea[j][i] = sea;
             if (sea > 0) L->wet = 1;
             L->lv[j][i] = (int8_t)(sea > 0.42f ? 1 : land_level(h));
@@ -1468,6 +1536,14 @@ static uint32_t lawn(const FwWorld *w, int ax, int ay, int gx, int gy, int biome
     c = t < 128 ? mix(c0, c2, (128 - t) * 5 / 4 > 110 ? 110 : (128 - t) * 5 / 4) : mix(c0, c1, (t - 128) * 2 > 200 ? 200 : (t - 128) * 2);
     if ((h & 15) == 0) c = shade(c, 5);
     else if ((h & 15) == 1) c = shade(c, -5);
+    if (biome == B_CRYSTAL) {
+        /* bare pale stone, cracked, with a glint in it: nothing grows */
+        int k1 = abs(vnoise(ax * 11, ay * 15, 57) - 128), k2 = abs(vnoise(ax * 23 + 700, ay * 29, 59) - 128);
+        if (k1 < 4 || k2 < 3) return shade(c, -34);
+        if (k1 < 7 || k2 < 6) return shade(c, 12);
+        if (h % 601 == 0) return 0xffffff;
+        return c;
+    }
     /* tufts: each cell may hold one, five blades fanning out */
     for (int oy = 0; oy <= 1; oy++) {
         int cx = ax / 11, cy = ay / 9 + oy, bx, by;
@@ -1595,23 +1671,22 @@ static uint32_t earthen(int ax, int ay, int k, int deep, int biome, int stone, u
     static const uint32_t sand[6] = { 0x6a3e26, 0x8a5032, 0xa8623c, 0xc07a4c, 0xd4945e, 0xe4ac74 };
     static const uint32_t rock[6] = { 0x3c3646, 0x544c62, 0x6c627c, 0x847896, 0xa094b0, 0xbcb0ca };
     const uint32_t *r = stone ? rock : biome == B_DESERT || biome == B_BADLANDS || biome == B_SAVANNA ? sand : earth;
-    /* columns of earth, each a few pixels wide, their edges in shadow */
-    int wob = (vnoise(ax * 10, ay * 5, 81) - 128) / 40, x = ax + wob, col = 0, at = x, wide = 5, v;
-    uint32_t q;
+    /* rock in rough courses: blocks of every width, no two courses alike, each
+       lit from the upper left and dark where it meets the next */
+    int y = k + (vnoise(ax * 14, 40, 81) - 128) / 36, course = (y >= 0 ? y : y - 5) / 6, down = y - course * 6, v;
+    int x = ax + (vnoise(ax * 9, ay * 12, 82) - 128) / 34 + (int)(fh(course, ax >> 9, 84) % 17), cell = (x >= 0 ? x : x - 18) / 19, o = x - cell * 19, at, wide;
+    uint32_t q = fh(cell, course, 83);
     {
-        int cell = (x >= 0 ? x : x - 12) / 13, o = x - cell * 13;
-        q = fh(cell, 0, 83);
-        wide = 4 + (int)(q % 3);
-        col = o < wide ? 0 : o < wide + 4 ? 1 : 2;
-        at = o < wide ? o : o < wide + 4 ? o - wide : o - wide - 4;
-        wide = col == 0 ? wide : col == 1 ? 4 : 9 - wide;
-        q = fh(cell * 3 + col, 1, 83);
+        int a = 6 + (int)(q % 5), b = a + 5 + (int)((q >> 4) % 4), part = o < a ? 0 : o < b ? 1 : 2;
+        at = part == 0 ? o : part == 1 ? o - a : o - b;
+        wide = part == 0 ? a : part == 1 ? b - a : 19 - b;
+        q = fh(cell * 3 + part, course, 86);
     }
-    v = 3 - k * 2 / (deep + 1) + (int)(q % 3) - 1;               /* lighter above, darker to the foot */
-    if (at == 0) v += 1;
-    if (at >= wide - 1) v -= 2;
-    if (vnoise(ax * 16, ay * 34, 85) > 176) v += 1;              /* ledges */
-    if (vnoise(ax * 22, ay * 40, 86) < 62) v -= 1;
+    v = 3 - k * 2 / (deep + 1) + (int)(q % 5 == 0) - (int)(q % 5 == 4);       /* lighter above, darker to the foot */
+    if (down == 0 || at == 0) v += 1;
+    if (down == 5 || at >= wide - 1) v -= 2;
+    if ((down == 0 || down == 5) && (at == 0 || at >= wide - 1)) v = v > 1 ? 1 : v;      /* rounded */
+    if (vnoise(ax * 22, ay * 40, 86) < 56) v -= 1;
     if (k >= deep - 2) v -= 1;
     v = clampi(v, 0, 5);
     if (k <= 3) {
@@ -1798,7 +1873,7 @@ static uint64_t land_key(const FwWorld *w, int tx, int ty)
     for (int dy = -4; dy <= 2; dy++)
         for (int dx = -2; dx <= 2; dx++) {
             const FwTile *t = fw_ctile(w, clampi(tx + dx, 0, w->w - 1), clampi(ty + dy, 0, w->h - 1));
-            key = (key ^ ((uint64_t)t->terrain | (uint64_t)t->height << 8 | (uint64_t)t->biome << 16 | (uint64_t)(t->flags & (TF_ROAD | TF_RIVER)) << 24 | (uint64_t)(t->fire != 0) << 40)) * 0x9e3779b97f4a7c15ull;
+            key = (key ^ ((uint64_t)t->terrain | (uint64_t)soft_height(w, clampi(tx + dx, 0, w->w - 1), clampi(ty + dy, 0, w->h - 1)) << 8 | (uint64_t)t->biome << 16 | (uint64_t)(t->flags & (TF_ROAD | TF_RIVER)) << 24 | (uint64_t)(t->fire != 0) << 40)) * 0x9e3779b97f4a7c15ull;
             key ^= key >> 29;
         }
     key ^= fw_mix(((uint64_t)(t0->wet >> 4) << 8 | (uint64_t)(t0->acid >> 3) << 16 | (uint64_t)(t0->fire != 0)) + 0x77);
@@ -1848,15 +1923,21 @@ static int on_border(const FwWorld *w, int ax, int ay, float px, int *whose)
 {
     float x = ((float)ax + 0.5f) / 16, y = ((float)ay + 0.5f) / 16, ux, uy, own = 0;
     int cx = ax >> 4, cy = ay >> 4, v = fw_ctile(w, cx, cy)->village, same = 1;
-    static __thread int lx = -1, ly = -1, lsame;       /* asked for many points of one tile in a row */
+    static __thread int lx = -1, ly = -1, lsame, lshore;       /* asked for many points of one tile in a row */
     *whose = v;
     if (cx != lx || cy != ly) {
         for (int dy = -1; dy <= 1 && same; dy++)
             for (int dx = -1; dx <= 1 && same; dx++) same = fw_in(w, cx + dx, cy + dy) && fw_ctile(w, cx + dx, cy + dy)->village == v;
-        lx = cx, ly = cy, lsame = same;
+        lx = cx, ly = cy, lsame = same, lshore = 1;
+        for (int dy = -1; dy <= 1 && !same; dy++)
+            for (int dx = -1; dx <= 1; dx++) {
+                const FwTile *t = fw_ctile(w, clampi(cx + dx, 0, w->w - 1), clampi(cy + dy, 0, w->h - 1));
+                if (is_wet(t->terrain) == (t->village != 0)) lshore = 0;
+            }
     }
     same = lsame;
-    if (same) return 0;
+    /* the sea is border enough: no line along a shore or round every islet */
+    if (same || lshore) return 0;
     if (!v)
         for (int dy = -1; dy <= 1; dy++)
             for (int dx = -1; dx <= 1; dx++)
@@ -2161,15 +2242,14 @@ static void draw_band(const Band *b)
             }
             /* clouds, seen from high above */
             if (z <= 4 && v->overlay == OV_NONE) {
-                int n = vnoise(X / 6 + (int)b->frame * 2, Y / 6, 77);
-                if (n > 165) {
-                    int fl = n + (vnoise(X / 2 + (int)b->frame * 3, Y / 2, 78) - 128) / 3, a;
-                    if (fl > 170) {
-                        int lit = vnoise((X + 200) / 6 + (int)b->frame * 2, (Y + 200) / 6, 77) < n;
-                        uint32_t cc = litc(lit ? 0xf6f8fc : 0xcad2e0, gSky.amb);
-                        a = fl > 205 ? 230 : fl > 185 ? 170 : 100;
-                        if (z == 4) a /= 2;
-                        c = mix(c, cc, a);
+                /* great soft heaps, their sunward side brighter */
+                int n = vnoise(X / 13 + (int)b->frame, Y / 11, 77);
+                if (n > 128) {
+                    int fl = (n * 5 + vnoise(X / 5 + (int)b->frame * 2, Y / 4, 78) * 2 + vnoise(X / 2 + (int)b->frame * 5, Y / 2, 79)) / 8;
+                    if (fl > 148) {
+                        int lit = vnoise((X + 300) / 13 + (int)b->frame, (Y + 300) / 11, 77) < n;
+                        uint32_t cc = litc(lit ? 0xf6f8fc : 0xd2dae8, gSky.amb);
+                        c = mix(c, cc, clampi((fl - 148) * 9, 0, 230) * (z == 4 ? 26 : z == 3 ? 38 : 55) / 100);
                     }
                 }
             }
@@ -2815,7 +2895,7 @@ static double wall(void);
 static uint8_t water_at(const FwWorld *w, float x, float y)
 {
     int tx = clampi((int)x, 0, w->w - 1), ty = clampi((int)y, 0, w->h - 1);
-    return (uint8_t)is_wet(fw_ctile(w, tx, ty)->terrain);
+    return (uint8_t)(is_wet(fw_ctile(w, tx, ty)->terrain) || (fw_ctile(w, tx, ty)->flags & (TF_RIVER | TF_ROAD)) == TF_RIVER);      /* a river without a bridge is waded */
 }
 
 static const FwWorld *gMoveW;
@@ -3215,7 +3295,7 @@ static void draw_emote(const Canvas *c, int x, int y, int which, int u)
 }
 
 /* what someone carries, the line they fish with, and what is on their mind */
-static void draw_doings(const FwWorld *w, const Canvas *c, const FwCreature *k, int x, int y, int top, int z, uint32_t frame)
+static void draw_doings(const FwWorld *w, const Canvas *c, const FwCreature *k, int x, int y, int top, int z, const int *L, uint32_t frame)
 {
     const FwVillage *V = k->village ? &w->vil[k->village - 1] : NULL;
     double t = gMoveAt + (double)(k->id % 977) * 0.37;
@@ -3250,7 +3330,8 @@ static void draw_doings(const FwWorld *w, const Canvas *c, const FwCreature *k, 
         case JOB_SMITH: a = 0xc0c8d0, b = 0x80888e, wd = 8, ht = 2; break;
         case JOB_FARMER: a = 0xe0bc58, b = 0xa88434, wd = 8, ht = 5; break;
         }
-        fill(c, x - (wd / 2 + 1) * u, top - (ht - 1) * u, (wd + 2) * u, (ht + 1) * u, 0x2a1e14);
+        a = litc(a, L), b = litc(b, L);
+        fill(c, x - (wd / 2 + 1) * u, top - (ht - 1) * u, (wd + 2) * u, (ht + 1) * u, litc(0x2a1e14, L));
         fill(c, x - wd / 2 * u, top - (ht - 1) * u + u / 2, wd * u, ht * u - u / 2, b);
         fill(c, x - wd / 2 * u, top - (ht - 1) * u + u / 2, wd * u, ht * u / 2, a);
     }
@@ -3393,6 +3474,78 @@ static void draw_fallen(const FwWorld *w, const FwView *v, const Canvas *c, int 
     }
 }
 
+/* a whirlwind: a leaning funnel, round (lit on its left), banded by what it has
+   torn up, its edge ragged; dust boils at its foot and things fly about it */
+static void draw_funnel(const Canvas *c, int sx, int sy, int z, int level, const int *L, uint32_t frame)
+{
+    int u = z >= 32 ? 3 : z >= 14 ? 2 : 1, hgt = (6 + level * 2) * z / u, foot = sy - z / 3;
+    disc(c, sx, sy - z / 4, z * (3 + level) / 3, 0x0a0a10, 60, 0);
+    for (int yy = 0; yy < hgt; yy++) {
+        float up = (float)yy / (float)hgt, sway = sinf(up * 3.4f - (float)frame * 0.05f) * (float)z * (0.25f + up * 0.9f) + up * (float)z * 1.4f;
+        float half = (float)z * (0.22f + up * up * (1.1f + (float)level * 0.42f) + up * 0.45f) / (float)u;
+        int hw = (int)(half + 0.5f) + ((yy * 7 + (int)frame) % 5 == 0) + 1, a = up > 0.86f ? (int)((1 - up) / 0.14f * 235) : 235;
+        for (int xx = -hw; xx <= hw; xx++) {
+            float r = (float)xx / (float)(hw ? hw : 1), turn = asinf(r < -1 ? -1 : r > 1 ? 1 : r);
+            int band = (int)((sinf(turn * 2 + up * 26 - (float)frame * 0.42f) + 0.6f * sinf(turn * 3 - up * 41 - (float)frame * 0.3f + 1)) * 26);
+            int lit = 118 - (int)(r * 62) + band, edge = xx == -hw || xx == hw;
+            uint32_t col = edge ? 0x2c2836 : mix(0x4e4a58, 0xe2dcd6, clampi(lit, 0, 256));
+            col = litc(col, L);
+            for (int q = 0; q < u; q++)
+                for (int p = 0; p < u; p++) blend(c, sx + (int)sway + xx * u + p, foot - yy * u - q, col, edge ? a * 3 / 4 : a);
+        }
+    }
+    for (int k = 0; k < 16; k++) {
+        /* the skirt of dust, then what it carries */
+        uint32_t h = hash2(k, level, 0x70b);
+        float a = (float)(h & 255) * 0.0245f - (float)frame * 0.09f, r = (float)z * (0.5f + (float)(h >> 8 & 63) * 0.012f) * (1 + (float)level * 0.2f);
+        disc(c, sx + (int)(cosf(a) * r), foot + (int)(sinf(a) * r * 0.35f) - (int)(h >> 14 & 3), z / 5 + 1, litc((h >> 16 & 1) ? 0xb8a88c : 0x94846c, L), 110, 0);
+    }
+    for (int k = 0; k < 9; k++) {
+        uint32_t h = hash2(k, level, 0x70c);
+        float up = (float)(((h & 255) + frame * (1 + k % 3)) % 256) / 256.0f, a = (float)(h >> 8 & 255) * 0.0245f - (float)frame * 0.13f;
+        float r = (float)z * (0.6f + up * (1.4f + (float)level * 0.5f)), sway = sinf(up * 3.4f - (float)frame * 0.05f) * (float)z * (0.25f + up * 0.9f) + up * (float)z * 1.4f;
+        static const uint32_t bits[4] = { 0x5a4028, 0x4a7a3a, 0xb0854a, 0x3a3440 };
+        int x = sx + (int)(sway + cosf(a) * r), y = foot - (int)(up * (float)(hgt * u)) + (int)(sinf(a) * r * 0.3f), s = z / 9 + 1;
+        fill(c, x - 1, y - 1, s + 2, s + 2, 0x1c1820);
+        fill(c, x, y, s, s, litc(bits[h >> 16 & 3], L));
+    }
+}
+
+/* a stone out of the sky, or a piece of the sun: its shadow gathers where it
+   will strike, and it comes down slanting with a train of fire */
+static void draw_falling(const Canvas *c, int sx, int sy, int z, const FwCreature *k, const int *L, uint32_t frame)
+{
+    int sun = k->kind == K_SUNFALL, up = k->carry * z * (sun ? 3 : 2), full = (sun ? 24 : 10) * z * (sun ? 3 : 2), gy = sy - z / 2;
+    int mx = sx + up / 2, my = gy - up, r = sun ? z * 3 / 2 + 2 : z * (3 + k->level) / 5 + 2, reach = (sun ? 14 : 3 + k->level) * z;
+    int near = full > 0 ? clampi(256 - up * 256 / full, 0, 256) : 0, rim = reach * (384 - near) / 384;
+    (void)L;
+    for (int j = -rim / 2; j <= rim / 2; j++) {
+        int hw = (int)sqrtf((float)(rim * rim - 4 * j * j));
+        for (int i = -hw; i <= hw; i++) blend(c, sx + i, gy + j, sun ? 0x401800 : 0x08060c, 30 + near * 80 / 256);
+    }
+    for (int q = 0; q < 40; q++) {
+        /* the train: white at the head, then yellow, orange, soot */
+        uint32_t h = hash2(q, (int)(frame / 2), 0x3e7);
+        float t = (float)q / 40, wob = ((float)(h & 63) - 32) / 32 * (float)r * (0.25f + t * 0.8f);
+        int x = mx + (int)(t * (float)r * 4.5f + wob), y = my - (int)(t * (float)r * 9) + (int)(wob * 0.4f), rad = (int)((float)r * (1.05f - t * 0.8f)) + 1;
+        q = q < 39 ? q : 39;
+        disc(c, x, y, rad, t < 0.12f ? 0xfff6c8 : t < 0.32f ? 0xffd050 : t < 0.6f ? (h & 64 ? 0xff8a28 : 0xe85018) : (h & 64 ? 0x6a3a34 : 0x3c3038), t < 0.6f ? 190 : (int)(170 - (t - 0.6f) * 360), t < 0.6f);
+    }
+    for (int j = -r; j <= r; j++)
+        for (int i = -r; i <= r; i++) {
+            int d = i * i + j * j, e = r * r;
+            uint32_t col;
+            if (d > e + (int)(hash2(i / 2, j / 2, 0x9a) % (uint32_t)(r * 2 + 1)) - r) continue;
+            if (sun) col = d > e * 3 / 4 ? 0xffb030 : d > e / 2 ? 0xffe070 : 0xfffbe0;
+            else {
+                /* black rock, the fire in its cracks, its leading face white hot */
+                int v = i - j, crack = abs(vnoise(i * 900 / r + (int)frame * 6, j * 900 / r, 0x5a) - 128);
+                col = d > e * 4 / 5 ? 0x1c1418 : crack < 14 ? 0xffb040 : v < -r / 2 ? 0xff9a3c : v > r / 2 ? 0x37292c : 0x5a4440;
+            }
+            put(c, mx + i, my + j, col);
+        }
+}
+
 static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int ox, int oy, uint32_t frame)
 {
     int z = v->zoom, ub = z / 6 < 1 ? 1 : z / 6, night = 256 - gSky.day;
@@ -3509,26 +3662,11 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
                 continue;
             }
             if (k->kind == K_TORNADO) {
-                int hgt = (6 + k->level * 2) * z;
-                for (int yy = 0; yy < hgt; yy++) {
-                    int wdt = z / 2 + yy * (2 + k->level) * z / (2 * hgt) + 1;
-                    int sw = (int)(sinf((float)(yy + (int)frame * 3) * 0.25f) * (float)z * 0.6f);
-                    for (int xx = -wdt; xx <= wdt; xx++) {
-                        int stripe = tri((xx * 40) + (int)frame * 30 + yy * 12);
-                        blend(c, sx + xx + sw, sy - z / 2 - yy, litc(stripe > 128 ? 0xd8d8e0 : 0x8a8a9a, L), 150);
-                    }
-                }
+                draw_funnel(c, sx, sy, z, k->level, L, frame);
                 continue;
             }
             if (k->kind == K_METEOR || k->kind == K_SUNFALL) {
-                int up = k->carry * z * (k->kind == K_SUNFALL ? 3 : 2);
-                int mx = sx + up / 2, my = sy - z / 2 - up, r = k->kind == K_SUNFALL ? 2 + z : 1 + z / 2;
-                for (int st = 0; st < 14; st++)
-                    disc(c, mx + st * z / 2, my - st * z, r - st / 5 > 0 ? r - st / 5 : 1,
-                         k->kind == K_SUNFALL ? 0xfff0a0 : 0xff8030, 220 - st * 14, 1);
-                disc(c, mx, my, r, 0xffffff, 255, 1);
-                if ((frame / 4) & 1)
-                    ring(c, sx, sy - z / 2, (k->kind == K_SUNFALL ? 14 : 3 + k->level) * z, 0, 0xff4020, 140);
+                draw_falling(c, sx, sy, z, k, L, frame);
                 continue;
             }
             if (z < 4) {
@@ -3581,7 +3719,7 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
                 gPose = p;
             }
             flip = gFlip;
-            if (k->strain) tint = 0x70c040, tint_t = 60;
+            if (k->strain) tint = 0x70c040, tint_t = 24;               /* pale and greenish, but their own clothes */
             if (k->traits & TR_MAD) tint = FW_IS_ANIMAL(k->kind) ? 0x1c0c28 : 0xb040c0, tint_t = FW_IS_ANIMAL(k->kind) ? 170 : 70;
             if (k->flags & CF_DEAD) tint = 0xb8dcff, tint_t = 170, alpha = 150 + tri((int)frame * 4) / 6;   /* the honoured dead */
             if (k->id == w->pan.giant) u *= 3, tint = 0x5a7a40, tint_t = 60;                          /* moss on its shoulders */
@@ -3601,8 +3739,10 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
         if (o->type != OB_CREATURE || (k->kind != K_FISH && k->kind != K_SERPENT && !gPose.sunk))
             cast(c, v, s, o->x, o->y, u, flip, lift > 0 ? lift : 0);
         gSnowy = o->type == OB_CREATURE ? 0 : gSnow;
+        gGrey = v->overlay != OV_NONE;
         blit(c, s, o->x + shift * u, o->y - lift * u, u, flip, L, tint, tint_t, flash, alpha);
         gSnowy = 0;
+        gGrey = 0;
         if (k && z >= 12 && !FW_IS_THING(k->kind) && move_of(k)->lunge >= 0 && move_of(k)->lunge < 0.2f) {
             /* the stroke itself, a white arc before the one who strikes */
             float q = move_of(k)->lunge / 0.2f;
@@ -3614,7 +3754,8 @@ static void draw_objects(const FwWorld *w, const FwView *v, const Canvas *c, int
                     for (int xx = 0; xx < 2 * u; xx++) blend(c, ax + xx, ay + yy, 0xffffff, 235 - a * 15);
             }
         }
-        if (k && z >= 8 && !FW_IS_THING(k->kind)) draw_doings(w, c, k, o->x, o->y, o->y - lift * u - (s->fy - s->y0) * u, z, frame);
+        if (k) gTop[k->id & 4095].id = k->id, gTop[k->id & 4095].up = lift * u + (s->fy - s->y0) * u;
+        if (k && z >= 8 && !FW_IS_THING(k->kind)) draw_doings(w, c, k, o->x, o->y, o->y - lift * u - (s->fy - s->y0) * u, z, L, frame);
         if (k && z >= 4) {
             int top = o->y - lift * u - (s->fy - s->y0) * u;
             if (k->flags & CF_PROPHET)
@@ -3744,6 +3885,18 @@ static void draw_particles(const FwView *v, const Canvas *c, int ox, int oy)
             ring(c, sx, sy, (int)(t * (float)(p->size + 1) * (float)z * 1.5f) + 1, 1 + z / 4, p->col, a);
             break;
         }
+        case PT_PILLAR: {
+            /* light comes down in a column, widens, and thins away */
+            float t = 1.0f - p->life / p->max, open = t < 0.25f ? t * 4 : 1;
+            int hw = (int)((float)(p->size + 1) * (float)z * 0.62f * open) + 1, hh = z * 15, k = (int)((t < 0.25f ? 1 : (1 - t) / 0.75f) * 150);
+            for (int i = -hw; i <= hw; i++) {
+                int e = 256 - abs(i) * 256 / (hw + 1), ray = (int)(hash2(i / (z / 8 + 1), p->size, 0x11e) & 63) + 192, foot = (int)((float)z * 0.35f * sqrtf((float)(e * (512 - e))) / 256);
+                for (int j = 0; j < hh + foot; j++)
+                    glow(c, sx + i, sy + foot - j, p->col, k * (e > 60 ? 256 : e * 4) / 256 * ray / 256 * (hh + foot - j) / (hh + foot));
+            }
+            ring(c, sx, sy, hw + (int)(t * (float)z), 1 + z / 8, 0xfff6d0, k);
+            break;
+        }
         case PT_BOLT: {
             /* a jagged bolt from the sky; it flickers */
             int x1, y1, tx, ty, bx, by;
@@ -3858,6 +4011,7 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
     }
     compute_sky(w, v);
     compute_light(w, v);
+    soften_view(w, v, frame);
     gHdOn = v->zoom >= 5 && v->w / v->zoom < GT_W - 4 && v->h / v->zoom < GT_H - 4;
     if (gHdOn && !gGround) gGround = calloc((size_t)GT_W * GT_H, sizeof *gGround);
     gHdOn = gHdOn && gGround;
@@ -3959,7 +4113,7 @@ void fw_render_map(const FwWorld *w, const FwView *v, uint32_t *px, int stride, 
     if (!v->backdrop) {
         if (v->minimap)
             draw_minimap(w, v, &c, frame);
-        draw_era(w, v, &c);
+        if (!v->dated) draw_era(w, v, &c);
         draw_toasts(v, &c);
         pv_hud(w, v, &c, frame);
         if (v->card) tray_card(w, v, &c, v->card - 1, v->card_x, v->card_y, frame);
@@ -5234,7 +5388,10 @@ static void draw_names(const FwWorld *w, const FwView *v, const Canvas *c, int o
         else if (k->flags & CF_PROPHET) col = 0xfff0b0;
         else if (k->kind == K_FORSAKEN) col = 0xd080ff;
         else if (k->flags & (CF_CAPTAIN | CF_CHIEF)) col = 0xff9080;
-        text_sh(c, sx - fw_text_width(nm) / 2, sy - (z >= 12 ? 2 * z + 8 : 22), nm, col);
+        {
+            int tall = gTop[k->id & 4095].id == k->id ? gTop[k->id & 4095].up : z >= 12 ? 2 * z : 14;
+            text_sh(c, sx - fw_text_width(nm) / 2, sy - tall - 10, nm, col);
+        }
     }
 }
 
