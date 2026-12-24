@@ -103,6 +103,47 @@ fn short_vendor(v: &str) -> &str {
 }
 
 /// The PC as people know it: "Label\tValue" lines, most important first.
+/// What a disk says about itself (smartmontools). A disk that sleeps is let
+/// sleep.
+fn smartctl(name: &str) -> Option<String> {
+    let prog = std::env::var_os("ENCORED_SMARTCTL").unwrap_or("smartctl".into());
+    let o = std::process::Command::new(prog).args(["-H", "-A", "-n", "standby"]).arg(format!("/dev/{name}"))
+        .stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
+    Some(String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+/// The state of a disk in a few words; None when it does not say.
+fn disk_health(text: &str) -> Option<String> {
+    let verdict = text.lines().find_map(|l| {
+        l.strip_prefix("SMART overall-health self-assessment test result:").or_else(|| l.strip_prefix("SMART Health Status:"))
+    })?.trim();
+    if !verdict.starts_with("PASSED") && verdict != "OK" {
+        return Some("FAILING: back it up now".into());
+    }
+    // NVMe: "Percentage Used: 3%", "Media and Data Integrity Errors: 0"
+    let field = |name: &str| -> Option<u64> {
+        let l = text.lines().find_map(|l| l.strip_prefix(name))?;
+        l.trim().trim_end_matches('%').replace(',', "").parse().ok()
+    };
+    // ATA: "197 Current_Pending_Sector 0x0012 100 100 000 Old_age Always - 0"
+    let raw = |id: &str| -> u64 {
+        text.lines().filter_map(|l| {
+            let mut w = l.split_whitespace();
+            (w.next() == Some(id)).then(|| w.nth(8)).flatten()?.parse().ok()
+        }).next().unwrap_or(0)
+    };
+    let bad = field("Media and Data Integrity Errors:").unwrap_or_else(|| raw("5") + raw("197") + raw("198"));
+    let mut s = match bad {
+        0 => "healthy".to_string(),
+        1 => "1 damaged place".into(),
+        n => format!("{n} damaged places"),
+    };
+    if let Some(used) = field("Percentage Used:") {
+        s.push_str(&format!(", {used} % worn"));
+    }
+    Some(s)
+}
+
 pub fn about(sys: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let proc_ = proc_dir();
@@ -145,7 +186,7 @@ pub fn about(sys: &Path) -> Vec<String> {
     let maxk: u64 = read(sys.join("devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")).parse().unwrap_or(0);
     let speed = if maxk > 0 { format!(", up to {:.2} GHz", maxk as f64 / 1e6) } else { String::new() };
     let ct = if ncores != threads && threads > 0 {
-        format!("{ncores} cores, {threads} threads")
+        format!("{ncores} {}, {threads} threads", if ncores == 1 { "core" } else { "cores" })
     } else {
         format!("{threads} {}", if threads == 1 { "core" } else { "cores" })
     };
@@ -219,7 +260,11 @@ pub fn about(sys: &Path) -> Vec<String> {
             let kind = if n.starts_with("nvme") { "NVMe SSD" } else if removable { "removable" }
                 else if rot { "hard disk" } else { "SSD" };
             let model = if model.is_empty() { n.clone() } else { model };
-            out.push(format!("Storage\t{model}, {} ({kind})", human_bytes(sectors * 512)));
+            // a disk behind USB may answer slowly or not at all: not asked
+            let usb = fs::canonicalize(&base).is_ok_and(|p| p.to_string_lossy().contains("/usb"));
+            let state = if removable || usb { None } else { smartctl(&n).and_then(|t| disk_health(&t)) };
+            let state = state.map_or(String::new(), |s| format!(", {s}"));
+            out.push(format!("Storage\t{model}, {} ({kind}){state}", human_bytes(sectors * 512)));
         }
     }
     for n in &nets {
@@ -240,7 +285,16 @@ pub fn about(sys: &Path) -> Vec<String> {
             }
         }
     }
-    let fw = if sys.join("firmware/efi").exists() { "UEFI" } else { "BIOS (legacy)" };
+    let fw = if !sys.join("firmware/efi").exists() {
+        "BIOS (legacy)"
+    } else {
+        // the variable: four bytes of attributes, then 1 for on
+        match fs::read(sys.join("firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c")) {
+            Ok(v) if v.get(4) == Some(&1) => "UEFI, Secure Boot on",
+            Ok(_) => "UEFI, Secure Boot off",
+            Err(_) => "UEFI",
+        }
+    };
     let bios = format!("{} {}", read(dmi.join("bios_vendor")), read(dmi.join("bios_version")));
     out.push(format!("Firmware\t{fw}{}", if bios.trim().is_empty() { String::new() } else { format!(", {}", bios.trim()) }));
     let release = read("/etc/encoreos-release");
@@ -432,6 +486,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn what_disks_say_about_themselves() {
+        let nvme = "smartctl 7.4\n\n=== START OF SMART DATA SECTION ===\nSMART overall-health self-assessment test result: PASSED\n\n\
+            SMART/Health Information (NVMe Log 0x02)\nCritical Warning:                   0x00\nTemperature:                        41 Celsius\n\
+            Percentage Used:                    3%\nMedia and Data Integrity Errors:    0\n";
+        assert_eq!(disk_health(nvme).as_deref(), Some("healthy, 3 % worn"));
+        assert_eq!(disk_health(&nvme.replace("Errors:    0", "Errors:    1,204")).as_deref(), Some("1204 damaged places, 3 % worn"));
+        assert_eq!(disk_health(&nvme.replace("PASSED", "FAILED!")).as_deref(), Some("FAILING: back it up now"));
+        let ata = "SMART overall-health self-assessment test result: PASSED\n\
+            ID# ATTRIBUTE_NAME          FLAG     VALUE WORST THRESH TYPE      UPDATED  WHEN_FAILED RAW_VALUE\n\
+              5 Reallocated_Sector_Ct   0x0033   100   100   010    Pre-fail  Always       -       8\n\
+            194 Temperature_Celsius     0x0022   036   053   000    Old_age   Always       -       36 (Min/Max 14/53)\n\
+            197 Current_Pending_Sector  0x0012   100   100   000    Old_age   Always       -       1\n";
+        assert_eq!(disk_health(ata).as_deref(), Some("9 damaged places"));
+        assert_eq!(disk_health(&ata.replace("-       8", "-       0").replace("-       1\n", "-       0\n")).as_deref(), Some("healthy"));
+        assert_eq!(disk_health("Device is in STANDBY mode, exit(2)\n"), None);
+        assert_eq!(disk_health("/dev/vda: Unable to detect device type\n"), None);
+    }
+
+    #[test]
     fn about_and_sample_from_a_fake_pc() {
         let d = std::env::temp_dir().join(format!("encored-hw-{}", std::process::id()));
         let sys = d.join("sys");
@@ -450,10 +523,16 @@ mod tests {
         w(sys.join("bus/pci/devices/0000:01:00.0/class"), "0x030000\n");
         w(sys.join("bus/pci/devices/0000:01:00.0/vendor"), "0x10de\n");
         w(sys.join("bus/pci/devices/0000:01:00.0/device"), "0x1f91\n");
-        unsafe { std::env::set_var("ENCORED_PROC", &pr) };
+        w(sys.join("block/sda/size"), "1000215216\n");
+        w(sys.join("block/sda/queue/rotational"), "0\n");
+        fs::create_dir_all(sys.join("firmware/efi/efivars")).unwrap();
+        fs::write(sys.join("firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"), [6, 0, 0, 0, 1]).unwrap();
+        unsafe { std::env::set_var("ENCORED_PROC", &pr); std::env::set_var("ENCORED_SMARTCTL", "/bin/false"); }
         let a = about(&sys);
+        assert!(a.iter().any(|l| l.starts_with("Firmware\tUEFI, Secure Boot on")), "{a:?}");
+        assert!(a.iter().any(|l| l.starts_with("Storage\tsda, ") && l.ends_with("(SSD)")), "{a:?}");
         assert!(a.iter().any(|l| l == "Computer\tAcer Nitro AN515-54 (V1.25)"), "{a:?}");
-        assert!(a.iter().any(|l| l.starts_with("Processor\tIntel(R) Core(TM) i5-9300H") && l.contains("1 cores, 2 threads")), "{a:?}");
+        assert!(a.iter().any(|l| l.starts_with("Processor\tIntel(R) Core(TM) i5-9300H") && l.contains("1 core, 2 threads")), "{a:?}");
         assert!(a.iter().any(|l| l == "Memory\t16 GB"), "{a:?}");
         assert!(a.iter().any(|l| l.starts_with("Graphics\tNVIDIA")), "{a:?}");
         let m = Monitor::new();
