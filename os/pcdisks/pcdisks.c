@@ -609,7 +609,8 @@ static void FollowVolume(void)
     vol = left > right ? left : right;
     if (vol > 256) vol = 256;
     if (GetSoundOutputInfo(NULL, 'hmut', &mute) != noErr) mute = 0;
-    KeepVolume(left, right, mute);
+    /* the Control Strip's slider goes a little beyond full at its top */
+    KeepVolume(left > 256 ? 256 : left, right > 256 ? 256 : right, mute);
     if (mute) vol = 0;
     if (vol != last) { last = vol; return; }
     if (vol == sent && TickCount() < again) return;
