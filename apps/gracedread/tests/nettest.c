@@ -20,6 +20,10 @@
 #include <string.h>
 #include <unistd.h>
 
+#ifdef _WIN32
+#define setenv(n, v, o) _putenv_s((n), (v))
+#endif
+
 #define PORT (FW_PORT + 7)
 static FwWorld host_w, w[2];
 static FwNet *host, *cli[2];

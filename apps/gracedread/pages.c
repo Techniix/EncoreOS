@@ -321,9 +321,9 @@ static void joining(const Canvas *c, uint32_t frame)
         char s[40];
         snprintf(s, sizeof s, "Looking%.*s", k, "...");
         tx(c, 1, 32, 58, s, DIM);
-        tx_wrap(c, 0, 32, 76, W - 64, !gP->rooms ? "Games opened on other EncoreOS computers on the same network appear here by themselves. "
+        tx_wrap(c, 0, 32, 76, W - 64, !gP->rooms ? "Games opened on other computers on the same network appear here by themselves. "
                 "For a game further away, ask its host for the address and use the button below. The host's router has to let "
-                "TCP port 47250 through to that computer." : "Games opened on other EncoreOS computers on the same network appear here by themselves. "
+                "TCP port 47250 through to that computer." : "Games opened on other computers on the same network appear here by themselves. "
                 "For a game in another home, ask its host for the code on their table and type it with the button below.", DIM);
     }
     if (gP->net[0]) tx_wrap(c, 0, 20, 320, W - 40, gP->net, 0x902010);

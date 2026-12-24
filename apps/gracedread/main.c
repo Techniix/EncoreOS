@@ -371,8 +371,12 @@ static void draw_world(uint32_t frame)
         /* the map straight to the screen; the palette through Mac OS, when it changed */
         uint32_t *buf = present_begin(gPres);
         if (buf) {
+            double a = now(), ms;
             fw_render_map(gW, &gView, buf, gView.w, frame);
             present_end(gPres);
+            ms = (now() - a) * 1000;
+            gDrawMs = gDrawMs * 0.95 + ms * 0.05;
+            gDrawMost = ms > gDrawMost ? ms : gDrawMost * 0.99;
         }
         if (gToolbarDirty || frame % (gView.coach ? 3 : 10) == 0) {
             if (gSide) {
@@ -2611,6 +2615,10 @@ static void run_tick(void)
 static void best_size(int *w, int *h, Rect *screen)
 {
     EncoreGetScreenBounds(screen);
+#ifdef FW_DESK
+    desk_room(w, h);                           /* the window is the system's: all of it */
+    return;
+#endif
     if (screen->right - screen->left < 400 || screen->bottom - screen->top < 400)
         SetRect(screen, 0, 0, 640, 480);       /* no screen size: a small one */
     *w = screen->right - screen->left - 20;
@@ -2667,7 +2675,11 @@ int main(void)
     Boolean print;
 
     gW = calloc(1, sizeof *gW);
+#ifdef FW_DESK
+    gThreads = desk_processors();
+#else
     gThreads = (int)sysconf(_SC_NPROCESSORS_ONLN);
+#endif
     if (gThreads < 1) gThreads = 1;
     EncoreInitToolbox();
     pack_read = EncoreReadAppData;

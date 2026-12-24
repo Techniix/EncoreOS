@@ -5,23 +5,18 @@
  * SPDX-License-Identifier: MIT
  */
 #define _GNU_SOURCE
+#include "sock.h"
 #include "net.h"
 #include "rooms.h"
 #include "squeeze.h"
 
-#include <arpa/inet.h>
-#include <errno.h>
-#include <fcntl.h>
+#ifndef _WIN32
 #include <ifaddrs.h>
 #include <net/if.h>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <poll.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -119,7 +114,7 @@ static void put(Peer *p, int type, const void *data, uint32_t len)
 static void drop(Peer *p)
 {
     if (p->fd >= 0)
-        close(p->fd);
+        sk_close(p->fd);
     p->fd = -1;
     p->inlen = p->outlen = 0;
     p->joined = 0;
@@ -129,9 +124,9 @@ static void drop(Peer *p)
 static void flush(Peer *p)
 {
     while (p->fd >= 0 && p->outlen) {
-        ssize_t k = send(p->fd, p->out, p->outlen, MSG_NOSIGNAL | MSG_DONTWAIT);
+        long k = sk_send(p->fd, p->out, p->outlen);
         if (k < 0) {
-            if (errno != EAGAIN && errno != EINTR)
+            if (!sk_again())
                 drop(p);
             return;
         }
@@ -142,58 +137,76 @@ static void flush(Peer *p)
 
 static void setup_fd(int fd)
 {
-    int one = 1;
-    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);      /* a room's socket has no such thing */
+    sk_nonblock(fd);
+    sk_set(fd, IPPROTO_TCP, TCP_NODELAY, 1);      /* a room's socket has no such thing */
 }
 
 /* the machine's address on the LAN, for the host's status line */
 static void local_address(char *out, size_t cap)
 {
+#ifdef _WIN32
+    /* the address a word to the outside would go from (nothing is sent) */
+    struct sockaddr_in a;
+    int s = sk_new(AF_INET, SOCK_DGRAM);
+    socklen_t len = sizeof a;
+    snprintf(out, cap, "this computer");
+    memset(&a, 0, sizeof a);
+    a.sin_family = AF_INET;
+    a.sin_port = htons(9);
+    a.sin_addr.s_addr = htonl(0xc0000201u);             /* 192.0.2.1, nobody's */
+    if (s >= 0 && connect(s, (struct sockaddr *)&a, sizeof a) == 0 && getsockname(s, (struct sockaddr *)&a, &len) == 0)
+        inet_ntop(AF_INET, &a.sin_addr, out, (socklen_t)cap);
+    if (s >= 0) sk_close(s);
+#else
     struct ifaddrs *ifs, *i;
     snprintf(out, cap, "this computer");
     if (getifaddrs(&ifs) != 0)
         return;
     for (i = ifs; i; i = i->ifa_next)
         if (i->ifa_addr && i->ifa_addr->sa_family == AF_INET &&
-            strcmp(i->ifa_name, "lo") != 0) {
+            !(i->ifa_flags & IFF_LOOPBACK)) {
             inet_ntop(AF_INET, &((struct sockaddr_in *)(void *)i->ifa_addr)->sin_addr, out, (socklen_t)cap);
             break;
         }
     freeifaddrs(ifs);
+#endif
 }
 
 FwNet *fwn_host(int port, const FwTable *t, char *err, int errcap)
 {
     FwNet *n = calloc(1, sizeof *n);
     struct sockaddr_in a;
-    int one = 1;
     if (!n)
         return NULL;
+    sk_start();
     n->host = 1;
     n->table = *t;
     n->id = (uint32_t)fw_mix((uint64_t)(wall() * 1e6) ^ ((uint64_t)getpid() << 40));
-    n->beacon_fd = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-    if (n->beacon_fd >= 0) setsockopt(n->beacon_fd, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
+    n->beacon_fd = sk_new(AF_INET, SOCK_DGRAM);
+    if (n->beacon_fd >= 0) sk_nonblock(n->beacon_fd), sk_set(n->beacon_fd, SOL_SOCKET, SO_BROADCAST, 1);
     for (int i = 0; i < FW_MAX_PEERS; i++)
         n->peer[i].fd = -1;
-    n->listen_fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    n->listen_fd = sk_new(AF_INET, SOCK_STREAM);
     memset(&a, 0, sizeof a);
     a.sin_family = AF_INET;
     a.sin_port = htons((uint16_t)port);
     a.sin_addr.s_addr = htonl(INADDR_ANY);
-    setsockopt(n->listen_fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+#ifdef _WIN32
+    sk_set(n->listen_fd, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, 1);
+#else
+    sk_set(n->listen_fd, SOL_SOCKET, SO_REUSEADDR, 1);
+#endif
     if (n->listen_fd < 0 || bind(n->listen_fd, (struct sockaddr *)&a, sizeof a) < 0 ||
         listen(n->listen_fd, 4) < 0) {
-        snprintf(err, (size_t)errcap, "Port %d could not be opened (%s).", port, strerror(errno));
+        snprintf(err, (size_t)errcap, "Port %d could not be opened (%s).", port, sk_why());
         if (n->listen_fd >= 0)
-            close(n->listen_fd);
+            sk_close(n->listen_fd);
         if (n->beacon_fd >= 0)
-            close(n->beacon_fd);
+            sk_close(n->beacon_fd);
         free(n);
         return NULL;
     }
-    fcntl(n->listen_fd, F_SETFL, fcntl(n->listen_fd, F_GETFL) | O_NONBLOCK);
+    sk_nonblock(n->listen_fd);
     local_address(n->address, sizeof n->address);
     return n;
 }
@@ -204,7 +217,7 @@ FwNet *fwn_host(int port, const FwTable *t, char *err, int errcap)
 static int wait_message(Peer *p, int want, uint8_t **payload, uint32_t *len, int ms)
 {
     for (;;) {
-        struct pollfd pf = { p->fd, POLLIN, 0 };
+        SkPoll pf = { .fd = p->fd, .events = POLLIN };
         if (p->inlen >= 5) {
             uint32_t l;
             memcpy(&l, p->in + 1, 4);
@@ -224,10 +237,10 @@ static int wait_message(Peer *p, int want, uint8_t **payload, uint32_t *len, int
             p->in = q;
             p->incap = cap;
         }
-        if (poll(&pf, 1, ms) <= 0)
+        if (sk_poll(&pf, 1, ms) <= 0)
             return -1;
         {
-            ssize_t k = recv(p->fd, p->in + p->inlen, p->incap - p->inlen, 0);
+            long k = sk_recv(p->fd, p->in + p->inlen, p->incap - p->inlen);
             if (k <= 0)
                 return -2;
             p->inlen += (size_t)k;
@@ -277,6 +290,7 @@ FwNet *fwn_join(const char *host, int port, const char *name, uint64_t token, ch
     int got;
     if (!n)
         return NULL;
+    sk_start();
     for (int i = 0; i < FW_MAX_PEERS; i++)
         n->peer[i].fd = -1;
     n->listen_fd = n->beacon_fd = -1;
@@ -310,15 +324,11 @@ FwNet *fwn_join(const char *host, int port, const char *name, uint64_t token, ch
         fwn_close(n);
         return NULL;
     }
-    p->fd = socket(res->ai_family, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    {
-        /* a machine that is not there should not hold the program up for minutes */
-        struct timeval tv = { 6, 0 };
-        if (p->fd >= 0) setsockopt(p->fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
-    }
-    if (p->fd < 0 || connect(p->fd, res->ai_addr, res->ai_addrlen) < 0) {
-        snprintf(err, (size_t)errcap, "No game answered at %s (%s).", where,
-                 errno == EINPROGRESS || errno == EAGAIN ? "no reply" : strerror(errno));
+    p->fd = sk_new(res->ai_family, SOCK_STREAM);
+    /* a machine that is not there should not hold the program up for minutes */
+    if (p->fd >= 0) sk_patience(p->fd, 6);
+    if (p->fd < 0 || connect(p->fd, res->ai_addr, (socklen_t)res->ai_addrlen) < 0) {
+        snprintf(err, (size_t)errcap, "No game answered at %s (%s).", where, sk_why());
         freeaddrinfo(res);
         fwn_close(n);
         return NULL;
@@ -396,9 +406,9 @@ void fwn_close(FwNet *n)
     }
     rm_close(n->rooms);
     if (n->listen_fd >= 0)
-        close(n->listen_fd);
+        sk_close(n->listen_fd);
     if (n->beacon_fd >= 0)
-        close(n->beacon_fd);
+        sk_close(n->beacon_fd);
     free(n->due);
     free(n);
 }
@@ -861,7 +871,9 @@ void fwn_know(FwNet *n, int seat, uint64_t token) { n->token[seat & 7] = token; 
 static void beacon(FwNet *n)
 {
     Beacon b;
+#ifndef _WIN32
     struct ifaddrs *ifs, *i;
+#endif
     double t = wall();
     if (n->beacon_fd < 0 || t - n->beacon_at < 1.0)
         return;
@@ -877,6 +889,19 @@ static void beacon(FwNet *n)
     }
     b.mode = n->table.mode;
     b.started = n->table.started;
+#ifdef _WIN32
+    {
+        static const uint32_t to[2] = { 0xffffffffu, 0x7f000001u };
+        for (int k = 0; k < 2; k++) {
+            struct sockaddr_in a;
+            memset(&a, 0, sizeof a);
+            a.sin_family = AF_INET;
+            a.sin_port = htons(FW_LOOK_PORT);
+            a.sin_addr.s_addr = htonl(to[k]);
+            sendto(n->beacon_fd, (const char *)&b, sizeof b, 0, (struct sockaddr *)&a, sizeof a);
+        }
+    }
+#else
     if (getifaddrs(&ifs) != 0)
         return;
     for (i = ifs; i; i = i->ifa_next) {
@@ -887,9 +912,10 @@ static void beacon(FwNet *n)
         else if ((i->ifa_flags & IFF_BROADCAST) && i->ifa_broadaddr) memcpy(&a, i->ifa_broadaddr, sizeof a);
         else continue;
         a.sin_port = htons(FW_LOOK_PORT);
-        sendto(n->beacon_fd, &b, sizeof b, MSG_DONTWAIT, (struct sockaddr *)&a, sizeof a);
+        sendto(n->beacon_fd, &b, sizeof b, 0, (struct sockaddr *)&a, sizeof a);
     }
     freeifaddrs(ifs);
+#endif
 }
 
 static int gLook = -1;
@@ -903,17 +929,21 @@ int fwn_look(FwFound *out, int max)
     int k = 0;
     if (gLook < 0) {
         struct sockaddr_in a;
-        int one = 1;
         nf = 0;
-        gLook = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+        sk_start();
+        gLook = sk_new(AF_INET, SOCK_DGRAM);
         memset(&a, 0, sizeof a);
         a.sin_family = AF_INET;
         a.sin_port = htons(FW_LOOK_PORT);
         a.sin_addr.s_addr = htonl(INADDR_ANY);
         if (gLook >= 0) {
-            setsockopt(gLook, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+            sk_nonblock(gLook);
+            sk_set(gLook, SOL_SOCKET, SO_REUSEADDR, 1);
+#ifdef __APPLE__
+            sk_set(gLook, SOL_SOCKET, SO_REUSEPORT, 1);
+#endif
             if (bind(gLook, (struct sockaddr *)&a, sizeof a) < 0) {
-                close(gLook);
+                sk_close(gLook);
                 gLook = -1;
             }
         }
@@ -924,7 +954,7 @@ int fwn_look(FwFound *out, int max)
         socklen_t fl = sizeof from;
         char ad[48];
         int at = -1;
-        ssize_t got = gLook < 0 ? -1 : recvfrom(gLook, &b, sizeof b, MSG_DONTWAIT, (struct sockaddr *)&from, &fl);
+        long got = gLook < 0 ? -1 : (long)recvfrom(gLook, (void *)&b, sizeof b, 0, (struct sockaddr *)&from, &fl);
         if (got < 0)
             break;
         if (got != sizeof b || memcmp(b.magic, "FWLN", 4) != 0)
@@ -962,7 +992,7 @@ int fwn_look(FwFound *out, int max)
 
 void fwn_look_end(void)
 {
-    if (gLook >= 0) close(gLook);
+    if (gLook >= 0) sk_close(gLook);
     gLook = -1;
 }
 
@@ -973,7 +1003,7 @@ void fwn_poll(FwNet *n, FwWorld *w)
     if (n->host) {
         int fd;
         beacon(n);
-        while ((fd = accept4(n->listen_fd, NULL, NULL, SOCK_CLOEXEC)) >= 0 || (n->rooms && (fd = rm_accept(n->rooms)) >= 0)) {
+        while ((fd = sk_accept(n->listen_fd)) >= 0 || (n->rooms && (fd = rm_accept(n->rooms)) >= 0)) {
             int placed = 0;
             for (int i = 0; i < FW_MAX_PEERS && !placed; i++)
                 if (n->peer[i].fd < 0) {
@@ -986,7 +1016,7 @@ void fwn_poll(FwNet *n, FwWorld *w)
                     placed = 1;
                 }
             if (!placed)
-                close(fd);
+                sk_close(fd);
         }
     }
     for (int i = 0; i < FW_MAX_PEERS; i++) {
@@ -995,7 +1025,7 @@ void fwn_poll(FwNet *n, FwWorld *w)
         if (p->fd < 0)
             continue;
         for (;;) {
-            ssize_t k;
+            long k;
             if (p->inlen + 65536 > p->incap) {
                 size_t cap = p->incap ? p->incap * 2 : 1 << 16;
                 uint8_t *q = realloc(p->in, cap);
@@ -1004,8 +1034,8 @@ void fwn_poll(FwNet *n, FwWorld *w)
                 p->in = q;
                 p->incap = cap;
             }
-            k = recv(p->fd, p->in + p->inlen, p->incap - p->inlen, MSG_DONTWAIT);
-            if (k == 0 || (k < 0 && errno != EAGAIN && errno != EINTR)) {
+            k = sk_recv(p->fd, p->in + p->inlen, p->incap - p->inlen);
+            if (k == 0 || (k < 0 && !sk_again())) {
                 over = 1;                /* what arrived before it still counts */
                 break;
             }

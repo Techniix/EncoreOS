@@ -12,14 +12,10 @@
  * SPDX-License-Identifier: MIT
  */
 #define _GNU_SOURCE
+#include "sock.h"
 #include "rooms.h"
+#include "roots.h"
 
-#include <errno.h>
-#include <fcntl.h>
-#include <netdb.h>
-#include <netinet/in.h>
-#include <netinet/tcp.h>
-#include <poll.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -27,7 +23,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -38,6 +33,10 @@
 #include <mbedtls/sha1.h>
 #include <mbedtls/ssl.h>
 #include <psa/crypto.h>
+
+#ifdef _WIN32
+#include <wincrypt.h>
+#endif
 
 #define GUESTS 7
 #define WINDOW (4u << 20)      /* sent to one guest and not taken by them yet */
@@ -127,17 +126,17 @@ static size_t left_in(const Buf *b) { return b->len - b->at; }
 static int bio_send(void *ctx, const unsigned char *d, size_t n)
 {
     Line *l = ctx;
-    ssize_t k = send(l->fd, d, n, MSG_NOSIGNAL);
+    long k = sk_send(l->fd, d, n);
     if (k >= 0) return (int)k;
-    return errno == EAGAIN || errno == EINTR ? MBEDTLS_ERR_SSL_WANT_WRITE : MBEDTLS_ERR_NET_SEND_FAILED;
+    return sk_again() ? MBEDTLS_ERR_SSL_WANT_WRITE : MBEDTLS_ERR_NET_SEND_FAILED;
 }
 
 static int bio_recv(void *ctx, unsigned char *d, size_t n)
 {
     Line *l = ctx;
-    ssize_t k = recv(l->fd, d, n, 0);
+    long k = sk_recv(l->fd, d, n);
     if (k >= 0) return (int)k;
-    return errno == EAGAIN || errno == EINTR ? MBEDTLS_ERR_SSL_WANT_READ : MBEDTLS_ERR_NET_RECV_FAILED;
+    return sk_again() ? MBEDTLS_ERR_SSL_WANT_READ : MBEDTLS_ERR_NET_RECV_FAILED;
 }
 
 /* 1: something went or came or there was nothing to do; 0: it has to wait; -1: over */
@@ -190,7 +189,7 @@ static int line_read(Line *l)
 static void line_free(Line *l)
 {
     if (!l) return;
-    if (l->fd >= 0) close(l->fd);
+    if (l->fd >= 0) sk_close(l->fd);
     if (l->ssl_on) {
         mbedtls_ssl_free(&l->ssl);
         mbedtls_ssl_config_free(&l->conf);
@@ -296,22 +295,36 @@ bad:
 /* wait for the line until t; 0: it is too late */
 static int wait_line(Line *l, short what, double t)
 {
-    struct pollfd p = { l->fd, what, 0 };
-    double left = t - wall();
-    if (left <= 0) return 0;
-    return poll(&p, 1, (int)(left * 1000) + 1) > 0 || errno == EINTR;
+    SkPoll p = { .fd = l->fd, .events = what };
+    double left;
+    int k;
+    while ((left = t - wall()) > 0) {
+        if ((k = sk_poll(&p, 1, (int)(left * 1000) + 1)) > 0) return 1;
+        if (k < 0 && !sk_again()) return 0;
+    }
+    return 0;
 }
 
-/* the certificates this system trusts */
+/* the certificates this system trusts, and those that the rooms' server has
+   been signed with: Windows fetches its own only when it first needs them */
 static int trust(mbedtls_x509_crt *c)
 {
+    int own_ones = mbedtls_x509_crt_parse(c, (const unsigned char *)kRoots, sizeof kRoots) == 0;
+#ifdef _WIN32
+    HCERTSTORE s = CertOpenSystemStoreA(0, "ROOT");
+    for (PCCERT_CONTEXT k = NULL; s && (k = CertEnumCertificatesInStore(s, k)) != NULL;)
+        mbedtls_x509_crt_parse_der(c, k->pbCertEncoded, k->cbCertEncoded);
+    if (s) CertCloseStore(s, 0);
+    return own_ones;
+#else
     static const char *const places[] = { "/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem", "/etc/pki/tls/certs/ca-bundle.crt",
                                           "/etc/ssl/ca-bundle.pem" };
     const char *own = getenv("SSL_CERT_FILE");
     if (own && mbedtls_x509_crt_parse_file(c, own) >= 0) return 1;
     for (size_t i = 0; i < sizeof places / sizeof *places; i++)
         if (mbedtls_x509_crt_parse_file(c, places[i]) >= 0) return 1;
-    return 0;
+    return own_ones;
+#endif
 }
 
 static int prefixed(const char *s, const char *head) { return strncasecmp(s, head, strlen(head)) == 0; }
@@ -365,18 +378,17 @@ static Line *line_open(const char *address, const char *path, int *status, char 
         goto fail;
     }
     for (struct addrinfo *r = res; r && l->fd < 0; r = r->ai_next) {
-        int e = 0, one = 1;
+        int e = 0;
         socklen_t el = sizeof e;
         double t = wall() + 4;
-        l->fd = socket(r->ai_family, SOCK_STREAM, 0);
+        l->fd = sk_new(r->ai_family, SOCK_STREAM);
         if (l->fd < 0) continue;
-        fcntl(l->fd, F_SETFD, FD_CLOEXEC);
-        fcntl(l->fd, F_SETFL, fcntl(l->fd, F_GETFL) | O_NONBLOCK);
-        setsockopt(l->fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
-        if (connect(l->fd, r->ai_addr, r->ai_addrlen) == 0) break;
-        if (errno == EINPROGRESS && wait_line(l, POLLOUT, t < late ? t : late) &&
-            getsockopt(l->fd, SOL_SOCKET, SO_ERROR, &e, &el) == 0 && e == 0) break;
-        close(l->fd);
+        sk_nonblock(l->fd);
+        sk_set(l->fd, IPPROTO_TCP, TCP_NODELAY, 1);
+        if (connect(l->fd, r->ai_addr, (socklen_t)r->ai_addrlen) == 0) break;
+        if (sk_begun() && wait_line(l, POLLOUT, t < late ? t : late) &&
+            getsockopt(l->fd, SOL_SOCKET, SO_ERROR, (void *)&e, &el) == 0 && e == 0) break;
+        sk_close(l->fd);
         l->fd = -1;
     }
     freeaddrinfo(res);
@@ -465,19 +477,15 @@ fail:
 
 static int pair(int s[2])
 {
-    int size = 1 << 20;
-    if (socketpair(AF_UNIX, SOCK_STREAM, 0, s) < 0) return 0;
-    for (int i = 0; i < 2; i++) {
-        fcntl(s[i], F_SETFD, FD_CLOEXEC);
-        setsockopt(s[i], SOL_SOCKET, SO_SNDBUF, &size, sizeof size);
-    }
-    fcntl(s[0], F_SETFL, fcntl(s[0], F_GETFL) | O_NONBLOCK);
+    if (!sk_pair(s)) return 0;
+    for (int i = 0; i < 2; i++) sk_set(s[i], SOL_SOCKET, SO_SNDBUF, 1 << 20);
+    sk_nonblock(s[0]);
     return 1;
 }
 
 static void end_close(End *e)
 {
-    if (e->fd >= 0) close(e->fd);
+    if (e->fd >= 0) sk_close(e->fd);
     free(e->to.p);
     memset(e, 0, sizeof *e);
     e->fd = -1;
@@ -488,9 +496,9 @@ static void end_give(FwRooms *r, int i)
 {
     End *e = &r->end[i];
     while (e->fd >= 0 && left_in(&e->to)) {
-        ssize_t k = send(e->fd, e->to.p + e->to.at, left_in(&e->to), MSG_NOSIGNAL);
+        long k = sk_send(e->fd, e->to.p + e->to.at, left_in(&e->to));
         if (k < 0) {
-            if (errno != EAGAIN && errno != EINTR) e->shut = 1, e->to.at = e->to.len;
+            if (!sk_again()) e->shut = 1, e->to.at = e->to.len;
             break;
         }
         e->to.at += (size_t)k;
@@ -529,7 +537,7 @@ static void told(FwRooms *r, char *s)
             if (!r->closing && r->ndoor < (int)(sizeof r->door / sizeof *r->door)) r->door[r->ndoor++] = p[1], ok = 1;
             pthread_mutex_unlock(&r->lock);
             if (ok) r->end[n].fd = p[0];
-            else close(p[0]), close(p[1]);
+            else sk_close(p[0]), sk_close(p[1]);
         }
         if (!ok) words(r->line, "out %d", n);
     } else if (sscanf(s, "out %d", &n) == 1 && n >= 0 && n < GUESTS) {
@@ -565,15 +573,15 @@ static int gather(FwRooms *r, uint8_t *buf)
     for (int i = 0; i < (r->hosting ? GUESTS : 1); i++) {
         End *e = &r->end[i];
         size_t head = r->hosting ? 5 : 0, room;
-        ssize_t k;
+        long k;
         if (e->fd < 0 || e->shut || e->sent - e->taken >= WINDOW) continue;
         room = ONCE - n;
         if (room < head + 1024) break;
         room -= head;
         /* nobody has all of it */
         if (r->hosting && room > ONCE / 4) room = ONCE / 4;
-        k = recv(e->fd, buf + n + head, room, MSG_DONTWAIT);
-        if (k == 0 || (k < 0 && errno != EAGAIN && errno != EINTR)) e->shut = 1;
+        k = sk_recv(e->fd, buf + n + head, room);
+        if (k == 0 || (k < 0 && !sk_again())) e->shut = 1;
         if (k <= 0) continue;
         if (r->hosting) {
             uint32_t len = (uint32_t)k;
@@ -592,8 +600,9 @@ static void carry(FwRooms *r, uint8_t *buf)
 {
     Line *l = r->line;
     double next = 0, last_in = wall(), last_out = wall(), bye = 0;
+    int first = 1;
     for (;;) {
-        struct pollfd p[2 + GUESTS];
+        SkPoll p[2 + GUESTS];
         double t = wall(), until = t + 5;
         int k = 2, closing, full = 0, eager = left_in(&l->out) < ONCE && t >= next, more;
         uint8_t *d;
@@ -602,24 +611,26 @@ static void carry(FwRooms *r, uint8_t *buf)
         closing = r->closing;
         pthread_mutex_unlock(&r->lock);
         for (int i = 0; i < GUESTS; i++) full |= left_in(&r->end[i].to) > (8u << 20);
-        p[0] = (struct pollfd){ l->fd, (short)((full ? 0 : POLLIN) | (left_in(&l->out) ? POLLOUT : 0)), 0 };
-        p[1] = (struct pollfd){ r->wake[0], POLLIN, 0 };
+        p[0] = (SkPoll){ .fd = l->fd, .events = (short)((full ? 0 : POLLIN) | (left_in(&l->out) ? POLLOUT : 0)) };
+        p[1] = (SkPoll){ .fd = r->wake[0], .events = POLLIN };
         for (int i = 0; i < GUESTS; i++) {
             End *e = &r->end[i];
             short w = 0;
             if (e->fd < 0) continue;
             if (left_in(&e->to)) w |= POLLOUT;
             if (eager && !e->shut && e->sent - e->taken < WINDOW) w |= POLLIN;
-            if (w) p[k++] = (struct pollfd){ e->fd, w, 0 };
+            if (w) p[k++] = (SkPoll){ .fd = e->fd, .events = w };
         }
         if (next > t && next < until) until = next;
         if (last_out + STILL < until) until = last_out + STILL;
         if (closing) until = t + 0.02;
-        more = l->ssl_on && mbedtls_ssl_get_bytes_avail(&l->ssl) > 0;
-        poll(p, (nfds_t)k, more ? 0 : until > t ? (int)((until - t) * 1000) + 1 : 0);
+        /* the first word may have come with the answer to our request: nothing more need arrive for it */
+        more = first || (l->ssl_on && mbedtls_ssl_get_bytes_avail(&l->ssl) > 0);
+        first = 0;
+        sk_poll(p, k, more ? 0 : until > t ? (int)((until - t) * 1000) + 1 : 0);
         if (p[1].revents) {
             char junk[16];
-            if (read(r->wake[0], junk, sizeof junk) < 0) { /* it only had to wake us */ }
+            sk_recv(r->wake[0], junk, sizeof junk);      /* it only had to wake us */
         }
         if (!full && (more || p[0].revents) && line_read(l) > 0) last_in = wall();
         for (int op; (op = message(l, &d, &n)) != 0;) {
@@ -669,11 +680,11 @@ static void unref(FwRooms *r)
     n = --r->refs;
     pthread_mutex_unlock(&r->lock);
     if (n) return;
-    for (int i = 0; i < r->ndoor; i++) close(r->door[i]);
+    for (int i = 0; i < r->ndoor; i++) sk_close(r->door[i]);
     for (int i = 0; i < GUESTS; i++) end_close(&r->end[i]);
     line_free(r->line);
-    close(r->wake[0]);
-    close(r->wake[1]);
+    sk_close(r->wake[0]);
+    sk_close(r->wake[1]);
     pthread_mutex_destroy(&r->lock);
     free(r);
 }
@@ -708,10 +719,10 @@ static void *host_main(void *arg)
             lost = 0;
         }
         {
-            struct pollfd p = { r->wake[0], POLLIN, 0 };
-            if (poll(&p, 1, (int)(pause * 1000)) > 0) {
+            SkPoll p = { .fd = r->wake[0], .events = POLLIN };
+            if (sk_poll(&p, 1, (int)(pause * 1000)) > 0) {
                 char junk[16];
-                if (read(r->wake[0], junk, sizeof junk) < 0) { /* it only had to wake us */ }
+                sk_recv(r->wake[0], junk, sizeof junk);      /* it only had to wake us */
             }
         }
         if (pause < 30) pause *= 2;
@@ -735,14 +746,12 @@ static FwRooms *make(const char *address, int hosting)
 {
     FwRooms *r = calloc(1, sizeof *r);
     if (!r) return NULL;
-    if (pipe(r->wake) < 0) {
+    sk_start();
+    if (!sk_pair(r->wake)) {
         free(r);
         return NULL;
     }
-    for (int i = 0; i < 2; i++) {
-        fcntl(r->wake[i], F_SETFD, FD_CLOEXEC);
-        fcntl(r->wake[i], F_SETFL, O_NONBLOCK);
-    }
+    sk_nonblock(r->wake[0]), sk_nonblock(r->wake[1]);
     pthread_mutex_init(&r->lock, NULL);
     r->hosting = hosting;
     r->refs = 1;
@@ -791,7 +800,10 @@ int rm_code(const char *text, char *code)
 FwRooms *rm_host(const char *address)
 {
     FwRooms *r = make(address, 1);
+    const char *same = getenv("GRACE_ROOM");
     if (!r) return NULL;
+    /* a code agreed beforehand, for tests: the server gives it if it is free */
+    if (same && rm_code(same, r->code)) memset(r->key, '0', 32);
     r->refs = 2;
     if (!start(r, host_main)) {
         r->refs = 1;
@@ -850,7 +862,7 @@ int rm_join(const char *address, const char *code, char *err, int errcap)
     }
     r->end[0].fd = p[0];
     if (!start(r, guest_main)) {
-        close(p[1]);
+        sk_close(p[1]);
         unref(r);
         return -1;
     }
@@ -863,6 +875,6 @@ void rm_close(FwRooms *r)
     pthread_mutex_lock(&r->lock);
     r->closing = 1;
     pthread_mutex_unlock(&r->lock);
-    if (write(r->wake[1], "", 1) < 0) { /* full: it is awake */ }
+    sk_send(r->wake[1], "", 1);
     unref(r);
 }

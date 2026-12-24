@@ -1,0 +1,23 @@
+1 ICON "gracedread.ico"
+1 24 "gracedread.manifest"
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", "Techniix"
+      VALUE "FileDescription", "Grace & Dread"
+      VALUE "FileVersion", "1.0"
+      VALUE "LegalCopyright", "Copyright (c) 2026 Techniix"
+      VALUE "ProductName", "Grace & Dread"
+      VALUE "ProductVersion", "1.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

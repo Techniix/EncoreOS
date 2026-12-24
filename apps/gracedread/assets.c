@@ -12,9 +12,24 @@
 #error "FW_ART_DIR must name the art directory"
 #endif
 
+/* where constants go, and how a name of C is written in assembler */
+#ifdef __APPLE__
+#define SECTION ".const_data"
+#define NAME(sym) "_" #sym
+#define BACK ".text"
+#elif defined(_WIN32)
+#define SECTION ".section .rdata,\"dr\""
+#define NAME(sym) #sym
+#define BACK ".text"
+#else
+#define SECTION ".section .rodata"
+#define NAME(sym) #sym
+#define BACK ".previous"
+#endif
+
 #define INCBIN(sym, file)                                                                        \
-    __asm__(".section .rodata\n.balign 16\n.global " #sym "\n" #sym ":\n.incbin \"" FW_ART_DIR "/" file \
-            "\"\n.global " #sym "_end\n" #sym "_end:\n.byte 0\n.previous\n");                     \
+    __asm__(SECTION "\n.balign 16\n.globl " NAME(sym) "\n" NAME(sym) ":\n.incbin \"" FW_ART_DIR "/" file \
+            "\"\n.globl " NAME(sym##_end) "\n" NAME(sym##_end) ":\n.byte 0\n" BACK "\n");                      \
     extern const unsigned char sym[], sym##_end[];
 
 INCBIN(fw_a_sheets, "sheets.txt")
