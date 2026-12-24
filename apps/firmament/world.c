@@ -125,8 +125,8 @@ void fw_generate(FwWorld *w, uint64_t seed, int size)
             }
         }
     /* rivers: from high ground to the sea. Each step goes to a neighbour
-       nearer the water (a breadth-first distance over the land), the
-       lowest such, with a little wander, so every river reaches water */
+       nearer the water, by a distance that counts height and wandering
+       bands, so every river reaches water and none runs straight */
     {
         int *dist = malloc(sizeof *dist * (size_t)W * (size_t)H), *q = malloc(sizeof *q * (size_t)W * (size_t)H);
         int qh = 0, qt = 0;
@@ -136,39 +136,54 @@ void fw_generate(FwWorld *w, uint64_t seed, int size)
                 dist[k] = tt == T_DEEP || tt == T_SHALLOW ? 0 : -1;
                 if (!dist[k]) q[qt++] = k;
             }
-            while (qh < qt) {
-                int k = q[qh++], x = k % W, y = k / W;
-                for (int d = 0; d < 4; d++) {
-                    int nx = x + (d == 0) - (d == 1), ny = y + (d == 2) - (d == 3);
-                    if (nx < 0 || ny < 0 || nx >= W || ny >= H || dist[ny * W + nx] >= 0)
-                        continue;
-                    dist[ny * W + nx] = dist[k] + 1;
-                    q[qt++] = ny * W + nx;
+            /* how hard it is for water to come from each place: over high
+               ground hard, and along bands that wander harder still, so that
+               rivers wind. A first-in-first-out relaxation, so the outcome is
+               the same on every machine */
+            {
+                uint8_t *in = calloc((size_t)W * (size_t)H, 1);
+                int n = qt, cap = W * H;
+                for (int k = 0; k < W * H; k++) if (dist[k] < 0) dist[k] = 1 << 28;
+                while (in && n) {
+                    int k = q[qh], x = k % W, y = k / W;
+                    qh = (qh + 1) % cap, n--, in[k] = 0;
+                    qt %= cap;
+                    for (int d = 0; d < 4; d++) {
+                        int nx = x + (d == 0) - (d == 1), ny = y + (d == 2) - (d == 3), j, c;
+                        if (nx < 0 || ny < 0 || nx >= W || ny >= H)
+                            continue;
+                        j = ny * W + nx;
+                        c = noise(seed + 40, nx, ny, 9) + noise(seed + 41, nx, ny, 21);
+                        c = dist[k] + 14 + (c > 256 ? c - 256 : 256 - c) * 3 / 4 + (w->tiles[j].height > 97 ? (w->tiles[j].height - 97) / 2 : 0);
+                        if (c >= dist[j]) continue;
+                        dist[j] = c;
+                        if (!in[j]) q[qt] = j, qt = (qt + 1) % cap, n++, in[j] = 1;
+                    }
                 }
+                free(in);
             }
-            for (int i = 0, made = 0; i < W * H / 40 && made < W * H / 4000; i++) {
+            for (int i = 0, made = 0; i < W * H / 40 && made < W * H / 5200; i++) {
                 uint32_t r = (uint32_t)fw_mix(seed + 5000 + (uint64_t)i);
-                int x = (int)(r % (uint32_t)W), y = (int)((r >> 16) % (uint32_t)H);
-                if (fw_tile(w, x, y)->height < 150 || (fw_tile(w, x, y)->flags & TF_RIVER) || dist[y * W + x] < 12)
+                int x = (int)(r % (uint32_t)W), y = (int)((r >> 16) % (uint32_t)H), near = 0, steps = 0;
+                if (fw_tile(w, x, y)->height < 146 || dist[y * W + x] < 700 || dist[y * W + x] >= 1 << 28)
                     continue;
+                for (int dy = -9; dy <= 9 && !near; dy++)
+                    for (int dx = -9; dx <= 9 && !near; dx++)
+                        near = x + dx >= 0 && y + dy >= 0 && x + dx < W && y + dy < H && (fw_tile(w, x + dx, y + dy)->flags & TF_RIVER);
+                if (near) continue;
                 made++;
-                while (dist[y * W + x] > 0) {
-                    int bx = -1, by = -1, best = 1 << 30;
+                while (dist[y * W + x] > 0 && steps++ < W + H) {
+                    int bx = -1, by = -1, best = dist[y * W + x];
                     fw_tile(w, x, y)->flags |= TF_RIVER;
                     for (int d = 0; d < 4; d++) {
-                        int nx = x + (d == 0) - (d == 1), ny = y + (d == 2) - (d == 3), s;
-                        if (nx < 0 || ny < 0 || nx >= W || ny >= H || dist[ny * W + nx] < 0 ||
-                            dist[ny * W + nx] >= dist[y * W + x])
-                            continue;
-                        s = fw_tile(w, nx, ny)->height * 4 +
-                            (int)(fw_mix(seed ^ ((uint64_t)nx << 20) ^ (uint64_t)ny ^ 0x7177) & 63);
-                        if (s < best) best = s, bx = nx, by = ny;
+                        int nx = x + (d == 0) - (d == 1), ny = y + (d == 2) - (d == 3);
+                        if (nx >= 0 && ny >= 0 && nx < W && ny < H && dist[ny * W + nx] < best) best = dist[ny * W + nx], bx = nx, by = ny;
                     }
-                    if (bx < 0)
+                    if (bx < 0 || (fw_tile(w, bx, by)->flags & TF_RIVER))      /* joining another: they flow on together */
                         break;
-                    /* joining another river: they flow on together */
-                    if (fw_tile(w, bx, by)->flags & TF_RIVER)
-                        break;
+                    /* the land falls with the water: it never runs uphill */
+                    if (fw_tile(w, bx, by)->height > fw_tile(w, x, y)->height && fw_tile(w, bx, by)->terrain != T_MOUNTAIN)
+                        fw_tile(w, bx, by)->height = fw_tile(w, x, y)->height;
                     x = bx, y = by;
                 }
             }

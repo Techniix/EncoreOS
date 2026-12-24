@@ -246,6 +246,7 @@ int plan_square(FwWorld *w, int v)
             (t->building && t->building != BL_WELL && t->building != BL_MONUMENT))
             continue;
         t->flags |= TF_ROAD;
+        t->height = fw_ctile(w, V->cx, V->cy)->height;             /* the square is level */
         if (t->terrain == T_FOREST || t->terrain == T_FARM) t->terrain = T_GRASS;
         return 1;
     }

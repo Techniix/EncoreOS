@@ -26,6 +26,7 @@ INCBIN(fw_a_pantheon, "pantheon.png")
 INCBIN(fw_a_font, "font.png")
 INCBIN(fw_a_living, "living.png")
 INCBIN(fw_a_towns, "towns.png")
+INCBIN(fw_a_scenery, "scenery.png")
 
 typedef struct {
     const char *name;
@@ -37,7 +38,7 @@ typedef struct {
    is not a constant the compiler may put in an initialiser) */
 const FwAsset *fw_asset_table(int *n)
 {
-    static FwAsset t[9];
+    static FwAsset t[10];
     static int ready;
     if (!ready) {
         t[0] = (FwAsset){ "sheets.txt", fw_a_sheets, (size_t)(fw_a_sheets_end - fw_a_sheets) };
@@ -49,8 +50,9 @@ const FwAsset *fw_asset_table(int *n)
         t[6] = (FwAsset){ "font.png", fw_a_font, (size_t)(fw_a_font_end - fw_a_font) };
         t[7] = (FwAsset){ "living.png", fw_a_living, (size_t)(fw_a_living_end - fw_a_living) };
         t[8] = (FwAsset){ "towns.png", fw_a_towns, (size_t)(fw_a_towns_end - fw_a_towns) };
+        t[9] = (FwAsset){ "scenery.png", fw_a_scenery, (size_t)(fw_a_scenery_end - fw_a_scenery) };
         ready = 1;
     }
-    *n = 9;
+    *n = 10;
     return t;
 }

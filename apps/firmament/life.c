@@ -177,6 +177,15 @@ void raise_building(FwWorld *w, int x, int y, int building)
             if (t->building == BL_RUIN) t->building = BL_NONE;
         }
     fw_tile(w, x, y)->building = (uint8_t)building;
+    /* it is given level ground to stand on, as wide as it is */
+    if (building != BL_WALL && building != BL_GATE && building != BL_TOWER)
+        for (int dy = -2; dy <= 1; dy++)
+            for (int dx = -2; dx <= 2; dx++)
+                if (fw_in(w, x + dx, y + dy)) {
+                    FwTile *t = fw_tile(w, x + dx, y + dy);
+                    if (!is_water(t->terrain) && t->terrain != T_MOUNTAIN && t->terrain != T_SNOW && iabs((int)t->height - fw_ctile(w, x, y)->height) < 40)
+                        t->height = fw_ctile(w, x, y)->height;
+                }
     /* a path from its door */
     if (building != BL_WALL && building != BL_GATE && building != BL_SCAFFOLD && building != BL_FOUNTAIN && fw_ctile(w, x, y)->village && fw_in(w, x, y + 1))
         plan_path(w, fw_ctile(w, x, y)->village - 1, x, y + 1);
