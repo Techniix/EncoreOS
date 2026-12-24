@@ -275,6 +275,7 @@ deviations found while doing this, with status:
 | 5 | fctiw/fctiwz sign-extend into the high word | high word undefined; real parts have a fixed pattern | needs real-hardware data |
 | 6 | fmuls/fmadds with a non-single frC rounded exactly | the 750 family uses a 24/25-bit frC (known from Gekko/Dolphin); G4 behaviour unknown | needs real-hardware data |
 | 7 | tininess before rounding | same | ok |
+| 8 | vexptefp by a power series, nonsense for \|x\| above 10 | within 1/16, exact for whole x | **fixed** (2026-12-24, patch 0036) |
 
 Items 4–6 need ground truth from hardware. `fpdiff` is plain C plus PowerPC
 inline assembly, so it can be built as a Retro68 probe app and run under

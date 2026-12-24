@@ -209,6 +209,23 @@ static double op_lfs_chain(double a, double b, double c)
     return r.d;
 }
 
+/* Double-precision instructions back to back in one block, with a compare,
+ * a move, a record form and an FPSCR read among them: the path where an
+ * implementation may leave out an update the next instruction replaces. */
+static double op_dbl_chain(double a, double b, double c)
+{
+    du r, f, g;
+    __asm__ volatile(
+        "fadd 4,%3,%4\n\tfmadd 5,4,%5,%3\n\tmffs %1\n\t"
+        "fmul 6,5,%4\n\tfsub. 7,6,4\n\tfdiv 8,7,%5\n\tfcmpu 6,8,%3\n\t"
+        "fnmsub 9,8,%3,%4\n\tfmr 10,9\n\tfadd 11,10,7\n\tfmsub 12,11,%4,%5\n\t"
+        "mffs %2\n\tfmul 13,12,%3\n\tfadds %0,13,4"
+        : "=&f"(r.d), "=&f"(f.d), "=&f"(g.d) : "f"(a), "f"(b), "f"(c)
+        : "fr4", "fr5", "fr6", "fr7", "fr8", "fr9", "fr10", "fr11", "fr12", "fr13", "cr1", "cr6");
+    r.u ^= (f.u << 32) ^ (f.u >> 32) ^ (g.u & 0xFFFFFFFFull) * 0x10001ull;
+    return r.d;
+}
+
 struct opdef {
     const char *name;
     double (*fn)(double, double, double);
@@ -224,6 +241,7 @@ static const struct opdef ops[] = {
     { "fneg", op_fneg }, { "fabs", op_fabs }, { "fnabs", op_fnabs },
     { "fcmpu", op_fcmpu }, { "fcmpo", op_fcmpo }, { "fadd.", op_fadd_rc },
     { "lfs", op_lfs }, { "stfs", op_stfs }, { "lfs+sgl", op_lfs_chain },
+    { "dbl", op_dbl_chain },
 };
 #define NOPS (sizeof(ops) / sizeof(ops[0]))
 
@@ -323,7 +341,7 @@ static int fxcheck(long cases)
             want = (was & 0x80000000u) | (at & ~was & EXC_BITS ? 0x80000000u : 0);
             wrong = (at & 0x80000000u) != want || (was & ~at & EXC_BITS) ||
                     (cmp && ((was ^ at) & FI_FR));
-            if (i == 30) wrong = (was & ~at & (EXC_BITS | 0x80000000u)) != 0;   /* several in one */
+            if (i >= 30) wrong = (was & ~at & (EXC_BITS | 0x80000000u)) != 0;   /* several in one */
             checked++;
             if (wrong && bad++ < 20)
                 printf("%s %016llx %016llx %016llx: fpscr %08x -> %08x\n", o->name,

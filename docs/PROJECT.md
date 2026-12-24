@@ -1317,10 +1317,11 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [x] FPU: inline `lfs`/`stfs` single↔double conversion for normal values (2026-12-17)
 - [x] AltiVec float (vaddfp vsubfp vmaddfp vnmsubfp vmaxfp vminfp) on SSE/FMA; vperm on SSSE3; `vfpdiff` (2026-12-17)
 - [x] MathLib probe suite (175 cases) + `probe/fpbench` Mac OS 9 benchmark app; `ENCOREOS_QEMU` selects the oracle emulator (2026-12-17)
-- [ ] FPU: elide lazy records that a later FP op in the same block overwrites
+- [x] FPU: elide lazy records that the next FP op overwrites (2026-12-24, patch 0035): for instructions back to back; 11 % faster on double `fmadd` chains, nothing on code with loads between them; `fpdiff` bit for bit the same
 - [ ] FPU: one FPSCR fast-state check per block instead of per instruction
 - [ ] FPU: slow-path helpers return results instead of writing FRT (flag F1; needed before FPRs live in host registers)
-- [ ] AltiVec: remaining helpers (vmsum*, vsum*, saturating ops, vrefp/vrsqrtefp, vctsxs/vctuxs)
+- [x] AltiVec: conversions, roundings, estimates, float compares and packs on SSE (2026-12-24, patch 0036; `research/ppc-fpu/vintdiff.c`, 102 instructions bit for bit the same). Found with it: upstream's `vexptefp` is far off for |x| above 10 (2^104 gave 7e15); fixed
+- [ ] AltiVec: `vmsum*` and `vsum*` (85 to 110 M/s, half of an inline instruction)
 - [x] CPU: inline jump-cache probe for indirect branches (3–4× on calls/returns/jump tables; `probe/cpubench`) (2026-12-17)
 - [x] CPU: BAT invalidation full-flush above 16 pages (~20% less host CPU per OS 9 session) (2026-12-17)
 - [ ] CPU: return-address prediction for `blr` and CFM glue (`bctr`) recognition

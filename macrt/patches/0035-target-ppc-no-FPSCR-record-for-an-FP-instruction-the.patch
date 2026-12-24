@@ -1,0 +1,135 @@
+From 394dcfd0d6189618bace0923fac91ebab94a79ce Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 08:57:53 -0500
+Subject: [PATCH] target/ppc: no FPSCR record for an FP instruction the next
+ one replaces
+
+Two arithmetic instructions back to back: the second replaces FI, FR and
+FPRF as a whole, so the first one's lazy record (four or five stores) is
+taken out of the block again when the second is translated. Nothing
+between them can fault, leave the block or read FPSCR. Double-precision
+fmadd chains run 11 % faster (fpbench matmul, 635 to 708 Mops/s).
+
+fpdiff: results and FPSCR the same as without it on 1.5 million operand
+triples in 8 FPSCR states and as many chains, with a new block of
+instructions for this path.
+---
+ target/ppc/translate.c             |  6 +++++
+ target/ppc/translate/fp-impl.c.inc | 40 +++++++++++++++++++++++++++---
+ 2 files changed, 42 insertions(+), 4 deletions(-)
+
+diff --git a/target/ppc/translate.c b/target/ppc/translate.c
+index 6cee01d..6b9cc56 100644
+--- a/target/ppc/translate.c
++++ b/target/ppc/translate.c
+@@ -5603,6 +5603,10 @@ static inline void get_fpr(TCGv_i64 dst, int regno)
+  * operand checks. Translation is per thread; reset at each block start.
+  */
+ static __thread uint32_t enc_fpr_single;
++/* the lazy FPSCR record of the last FP instruction: the stores, and the only
++ * instruction that may take them out (see enc_elide_record) */
++static __thread TCGOp *enc_rec_ops[5];
++static __thread int enc_rec_count, enc_rec_next;
+ 
+ static inline void set_fpr(int regno, TCGv_i64 src)
+ {
+@@ -6544,6 +6548,8 @@ static void ppc_tr_init_disas_context(DisasContextBase *dcbase, CPUState *cs)
+     uint32_t hflags = ctx->base.tb->flags;
+ 
+     enc_fpr_single = 0;
++    enc_rec_count = 0;
++    enc_rec_next = -1;
+ 
+     ctx->spr_cb = env->spr_cb;
+     ctx->pr = (hflags >> HFLAGS_PR) & 1;
+diff --git a/target/ppc/translate/fp-impl.c.inc b/target/ppc/translate/fp-impl.c.inc
+index 348a871..f1b0488 100644
+--- a/target/ppc/translate/fp-impl.c.inc
++++ b/target/ppc/translate/fp-impl.c.inc
+@@ -162,17 +162,47 @@ static void gen_enc_check_single(TCGv_i64 x, int reg, TCGLabel *slow)
+     tcg_gen_brcond_i64(TCG_COND_NE, t, x, slow);
+ }
+ 
+-static void gen_enc_record(int op, TCGv_i64 a, TCGv_i64 b, TCGv_i64 c,
+-                           TCGv_i64 r)
++/*
++ * The record of the instruction just before this one is of no use: this one
++ * replaces FI, FR and FPRF as a whole, on its fast path with a record of its
++ * own and on its slow path by computing them. Nothing between the two can
++ * fault, leave the block or read FPSCR, so the stores of that record are
++ * taken out again. (The slow path syncs a record that is one or more
++ * instructions old then, and overwrites what comes of it.)
++ */
++static void enc_elide_record(DisasContext *ctx)
++{
++    if (enc_rec_next == ctx->base.num_insns) {
++        for (int i = 0; i < enc_rec_count; i++) {
++            tcg_op_remove(tcg_ctx, enc_rec_ops[i]);
++        }
++    }
++    enc_rec_count = 0;
++    enc_rec_next = -1;
++}
++
++static void enc_rec_op(void)
++{
++    enc_rec_ops[enc_rec_count++] = tcg_last_op();
++}
++
++static void gen_enc_record(DisasContext *ctx, int op, TCGv_i64 a, TCGv_i64 b,
++                           TCGv_i64 c, TCGv_i64 r)
+ {
+     tcg_gen_st_i32(tcg_constant_i32(op), tcg_env,
+                    offsetof(CPUPPCState, fp_lazy_op));
++    enc_rec_op();
+     tcg_gen_st_i64(a, tcg_env, offsetof(CPUPPCState, fp_lazy_a));
++    enc_rec_op();
+     tcg_gen_st_i64(b, tcg_env, offsetof(CPUPPCState, fp_lazy_b));
++    enc_rec_op();
+     if (c) {
+         tcg_gen_st_i64(c, tcg_env, offsetof(CPUPPCState, fp_lazy_c));
++        enc_rec_op();
+     }
+     tcg_gen_st_i64(r, tcg_env, offsetof(CPUPPCState, fp_lazy_r));
++    enc_rec_op();
++    enc_rec_next = ctx->base.num_insns + 1;
+ }
+ 
+ typedef void EncHelper2(TCGv_ptr, TCGv_i64, TCGv_i64, TCGv_i32);
+@@ -201,6 +231,7 @@ static bool do_enc_binary(DisasContext *ctx, int frt, int fra, int frb,
+             gen_enc_check_single(a, fra, slow);
+             gen_enc_check_single(b, frb, slow);
+         }
++        enc_elide_record(ctx);
+         host(r, a, b);
+         if (single) {
+             /* single operands: double op + one rounding is exact */
+@@ -208,7 +239,7 @@ static bool do_enc_binary(DisasContext *ctx, int frt, int fra, int frb,
+         }
+         gen_enc_check_range(r, single, slow);
+         set_fpr(frt, r);
+-        gen_enc_record(op, a, b, NULL, r);
++        gen_enc_record(ctx, op, a, b, NULL, r);
+         tcg_gen_br(done);
+         gen_set_label(slow);
+         helper(tcg_env, a, b, tcg_constant_i32(frt));
+@@ -256,6 +287,7 @@ static bool do_enc_fma(DisasContext *ctx, arg_A *x, int op, bool single,
+             addend = tcg_temp_new_i64();
+             tcg_gen_xori_i64(addend, b, INT64_MIN);
+         }
++        enc_elide_record(ctx);
+         tcg_gen_fma_f64(r, a, c, addend);
+         if (single) {
+             /*
+@@ -274,7 +306,7 @@ static bool do_enc_fma(DisasContext *ctx, arg_A *x, int op, bool single,
+             tcg_gen_xori_i64(r, r, INT64_MIN);
+         }
+         set_fpr(x->frt, r);
+-        gen_enc_record(op, a, c, b, r);
++        gen_enc_record(ctx, op, a, c, b, r);
+         tcg_gen_br(done);
+         gen_set_label(slow);
+         helper(tcg_env, a, c, b, tcg_constant_i32(x->frt));
+-- 
+2.43.0
+

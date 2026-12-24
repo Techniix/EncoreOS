@@ -32,3 +32,5 @@
 0032-hw-display-ati-3D-rectangle-lists-with-the-corner-in.patch
 0033-hw-display-ati-fast-depth-clear-of-the-whole-buffer.patch
 0034-target-ppc-FPSCR-FX-only-for-new-exceptions-compares.patch
+0035-target-ppc-no-FPSCR-record-for-an-FP-instruction-the.patch
+0036-target-ppc-more-AltiVec-on-the-host-s-SIMD-vexptefp-.patch

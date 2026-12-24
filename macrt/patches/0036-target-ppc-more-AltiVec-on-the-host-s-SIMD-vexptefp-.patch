@@ -1,0 +1,446 @@
+From d606caa67e27fdeaf99e7f9828ce9ab621a4ed2e Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 09:00:58 -0500
+Subject: [PATCH] target/ppc: more AltiVec on the host's SIMD, vexptefp right
+ for large x
+
+On SSE, for vectors where every lane is an ordinary case (the rest goes to
+softfloat as before): the conversions vctsxs, vctuxs, vcfsx and vcfux (4 to
+14 times as fast), vrfin, vrfiz, vrfip and vrfim, vrefp and vrsqrtefp, the
+float compares, and the packs of 16- and 32-bit elements.
+
+vexptefp: softfloat's float32_exp2 adds up 15 terms of a power series and
+is far off for |x| above 10 (2^104 gave 7e15 instead of 2e31, 2^-42 gave
+-4.6e9). The architecture wants 1/16 and whole numbers exact. libm's exp2
+gives that and is 30 times as fast.
+
+research/ppc-fpu/vintdiff: 102 instructions, results, VSCR[SAT] and CR6 the
+same as before on 300000 operand triples but for vexptefp; --estimates
+holds the four estimates to the architecture's accuracy.
+---
+ target/ppc/int_helper.c | 294 ++++++++++++++++++++++++++++++++++++----
+ 1 file changed, 267 insertions(+), 27 deletions(-)
+
+diff --git a/target/ppc/int_helper.c b/target/ppc/int_helper.c
+index 2d00487..93153fc 100644
+--- a/target/ppc/int_helper.c
++++ b/target/ppc/int_helper.c
+@@ -18,6 +18,7 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include <math.h>
+ #include "tcg/tcg-op-common.h"
+ #include "cpu.h"
+ #include "internal.h"
+@@ -593,6 +594,198 @@ static bool enc_v2(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
+     return true;
+ }
+ 
++/*
++ * Compares: false for a NaN on either side, as x86's ordered predicates
++ * have it. Only non-Java mode's denormals (equal to zero) need softfloat.
++ * op: 0 equal, 1 greater or equal, 2 greater. The mask is returned as x86's
++ * movemask has it, -1: not done here.
++ */
++static int enc_vcmp(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
++                    int op)
++{
++    __m128 x = _mm_loadu_ps((const float *)a), y = _mm_loadu_ps((const float *)b);
++    __m128 z;
++
++    if (encore_compatible ||
++        (enc_vnj(env) && (!enc_vin_ok(enc_vldi(a), true) ||
++                          !enc_vin_ok(enc_vldi(b), true)))) {
++        return -1;
++    }
++    z = op == 0 ? _mm_cmpeq_ps(x, y) : op == 1 ? _mm_cmpge_ps(x, y) :
++        _mm_cmpgt_ps(x, y);
++    _mm_storeu_ps((float *)r, z);
++    return _mm_movemask_ps(z);
++}
++
++/*
++ * To integers, toward zero: when every lane is a number whose result fits
++ * (for the unsigned form also 0 to 2^31), nothing saturates and x86's
++ * conversion is the PowerPC's. The scale is a power of two, so the product
++ * is exact, or overflows and is found out of range.
++ */
++static bool enc_vct(ppc_avr_t *r, ppc_avr_t *b, uint32_t uim, bool uns)
++{
++    const __m128 lim = _mm_set1_ps(0x1p31f);
++    __m128 x = _mm_mul_ps(_mm_loadu_ps((const float *)b),
++                          _mm_castsi128_ps(_mm_set1_epi32((127 + uim) << 23)));
++    __m128 good = _mm_cmplt_ps(x, lim);
++
++    good = _mm_and_ps(good, _mm_cmpge_ps(x, uns ? _mm_setzero_ps() :
++                                                  _mm_set1_ps(-0x1p31f)));
++    if (encore_compatible || _mm_movemask_ps(good) != 0xf) {
++        return false;
++    }
++    _mm_storeu_si128((__m128i *)r, _mm_cvttps_epi32(x));
++    return true;
++}
++
++/*
++ * From integers: one rounding to nearest, then an exact scale (the results
++ * are zero or 2^-31 and more, never denormal). Unsigned: the halves convert
++ * exactly and their sum is rounded once.
++ */
++static bool enc_vcf(ppc_avr_t *r, ppc_avr_t *b, uint32_t uim, bool uns)
++{
++    __m128 k = _mm_castsi128_ps(_mm_set1_epi32((127 - uim) << 23));
++    __m128i x = enc_vldi(b);
++    __m128 f;
++
++    if (encore_compatible) {
++        return false;
++    }
++    if (uns) {
++        __m128 hi = _mm_cvtepi32_ps(_mm_srli_epi32(x, 16));
++        __m128 lo = _mm_cvtepi32_ps(_mm_and_si128(x, _mm_set1_epi32(0xffff)));
++        f = _mm_add_ps(_mm_mul_ps(hi, _mm_set1_ps(65536.0f)), lo);
++    } else {
++        f = _mm_cvtepi32_ps(x);
++    }
++    _mm_storeu_ps((float *)r, _mm_mul_ps(f, k));
++    return true;
++}
++
++/*
++ * Packs of 16- and 32-bit elements. a's elements come first, which are the
++ * high ones here. Where x86 has no form that saturates the same way, only
++ * vectors in which nothing saturates are done.
++ */
++enum { ENC_PK_SHSS, ENC_PK_SHUS, ENC_PK_UHUS, ENC_PK_UHUM,
++       ENC_PK_SWSS, ENC_PK_SWUS, ENC_PK_UWUS, ENC_PK_UWUM, ENC_PK_NONE };
++
++static inline bool enc_none(__m128i x)
++{
++    return _mm_movemask_epi8(_mm_cmpeq_epi8(x, _mm_setzero_si128())) == 0xffff;
++}
++
++static bool enc_vpk(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
++                    int op)
++{
++    __m128i x = enc_vldi(b), y = enc_vldi(a), z, over;
++
++    if (encore_compatible) {
++        return false;
++    }
++    switch (op) {
++    case ENC_PK_SHSS:       /* bits 7 to 15 all equal: fits */
++        z = _mm_packs_epi16(x, y);
++        over = _mm_or_si128(_mm_xor_si128(x, _mm_srai_epi16(_mm_slli_epi16(x, 8), 8)),
++                            _mm_xor_si128(y, _mm_srai_epi16(_mm_slli_epi16(y, 8), 8)));
++        break;
++    case ENC_PK_SHUS:
++        z = _mm_packus_epi16(x, y);
++        over = _mm_srli_epi16(_mm_or_si128(x, y), 8);
++        break;
++    case ENC_PK_UHUS:
++        over = _mm_srli_epi16(_mm_or_si128(x, y), 8);
++        if (!enc_none(over)) {
++            return false;
++        }
++        z = _mm_packus_epi16(x, y);
++        break;
++    case ENC_PK_UHUM:
++        over = _mm_setzero_si128();
++        z = _mm_packus_epi16(_mm_and_si128(x, _mm_set1_epi16(0xff)),
++                             _mm_and_si128(y, _mm_set1_epi16(0xff)));
++        break;
++    case ENC_PK_SWSS:
++        z = _mm_packs_epi32(x, y);
++        over = _mm_or_si128(_mm_xor_si128(x, _mm_srai_epi32(_mm_slli_epi32(x, 16), 16)),
++                            _mm_xor_si128(y, _mm_srai_epi32(_mm_slli_epi32(y, 16), 16)));
++        break;
++    case ENC_PK_SWUS:
++    case ENC_PK_UWUS:
++        over = _mm_srli_epi32(_mm_or_si128(x, y), 16);
++        if (!enc_none(over)) {
++            return false;
++        }
++        /* fall through */
++    case ENC_PK_UWUM:
++        over = _mm_setzero_si128();
++        z = _mm_packs_epi32(_mm_srai_epi32(_mm_slli_epi32(x, 16), 16),
++                            _mm_srai_epi32(_mm_slli_epi32(y, 16), 16));
++        break;
++    default:
++        return false;
++    }
++    if (!enc_none(over)) {
++        set_vscr_sat(env);
++    }
++    _mm_storeu_si128((__m128i *)r, z);
++    return true;
++}
++
++/* To integral values: roundps, for lanes that are numbers. */
++static __attribute__((target("sse4.1")))
++bool enc_vrfi_sse(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *b, int mode)
++{
++    __m128 x = _mm_loadu_ps((const float *)b), z;
++
++    if (!enc_vin_ok(enc_vldi(b), enc_vnj(env))) {
++        return false;
++    }
++    switch (mode) {
++    case float_round_nearest_even:
++        z = _mm_round_ps(x, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
++        break;
++    case float_round_down:
++        z = _mm_round_ps(x, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
++        break;
++    case float_round_up:
++        z = _mm_round_ps(x, _MM_FROUND_TO_POS_INF | _MM_FROUND_NO_EXC);
++        break;
++    default:
++        z = _mm_round_ps(x, _MM_FROUND_TO_ZERO | _MM_FROUND_NO_EXC);
++        break;
++    }
++    _mm_storeu_ps((float *)r, z);
++    return true;
++}
++
++static bool enc_vrfi(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *b, int mode)
++{
++    /* every CPU with AVX has SSE4.1 */
++    return !encore_compatible && (cpuinfo & CPUINFO_AVX1) &&
++           enc_vrfi_sse(env, r, b, mode);
++}
++
++/* 1/x, and 1/sqrt(x) with its two roundings, as softfloat has them */
++static bool enc_vrecip(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *b, bool sqrt)
++{
++    __m128i ib = enc_vldi(b), ir;
++    __m128 x = _mm_castsi128_ps(ib);
++
++    if (encore_compatible || !enc_vin_ok(ib, enc_vnj(env)) ||
++        !enc_vout_ok(ib, false) || (sqrt && _mm_movemask_ps(x))) {
++        return false;
++    }
++    ir = _mm_castps_si128(_mm_div_ps(_mm_set1_ps(1.0f), sqrt ? _mm_sqrt_ps(x) : x));
++    if (!enc_vout_ok(ir, false)) {
++        return false;
++    }
++    _mm_storeu_si128((__m128i *)r, ir);
++    return true;
++}
++
+ static __attribute__((target("avx,fma")))
+ bool enc_vfma(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b,
+               ppc_avr_t *c, bool nmsub)
+@@ -752,19 +945,26 @@ VABSDU(VABSDUH, u16)
+ VABSDU(VABSDUW, u32)
+ #undef VABSDU
+ 
+-#define VCF(suffix, cvt, element)                                       \
++#if defined(__x86_64__)
++#define ENC_TRY(x) do { if (x) { return; } } while (0)
++#else
++#define ENC_TRY(x) do { } while (0)
++#endif
++
++#define VCF(suffix, cvt, element, uns)                                  \
+     void helper_vcf##suffix(CPUPPCState *env, ppc_avr_t *r,             \
+                             ppc_avr_t *b, uint32_t uim)                 \
+     {                                                                   \
+         int i;                                                          \
+                                                                         \
++        ENC_TRY(enc_vcf(r, b, uim, uns));                               \
+         for (i = 0; i < ARRAY_SIZE(r->f32); i++) {                      \
+             float32 t = cvt(b->element[i], &env->vec_status);           \
+             r->f32[i] = float32_scalbn(t, -uim, &env->vec_status);      \
+         }                                                               \
+     }
+-VCF(ux, uint32_to_float32, u32)
+-VCF(sx, int32_to_float32, s32)
++VCF(ux, uint32_to_float32, u32, true)
++VCF(sx, int32_to_float32, s32, false)
+ #undef VCF
+ 
+ #define VCMPNEZ(NAME, ELEM) \
+@@ -780,7 +980,22 @@ VCMPNEZ(VCMPNEZH, u16)
+ VCMPNEZ(VCMPNEZW, u32)
+ #undef VCMPNEZ
+ 
+-#define VCMPFP_DO(suffix, compare, order, record)                       \
++#if defined(__x86_64__)
++#define ENC_VCMP(op, record)                                            \
++        {                                                               \
++            int m = enc_vcmp(env, r, a, b, op);                         \
++            if (m >= 0) {                                               \
++                if (record) {                                           \
++                    env->crf[6] = (m == 0xf) << 3 | (m == 0) << 1;      \
++                }                                                       \
++                return;                                                 \
++            }                                                           \
++        }
++#else
++#define ENC_VCMP(op, record)
++#endif
++
++#define VCMPFP_DO(suffix, compare, order, op, record)                  \
+     void helper_vcmp##suffix(CPUPPCState *env, ppc_avr_t *r,            \
+                              ppc_avr_t *a, ppc_avr_t *b)                \
+     {                                                                   \
+@@ -789,6 +1004,7 @@ VCMPNEZ(VCMPNEZW, u32)
+         uint32_t none = 0;                                              \
+         int i;                                                          \
+                                                                         \
++        ENC_VCMP(op, record)                                            \
+         for (i = 0; i < ARRAY_SIZE(r->f32); i++) {                      \
+             uint32_t result;                                            \
+             FloatRelation rel =                                         \
+@@ -809,12 +1025,12 @@ VCMPNEZ(VCMPNEZW, u32)
+             env->crf[6] = ((all != 0) << 3) | ((none == 0) << 1);       \
+         }                                                               \
+     }
+-#define VCMPFP(suffix, compare, order)          \
+-    VCMPFP_DO(suffix, compare, order, 0)        \
+-    VCMPFP_DO(suffix##_dot, compare, order, 1)
+-VCMPFP(eqfp, ==, float_relation_equal)
+-VCMPFP(gefp, !=, float_relation_less)
+-VCMPFP(gtfp, ==, float_relation_greater)
++#define VCMPFP(suffix, compare, order, op)     \
++    VCMPFP_DO(suffix, compare, order, op, 0)    \
++    VCMPFP_DO(suffix##_dot, compare, order, op, 1)
++VCMPFP(eqfp, ==, float_relation_equal, 0)
++VCMPFP(gefp, !=, float_relation_less, 1)
++VCMPFP(gtfp, ==, float_relation_greater, 2)
+ #undef VCMPFP_DO
+ #undef VCMPFP
+ 
+@@ -857,7 +1073,7 @@ void helper_vcmpbfp_dot(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a,
+     vcmpbfp_internal(env, r, a, b, 1);
+ }
+ 
+-#define VCT(suffix, satcvt, element)                                    \
++#define VCT(suffix, satcvt, element, uns)                               \
+     void helper_vct##suffix(CPUPPCState *env, ppc_avr_t *r,             \
+                             ppc_avr_t *b, uint32_t uim)                 \
+     {                                                                   \
+@@ -865,6 +1081,8 @@ void helper_vcmpbfp_dot(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a,
+         int sat = 0;                                                    \
+         float_status s = env->vec_status;                               \
+                                                                         \
++        ENC_TRY(enc_vct(r, b, uim, uns));                               \
++                                                                        \
+         set_float_rounding_mode(float_round_to_zero, &s);               \
+         for (i = 0; i < ARRAY_SIZE(r->f32); i++) {                      \
+             if (float32_is_any_nan(b->f32[i])) {                        \
+@@ -882,8 +1100,8 @@ void helper_vcmpbfp_dot(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *a,
+             set_vscr_sat(env);                                          \
+         }                                                               \
+     }
+-VCT(uxs, cvtsduw, u32)
+-VCT(sxs, cvtsdsw, s32)
++VCT(uxs, cvtsduw, u32, true)
++VCT(sxs, cvtsdsw, s32, false)
+ #undef VCT
+ 
+ typedef int64_t do_ger(uint32_t, uint32_t, uint32_t);
+@@ -1663,7 +1881,7 @@ void helper_vpkpx(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b)
+     *r = result;
+ }
+ 
+-#define VPK(suffix, from, to, cvt, dosat)                               \
++#define VPK(suffix, from, to, cvt, dosat, op)                           \
+     void helper_vpk##suffix(CPUPPCState *env, ppc_avr_t *r,             \
+                             ppc_avr_t *a, ppc_avr_t *b)                 \
+     {                                                                   \
+@@ -1673,6 +1891,7 @@ void helper_vpkpx(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b)
+         ppc_avr_t *a0 = PKBIG ? a : b;                                  \
+         ppc_avr_t *a1 = PKBIG ? b : a;                                  \
+                                                                         \
++        ENC_TRY(enc_vpk(env, r, a, b, ENC_PK_##op));                    \
+         VECTOR_FOR_INORDER_I(i, from) {                                 \
+             result.to[i] = cvt(a0->from[i], &sat);                      \
+             result.to[i + ARRAY_SIZE(r->from)] = cvt(a1->from[i], &sat);\
+@@ -1683,18 +1902,18 @@ void helper_vpkpx(ppc_avr_t *r, ppc_avr_t *a, ppc_avr_t *b)
+         }                                                               \
+     }
+ #define I(x, y) (x)
+-VPK(shss, s16, s8, cvtshsb, 1)
+-VPK(shus, s16, u8, cvtshub, 1)
+-VPK(swss, s32, s16, cvtswsh, 1)
+-VPK(swus, s32, u16, cvtswuh, 1)
+-VPK(sdss, s64, s32, cvtsdsw, 1)
+-VPK(sdus, s64, u32, cvtsduw, 1)
+-VPK(uhus, u16, u8, cvtuhub, 1)
+-VPK(uwus, u32, u16, cvtuwuh, 1)
+-VPK(udus, u64, u32, cvtuduw, 1)
+-VPK(uhum, u16, u8, I, 0)
+-VPK(uwum, u32, u16, I, 0)
+-VPK(udum, u64, u32, I, 0)
++VPK(shss, s16, s8, cvtshsb, 1, SHSS)
++VPK(shus, s16, u8, cvtshub, 1, SHUS)
++VPK(swss, s32, s16, cvtswsh, 1, SWSS)
++VPK(swus, s32, u16, cvtswuh, 1, SWUS)
++VPK(sdss, s64, s32, cvtsdsw, 1, NONE)
++VPK(sdus, s64, u32, cvtsduw, 1, NONE)
++VPK(uhus, u16, u8, cvtuhub, 1, UHUS)
++VPK(uwus, u32, u16, cvtuwuh, 1, UWUS)
++VPK(udus, u64, u32, cvtuduw, 1, NONE)
++VPK(uhum, u16, u8, I, 0, UHUM)
++VPK(uwum, u32, u16, I, 0, UWUM)
++VPK(udum, u64, u32, I, 0, NONE)
+ #undef I
+ #undef VPK
+ #undef PKBIG
+@@ -1703,6 +1922,7 @@ void helper_vrefp(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *b)
+ {
+     int i;
+ 
++    ENC_TRY(enc_vrecip(env, r, b, false));
+     for (i = 0; i < ARRAY_SIZE(r->f32); i++) {
+         r->f32[i] = float32_div(float32_one, b->f32[i], &env->vec_status);
+     }
+@@ -1715,6 +1935,8 @@ void helper_vrefp(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *b)
+         int i;                                                  \
+         float_status s = env->vec_status;                       \
+                                                                 \
++        ENC_TRY(enc_vrfi(env, r, b, rounding));                 \
++                                                                \
+         set_float_rounding_mode(rounding, &s);                  \
+         for (i = 0; i < ARRAY_SIZE(r->f32); i++) {              \
+             r->f32[i] = float32_round_to_int (b->f32[i], &s);   \
+@@ -1730,6 +1952,7 @@ void helper_vrsqrtefp(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *b)
+ {
+     int i;
+ 
++    ENC_TRY(enc_vrecip(env, r, b, true));
+     for (i = 0; i < ARRAY_SIZE(r->f32); i++) {
+         float32 t = float32_sqrt(b->f32[i], &env->vec_status);
+ 
+@@ -1770,7 +1993,24 @@ void helper_vexptefp(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *b)
+     int i;
+ 
+     for (i = 0; i < ARRAY_SIZE(r->f32); i++) {
+-        r->f32[i] = float32_exp2(b->f32[i], &env->vec_status);
++        float32 x = b->f32[i];
++
++        if (encore_compatible || float32_is_any_nan(x)) {
++            r->f32[i] = float32_exp2(x, &env->vec_status);
++        } else {
++            /*
++             * softfloat adds up 15 terms of a power series, which is far off
++             * for |x| above 10 or so (2^64 and 2^-20 come out as nonsense);
++             * the architecture has this estimate within 1/16 and exact for
++             * whole x. The conversion rounds, overflows and flushes as
++             * vec_status says.
++             */
++            union { double d; float64 f; } t;
++            t.f = float32_to_float64(float32_squash_input_denormal(x, &env->vec_status),
++                                     &env->vec_status);
++            t.d = exp2(t.d);
++            r->f32[i] = float64_to_float32(t.f, &env->vec_status);
++        }
+     }
+ }
+ 
+-- 
+2.43.0
+
