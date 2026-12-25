@@ -27,6 +27,15 @@ CONFIG_USB_UAS=y
 CONFIG_BLK_DEV_SR=y
 # the drives themselves, for Mac OS (Real Hardware)
 CONFIG_CHR_DEV_SG=y
+# PCI cards lent to Mac OS (Real Hardware). Intel's IOMMU stays off unless
+# the PC asks for it (Thunderbolt) or it is started with intel_iommu=on
+CONFIG_IOMMU_SUPPORT=y
+CONFIG_AMD_IOMMU=y
+CONFIG_INTEL_IOMMU=y
+# CONFIG_INTEL_IOMMU_DEFAULT_ON is not set
+CONFIG_IRQ_REMAP=y
+CONFIG_VFIO=m
+CONFIG_VFIO_PCI=m
 CONFIG_ISO9660_FS=y
 CONFIG_SQUASHFS=y
 CONFIG_SQUASHFS_ZSTD=y

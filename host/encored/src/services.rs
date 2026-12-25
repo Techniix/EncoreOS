@@ -808,7 +808,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 crate::pads::list(&st.run, &st.dir).iter().map(|l| text(l)).collect()))]))
         }
         "hardware.list" => reply_ok(&id, map(vec![("devices", Value::Array(
-            crate::realhw::list(&st.dir, &st.sysfs).iter().map(|l| text(l)).collect()))])),
+            crate::realhw::list(&st.dir, &st.sysfs, &st.run).iter().map(|l| text(l)).collect()))])),
         "hardware.choose" => {
             let s = |k: &str| get(args, k).and_then(|v| v.as_text()).unwrap_or("");
             match crate::realhw::choose(&st.dir, &st.sysfs, &st.run, s("device"), s("use")) {

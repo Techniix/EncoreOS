@@ -14,6 +14,12 @@
 //! socket of its own (`-qmp unix:/run/encoreos/hardware-qmp.sock` and the
 //! character devices "modem" and "printer" in the session's command).
 //!
+//! PCI cards (FireWire, SCSI, sound, video capture, serial, old video
+//! cards) go to Mac OS when it starts, by vfio-pci: a Mac's cards cannot
+//! come and go. `encored --pci-args` binds the chosen ones and prints
+//! macrt's arguments for the session. A start with cards leaves a mark that
+//! goes when Mac OS is up; found at the next start, the cards are left out.
+//!
 //! Never offered: hubs, keyboards and mice, disks and card readers (their
 //! volumes are in Mac OS already), Bluetooth and network adapters, and
 //! what is built into the PC: without them the PC could not be used.
@@ -46,13 +52,15 @@ pub enum Place {
     Usb(u32, u32),
     /// the SCSI generic device, with its inode
     Scsi(PathBuf, u64),
+    /// a card's address ("0000:05:00.0"), and why it cannot be given
+    Pci(String, &'static str),
 }
 
 #[derive(Clone, Debug)]
 pub struct Device {
     pub key: String,
     pub name: String,
-    /// "serial", "disc", "scsi", or what a USB device is: "sound", "printer",
+    /// "serial", "disc", "scsi", "pci", or what a USB device is: "sound", "printer",
     /// "camera", "other"
     pub kind: &'static str,
     pub place: Place,
@@ -175,6 +183,81 @@ fn scsi(dev: &Path, sysfs: &Path, mounts: &str) -> Vec<Device> {
     out
 }
 
+/// Whether a function's configuration has the PCI Express capability.
+fn express(config: &[u8]) -> bool {
+    let mut at = config.get(0x34).copied().unwrap_or(0) as usize & !3;
+    for _ in 0..48 {
+        match (config.get(at), config.get(at + 1)) {
+            _ if at < 0x40 => return false,
+            (Some(0x10), _) => return true,
+            (Some(_), Some(next)) => at = *next as usize & !3,
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// Cards of a kind Mac OS 9 had drivers for. Not what is on the PC's board
+/// (bus 0), nor modern video cards, which no Mac OS 9 driver knows, nor the
+/// card with the PC's screen.
+fn mac_card(d: &Path) -> bool {
+    let class = read(d.join("class"));
+    let class = class.trim_start_matches("0x");
+    match class.get(..4).unwrap_or("") {
+        "0c00" | "0100" | "0400" | "0401" | "0480" | "0700" | "0702" | "0703" | "0780" => true,
+        "0300" | "0380" => read(d.join("boot_vga")) != "1" && !express(&std::fs::read(d.join("config")).unwrap_or_default()),
+        _ => false,
+    }
+}
+
+const NO_IOMMU: &str = "This PC cannot lend cards: turn on VT-d or AMD-Vi (IOMMU) in its setup.";
+const SHARED: &str = "It shares its connection with a part this PC needs. Try another slot.";
+const IN_USE: &str = "This PC uses a disk on it.";
+
+/// PCI cards, in a slot or a Thunderbolt box.
+fn pci(sysfs: &Path, mounts: &str) -> Vec<Device> {
+    let all = sysfs.join("bus/pci/devices");
+    let mut names: Vec<String> = std::fs::read_dir(&all).into_iter().flatten().flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string()).collect();
+    names.sort();
+    // where the mounted disks are
+    let disks: Vec<PathBuf> = mounts.lines().filter_map(|l| l.split(' ').next()?.strip_prefix("/dev/"))
+        .filter_map(|b| std::fs::canonicalize(sysfs.join("class/block").join(b)).ok()).collect();
+    let mut out: Vec<Device> = Vec::new();
+    for bdf in names {
+        let d = all.join(&bdf);
+        if bdf.split(':').nth(1).is_none_or(|bus| bus == "00") || !mac_card(&d) {
+            continue;
+        }
+        let real = std::fs::canonicalize(&d).unwrap_or_else(|_| d.clone());
+        let why = if disks.iter().any(|x| x.starts_with(&real)) {
+            IN_USE
+        } else {
+            match group(&d) {
+                None => NO_IOMMU,
+                Some(g) if g.iter().any(|m| !mac_card(m)) => SHARED,
+                Some(_) => "",
+            }
+        };
+        let id = format!("pci:{}:{}", read(d.join("vendor")).trim_start_matches("0x"), read(d.join("device")).trim_start_matches("0x"));
+        let same = out.iter().filter(|x| x.key.split('#').next() == Some(&id)).count();
+        let props = std::fs::read_to_string(Path::new("/run/udev/data").join(format!("+pci:{bdf}"))).unwrap_or_default();
+        let prop = |k: &str| props.lines().find_map(|l| l.strip_prefix("E:")?.strip_prefix(k)?.strip_prefix('=').map(String::from)).unwrap_or_default();
+        let name = field(&format!("{} {}", prop("ID_VENDOR_FROM_DATABASE"), prop("ID_MODEL_FROM_DATABASE")));
+        let name = if name.is_empty() { format!("Card {}", &id[4..]) } else { name };
+        let key = if same > 0 { format!("{id}#{}", same + 1) } else { id };
+        out.push(Device { key, name, kind: "pci", place: Place::Pci(bdf, why) });
+    }
+    out
+}
+
+/// The devices that go together with one (its IOMMU group), but bridges,
+/// which stay. None: the PC has no IOMMU, or it is off.
+fn group(d: &Path) -> Option<Vec<PathBuf>> {
+    let g = std::fs::read_dir(d.join("iommu_group/devices")).ok()?;
+    Some(g.flatten().map(|e| e.path()).filter(|m| !read(m.join("class")).starts_with("0x06")).collect())
+}
+
 fn dev_dir() -> PathBuf {
     std::env::var_os("ENCORED_DEV").map(PathBuf::from).unwrap_or_else(|| "/dev".into())
 }
@@ -183,6 +266,7 @@ pub fn plugged(sysfs: &Path) -> Vec<Device> {
     let mut v = serial(&dev_dir(), sysfs);
     v.extend(scsi(&dev_dir(), sysfs, &read("/proc/mounts")));
     v.extend(usb(sysfs));
+    v.extend(pci(sysfs, &read("/proc/mounts")));
     v
 }
 
@@ -209,7 +293,7 @@ fn choices(state: &Path) -> BTreeMap<String, Choice> {
 fn valid(key: &str, usage: &str) -> bool {
     match key.split_once(':') {
         Some(("serial", id)) => !id.is_empty() && PORTS.contains(&usage),
-        Some(("usb", id)) => !id.is_empty() && usage == "mac",
+        Some(("usb" | "pci", id)) => !id.is_empty() && usage == "mac",
         // "none" is kept: the person took a drive back
         Some(("scsi", id)) => !id.is_empty() && matches!(usage, "mac" | "none"),
         _ => false,
@@ -233,7 +317,13 @@ pub fn choose(state: &Path, sysfs: &Path, run: &Path, key: &str, usage: &str) ->
         if !valid(key, usage) {
             return Err(("bad-args".into(), "This device cannot be used that way.".into()));
         }
-        let name = plugged(sysfs).into_iter().find(|d| d.key == key).map(|d| d.name)
+        let found = plugged(sysfs).into_iter().find(|d| d.key == key);
+        if let Some(Device { place: Place::Pci(_, why), .. }) = &found {
+            if !why.is_empty() {
+                return Err(("not-possible".into(), (*why).into()));
+            }
+        }
+        let name = found.map(|d| d.name)
             .or_else(|| all.get(key).map(|c| c.name.clone()))
             .ok_or(("not-found".to_string(), "This device is not plugged in any more.".to_string()))?;
         if PORTS.contains(&usage) {
@@ -251,14 +341,22 @@ pub fn choose(state: &Path, sysfs: &Path, run: &Path, key: &str, usage: &str) ->
 
 /// "KEY TAB name TAB kind TAB use TAB state" lines, plugged in ones first.
 /// State: "" (the PC has it), "on" (Mac OS has it), "waiting" (for Mac OS
-/// to take it), "absent", or why it did not work.
-pub fn list(state: &Path, sysfs: &Path) -> Vec<String> {
+/// to take it), "restart" (a card: when Mac OS starts again), "absent", or
+/// why it did not work.
+pub fn list(state: &Path, sysfs: &Path, run: &Path) -> Vec<String> {
     let all = choices(state);
     let now = NOW.lock().unwrap_or_else(|e| e.into_inner());
     let here = plugged(sysfs);
+    let cards = pci_given(run);
     let mut out: Vec<String> = here.iter().map(|d| {
         let usage = usage(&all, d);
         let state = match (usage, now.given.get(&d.key)) {
+            _ if d.kind == "pci" => match (usage, cards.get(&d.key).map(String::as_str)) {
+                ("none", None) => match &d.place { Place::Pci(_, why) => why, _ => "" },
+                ("mac", Some("")) => "on",
+                ("mac", Some(why)) => why,
+                _ => "restart",             // Mac OS has it still, or not yet
+            },
             ("none", _) => "",
             (_, Some(g)) if g.why.is_empty() => "on",
             (_, Some(g)) => &g.why,
@@ -267,7 +365,7 @@ pub fn list(state: &Path, sysfs: &Path) -> Vec<String> {
         format!("{}\t{}\t{}\t{usage}\t{state}", d.key, d.name, d.kind)
     }).collect();
     out.extend(all.iter().filter(|(k, c)| c.usage != "none" && !here.iter().any(|d| d.key == **k)).map(|(k, c)| {
-        format!("{k}\t{}\t{}\t{}\tabsent", c.name, match k.split(':').next() { Some("serial") => "serial", Some("scsi") => "scsi", _ => "other" }, c.usage)
+        format!("{k}\t{}\t{}\t{}\tabsent", c.name, match k.split(':').next() { Some("serial") => "serial", Some("scsi") => "scsi", Some("pci") => "pci", _ => "other" }, c.usage)
     }));
     out
 }
@@ -339,6 +437,85 @@ fn qmp(sock: &Path, commands: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/* --- cards: at the start of Mac OS --- */
+
+/// Cards the running Mac OS was started with: key, and why not (empty: it has it).
+fn pci_given(run: &Path) -> BTreeMap<String, String> {
+    std::fs::read_to_string(run.join("pci-given")).unwrap_or_default().lines()
+        .filter_map(|l| l.split_once('\t')).map(|(k, w)| (k.into(), w.into())).collect()
+}
+
+fn mark(state: &Path) -> PathBuf {
+    state.join("pci-trying")
+}
+
+/// Hands a PCI function to a driver: "vfio-pci", or "" for the PC's own.
+fn bind(sysfs: &Path, d: &Path, driver: &str) -> Result<(), String> {
+    let bdf = d.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let now = || std::fs::read_link(d.join("driver")).ok().and_then(|l| l.file_name().map(|n| n.to_string_lossy().to_string()));
+    if now().as_deref() == Some(driver) {
+        return Ok(());
+    }
+    let put = |p: PathBuf, text: &str| std::fs::write(&p, text).map_err(|e| format!("{}: {e}", p.display()));
+    put(d.join("driver_override"), &format!("{driver}\n"))?;
+    if now().is_some() {
+        put(d.join("driver/unbind"), &bdf)?;
+    }
+    let probed = put(sysfs.join("bus/pci/drivers_probe"), &bdf);
+    if driver.is_empty() {
+        return Ok(());          // the PC may have no driver for it
+    }
+    probed?;
+    if now().as_deref() == Some(driver) { Ok(()) } else { Err("the card could not be taken from this PC".into()) }
+}
+
+/// Before macrt starts: the chosen cards go to vfio-pci, others that had
+/// been there back to the PC. macrt's arguments, one per line.
+pub fn pci_args(state: &Path, sysfs: &Path, run: &Path) -> Vec<String> {
+    let all = choices(state);
+    let failed = mark(state).exists();
+    let _ = std::fs::remove_file(mark(state));
+    let (mut args, mut given, mut lent) = (Vec::new(), String::new(), Vec::new());
+    for d in plugged(sysfs) {
+        let Place::Pci(bdf, why) = &d.place else { continue };
+        if usage(&all, &d) != "mac" {
+            continue;
+        }
+        let why = if failed {
+            "Mac OS did not start with it last time. It is tried again at the next start.".to_string()
+        } else if !why.is_empty() {
+            (*why).to_string()
+        } else {
+            let members = group(&sysfs.join("bus/pci/devices").join(bdf)).unwrap_or_default();
+            lent.extend(members.iter().filter_map(|m| m.file_name()).map(|n| n.to_string_lossy().to_string()));
+            if !sysfs.join("bus/pci/drivers/vfio-pci").exists() {
+                let _ = std::process::Command::new("modprobe").arg("vfio-pci").status();
+            }
+            members.iter().try_for_each(|m| bind(sysfs, m, "vfio-pci")).err().unwrap_or_default()
+        };
+        if why.is_empty() {
+            args.push("-device".into());
+            args.push(format!("vfio-pci,host={bdf},id=hw-card{}", args.len() / 2));
+        } else {
+            eprintln!("encored: {} stays with the PC: {why}", d.name);
+        }
+        given.push_str(&format!("{}\t{}\n", d.key, field(&why)));
+    }
+    for e in std::fs::read_dir(sysfs.join("bus/pci/drivers/vfio-pci")).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().to_string();
+        if n.contains(':') && !lent.contains(&n) {
+            let _ = bind(sysfs, &sysfs.join("bus/pci/devices").join(&n), "");
+        }
+    }
+    let _ = std::fs::write(run.join("pci-given"), given);
+    if !args.is_empty() && std::fs::write(mark(state), "").is_err() {
+        // without the mark a card that stops Mac OS would stop it for good
+        args.clear();
+        let _ = std::fs::write(run.join("pci-given"), "");
+    }
+    args
+}
+
 fn device_id(key: &str) -> String {
     let id: String = key.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
     format!("hw-{id}")
@@ -351,6 +528,7 @@ fn execute(command: &str, arguments: &str) -> String {
 fn give(sock: &Path, key: &str, usage: &str, place: &Place) -> Result<(), String> {
     let id = device_id(key);
     match place {
+        Place::Pci(..) => Ok(()),           // pci_args
         Place::Serial(path, _) => qmp(sock, &[execute("chardev-change", &format!(
             "\"id\":\"{usage}\",\"backend\":{{\"type\":\"serial\",\"data\":{{\"device\":{}}}}}", quote(&path.to_string_lossy())))]),
         Place::Usb(bus, addr) => qmp(sock, &[execute("device_add", &format!(
@@ -383,6 +561,7 @@ fn take_back(sock: &Path, key: &str, g: &Given) {
     let id = device_id(key);
     let del = execute("device_del", &format!("\"id\":\"{id}\""));
     let r = match g.place {
+        Place::Pci(..) => return,
         Place::Serial(..) => qmp(sock, &[execute("chardev-change",
             &format!("\"id\":\"{}\",\"backend\":{{\"type\":\"null\",\"data\":{{}}}}", g.usage))]),
         Place::Usb(..) => qmp(sock, &[del]),
@@ -409,9 +588,10 @@ pub fn apply(state: &Path, sysfs: &Path, run: &Path) {
     if calls == now.calls {
         return;
     }
+    let _ = std::fs::remove_file(mark(state));             // it started, with its cards
     let here = plugged(sysfs);
     let want: Vec<(String, String, Place)> = here.iter().map(|d| (d.key.clone(), usage(&all, d).to_string(), d.place.clone()))
-        .filter(|(_, u, _)| u != "none").collect();
+        .filter(|(_, u, p)| u != "none" && !matches!(p, Place::Pci(..))).collect();
     let old: Vec<String> = now.given.iter()
         .filter(|(k, g)| !want.iter().any(|(wk, u, p)| wk == *k && *u == g.usage && *p == g.place))
         .map(|(k, _)| k.clone()).collect();
@@ -496,6 +676,64 @@ mod tests {
     }
 
     #[test]
+    fn cards_are_lent_when_mac_os_starts() {
+        use std::os::unix::fs::symlink;
+        let d = std::env::temp_dir().join(format!("encored-realhw4-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let (sys, run, state) = (d.join("sys"), d.join("run"), d.join("state"));
+        std::fs::create_dir_all(&run).unwrap();
+        std::fs::create_dir_all(&state).unwrap();
+        let all = sys.join("bus/pci/devices");
+        let card = |bdf: &str, class: &str, id: &str, with: &[&str]| {
+            let c = all.join(bdf);
+            put(c.join("class"), class);
+            put(c.join("vendor"), "0x1234");
+            put(c.join("device"), &format!("0x{id}"));
+            for w in with {
+                std::fs::create_dir_all(c.join("iommu_group/devices")).unwrap();
+                symlink(all.join(w), c.join("iommu_group/devices").join(w)).unwrap();
+            }
+        };
+        card("0000:00:1f.0", "0x0c0010", "0001", &["0000:00:1f.0"]);                       // on the board
+        card("0000:05:00.0", "0x0c0010", "0002", &["0000:05:00.0", "0000:04:00.0"]);       // FireWire behind a bridge
+        card("0000:04:00.0", "0x060400", "0003", &[]);
+        card("0000:06:00.0", "0x010000", "0004", &["0000:06:00.0", "0000:06:00.1"]);       // shares with a network card
+        card("0000:06:00.1", "0x020000", "0005", &[]);
+        card("0000:07:00.0", "0x040100", "0006", &[]);                                     // no IOMMU
+        card("0000:08:00.0", "0x030000", "0007", &["0000:08:00.0"]);                       // the PC's screen
+        put(all.join("0000:08:00.0/boot_vga"), "1");
+        let l = pci(&sys, "");
+        let why = |w: &'static str| w;
+        assert_eq!(l.iter().map(|x| match &x.place { Place::Pci(b, w) => (x.key.as_str(), b.as_str(), *w), _ => panic!() }).collect::<Vec<_>>(),
+            [("pci:1234:0002", "0000:05:00.0", ""), ("pci:1234:0004", "0000:06:00.0", why(SHARED)), ("pci:1234:0006", "0000:07:00.0", why(NO_IOMMU))]);
+        assert_eq!(choose(&state, &sys, &run, "pci:1234:0004", "mac").unwrap_err().1, SHARED);
+        choose(&state, &sys, &run, "pci:1234:0002", "mac").unwrap();
+        assert!(list(&state, &sys, &run).iter().any(|l| l.starts_with("pci:1234:0002\t") && l.ends_with("\tpci\tmac\trestart")));
+        // the kernel's part: it is with vfio-pci already
+        std::fs::create_dir_all(sys.join("bus/pci/drivers/vfio-pci")).unwrap();
+        symlink(sys.join("bus/pci/drivers/vfio-pci"), all.join("0000:05:00.0/driver")).unwrap();
+        assert_eq!(pci_args(&state, &sys, &run), ["-device", "vfio-pci,host=0000:05:00.0,id=hw-card0"]);
+        assert!(list(&state, &sys, &run)[0].ends_with("\tmac\ton"));
+        // Mac OS did not come up: without the card this time, with it the next
+        assert!(pci_args(&state, &sys, &run).is_empty());
+        assert!(list(&state, &sys, &run)[0].contains("did not start with it"));
+        assert_eq!(pci_args(&state, &sys, &run).len(), 2);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn pci_express_is_told_by_its_capability() {
+        let mut c = vec![0u8; 256];
+        assert!(!express(&c));
+        (c[0x34], c[0x50], c[0x51]) = (0x50, 0x01, 0x60);
+        c[0x60] = 0x05;
+        assert!(!express(&c));
+        c[0x60] = 0x10;
+        assert!(express(&c));
+        assert!(!express(&[]));
+    }
+
+    #[test]
     fn devices_go_to_mac_os_and_back() {
         let d = std::env::temp_dir().join(format!("encored-realhw2-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -519,22 +757,22 @@ mod tests {
         let key = "usb:0763:1002:";
         choose(&state, &sys, &run, key, "mac").unwrap();
         assert!(rx.try_recv().is_err());                       // Mac OS has not started yet
-        assert!(list(&state, &sys)[0].ends_with("\tmac\twaiting"));
+        assert!(list(&state, &sys, &run)[0].ends_with("\tmac\twaiting"));
         mac_called();
         apply(&state, &sys, &run);
         assert_eq!(rx.recv().unwrap(), "{\"execute\":\"device_add\",\"arguments\":{\"driver\":\"usb-host\",\"id\":\"hw-usb-0763-1002-\",\"hostbus\":1,\"hostaddr\":5}}");
-        assert_eq!(list(&state, &sys), ["usb:0763:1002:\tMaker 1-1\tsound\tmac\ton"]);
+        assert_eq!(list(&state, &sys, &run), ["usb:0763:1002:\tMaker 1-1\tsound\tmac\ton"]);
         apply(&state, &sys, &run);
         assert!(rx.try_recv().is_err());                       // nothing changed
         put(sys.join("bus/usb/devices/1-1/devnum"), "6");      // plugged in again
         apply(&state, &sys, &run);
         assert!(rx.recv().unwrap().contains("device_del"));
         assert!(rx.recv().unwrap().contains("\"hostaddr\":6"));
-        assert!(list(&state, &sys)[0].ends_with("\tmac\tno 'free' port"));
+        assert!(list(&state, &sys, &run)[0].ends_with("\tmac\tno 'free' port"));
         std::fs::remove_dir_all(sys.join("bus")).unwrap();
-        assert_eq!(list(&state, &sys), ["usb:0763:1002:\tMaker 1-1\tother\tmac\tabsent"]);
+        assert_eq!(list(&state, &sys, &run), ["usb:0763:1002:\tMaker 1-1\tother\tmac\tabsent"]);
         choose(&state, &sys, &run, key, "none").unwrap();
-        assert!(list(&state, &sys).is_empty());
+        assert!(list(&state, &sys, &run).is_empty());
         assert!(choose(&state, &sys, &run, key, "mac").is_err());
         assert!(choose(&state, &sys, &run, key, "modem").is_err());
         std::fs::remove_dir_all(&d).unwrap();

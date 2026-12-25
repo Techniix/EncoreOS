@@ -93,6 +93,14 @@ fn state_dir() -> PathBuf {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|a| a == "--pci-args") {
+        // the session, before it starts macrt
+        let s = services::State::load(state_dir());
+        for a in realhw::pci_args(&s.dir_path(), &s.sysfs, &s.run) {
+            println!("{a}");
+        }
+        return;
+    }
     let state = Arc::new(Mutex::new(services::State::load(state_dir())));
     // Lid, power button, profile and charge limit as last saved.
     state.lock().unwrap().apply_power(true);

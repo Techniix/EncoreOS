@@ -539,6 +539,9 @@ run_macrt() {
              -device virtio-blk-pci,drive=ihd"
     fi
     rm -f "$qmp" /run/encoreos/hardware-qmp.sock
+    # PCI cards given to Mac OS in the Real Hardware control panel
+    cards=$(encored --pci-args 2>&2) || cards=""
+    [ -n "$cards" ] && log "PCI cards for Mac OS:" $cards
     # SDL draws on the card holding the chosen screen
     conn=$(display_connector)
     case "$conn" in */card[0-9]*-*) card_index=${conn##*/card}; export SDL_KMSDRM_DEVICE_INDEX=${card_index%%-*} ;; esac
@@ -558,6 +561,7 @@ run_macrt() {
         -netdev user,id=net0,hostfwd=tcp:127.0.0.1:5548-:548 -device virtio-net-pci,netdev=net0 \
         $bridge \
         $ihd \
+        $cards \
         ${pram:+-drive if=mtd,format=raw,file=$pram} \
         -audiodev "$audio,id=snd0" -device virtio-sound-pci,audiodev=snd0 \
         -prom-env "encoreos-proxy=$proxy" \

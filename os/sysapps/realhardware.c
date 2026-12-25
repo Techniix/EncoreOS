@@ -2,8 +2,8 @@
 /*
  * Real Hardware: devices of this PC that Mac OS 9 has to itself (owner
  * request 2026-12-24): serial ports and adapters as the modem or printer
- * port, CD and DVD drives and other SCSI devices, and USB devices that
- * Mac OS 9 has drivers for. encored (realhw.rs) lists them, remembers what
+ * port, CD and DVD drives and other SCSI devices, and USB devices and PCI
+ * cards that Mac OS 9 has drivers for. encored (realhw.rs) lists them, remembers what
  * was chosen and has macrt take them, at once and whenever they are
  * plugged in.
  */
@@ -44,6 +44,7 @@ static void SetText(DialogPtr d, short item, const char *mac)
 
 static Dev *Sel(void) { return gSel < gCount ? &gDev[gSel] : NULL; }
 static Boolean Serial(const Dev *v) { return !strcmp(v->kind, "serial"); }
+static Boolean Card(const Dev *v) { return !strcmp(v->kind, "pci"); }
 static Boolean Drive(const Dev *v) { return !strcmp(v->kind, "disc"); }
 
 static void Radio(DialogPtr d, short item, const unsigned char *title, Boolean on, Boolean can, Boolean shown)
@@ -71,6 +72,11 @@ static void ShowSel(DialogPtr d)
     else if (!v) strcpy(t, "No serial port and no USB device that Mac OS could use is connected. Plug one in and it appears here.");
     else if (!strcmp(v->state, "absent")) strcpy(t, "Not plugged in. Mac OS gets it when it is.");
     else if (!strcmp(v->state, "waiting")) strcpy(t, "Mac OS gets it in a moment.");
+    else if (!strcmp(v->state, "restart"))
+        strcpy(t, !strcmp(v->use, "mac") ? "Mac OS gets this card when it starts again. Its software from the maker must be installed in Mac OS."
+                                         : "This PC gets the card back when Mac OS starts again.");
+    else if (!strcmp(v->state, "on") && Card(v))
+        strcpy(t, "Mac OS has this card. Linux applications cannot use it meanwhile.");
     else if (!strcmp(v->state, "on"))
         strcpy(t, Drive(v) ? "Discs put into it appear on the desktop, and programs that burn discs find it as a USB drive." :
                   !strcmp(v->kind, "scsi") ? "Mac OS sees it as a USB device that takes SCSI commands. Its program may need to be told so." :
@@ -78,7 +84,7 @@ static void ShowSel(DialogPtr d)
                       : "It is connected to Mac OS, which needs a driver for it from its maker. Linux applications cannot use it meanwhile.");
     else if (v->state[0]) {
         wc_utf8_to_mac(v->state, why, sizeof why);
-        snprintf(t, sizeof t, "Mac OS could not have it: %s", why);
+        snprintf(t, sizeof t, Card(v) ? "%s" : "Mac OS could not have it: %s", why);
     } else
         strcpy(t, Drive(v) ? "Mac OS does not see the discs in it." :
                   !strcmp(v->kind, "scsi") ? "Give it to Mac OS to use it with a program there." :
@@ -117,8 +123,10 @@ static void Row(const Dev *v, char *mac, size_t cap)
     const char *use = !strcmp(v->use, "modem") ? "modem port" : !strcmp(v->use, "printer") ? "printer port" :
                       !strcmp(v->use, "mac") ? "Mac OS" : "";
     wc_utf8_to_mac(v->name, name, sizeof name);
+    if (use[0] && strlen(name) > 36) strcpy(name + 35, "\311");       /* room for who has it */
     if (use[0]) snprintf(mac, cap, "%s \320 %s%s", name, use, !strcmp(v->state, "absent") ? ", not plugged in" :
-                          v->state[0] && strcmp(v->state, "on") && strcmp(v->state, "waiting") ? ", did not work" : "");
+                          v->state[0] && strcmp(v->state, "on") && strcmp(v->state, "waiting") ?
+                          strcmp(v->state, "restart") ? ", did not work" : " after a restart" : "");
     else snprintf(mac, cap, "%s", name);
 }
 
