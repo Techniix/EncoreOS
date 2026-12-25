@@ -540,7 +540,7 @@ run_macrt() {
     fi
     rm -f "$qmp" /run/encoreos/hardware-qmp.sock
     # PCI cards given to Mac OS in the Real Hardware control panel
-    cards=$(encored --pci-args 2>&2) || cards=""
+    cards=$(ENCORED_STATE="$data" encored --pci-args) || cards=""
     [ -n "$cards" ] && log "PCI cards for Mac OS:" $cards
     # SDL draws on the card holding the chosen screen
     conn=$(display_connector)

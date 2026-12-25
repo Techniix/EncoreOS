@@ -157,3 +157,29 @@ def test_bios_systems_without_windows_or_install(boot, monkeypatch):
         U.set_bios("encoreos_default", "windows")
     (boot / "encoreos" / "installed").unlink()
     assert U.bios_systems() == []
+
+
+def test_the_iommu_is_tried_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(U, "BOOT", str(tmp_path / "media"))
+    monkeypatch.setattr(U, "STATE", str(tmp_path / "update.json"))
+    grub = tmp_path / "media" / "boot" / "grub"
+    grub.mkdir(parents=True)
+    with pytest.raises(U.UpdateError):          # started from the stick
+        U.set_iommu("on")
+    monkeypatch.setattr(U, "installed", lambda: True)
+    (grub / "grubenv").write_text("")
+    U.write_env({"encoreos_default": "windows"})
+    U.set_iommu("on")
+    assert U.read_env() == {"encoreos_default": "windows", "encoreos_iommu": "try"}
+    U.write_env({"encoreos_iommu": "tried"})    # GRUB
+    U.confirm("quiet intel_iommu=on")
+    assert U.read_env() == {"encoreos_iommu": "on"}
+    U.set_iommu("on")
+    assert U.read_env() == {"encoreos_iommu": "on"}
+    U.write_env({"encoreos_iommu": "tried"})
+    U.confirm("quiet")                          # it did not get here with it
+    assert U.read_env() == {} and (tmp_path / "iommu-failed").exists()
+    U.set_iommu("on")                           # once more, asked for
+    assert not (tmp_path / "iommu-failed").exists()
+    U.set_iommu("off")
+    assert U.read_env() == {}

@@ -211,11 +211,33 @@ fn mac_card(d: &Path) -> bool {
 }
 
 const NO_IOMMU: &str = "This PC cannot lend cards: turn on VT-d or AMD-Vi (IOMMU) in its setup.";
+/// VT-d is there, but Linux was started without it. This one can be chosen:
+/// the next start of the PC turns it on (tools/encoreos/update.py iommu).
+const VTD_OFF: &str = "VT-d is off.";
+const VTD_FAILED: &str = "This PC did not start properly with VT-d on, so EncoreOS turned it off again.";
 const SHARED: &str = "It shares its connection with a part this PC needs. Try another slot.";
 const IN_USE: &str = "This PC uses a disk on it.";
 
+/// Maker and model from systemd's hardware database. (udev's own record of
+/// a device loses them when the device changes its driver.)
+fn card_name(modalias: &str) -> Option<String> {
+    static KNOWN: Mutex<BTreeMap<String, Option<String>>> = Mutex::new(BTreeMap::new());
+    if !modalias.starts_with("pci:") {
+        return None;
+    }
+    KNOWN.lock().unwrap_or_else(|e| e.into_inner()).entry(modalias.to_string()).or_insert_with(|| {
+        let out = std::process::Command::new("udevadm").arg("hwdb").arg(format!("--test={modalias}")).output().ok()?;
+        card_name_in(&String::from_utf8_lossy(&out.stdout))
+    }).clone()
+}
+
+fn card_name_in(props: &str) -> Option<String> {
+    let prop = |k: &str| props.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('=')).unwrap_or("");
+    Some(field(&format!("{} {}", prop("ID_VENDOR_FROM_DATABASE"), prop("ID_MODEL_FROM_DATABASE")))).filter(|n| !n.is_empty())
+}
+
 /// PCI cards, in a slot or a Thunderbolt box.
-fn pci(sysfs: &Path, mounts: &str) -> Vec<Device> {
+fn pci(sysfs: &Path, mounts: &str, off: &'static str) -> Vec<Device> {
     let all = sysfs.join("bus/pci/devices");
     let mut names: Vec<String> = std::fs::read_dir(&all).into_iter().flatten().flatten()
         .map(|e| e.file_name().to_string_lossy().to_string()).collect();
@@ -234,21 +256,31 @@ fn pci(sysfs: &Path, mounts: &str) -> Vec<Device> {
             IN_USE
         } else {
             match group(&d) {
-                None => NO_IOMMU,
+                None => off,
                 Some(g) if g.iter().any(|m| !mac_card(m)) => SHARED,
                 Some(_) => "",
             }
         };
         let id = format!("pci:{}:{}", read(d.join("vendor")).trim_start_matches("0x"), read(d.join("device")).trim_start_matches("0x"));
         let same = out.iter().filter(|x| x.key.split('#').next() == Some(&id)).count();
-        let props = std::fs::read_to_string(Path::new("/run/udev/data").join(format!("+pci:{bdf}"))).unwrap_or_default();
-        let prop = |k: &str| props.lines().find_map(|l| l.strip_prefix("E:")?.strip_prefix(k)?.strip_prefix('=').map(String::from)).unwrap_or_default();
-        let name = field(&format!("{} {}", prop("ID_VENDOR_FROM_DATABASE"), prop("ID_MODEL_FROM_DATABASE")));
-        let name = if name.is_empty() { format!("Card {}", &id[4..]) } else { name };
+        let name = card_name(&read(d.join("modalias"))).unwrap_or_else(|| format!("Card {}", &id[4..]));
         let key = if same > 0 { format!("{id}#{}", same + 1) } else { id };
         out.push(Device { key, name, kind: "pci", place: Place::Pci(bdf, why) });
     }
     out
+}
+
+/// Why a PC without IOMMU groups has none. Intel's is off unless asked for;
+/// firmware describes it in the DMAR table when it is on in the PC's setup.
+fn no_iommu(sysfs: &Path) -> &'static str {
+    let started = read("/proc/cmdline").split(' ').any(|a| a == "intel_iommu=on");
+    if sysfs.join("firmware/acpi/tables/DMAR").exists() && !started { VTD_OFF } else { NO_IOMMU }
+}
+
+/// VT-d at the PC's next start, or not any more.
+fn vtd(on: bool) -> bool {
+    std::process::Command::new("python3").args(["-m", "encoreos.update", "iommu", if on { "on" } else { "off" }])
+        .env("PYTHONPATH", "/usr/lib/encoreos/python").status().is_ok_and(|s| s.success())
 }
 
 /// The devices that go together with one (its IOMMU group), but bridges,
@@ -266,7 +298,7 @@ pub fn plugged(sysfs: &Path) -> Vec<Device> {
     let mut v = serial(&dev_dir(), sysfs);
     v.extend(scsi(&dev_dir(), sysfs, &read("/proc/mounts")));
     v.extend(usb(sysfs));
-    v.extend(pci(sysfs, &read("/proc/mounts")));
+    v.extend(pci(sysfs, &read("/proc/mounts"), no_iommu(sysfs)));
     v
 }
 
@@ -312,14 +344,21 @@ type Error = (String, String);
 pub fn choose(state: &Path, sysfs: &Path, run: &Path, key: &str, usage: &str) -> Result<(), Error> {
     let mut all = choices(state);
     if usage == "none" && !key.starts_with("scsi:") {
-        all.remove(key);
+        let had = all.remove(key).is_some();
+        if had && key.starts_with("pci:") && !all.keys().any(|k| k.starts_with("pci:")) && sysfs.join("firmware/acpi/tables/DMAR").exists() {
+            vtd(false);         // no card needs it any more
+        }
     } else {
         if !valid(key, usage) {
             return Err(("bad-args".into(), "This device cannot be used that way.".into()));
         }
         let found = plugged(sysfs).into_iter().find(|d| d.key == key);
         if let Some(Device { place: Place::Pci(_, why), .. }) = &found {
-            if !why.is_empty() {
+            if *why == VTD_OFF {
+                if !vtd(true) {
+                    return Err(("not-possible".into(), "Install EncoreOS on this PC first. Cards need a setting of its startup.".into()));
+                }
+            } else if !why.is_empty() {
                 return Err(("not-possible".into(), (*why).into()));
             }
         }
@@ -341,9 +380,11 @@ pub fn choose(state: &Path, sysfs: &Path, run: &Path, key: &str, usage: &str) ->
 
 /// "KEY TAB name TAB kind TAB use TAB state" lines, plugged in ones first.
 /// State: "" (the PC has it), "on" (Mac OS has it), "waiting" (for Mac OS
-/// to take it), "restart" (a card: when Mac OS starts again), "absent", or
+/// to take it), "restart" (a card: when Mac OS starts again), "restart-pc"
+/// (when the PC does), "absent", or
 /// why it did not work.
 pub fn list(state: &Path, sysfs: &Path, run: &Path) -> Vec<String> {
+    let state_dir = state;
     let all = choices(state);
     let now = NOW.lock().unwrap_or_else(|e| e.into_inner());
     let here = plugged(sysfs);
@@ -351,6 +392,9 @@ pub fn list(state: &Path, sysfs: &Path, run: &Path) -> Vec<String> {
     let mut out: Vec<String> = here.iter().map(|d| {
         let usage = usage(&all, d);
         let state = match (usage, now.given.get(&d.key)) {
+            ("mac", _) if matches!(d.place, Place::Pci(_, VTD_OFF)) =>
+                if state_dir.join("iommu-failed").exists() { VTD_FAILED } else { "restart-pc" },
+            _ if matches!(d.place, Place::Pci(_, VTD_OFF)) => "",
             _ if d.kind == "pci" => match (usage, cards.get(&d.key).map(String::as_str)) {
                 ("none", None) => match &d.place { Place::Pci(_, why) => why, _ => "" },
                 ("mac", Some("")) => "on",
@@ -702,7 +746,7 @@ mod tests {
         card("0000:07:00.0", "0x040100", "0006", &[]);                                     // no IOMMU
         card("0000:08:00.0", "0x030000", "0007", &["0000:08:00.0"]);                       // the PC's screen
         put(all.join("0000:08:00.0/boot_vga"), "1");
-        let l = pci(&sys, "");
+        let l = pci(&sys, "", NO_IOMMU);
         let why = |w: &'static str| w;
         assert_eq!(l.iter().map(|x| match &x.place { Place::Pci(b, w) => (x.key.as_str(), b.as_str(), *w), _ => panic!() }).collect::<Vec<_>>(),
             [("pci:1234:0002", "0000:05:00.0", ""), ("pci:1234:0004", "0000:06:00.0", why(SHARED)), ("pci:1234:0006", "0000:07:00.0", why(NO_IOMMU))]);
@@ -719,6 +763,12 @@ mod tests {
         assert!(list(&state, &sys, &run)[0].contains("did not start with it"));
         assert_eq!(pci_args(&state, &sys, &run).len(), 2);
         std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn a_card_is_called_by_maker_and_model() {
+        assert_eq!(card_name_in("ID_VENDOR_FROM_DATABASE=Ensoniq\nID_MODEL_FROM_DATABASE=ES1370 [AudioPCI]\n").as_deref(), Some("Ensoniq ES1370 [AudioPCI]"));
+        assert_eq!(card_name_in(""), None);
     }
 
     #[test]

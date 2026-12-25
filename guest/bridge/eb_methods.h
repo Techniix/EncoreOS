@@ -342,7 +342,7 @@ int eb_pads_learned(eb_conn *c, uint32_t *count, uint32_t *held, char *inputs, s
 int eb_pads_add_mapping(eb_conn *c, const char *line);
 #define EB_HARDWARE_VERSION 1
 
-/* Devices of this PC that Mac OS can have to itself: key TAB name TAB kind (serial, disc, scsi, pci, sound, printer, camera, other) TAB use (none, modem, printer, mac) TAB state (empty: the PC has it; on: Mac OS has it; waiting; restart: a card, when Mac OS starts again; absent: not plugged in; else why it did not work) */
+/* Devices of this PC that Mac OS can have to itself: key TAB name TAB kind (serial, disc, scsi, pci, sound, printer, camera, other) TAB use (none, modem, printer, mac) TAB state (empty: the PC has it; on: Mac OS has it; waiting; restart: a card, when Mac OS starts again; restart-pc: when the PC does; absent: not plugged in; else why it did not work) */
 int eb_hardware_list(eb_conn *c, void (*devices_each)(void *user, const char *item), void *devices_user);
 
 /* Give a device to Mac OS: a serial port as modem or printer port (the one that port had goes back), any other device as mac; none: back to the PC. At once, and whenever it is plugged in */

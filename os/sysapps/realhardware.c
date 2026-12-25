@@ -72,6 +72,8 @@ static void ShowSel(DialogPtr d)
     else if (!v) strcpy(t, "No serial port and no USB device that Mac OS could use is connected. Plug one in and it appears here.");
     else if (!strcmp(v->state, "absent")) strcpy(t, "Not plugged in. Mac OS gets it when it is.");
     else if (!strcmp(v->state, "waiting")) strcpy(t, "Mac OS gets it in a moment.");
+    else if (!strcmp(v->state, "restart-pc"))
+        strcpy(t, "Mac OS gets this card when this PC has been restarted. If the PC does not start with the setting that cards need, the next start leaves it out.");
     else if (!strcmp(v->state, "restart"))
         strcpy(t, !strcmp(v->use, "mac") ? "Mac OS gets this card when it starts again. Its software from the maker must be installed in Mac OS."
                                          : "This PC gets the card back when Mac OS starts again.");
@@ -126,7 +128,7 @@ static void Row(const Dev *v, char *mac, size_t cap)
     if (use[0] && strlen(name) > 36) strcpy(name + 35, "\311");       /* room for who has it */
     if (use[0]) snprintf(mac, cap, "%s \320 %s%s", name, use, !strcmp(v->state, "absent") ? ", not plugged in" :
                           v->state[0] && strcmp(v->state, "on") && strcmp(v->state, "waiting") ?
-                          strcmp(v->state, "restart") ? ", did not work" : " after a restart" : "");
+                          strncmp(v->state, "restart", 7) ? ", did not work" : " after a restart" : "");
     else snprintf(mac, cap, "%s", name);
 }
 

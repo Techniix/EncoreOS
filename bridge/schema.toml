@@ -527,7 +527,7 @@ returns = {}
 [services.hardware]
 version = 1
 [services.hardware.methods.list]
-doc = "Devices of this PC that Mac OS can have to itself: key TAB name TAB kind (serial, disc, scsi, pci, sound, printer, camera, other) TAB use (none, modem, printer, mac) TAB state (empty: the PC has it; on: Mac OS has it; waiting; restart: a card, when Mac OS starts again; absent: not plugged in; else why it did not work)"
+doc = "Devices of this PC that Mac OS can have to itself: key TAB name TAB kind (serial, disc, scsi, pci, sound, printer, camera, other) TAB use (none, modem, printer, mac) TAB state (empty: the PC has it; on: Mac OS has it; waiting; restart: a card, when Mac OS starts again; restart-pc: when the PC does; absent: not plugged in; else why it did not work)"
 args = {}
 returns = { devices = "array<text>" }
 [services.hardware.methods.choose]

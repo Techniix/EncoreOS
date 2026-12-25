@@ -32,6 +32,12 @@ without showing anything, else EncoreOS (iso/grub.cfg):
     python3 -m encoreos.update bios-default ID   encoreos or windows, from now on
     python3 -m encoreos.update bios-next ID      that system at the next start only
 
+It also holds whether the PC starts with Intel's IOMMU on, for PCI cards
+given to Mac OS (Real Hardware). Tried once like an update: a PC that does
+not get to Mac OS with it starts without it again.
+
+    python3 -m encoreos.update iommu on|off
+
 ENCOREOS_BOOT_MEDIA (the boot partition, default /media/encoreos-boot),
 ENCOREOS_UPDATE_REPO (default Techniix/EncoreOS) and ENCOREOS_UPDATE_API
 change the places, for tests.
@@ -281,12 +287,39 @@ def stage(bundle: str, tag: str) -> None:
 
 
 @writable
+def iommu_failed() -> str:
+    """There when the PC did not start with the IOMMU (host/encored/src/realhw.rs)."""
+    return os.path.join(os.path.dirname(STATE), "iommu-failed")
+
+
+def set_iommu(want: str) -> None:
+    if want not in ("on", "off"):
+        raise UpdateError(f"not on or off: {want}")
+    if not installed() or not os.path.exists(grubenv_path()):
+        raise UpdateError("EncoreOS is not installed on this PC")
+    if want == "off":
+        _set_env("encoreos_iommu", "")
+        return
+    if os.path.exists(iommu_failed()):
+        os.unlink(iommu_failed())
+    if read_env().get("encoreos_iommu") != "on":
+        _set_env("encoreos_iommu", "try")
+
+
 def confirm(cmdline: str | None = None) -> str:
     """Called once Mac OS has been running: keep the new system."""
     env = read_env()
     if cmdline is None:
         with open("/proc/cmdline") as f:
             cmdline = f.read()
+    if env.get("encoreos_iommu") == "tried":
+        if "intel_iommu=on" in cmdline.split():
+            env["encoreos_iommu"] = "on"
+        else:
+            env.pop("encoreos_iommu")
+            with open(iommu_failed(), "w"):
+                pass
+        write_env(env)
     running_next = "encoreos.system=next" in cmdline
     nxt = os.path.join(BOOT, "encoreos", "next")
     if not running_next:
@@ -375,6 +408,8 @@ def main(argv=None) -> int:
             # a start from the stick or a disc has no update to confirm, and
             # its boot medium cannot be written
             print(confirm() if installed() else "not-installed")
+        elif len(argv) == 2 and argv[0] == "iommu":
+            set_iommu(argv[1])
         elif argv == ["bios-systems"]:
             for sid, name, kind, cur, dflt in bios_systems():
                 print(f"{sid}\t{name}\t{kind}\t{int(cur)}\t{int(dflt)}")
