@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=51665509475
+          tried=51685947251
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -145,13 +145,12 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20261224-1911-05589ef**
-          - **Mac OS 9 is faster:** calls into the Mac's Toolbox and between programs take about a quarter less time, sums with AltiVec up to nearly twice as fast, and a start of Mac OS needs about 16 percent less processor time (measured on one PC).
-          - **Links in Linux apps open:** in a Linux browser if you have one, otherwise in the Mac's browser or mail program (Internet control panel).
-          - **A document or link for a Linux app that is already open** opens in that app. Firefox only said that it was already running.
-          - **Mute:** the Mute key and the Mute box of the Sound control panel are one setting; a volume key ends it.
+          **New since preview-20261224-2233-c5d2bd4**
+          - **CD and DVD drives:** a disc in the PC's drive appears on the Mac OS 9 desktop and can be ejected there. The drive itself goes to Mac OS, so programs that burn discs may find it, too.
+          - **Real Hardware**, a new control panel: gives Mac OS 9 a serial port or USB serial adapter as its modem or printer port, a USB device it has a driver for, or a SCSI scanner, tape or optical drive. It works while Mac OS runs, and what you choose is remembered. Keyboards, mice, hard disks and network adapters are never offered.
+          - **The Mac's serial ports work.** A program that wrote to one used to stop for good.
 
-          The game *Grace & Dread* is the same as in the last preview.
+          All of this was tested with emulated devices only. Reports with real ones are very welcome: which device, what Mac OS did, and what the panel says.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 
