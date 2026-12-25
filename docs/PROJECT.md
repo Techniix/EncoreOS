@@ -58,7 +58,11 @@ part of the work.
 
 *Updated 2026-12-24.*
 
-- **2026-12-24, evening** (next image): the Mac's serial ports work (macrt
+- **2026-12-25, night** (next image): PCI cards lent to Mac OS, tried in the
+  image with an emulated card; Intel's IOMMU turned on when a card needs it;
+  macrt 0046 (`fres`, `frsqrte`, `fsel`, `lfs`).
+
+- **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
   serial adapter, a USB device or a CD drive of the PC while it runs.
 
@@ -1275,7 +1279,8 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [x] RetroBoot's branch cache against our inline probe (2026-12-24, macrt patch 0040): slots for cross-page branches and for each blr and bctr, which keep their first destination; Toolbox calls +27 %, calls across fragments +31 %, switches +16 %, calls +9 %, nothing slower, 479/479 probes. Their return-address stack (15 % slower than our probe) and refilling at each change (switches at half speed) not taken
 - [x] Programs that keep rewriting code (2026-12-24, patch 0042): a discarded translation gives up only its own branch slots; Mac OS 9's alert after an improper shutdown, the worst case found, runs its loop 62 to 75 % faster
 - [x] A start of Mac OS 9 after a proper Shut Down (2026-12-24): the settled desktop with all of EncoreOS's programs after 24 to 27 s on this two-core workspace, 21 to 23 s of processor time instead of 26 this morning (three starts each, alternating). No single thing stands out in it any more
-- [ ] RetroBoot's FP fast paths against ours: measure, keep the better per case (reuse audit B1)
+- [x] RetroBoot's FP fast paths against ours (2026-12-25, reuse audit B1): both built on 10.2.4 and run in turn. Ours is 2.2 to 6.6 times as fast on the floating-point kernels and stays. Theirs was ahead with `fres`, `frsqrte` (about 4 times), `fsel` and `lfs`/`stfs`; patch 0046 makes ours 8, 5.5, 1.7 and 1.1 times as fast as before, bit for bit the same, and ahead but for `lfs`/`stfs` (648 against 772)
+  - [ ] `stfs` inline with fewer operations; `vlogefp` (2 million a second, softfloat) and the 10 % theirs has on `vrefp` and `vrsqrtefp`
 - [x] Idle of the whole EncoreOS desktop looked at by program (2026-12-24): 11 to 12 % of a core with the sound card, about what plain Mac OS 9 takes. Without a virtio-sound device EncoreOS Disks' volume check costs 10 % (Apple's own sound component is opened each time, 25 ms a call): test machines need the card
 - [x] A jump cache four times as large, now that it is hardly ever emptied: no gain in idle use or `cpubench`, not kept (2026-12-24)
 - [x] PPC floating point: measure TCG FPU throughput on OS 9 workloads; add hardfloat fast paths (2026-12-17: `docs/design/ppc-fpu.md`; 2.5–5.3×, bit-identical)

@@ -419,11 +419,19 @@ int main(int argc, char **argv)
         s = rng() % NSTATES;
         for (k = 0; k < 4; k++)
             v[k] = operand();
+        uint64_t fr_mask = 0;
         set_fpscr(fpscr_states[s]);
         for (k = 0; k < len; k++) {
             const struct opdef *o = &ops[(picks >> (k * 5)) % NOPS];
             du r;
+            static const char *const keep[] = { "fsel", "fneg", "fabs", "fnabs", "fcmpu", "fcmpo",
+                                                "lfs", "stfs" };
+            unsigned q;
             r.d = o->fn(v[k & 3], v[(k + 1) & 3], v[(k + 2) & 3]);
+            /* the architecture leaves FR undefined after the estimates */
+            for (q = 0; q < sizeof keep / sizeof *keep && strcmp(o->name, keep[q]); q++) ;
+            if (q == sizeof keep / sizeof *keep)
+                fr_mask = !strcmp(o->name, "fres") || !strcmp(o->name, "frsqrte") ? 0x40000 : 0;
             if (strcmp(o->name, "fcmpu") && strcmp(o->name, "fcmpo") &&
                 strcmp(o->name, "fadd."))
                 v[(k + 3) & 3] = r.d;
@@ -433,11 +441,11 @@ int main(int argc, char **argv)
             uint32_t cr;
             if (rng() & 1) {
                 f.u = mffs();
-                chain = fold(chain, f.u & 0xFFFFFFFFull);
+                chain = fold(chain, f.u & 0xFFFFFFFFull & ~fr_mask);
             } else {
                 __asm__ volatile("mcrfs 6,3\n\tmcrfs 7,4\n\tmfcr %0" : "=r"(cr) :: "cr6", "cr7");
-                chain = fold(chain, cr & 0xFF);
-                chain = fold(chain, mffs() & 0xFFFFFFFFull);
+                chain = fold(chain, cr & 0xFF & ~(fr_mask >> 12));
+                chain = fold(chain, mffs() & 0xFFFFFFFFull & ~fr_mask);
             }
             for (k = 0; k < 4; k++) {
                 du t;

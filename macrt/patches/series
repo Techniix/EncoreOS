@@ -43,3 +43,4 @@
 0043-mac_dbdma-fetch-the-command-again-when-a-stopped-cha.patch
 0044-escc-macio-DMA-for-the-serial-ports-of-New-World-Mac.patch
 0045-escc-a-serial-port-changes-its-device-while-running-.patch
+0046-target-ppc-fres-frsqrte-fsel-and-lfs-on-the-host.patch

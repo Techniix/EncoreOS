@@ -1,0 +1,316 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Fri, 25 Dec 2026 00:45:56 -0500
+Subject: [PATCH] target/ppc: fres, frsqrte, fsel and lfs on the host
+
+fres is 1 / b rounded to single: inline like fdivs, with a pending FPSCR
+record of that division. b need not be a single; a double result exactly
+halfway between two singles, where rounding twice could differ, goes to
+the helper. frsqrte computes 1 / sqrt(b) on the host in one helper. Both
+used to run softfloat; 3D code normalizes every vector with them. fsel is
+two conditional moves instead of a call, and lfs rebiases the exponent
+with fewer operations.
+
+That these two estimates are worth it was seen by comparing with
+RetroBoot's fast-fpu patches (GPL-2.0-or-later); the code is macrt's own.
+
+Results and FPSCR are bit for bit what they were (fpdiff, a million cases
+in eight FPSCR states, alone and in sequences), but for FR after the two
+estimates, which the architecture leaves undefined and which now reads 0.
+
+qemu-ppc, million a second: fres 41 -> 326, frsqrte 44 -> 245, fsel 381 ->
+649, lfs with stfs 594 -> 648, a vertex transform 410 -> 440.
+---
+ target/ppc/cpu.h                   |  8 +++
+ target/ppc/fpu_helper.c            | 85 +++++++++++++++++++++++++-----
+ target/ppc/helper.h                |  2 +
+ target/ppc/translate/fp-impl.c.inc | 75 +++++++++++++++++++++-----
+ 4 files changed, 145 insertions(+), 25 deletions(-)
+
+diff --git a/target/ppc/cpu.h b/target/ppc/cpu.h
+index 9349b3e..ca032bd 100644
+--- a/target/ppc/cpu.h
++++ b/target/ppc/cpu.h
+@@ -3090,7 +3090,15 @@ enum {
+     ENC_OP_FMADD, ENC_OP_FMADDS, ENC_OP_FMSUB, ENC_OP_FMSUBS,
+     ENC_OP_FNMADD, ENC_OP_FNMADDS, ENC_OP_FNMSUB, ENC_OP_FNMSUBS,
+     ENC_OP_FRSP,
++    ENC_OP_FRSQRTE,
+ };
++#define ENC_OP_MASK      0xFFu
++#define ENC_OVR_FPCC     (1u << 8)       /* FPCC value in bits 12-15 */
++#define ENC_OVR_FI       (1u << 9)       /* FI value in bit 16 */
++#define ENC_OVR_FR       (1u << 10)      /* FR value in bit 17 */
++#define ENC_FPCC_SHIFT   12
++#define ENC_FI_VAL       (1u << 16)
++#define ENC_FR_VAL       (1u << 17)
+ 
+ void ppc_fpscr_sync_slow(CPUPPCState *env);
+ 
+diff --git a/target/ppc/fpu_helper.c b/target/ppc/fpu_helper.c
+index 44879b3..6702ed1 100644
+--- a/target/ppc/fpu_helper.c
++++ b/target/ppc/fpu_helper.c
+@@ -735,26 +735,31 @@ FPU_FSQRT(FSQRT, float64_sqrt)
+ FPU_FSQRT(FSQRTS, float64r32_sqrt)
+ 
+ #define FPU_FRE(name, op)                                                     \
+-float64 helper_##name(CPUPPCState *env, float64 arg)                          \
++static float64 do_##name(CPUPPCState *env, float64 arg, uintptr_t ra)         \
+ {                                                                             \
+     /* "Estimate" the reciprocal with actual division.  */                    \
+     float64 ret = op(float64_one, arg, &env->fp_status);                      \
+     int flags = get_float_exception_flags(&env->fp_status);                   \
+                                                                               \
+     if (unlikely(flags & float_flag_invalid_snan)) {                          \
+-        float_invalid_op_vxsnan(env, GETPC());                                \
++        float_invalid_op_vxsnan(env, ra);                                     \
+     }                                                                         \
+     if (unlikely(flags & float_flag_divbyzero)) {                             \
+-        float_zero_divide_excp(env, GETPC());                                 \
++        float_zero_divide_excp(env, ra);                                      \
+         /* For FPSCR.ZE == 0, the result is 1/2.  */                          \
+         ret = float64_set_sign(float64_half, float64_is_neg(arg));            \
+     }                                                                         \
+                                                                               \
+     return ret;                                                               \
++}                                                                             \
++                                                                              \
++float64 helper_##name(CPUPPCState *env, float64 arg)                          \
++{                                                                             \
++    return do_##name(env, arg, GETPC());                                      \
+ }
+ 
+ #define FPU_FRSQRTE(name, op)                                                 \
+-float64 helper_##name(CPUPPCState *env, float64 arg)                          \
++static float64 do_##name(CPUPPCState *env, float64 arg, uintptr_t ra)         \
+ {                                                                             \
+     /* "Estimate" the reciprocal with actual division.  */                    \
+     float64 rets = float64_sqrt(arg, &env->fp_status);                        \
+@@ -762,14 +767,19 @@ float64 helper_##name(CPUPPCState *env, float64 arg)                          \
+     int flags = get_float_exception_flags(&env->fp_status);                   \
+                                                                               \
+     if (unlikely(flags & float_flag_invalid)) {                               \
+-        float_invalid_op_sqrt(env, flags, 1, GETPC());                        \
++        float_invalid_op_sqrt(env, flags, 1, ra);                             \
+     }                                                                         \
+     if (unlikely(flags & float_flag_divbyzero)) {                             \
+         /* Reciprocal of (square root of) zero.  */                           \
+-        float_zero_divide_excp(env, GETPC());                                 \
++        float_zero_divide_excp(env, ra);                                      \
+     }                                                                         \
+                                                                               \
+     return retd;                                                              \
++}                                                                             \
++                                                                              \
++float64 helper_##name(CPUPPCState *env, float64 arg)                          \
++{                                                                             \
++    return do_##name(env, arg, GETPC());                                      \
+ }
+ 
+ #define FPU_HELPER(name, op, flags_handler)                                   \
+@@ -3791,13 +3801,7 @@ static ENC_FMA_ATTR inline double enc_fma(double a, double b, double c)
+  *   fctiw/fctiwz set FI (and FR) but leave FPRF alone.
+  * fp_lazy_op holds the record in bits 0-7 and overrides above that.
+  */
+-#define ENC_OP_MASK      0xFFu
+-#define ENC_OVR_FPCC     (1u << 8)       /* FPCC value in bits 12-15 */
+-#define ENC_OVR_FI       (1u << 9)       /* FI value in bit 16 */
+-#define ENC_OVR_FR       (1u << 10)      /* FR value in bit 17 */
+-#define ENC_FPCC_SHIFT   12
+-#define ENC_FI_VAL       (1u << 16)
+-#define ENC_FR_VAL       (1u << 17)
++/* ENC_OP_MASK, ENC_OVR_*: cpu.h */
+ 
+ static float64 enc_softfloat_op(int op, float64 a, float64 b, float64 c,
+                                 float_status *st)
+@@ -3820,6 +3824,8 @@ static float64 enc_softfloat_op(int op, float64 a, float64 b, float64 c,
+     case ENC_OP_FNMSUB:  return float64_muladd(a, b, c, NMSUB_FLGS, st);
+     case ENC_OP_FNMSUBS: return float64r32_muladd(a, b, c, NMSUB_FLGS, st);
+     case ENC_OP_FRSP:    return helper_todouble(float64_to_float32(a, st));
++    case ENC_OP_FRSQRTE:
++        return float64_div(float64_one, float64_sqrt(a, st), st);
+     }
+     g_assert_not_reached();
+ }
+@@ -4186,6 +4192,59 @@ void helper_ENC_FRSP(CPUPPCState *env, uint64_t a, uint32_t frt)
+     ENC_SLOW_TAIL(ENC_OP_FRSP, a, 0, 0, r);
+ }
+ 
++/*
++ * The estimates. QEMU computes them exactly: fres is 1 / b rounded to
++ * single, frsqrte is 1 / sqrt(b) in double, rounded twice. The fast paths
++ * give the same bits. The architecture leaves FI and FR undefined; FR
++ * reads as 0 here, FI as the operations set it.
++ */
++static void enc_slow_estimate(CPUPPCState *env, uint32_t frt, uint64_t r,
++                              uintptr_t ra)
++{
++    *cpu_fpr_ptr(env, frt) = r;
++    helper_compute_fprf_float64(env, r);
++    if (ENCORE_FPSCR_FR) {
++        env->fpscr &= ~FP_FR;
++    }
++    do_float_check_status(env, true, ra);
++}
++
++void helper_ENC_FRES(CPUPPCState *env, uint64_t b, uint32_t frt)
++{
++    if (likely(enc_fast_ok(env))) {
++        double t = 1.0 / enc_d(b);
++        /*
++         * b need not be a single: rounding twice differs from once only if
++         * the double lies exactly halfway between two singles.
++         */
++        uint64_t tb = enc_u((double)(float)t);
++        if (likely(enc_good_s(tb) && (enc_u(t) & 0x1fffffff) != 0x10000000)) {
++            ENC_RECORD(ENC_OP_FDIVS | ENC_OVR_FR, float64_one, b, 0);
++            *cpu_fpr_ptr(env, frt) = tb;
++            return;
++        }
++    }
++    ppc_fpscr_sync(env);
++    set_float_exception_flags(0, &env->fp_status);
++    enc_slow_estimate(env, frt, do_FRES(env, b, GETPC()), GETPC());
++}
++
++void helper_ENC_FRSQRTE(CPUPPCState *env, uint64_t b, uint32_t frt)
++{
++    /* a positive normal number: its square root and 1 / that are normal */
++    if (likely(enc_fast_ok(env) && b - 0x0010000000000000ull <
++                                   0x7fe0000000000000ull)) {
++        uint64_t tb = enc_u(1.0 / __builtin_sqrt(enc_d(b)));
++
++        ENC_RECORD(ENC_OP_FRSQRTE | ENC_OVR_FR, b, 0, 0);
++        *cpu_fpr_ptr(env, frt) = tb;
++        return;
++    }
++    ppc_fpscr_sync(env);
++    set_float_exception_flags(0, &env->fp_status);
++    enc_slow_estimate(env, frt, do_FRSQRTE(env, b, GETPC()), GETPC());
++}
++
+ /*
+  * fctiw/fctiwz with the operand comfortably inside int32 range: no
+  * invalid-operation case, FI = inexact, FR = magnitude increased, FPRF
+diff --git a/target/ppc/helper.h b/target/ppc/helper.h
+index ce60c50..d6de336 100644
+--- a/target/ppc/helper.h
++++ b/target/ppc/helper.h
+@@ -111,6 +111,8 @@ DEF_HELPER_5(ENC_FNMSUBS, void, env, i64, i64, i64, i32)
+ DEF_HELPER_4(ENC_FCMPU, void, env, i64, i64, i32)
+ DEF_HELPER_4(ENC_FCMPO, void, env, i64, i64, i32)
+ DEF_HELPER_3(ENC_FRSP, void, env, i64, i32)
++DEF_HELPER_3(ENC_FRES, void, env, i64, i32)
++DEF_HELPER_3(ENC_FRSQRTE, void, env, i64, i32)
+ DEF_HELPER_3(ENC_FCTIW, void, env, i64, i32)
+ DEF_HELPER_3(ENC_FCTIWZ, void, env, i64, i32)
+ DEF_HELPER_1(fpscr_sync, void, env)
+diff --git a/target/ppc/translate/fp-impl.c.inc b/target/ppc/translate/fp-impl.c.inc
+index f1b0488..c0e2c08 100644
+--- a/target/ppc/translate/fp-impl.c.inc
++++ b/target/ppc/translate/fp-impl.c.inc
+@@ -85,7 +85,11 @@ static bool trans_FSEL(DisasContext *ctx, arg_A *a)
+     get_fpr(t1, a->frb);
+     get_fpr(t2, a->frc);
+ 
+-    gen_helper_FSEL(t0, t0, t1, t2);
++    /* C if A >= 0 or A = -0, B if A < 0 or a NaN */
++    tcg_gen_movcond_i64(TCG_COND_LEU, t1, t0,
++                        tcg_constant_i64(0x7ff0000000000000ull), t2, t1);
++    tcg_gen_movcond_i64(TCG_COND_EQ, t0, t0,
++                        tcg_constant_i64(INT64_MIN), t2, t1);
+     set_fpr(a->frt, t0);
+     if (a->rc) {
+         gen_set_cr1_from_fpscr(ctx);
+@@ -362,6 +366,59 @@ static bool do_enc_cvt(DisasContext *ctx, arg_X_tb_rc *a,
+     return true;
+ }
+ 
++/* fres: 1 / b in single precision (helper_ENC_FRES) */
++static bool trans_FRES(DisasContext *ctx, arg_A_tb *a)
++{
++    TCGv_i64 b;
++    REQUIRE_INSNS_FLAGS(ctx, FLOAT_FRES);
++    REQUIRE_FPU(ctx);
++    b = tcg_temp_new_i64();
++    get_fpr(b, a->frb);
++    if (tcg_fp_supported(false)) {
++        TCGLabel *slow = gen_new_label();
++        TCGLabel *done = gen_new_label();
++        TCGv_i64 one = tcg_constant_i64(0x3ff0000000000000ull);
++        TCGv_i64 r = tcg_temp_new_i64();
++        TCGv_i64 t = tcg_temp_new_i64();
++
++        gen_enc_check_fpscr(slow);
++        enc_elide_record(ctx);
++        tcg_gen_fdiv_f64(r, one, b);
++        tcg_gen_andi_i64(t, r, 0x1fffffff);
++        tcg_gen_brcondi_i64(TCG_COND_EQ, t, 0x10000000, slow);
++        tcg_gen_fround32_f64(r, r);
++        gen_enc_check_range(r, true, slow);
++        set_fpr(a->frt, r);
++        gen_enc_record(ctx, ENC_OP_FDIVS | ENC_OVR_FR, one, b, NULL, r);
++        tcg_gen_br(done);
++        gen_set_label(slow);
++        gen_helper_ENC_FRES(tcg_env, b, tcg_constant_i32(a->frt));
++        gen_set_label(done);
++    } else {
++        gen_helper_ENC_FRES(tcg_env, b, tcg_constant_i32(a->frt));
++    }
++    enc_fpr_single |= 1u << a->frt;
++    if (unlikely(a->rc)) {
++        gen_set_cr1_from_fpscr(ctx);
++    }
++    return true;
++}
++
++static bool trans_FRSQRTE(DisasContext *ctx, arg_A_tb *a)
++{
++    TCGv_i64 b;
++    REQUIRE_INSNS_FLAGS(ctx, FLOAT_FRSQRTE);
++    REQUIRE_FPU(ctx);
++    b = tcg_temp_new_i64();
++    get_fpr(b, a->frb);
++    gen_helper_ENC_FRSQRTE(tcg_env, b, tcg_constant_i32(a->frt));
++    enc_fpr_single &= ~(1u << a->frt);
++    if (unlikely(a->rc)) {
++        gen_set_cr1_from_fpscr(ctx);
++    }
++    return true;
++}
++
+ ENC_TRANS_AB(FADD, ENC_OP_FADD, 0, tcg_gen_fadd_f64)
+ ENC_TRANS_AB(FADDS, ENC_OP_FADDS, 1, tcg_gen_fadd_f64)
+ ENC_TRANS_AB(FSUB, ENC_OP_FSUB, 0, tcg_gen_fsub_f64)
+@@ -382,8 +439,6 @@ ENC_TRANS_FMA(FNMSUB, ENC_OP_FNMSUB, 0, 1, 1)
+ ENC_TRANS_FMA(FNMSUBS, ENC_OP_FNMSUBS, 1, 1, 1)
+ 
+ TRANS_FLAGS(FLOAT_EXT, FRE, do_helper_bs, gen_helper_FRE);
+-TRANS_FLAGS(FLOAT_FRES, FRES, do_helper_bs, gen_helper_FRES);
+-TRANS_FLAGS(FLOAT_FRSQRTE, FRSQRTE, do_helper_bs, gen_helper_FRSQRTE);
+ TRANS_FLAGS(FLOAT_FRSQRTES, FRSQRTES, do_helper_bs, gen_helper_FRSQRTES);
+ 
+ TRANS(FSQRT, do_helper_fsqrt, gen_helper_FSQRT);
+@@ -864,16 +919,12 @@ static void gen_todouble_inline(TCGv_i64 dest, TCGv_i32 src)
+     /* exponent 1..254: normal */
+     tcg_gen_subi_i32(e, e, 1);
+     tcg_gen_brcondi_i32(TCG_COND_GEU, e, 254, slow);
+-    /* bits 31:30 -> 63:62; (bit30 ^ 1) * 7 -> 61:59; bits 29:0 -> 58:29 */
+-    tcg_gen_shri_i64(u, t, 30);
+-    tcg_gen_shli_i64(dest, u, 62);
+-    tcg_gen_andi_i64(u, u, 1);
+-    tcg_gen_xori_i64(u, u, 1);
+-    tcg_gen_muli_i64(u, u, 7);
+-    tcg_gen_shli_i64(u, u, 59);
+-    tcg_gen_or_i64(dest, dest, u);
+-    tcg_gen_andi_i64(u, t, 0x3fffffff);
++    /* the exponent's bias from 127 to 1023, the sign to bit 63 */
++    tcg_gen_andi_i64(u, t, 0x7fffffff);
+     tcg_gen_shli_i64(u, u, 29);
++    tcg_gen_addi_i64(u, u, 896ull << 52);
++    tcg_gen_shri_i64(dest, t, 31);
++    tcg_gen_shli_i64(dest, dest, 63);
+     tcg_gen_or_i64(dest, dest, u);
+     tcg_gen_br(done);
+ 
