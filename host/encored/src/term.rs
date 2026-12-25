@@ -821,9 +821,16 @@ mod tests {
         assert!(!output(id, 0).unwrap().done);
         let group = lock(&JOBS)[&id].group;
         stop(id).unwrap();
-        std::thread::sleep(Duration::from_millis(200));
+        // it is gone once it has been waited for, soon but not at once
         // SAFETY: only asks whether the group is there
-        assert_eq!(unsafe { libc::kill(-group, 0) }, -1);
+        let there = || unsafe { libc::kill(-group, 0) } == 0;
+        for _ in 0..100 {
+            if !there() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!there());
         assert!(output(id, 0).is_err());
     }
 
