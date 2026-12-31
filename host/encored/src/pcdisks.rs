@@ -489,15 +489,24 @@ fn listens(table: &str, port: u16) -> bool {
     })
 }
 
-/// Whether netatalk takes connections; it is given a moment, as it may
-/// have been told of a change just now.
+/// When netatalk was last told of other volumes.
+static TOLD: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+/// Whether netatalk takes connections. Only just after it was told of a
+/// change is it given a moment: Mac OS stands still for as long as this
+/// takes, and asks every three seconds, also when netatalk does not run.
 pub fn server_answers() -> bool {
-    (0..2).any(|i| {
-        if i > 0 {
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
+    let told = TOLD.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+    answers(told.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2)), || {
         listens(&fs::read_to_string("/proc/net/tcp").unwrap_or_default(), 548)
     })
+}
+
+fn answers(wait: bool, up: impl Fn() -> bool) -> bool {
+    up() || wait && {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        up()
+    }
 }
 
 /// Brings mounts and the AFP server in line with the PC's disks (or with
@@ -575,6 +584,7 @@ pub fn refresh(sysfs: &Path, enabled: bool, home: bool, state_dir: &Path) -> Vec
         if fs::write(&path, &conf).is_ok() {
             // netatalk re-reads its volumes on reload; started on first use
             let _ = Command::new("systemctl").args(["reload-or-restart", "encoreos-afp.service"]).status();
+            *TOLD.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(std::time::Instant::now());
         }
     }
     served
@@ -589,6 +599,16 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn waits_for_the_server_only_after_a_change() {
+        let n = std::cell::Cell::new(0);
+        let second = || { n.set(n.get() + 1); n.get() == 2 };
+        assert!(!answers(false, second));
+        assert_eq!(n.get(), 1);                     // asked once, no wait
+        assert!(answers(true, second));
+        assert!(answers(true, || true));
     }
 
     /// A disk with partitions in a fake sysfs, /dev and udev database.

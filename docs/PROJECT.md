@@ -955,7 +955,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Hypercall: Mac OS 9 code calls native x86-64 code in macrt through one reserved instruction (macrt patch 0015, `docs/design/hypercall.md`): 32 ns per call; built-in CRC-32/memmove/memset/lookup; native modules (`host/native`, ABI 1) loaded from /usr/lib/encoreos/native; firmware advertises it in the device tree; Mac library `guest/hypercall`. Proof in Mac OS 9.2.2 with every answer checked against PowerPC code: CRC-32 of 8 MB 61x faster, copies 2.8x, demo.hostinfo writes the PC's uname into a Mac buffer (2026-12-19)
 - [ ] Hypercall test in CI (oracle run of guest/hypercall/test on macrt)
 - [ ] Bridge doorbell over the hypercall for small synchronous Bridge calls; measure against the virtio round trip
-- [ ] First Toolbox overlay through the hypercall: BlockMove/BlockMoveData (an extension patching the trap), checked bit-for-bit by the probes and measured (rule 7)
+- [x] ~~First Toolbox overlay through the hypercall: BlockMove/BlockMoveData~~ measured and not made (2026-12-31, `research/hot-code/README.md`): up to six times as fast from 512 bytes on, but copying is under 0.1 % of what Mac OS runs, starting or in the Finder, and PowerPC programs do not come by the trap
+- [ ] Choose the first overlay from what is hot: where the 15 % in the 68K emulator and the 22 % in one part of the ROM's library come from while Mac OS starts (`research/hot-code/pages.c`)
+- [x] Mac OS no longer waits for a file server that does not run (`disks.pc`: 101 ms every three seconds, now under 1; on a PC that happened while EncoreOS starts or if the server had failed), nor for the list of EncoreOS's programs (152 ms, once, read ahead now) (2026-12-31)
 - [ ] Hot-path profiling; first overlays (QuickDraw blits, regions, text, Memory Manager)
 - [ ] **Gate:** overlays pass their probes and speed up benchmark apps
 

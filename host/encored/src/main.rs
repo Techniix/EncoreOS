@@ -122,6 +122,8 @@ fn main() {
             eprintln!("encored: controller mappings: {e}");
         }
     }
+    // read once, and Mac OS stands still for an answer: before it asks
+    std::thread::spawn(|| programs::all().len());
     linuxroot::start(state.lock().unwrap().linux.asks.clone());
     lpd::start(&state.lock().unwrap().run);
     macshare::start();
