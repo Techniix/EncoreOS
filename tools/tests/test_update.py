@@ -183,3 +183,31 @@ def test_the_iommu_is_tried_once(tmp_path, monkeypatch):
     assert not (tmp_path / "iommu-failed").exists()
     U.set_iommu("off")
     assert U.read_env() == {}
+
+
+def test_the_boot_partition_is_written_only_while_writable(tmp_path, monkeypatch):
+    """It is mounted read-only; a command that forgets that fails on a PC only."""
+    monkeypatch.setattr(U, "BOOT", str(tmp_path / "media"))
+    monkeypatch.setattr(U, "STATE", str(tmp_path / "update.json"))
+    monkeypatch.setattr(U, "installed", lambda: True)
+    grub = tmp_path / "media" / "boot" / "grub"
+    grub.mkdir(parents=True)
+    (grub / "grubenv").write_text("")
+    mode = ["ro"]
+    monkeypatch.setattr(U.os.path, "ismount", lambda p: str(p) == U.BOOT)
+    monkeypatch.setattr(U.subprocess, "run", lambda c, **k: mode.append(c[2].split(",")[1]))
+    write = U.write_env
+
+    def checked(env):
+        assert mode[-1] == "rw"
+        write(env)
+    write({"encoreos_iommu": "tried"})
+    monkeypatch.setattr(U, "write_env", checked)
+    U.confirm("quiet intel_iommu=on")
+    assert U.read_env() == {"encoreos_iommu": "on"} and mode[-1] == "ro"
+    U.set_iommu("off")
+    U.set_iommu("on")
+    assert U.read_env() == {"encoreos_iommu": "try"} and mode[-1] == "ro"
+    write({"encoreos_try": "tried"})
+    U.confirm("quiet")
+    assert "encoreos_try" not in U.read_env() and mode[-1] == "ro"

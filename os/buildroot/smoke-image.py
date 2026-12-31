@@ -267,6 +267,15 @@ def check_updates(m, port):
     yield "update: fetched again", m.sh(f"{update} install >/dev/null 2>&1; {state}", 200 * m.slow), "ready\n"
     restart(m)
     yield "update: kept", m.sh(f"{which}; {update} confirm", 40 * m.slow), "encoreos.system=next\nkept\n"
+    # Intel's IOMMU for lent PCI cards: tried at one start only, unless it
+    # gets to Mac OS (confirm)
+    iommu = "grep -o encoreos_iommu=[a-z]* /media/encoreos-boot/boot/grub/grubenv; grep -o intel_iommu=on /proc/cmdline"
+    yield "IOMMU: asked for", m.sh(f"{update} iommu on; {iommu}", 20 * m.slow), "encoreos_iommu=try\n"
+    restart(m)
+    yield "IOMMU: tried", m.sh(iommu, 20 * m.slow), "encoreos_iommu=tried\nintel_iommu=on\n"
+    restart(m)
+    yield ("IOMMU: off again", m.sh(f"{iommu}; {update} confirm; {iommu}; ls /var/lib/encoreos/iommu-failed", 30 * m.slow),
+           "encoreos_iommu=tried\nnothing\n/var/lib/encoreos/iommu-failed\n")
     restart(m)
     yield ("update: the new system from now on",
            m.sh(f"{which}; echo $(ls /media/encoreos-boot/encoreos)", 20 * m.slow),

@@ -286,7 +286,6 @@ def stage(bundle: str, tag: str) -> None:
     write_env(env)
 
 
-@writable
 def iommu_failed() -> str:
     """There when the PC did not start with the IOMMU (host/encored/src/realhw.rs)."""
     return os.path.join(os.path.dirname(STATE), "iommu-failed")
@@ -306,6 +305,7 @@ def set_iommu(want: str) -> None:
         _set_env("encoreos_iommu", "try")
 
 
+@writable
 def confirm(cmdline: str | None = None) -> str:
     """Called once Mac OS has been running: keep the new system."""
     env = read_env()
