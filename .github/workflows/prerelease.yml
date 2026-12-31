@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=51685947251
+          tried=53030235078
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -145,12 +145,13 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20261224-2233-c5d2bd4**
-          - **CD and DVD drives:** a disc in the PC's drive appears on the Mac OS 9 desktop and can be ejected there. The drive itself goes to Mac OS, so programs that burn discs may find it, too.
-          - **Real Hardware**, a new control panel: gives Mac OS 9 a serial port or USB serial adapter as its modem or printer port, a USB device it has a driver for, or a SCSI scanner, tape or optical drive. It works while Mac OS runs, and what you choose is remembered. Keyboards, mice, hard disks and network adapters are never offered.
-          - **The Mac's serial ports work.** A program that wrote to one used to stop for good.
+          **New since preview-20261225-0332-aefdced**
+          - **PCI cards for Mac OS 9.** *Real Hardware* (control panel) also lists FireWire, SCSI, sound, video capture, serial and old video cards, in a slot or a Thunderbolt or USB4 box. A card you choose goes to Mac OS when Mac OS starts again, and needs its maker's Mac OS 9 software there. If a start with a card fails, the next one leaves the card out. On PCs with Intel processors EncoreOS turns on the setting that cards need (VT-d) by itself, and off again if the PC does not start with it.
+          - **Faster 3D arithmetic** for programs that use square roots and reciprocals a lot.
 
-          All of this was tested with emulated devices only. Reports with real ones are very welcome: which device, what Mac OS did, and what the panel says.
+          Cards were tested with emulated ones only. Reports with real ones are very welcome: which card, what Mac OS did, and what the panel says.
+
+          **Known problem:** after a program that played a sound has quit, the next one can quit with an error at its first sound. The cause is found, and the fix comes with the next preview.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 
