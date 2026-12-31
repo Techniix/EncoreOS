@@ -30,6 +30,7 @@ mod power;
 mod programs;
 mod linuxroot;
 mod linuxwin;
+mod modem;
 mod netshares;
 mod network;
 mod pads;

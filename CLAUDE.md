@@ -20,3 +20,6 @@ While working:
 - Use the handle Techniix for authorship. Write detailed commit messages.
 - Run `cd tools && python -m pyflakes encoreos tests && python -m pytest -q`
   before every commit that touches `tools/`.
+- Long-term direction: `docs/design/long-term-architecture.md`. Keep its
+  boundaries when adding something; it adds no release task, and the
+  checklist goes first.

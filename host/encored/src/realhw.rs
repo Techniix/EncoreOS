@@ -20,6 +20,9 @@
 //! macrt's arguments for the session. A start with cards leaves a mark that
 //! goes when Mac OS is up; found at the next start, the cards are left out.
 //!
+//! One device is always there: the Internet modem, which encored plays
+//! itself (modem.rs) at a port of the person's choice.
+//!
 //! Never offered: hubs, keyboards and mice, disks and card readers (their
 //! volumes are in Mac OS already), Bluetooth and network adapters, and
 //! what is built into the PC: without them the PC could not be used.
@@ -33,6 +36,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use crate::modem;
+
+const MODEM: &str = "serial:internet-modem";
 const PORTS: [&str; 2] = ["modem", "printer"];
 
 fn read(p: impl AsRef<Path>) -> String {
@@ -48,6 +54,8 @@ fn field(s: &str) -> String {
 pub enum Place {
     /// a character device, with its inode: plugged in again it is another
     Serial(PathBuf, u64),
+    /// encored's own (modem.rs)
+    Modem,
     /// bus and address
     Usb(u32, u32),
     /// the SCSI generic device, with its inode
@@ -299,6 +307,7 @@ pub fn plugged(sysfs: &Path) -> Vec<Device> {
     v.extend(scsi(&dev_dir(), sysfs, &read("/proc/mounts")));
     v.extend(usb(sysfs));
     v.extend(pci(sysfs, &read("/proc/mounts"), no_iommu(sysfs)));
+    v.push(Device { key: MODEM.into(), name: "Internet modem".into(), kind: "serial", place: Place::Modem });
     v
 }
 
@@ -569,12 +578,12 @@ fn execute(command: &str, arguments: &str) -> String {
     format!("{{\"execute\":\"{command}\",\"arguments\":{{{arguments}}}}}")
 }
 
-fn give(sock: &Path, key: &str, usage: &str, place: &Place) -> Result<(), String> {
+fn give(state: &Path, sock: &Path, key: &str, usage: &str, place: &Place) -> Result<(), String> {
     let id = device_id(key);
     match place {
         Place::Pci(..) => Ok(()),           // pci_args
-        Place::Serial(path, _) => qmp(sock, &[execute("chardev-change", &format!(
-            "\"id\":\"{usage}\",\"backend\":{{\"type\":\"serial\",\"data\":{{\"device\":{}}}}}", quote(&path.to_string_lossy())))]),
+        Place::Serial(path, _) => port(sock, usage, path),
+        Place::Modem => port(sock, usage, &modem::start(state)?).inspect_err(|_| modem::stop()),
         Place::Usb(bus, addr) => qmp(sock, &[execute("device_add", &format!(
             "\"driver\":\"usb-host\",\"id\":\"{id}\",\"hostbus\":{bus},\"hostaddr\":{addr}"))]),
         Place::Scsi(path, _) => qmp(sock, &[
@@ -592,6 +601,12 @@ fn give(sock: &Path, key: &str, usage: &str, place: &Place) -> Result<(), String
     }
 }
 
+/// macrt's port takes this terminal.
+fn port(sock: &Path, usage: &str, path: &Path) -> Result<(), String> {
+    qmp(sock, &[execute("chardev-change", &format!(
+        "\"id\":\"{usage}\",\"backend\":{{\"type\":\"serial\",\"data\":{{\"device\":{}}}}}", quote(&path.to_string_lossy())))])
+}
+
 /// A block node's name: at most 31 characters.
 fn node(id: &str) -> String {
     let sum = id.bytes().fold(5381u32, |h, b| h.wrapping_mul(33) ^ u32::from(b));
@@ -606,11 +621,14 @@ fn take_back(sock: &Path, key: &str, g: &Given) {
     let del = execute("device_del", &format!("\"id\":\"{id}\""));
     let r = match g.place {
         Place::Pci(..) => return,
-        Place::Serial(..) => qmp(sock, &[execute("chardev-change",
+        Place::Serial(..) | Place::Modem => qmp(sock, &[execute("chardev-change",
             &format!("\"id\":\"{}\",\"backend\":{{\"type\":\"null\",\"data\":{{}}}}", g.usage))]),
         Place::Usb(..) => qmp(sock, &[del]),
         Place::Scsi(..) => qmp(sock, &[del, execute("blockdev-del", &format!("\"node-name\":\"{}\"", node(&id)))]),
     };
+    if g.place == Place::Modem {
+        modem::stop();
+    }
     if let Err(e) = r {
         eprintln!("encored: taking back {key}: {e}");
     }
@@ -623,11 +641,13 @@ pub fn apply(state: &Path, sysfs: &Path, run: &Path) {
     let sock = run.join("hardware-qmp.sock");
     let Ok(m) = std::fs::metadata(&sock) else {
         now.given.clear();                                // Mac OS is not running
+        modem::stop();
         return;
     };
     let calls = CALLS.load(Ordering::Relaxed);
     if now.macrt != (m.ino(), m.mtime()) {
         *now = Now { macrt: (m.ino(), m.mtime()), calls, given: BTreeMap::new() };
+        modem::stop();                                    // it hung up with Mac OS
     }
     if calls == now.calls {
         return;
@@ -646,7 +666,7 @@ pub fn apply(state: &Path, sysfs: &Path, run: &Path) {
     }
     for (k, usage, place) in want {
         if !now.given.contains_key(&k) {
-            let why = give(&sock, &k, &usage, &place).err().unwrap_or_default();
+            let why = give(state, &sock, &k, &usage, &place).err().unwrap_or_default();
             if !why.is_empty() {
                 eprintln!("encored: giving {k} to Mac OS: {why}");
             }
@@ -674,6 +694,14 @@ mod tests {
         put(d.join(format!("{name}:1.0/bInterfaceClass")), class);
         put(d.join(format!("{name}:1.0/bInterfaceProtocol")), protocol);
         d
+    }
+
+    /// The list but for the Internet modem, which is always there.
+    fn real(state: &Path, sys: &Path, run: &Path) -> Vec<String> {
+        let mut l = list(state, sys, run);
+        assert_eq!(l.iter().filter(|l| l.starts_with(MODEM)).count(), 1);
+        l.retain(|l| !l.starts_with(MODEM));
+        l
     }
 
     #[test]
@@ -807,22 +835,22 @@ mod tests {
         let key = "usb:0763:1002:";
         choose(&state, &sys, &run, key, "mac").unwrap();
         assert!(rx.try_recv().is_err());                       // Mac OS has not started yet
-        assert!(list(&state, &sys, &run)[0].ends_with("\tmac\twaiting"));
+        assert!(real(&state, &sys, &run)[0].ends_with("\tmac\twaiting"));
         mac_called();
         apply(&state, &sys, &run);
         assert_eq!(rx.recv().unwrap(), "{\"execute\":\"device_add\",\"arguments\":{\"driver\":\"usb-host\",\"id\":\"hw-usb-0763-1002-\",\"hostbus\":1,\"hostaddr\":5}}");
-        assert_eq!(list(&state, &sys, &run), ["usb:0763:1002:\tMaker 1-1\tsound\tmac\ton"]);
+        assert_eq!(real(&state, &sys, &run), ["usb:0763:1002:\tMaker 1-1\tsound\tmac\ton"]);
         apply(&state, &sys, &run);
         assert!(rx.try_recv().is_err());                       // nothing changed
         put(sys.join("bus/usb/devices/1-1/devnum"), "6");      // plugged in again
         apply(&state, &sys, &run);
         assert!(rx.recv().unwrap().contains("device_del"));
         assert!(rx.recv().unwrap().contains("\"hostaddr\":6"));
-        assert!(list(&state, &sys, &run)[0].ends_with("\tmac\tno 'free' port"));
+        assert!(real(&state, &sys, &run)[0].ends_with("\tmac\tno 'free' port"));
         std::fs::remove_dir_all(sys.join("bus")).unwrap();
-        assert_eq!(list(&state, &sys, &run), ["usb:0763:1002:\tMaker 1-1\tother\tmac\tabsent"]);
+        assert_eq!(real(&state, &sys, &run), ["usb:0763:1002:\tMaker 1-1\tother\tmac\tabsent"]);
         choose(&state, &sys, &run, key, "none").unwrap();
-        assert!(list(&state, &sys, &run).is_empty());
+        assert!(real(&state, &sys, &run).is_empty());
         assert!(choose(&state, &sys, &run, key, "mac").is_err());
         assert!(choose(&state, &sys, &run, key, "modem").is_err());
         std::fs::remove_dir_all(&d).unwrap();

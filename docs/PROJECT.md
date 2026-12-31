@@ -62,7 +62,9 @@ part of the work.
   image with an emulated card; Intel's IOMMU turned on when a card needs it;
   macrt 0046 (`fres`, `frsqrte`, `fsel`, `lfs`) and 0047 (`vlogefp` and
   others). Two images failed their self-test: an installed system could not
-  confirm an update, by a misplaced decorator; mended 2026-12-31, with tests.
+  confirm an update, by a misplaced decorator; mended 2026-12-31, with tests. 2026-12-31: the
+  Internet modem (Real Hardware), and macrt 0048: a serial port taken
+  away no longer ends Mac OS.
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
@@ -580,6 +582,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-24 | Grace & Dread has a repository of its own; EncoreOS bundles a named version of it, for now from this repository's own history | Owner's wish: developed separately. Its repository is private and the builds here are public |
 | 2026-12-24 | The Mac version of Grace & Dread is built for Apple silicon and Intel on GitHub's Intel machines | GitHub cancelled four builds in a row for want of an Apple-silicon machine; one program for both also serves older Macs |
 | 2026-12-22 | EncoreOS's boot partition is 4 GiB, not 1 | An update is a whole second system (640 MB now, growing) stored beside the running one; found by the first real update test, where it could not fit |
+| 2026-12-31 | Long-term direction adopted (`docs/design/long-term-architecture.md`): an independent continuation of Mac OS 9 later, today's boundaries kept, no release task added | Owner's decision. Assessed against the code: the Mac side is free of Linux already; the Bridge needs pairing and encryption before any network transport |
+| 2026-12-31 | The Internet modem is EncoreOS's own (`host/encored/src/modem.rs`), not tcpser | tcpser (FozzTexx's, maintained) was read first: data from the network is read past its buffers, `ATS999=` and long numbers write past theirs, its DTR escape compares a signed char with 255 and never matches on a PC, and it always listens on every interface. Its commands and port 6400 are kept, so both can call each other |
 
 ## Milestones and checklist
 
@@ -845,7 +849,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Printing in the image: USB printers; a real AirPrint printer
 - [ ] NSL plug-in: SMB shares and DNS-SD services in Network Browser (`docs/design/system-apps.md`, Disks, networks and sharing)
 - [x] ~~File Sharing panel and Users & Groups configure netatalk (AFP) and Samba (SMB) on the host for the same folders~~ (audit 2026-12-22: Apple's File Sharing itself serves AppleShare clients since 2026-12-22; SMB is "The same folders over SMB" in M10)
-- [ ] Virtual modem for Modem / Remote Access
+- [x] Internet modem (2026-12-31): "Internet modem" in Real Hardware, at the modem or printer port: a Hayes modem that calls a bulletin board by address (telnet), another EncoreOS PC or tcpser by IP address, and rings when it is called while a program has the port open (port 6400). Numbers can be kept (`AT&Z1=`). Tested in Mac OS 9.2.2 with a terminal program: calls out, both sides hanging up (closing the port, too), a call in, `+++`; 200,000 random bytes both ways at once between two of them
+  - [ ] With real programs: ZTerm, a game over a modem, Remote Access from one EncoreOS to another (Modem panel, "Hayes Compatible"); carrier detect is not shown to Mac OS
+- [x] **Bug:** `macrt` was ended by SIGHUP when a serial port it had was taken away: opened without `O_NOCTTY`, the port became its controlling terminal. Found with the modem; a USB serial adapter pulled out could have done the same. Patch 0048 (2026-12-31)
 - [x] 3D for Mac OS programs: emulated ATI Radeon R100 with host GL through EGL (ClassicMac/RetroBoot QEMU `hw/display/ati*`, GPL-2), driven by the ATI extensions already installed from the user's disc (ATI Radeon 3D Accelerator, OpenGLRendererATI, QuickDraw 3D RAVE: present on the eMac 9.2.2 install); firmware device node `ATY,Rage6p`; replaces the API-shim plan (`docs/research/reuse-audit-2026-12-18.md` A1) (audit 2026-12-22: macrt patches 0011, 0012 and 0014; Quake III runs on it)
   - [x] macrt patch 0011: ClassicMac/RetroBoot's R100 model with host GL (EGL/GLES on Linux) rebased to QEMU 10.2.4; EncoreOS firmware names the card `ATY,Rage6p`, programs its boot mode through the ATI CRTC, gives it no NDRV and points `screen` at it; Mac OS 9.2.2 boots to the Finder with its own ATI driver driving the card (`-vga none -device ati-vga,model=r100`) (2026-12-18)
   - [x] Quake III Arena demo (Mac, from Jason2Brownlee/Quake3OfficialArchive, owner's suggestion; kept outside the repo) installs and runs in Mac OS 9.2.2 on the Radeon: main menu drawn by the card on host GL, ~46 frames/s on llvmpipe with 2 cores at 640x480. Needs `vgamem_mb=32`: with 16 MB the driver's back buffer was off the end of video memory and every frame was black (2026-12-18)
@@ -1330,6 +1336,20 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] P3 GPU API remoting options, per-game profiles (frame cap, tick pacing)
 - [ ] P4 AltiVec → SSE/AVX, MP Services on host cores
 - [ ] P5 x86-64 fragment SDK performance
+
+## Post-release backlog
+
+Not part of the release, and not counted in it
+(`docs/design/long-term-architecture.md`).
+
+- Encore Observatory: the probes grown into a systematic study of Mac OS's
+  behaviour, by choice, with specifications as its result
+- A first start with fewer of Apple's components; a list of what is needed
+- Native services and programs in memory of their own
+- The Bridge over a network (pairing, encryption and rights first), then a
+  companion PC for a real Mac
+- EncoreBridgeLib and EncoreOS's Mac programs on real Power Macs
+- What another kernel, or Linux in a service role, would take
 
 ## Reuse audit
 

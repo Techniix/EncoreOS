@@ -1,0 +1,74 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:43:36 -0500
+Subject: [PATCH] chardev/serial: no controlling terminal; DTR on a
+ pseudo-terminal
+
+A serial port was opened without O_NOCTTY. QEMU started without a terminal
+got it as its controlling terminal and was ended by SIGHUP when an adapter
+was pulled out or a pseudo-terminal closed.
+
+A pseudo-terminal has no control lines, so a program that plays a modem at
+its other end could not see DTR drop, which is how many programs hang up.
+HUPCL, without a meaning there and readable at both ends, is set while DTR
+is off. Real ports are as before.
+---
+ chardev/char-serial.c | 31 ++++++++++++++++++++++++++++---
+ 1 file changed, 28 insertions(+), 3 deletions(-)
+
+diff --git a/chardev/char-serial.c b/chardev/char-serial.c
+index 4c6ca71..55b4258 100644
+--- a/chardev/char-serial.c
++++ b/chardev/char-serial.c
+@@ -176,6 +176,23 @@ static void tty_serial_init(int fd, int speed,
+     tcsetattr(fd, TCSANOW, &tty);
+ }
+ 
++/*
++ * A pseudo-terminal has no control lines. A program at its other end that
++ * plays a modem still has to know when DTR drops, which is how many
++ * programs hang up. HUPCL, which means nothing on a pseudo-terminal and
++ * can be read from both ends, is set while DTR is off.
++ */
++static void tty_hang_up(int fd, bool hang_up)
++{
++    struct termios tty;
++
++    if (tcgetattr(fd, &tty) < 0 || !!(tty.c_cflag & HUPCL) == hang_up) {
++        return;
++    }
++    tty.c_cflag ^= HUPCL;
++    tcsetattr(fd, TCSANOW, &tty);
++}
++
+ static int tty_serial_ioctl(Chardev *chr, int cmd, void *arg)
+ {
+     FDChardev *s = FD_CHARDEV(chr);
+@@ -228,7 +245,10 @@ static int tty_serial_ioctl(Chardev *chr, int cmd, void *arg)
+         {
+             int sarg = *(int *)arg;
+             int targ = 0;
+-            ioctl(fioc->fd, TIOCMGET, &targ);
++            if (ioctl(fioc->fd, TIOCMGET, &targ) < 0) {
++                tty_hang_up(fioc->fd, !(sarg & CHR_TIOCM_DTR));
++                break;
++            }
+             targ &= ~(CHR_TIOCM_CTS | CHR_TIOCM_CAR | CHR_TIOCM_DSR
+                      | CHR_TIOCM_RI | CHR_TIOCM_DTR | CHR_TIOCM_RTS);
+             if (sarg & CHR_TIOCM_CTS) {
+@@ -266,8 +286,13 @@ static void qmp_chardev_open_serial(Chardev *chr,
+     ChardevHostdev *serial = backend->u.serial.data;
+     int fd;
+ 
+-    fd = qmp_chardev_open_file_source(serial->device, O_RDWR | O_NONBLOCK,
+-                                      errp);
++    /*
++     * O_NOCTTY: started without a terminal, QEMU would get the port as its
++     * controlling terminal, and be ended by SIGHUP when an adapter is
++     * pulled out or a pseudo-terminal closed.
++     */
++    fd = qmp_chardev_open_file_source(serial->device,
++                                      O_RDWR | O_NONBLOCK | O_NOCTTY, errp);
+     if (fd < 0) {
+         return;
+     }

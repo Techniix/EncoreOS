@@ -45,3 +45,4 @@
 0045-escc-a-serial-port-changes-its-device-while-running-.patch
 0046-target-ppc-fres-frsqrte-fsel-and-lfs-on-the-host.patch
 0047-target-ppc-vlogefp-on-the-host-shorter-vrefp-vrsqrte.patch
+0048-chardev-serial-no-controlling-terminal-DTR-on-a-pseu.patch

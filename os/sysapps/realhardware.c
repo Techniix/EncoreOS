@@ -44,6 +44,7 @@ static void SetText(DialogPtr d, short item, const char *mac)
 
 static Dev *Sel(void) { return gSel < gCount ? &gDev[gSel] : NULL; }
 static Boolean Serial(const Dev *v) { return !strcmp(v->kind, "serial"); }
+static Boolean Modem(const Dev *v) { return !strcmp(v->key, "serial:internet-modem"); }
 static Boolean Card(const Dev *v) { return !strcmp(v->kind, "pci"); }
 static Boolean Drive(const Dev *v) { return !strcmp(v->kind, "disc"); }
 
@@ -80,7 +81,8 @@ static void ShowSel(DialogPtr d)
     else if (!strcmp(v->state, "on") && Card(v))
         strcpy(t, "Mac OS has this card. Linux applications cannot use it meanwhile.");
     else if (!strcmp(v->state, "on"))
-        strcpy(t, Drive(v) ? "Discs put into it appear on the desktop, and programs that burn discs find it as a USB drive." :
+        strcpy(t, Modem(v) ? "Dial a bulletin board\325s address (ATDTbbs.example.com), or the IP address of another EncoreOS PC. Calls to this PC ring while a program has the port open." :
+                  Drive(v) ? "Discs put into it appear on the desktop, and programs that burn discs find it as a USB drive." :
                   !strcmp(v->kind, "scsi") ? "Mac OS sees it as a USB device that takes SCSI commands. Its program may need to be told so." :
                   ser ? "Programs in Mac OS find it at this port. Linux applications cannot use it meanwhile."
                       : "It is connected to Mac OS, which needs a driver for it from its maker. Linux applications cannot use it meanwhile.");
@@ -88,7 +90,8 @@ static void ShowSel(DialogPtr d)
         wc_utf8_to_mac(v->state, why, sizeof why);
         snprintf(t, sizeof t, Card(v) ? "%s" : "Mac OS could not have it: %s", why);
     } else
-        strcpy(t, Drive(v) ? "Mac OS does not see the discs in it." :
+        strcpy(t, Modem(v) ? "A Hayes modem that calls over the Internet: bulletin boards, and games and programs that play or connect by modem." :
+                  Drive(v) ? "Mac OS does not see the discs in it." :
                   !strcmp(v->kind, "scsi") ? "Give it to Mac OS to use it with a program there." :
                   ser ? "For modems, printers, organizers and other devices with a serial cable, as if they were on a Mac\325s own port."
                       : "Give it to Mac OS if you have its Mac OS 9 driver. As long as this PC has it, Linux applications can use it.");
@@ -201,6 +204,8 @@ static pascal void DrawList(DialogPtr d, short item)
     Item(d, item, &r);
     InsetRect(&r, -1, -1);
     FrameRect(&r);
+    r = (*gList)->rView;
+    EraseRect(&r);          /* below the last row, too */
     LUpdate(d->visRgn, gList);
 }
 
