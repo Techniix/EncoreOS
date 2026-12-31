@@ -1,0 +1,169 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 15:24:21 -0500
+Subject: [PATCH] target/ppc: vlogefp on the host, shorter vrefp, vrsqrtefp and
+ stfs
+
+float32_log2() finds the logarithm bit by bit and rounds it correctly, so
+the host's double precision log2 rounded to single is the same, unless it
+lies next to the middle between two singles or the operand is just below
+1, where QEMU itself has too few digits: those go the old way.
+
+vrefp and vrsqrtefp looked at operand and result for special values; the
+operand's exponent tells it all. stfs takes the common case first, with
+half the operations.
+
+Every one of the 2^32 operands of vrefp and vrsqrtefp, and all but the
+negative ones of vlogefp (whose path is the old one), give the bits they
+gave before; fpdiff and vfpdiff are the same, too.
+
+qemu-ppc, million a second: vlogefp 2.3 -> 39, vrefp 110 -> 139,
+vrsqrtefp 90 -> 112, a vertex transform 491 -> 516.
+---
+ target/ppc/int_helper.c            | 58 ++++++++++++++++++++++++++----
+ target/ppc/translate/fp-impl.c.inc | 44 +++++++++++------------
+ 2 files changed, 73 insertions(+), 29 deletions(-)
+
+diff --git a/target/ppc/int_helper.c b/target/ppc/int_helper.c
+index 2e53a7c..4e00ede 100644
+--- a/target/ppc/int_helper.c
++++ b/target/ppc/int_helper.c
+@@ -771,18 +771,63 @@ static bool enc_vrfi(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *b, int mode)
+ /* 1/x, and 1/sqrt(x) with its two roundings, as softfloat has them */
+ static bool enc_vrecip(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *b, bool sqrt)
+ {
+-    __m128i ib = enc_vldi(b), ir;
++    __m128i ib = enc_vldi(b), e;
+     __m128 x = _mm_castsi128_ps(ib);
+ 
+-    if (encore_compatible || !enc_vin_ok(ib, enc_vnj(env)) ||
+-        !enc_vout_ok(ib, false) || (sqrt && _mm_movemask_ps(x))) {
++    /*
++     * One look at the operand is enough: a biased exponent of 2 to 252
++     * makes 1 / x normal and finite, a positive normal x its root and the
++     * inverse of that. (Signed comparisons; the sign counts as a ninth bit
++     * of the exponent for the root.)
++     */
++    if (sqrt) {
++        e = _mm_srli_epi32(ib, 23);
++        e = _mm_and_si128(_mm_cmpgt_epi32(e, _mm_setzero_si128()),
++                          _mm_cmplt_epi32(e, _mm_set1_epi32(255)));
++    } else {
++        e = _mm_srli_epi32(_mm_slli_epi32(ib, 1), 24);
++        e = _mm_and_si128(_mm_cmpgt_epi32(e, _mm_set1_epi32(1)),
++                          _mm_cmplt_epi32(e, _mm_set1_epi32(253)));
++    }
++    if (encore_compatible || _mm_movemask_epi8(e) != 0xffff) {
+         return false;
+     }
+-    ir = _mm_castps_si128(_mm_div_ps(_mm_set1_ps(1.0f), sqrt ? _mm_sqrt_ps(x) : x));
+-    if (!enc_vout_ok(ir, false)) {
++    _mm_storeu_ps((float *)r,
++                  _mm_div_ps(_mm_set1_ps(1.0f), sqrt ? _mm_sqrt_ps(x) : x));
++    return true;
++}
++
++/*
++ * vlogefp. float32_log2() finds 25 digits after the first one and whether
++ * anything follows, and rounds that: the correctly rounded logarithm. The
++ * host's double gives the same unless it lies next to the middle between
++ * two singles, where its own small error could tip it. Just below 1 QEMU
++ * has fewer digits (48 after the point): not done here either.
++ */
++static bool enc_vlog2(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *b)
++{
++    float32 out[4];
++
++    if (encore_compatible) {
+         return false;
+     }
+-    _mm_storeu_si128((__m128i *)r, ir);
++    for (int i = 0; i < 4; i++) {
++        union { double d; uint64_t u; } l;
++        union { float f; uint32_t u; } x, y;
++
++        x.u = b->f32[i];
++        if (x.u - 0x00800000u >= 0x7f000000u) {
++            return false;               /* only positive normal numbers */
++        }
++        l.d = log2(x.f);
++        if (((l.u & 0x1fffffff) - 0x0ffffff0u) <= 0x20 ||
++            (x.u >> 23 == 126 && l.d > -0x1p-16)) {
++            return false;
++        }
++        y.f = l.d;
++        out[i] = y.u;
++    }
++    memcpy(r, out, sizeof(out));
+     return true;
+ }
+ 
+@@ -2194,6 +2239,7 @@ void helper_vlogefp(CPUPPCState *env, ppc_avr_t *r, ppc_avr_t *b)
+ {
+     int i;
+ 
++    ENC_TRY(enc_vlog2(env, r, b));
+     for (i = 0; i < ARRAY_SIZE(r->f32); i++) {
+         r->f32[i] = float32_log2(b->f32[i], &env->vec_status);
+     }
+diff --git a/target/ppc/translate/fp-impl.c.inc b/target/ppc/translate/fp-impl.c.inc
+index c0e2c08..40c921e 100644
+--- a/target/ppc/translate/fp-impl.c.inc
++++ b/target/ppc/translate/fp-impl.c.inc
+@@ -1086,35 +1086,33 @@ static void glue(gen_, name##x)(DisasContext *ctx)                            \
+ }
+ 
+ /*
+- * EncoreOS: double -> single for stfs inline (helper_tosingle's
+- * algorithm): exponent > 896 takes bits directly (also Inf/NaN),
+- * exponent < 874 gives a signed zero; only the single-denormal band in
+- * between calls the helper.
++ * EncoreOS: double -> single for stfs inline (helper_tosingle's algorithm).
++ * An exponent above 896, which is all that a single as a normal number, an
++ * infinity or a NaN has, takes bits directly; zeros keep their sign; what
++ * becomes a denormal calls the helper.
+  */
+ static void gen_tosingle_inline(TCGv_i32 dest, TCGv_i64 src)
+ {
+-    TCGLabel *slow = gen_new_label();
++    TCGLabel *small = gen_new_label();
+     TCGLabel *done = gen_new_label();
+-    TCGv_i64 e = tcg_temp_new_i64();
+-    TCGv_i64 hi = tcg_temp_new_i64();
+-    TCGv_i64 lo = tcg_temp_new_i64();
+-    TCGv_i64 sign = tcg_temp_new_i64();
+-
+-    tcg_gen_extract_i64(e, src, 52, 11);
+-    /* fast unless 874 <= e <= 896 */
+-    tcg_gen_subi_i64(hi, e, 874);
+-    tcg_gen_brcondi_i64(TCG_COND_LEU, hi, 896 - 874, slow);
+-    tcg_gen_extract_i64(hi, src, 62, 2);
+-    tcg_gen_shli_i64(hi, hi, 30);
+-    tcg_gen_extract_i64(lo, src, 29, 30);
+-    tcg_gen_or_i64(hi, hi, lo);
+-    tcg_gen_extract_i64(sign, src, 63, 1);
+-    tcg_gen_shli_i64(sign, sign, 31);
+-    tcg_gen_movcond_i64(TCG_COND_GTU, hi, e, tcg_constant_i64(896), hi, sign);
+-    tcg_gen_extrl_i64_i32(dest, hi);
++    TCGLabel *zero = gen_new_label();
++    TCGv_i64 t = tcg_temp_new_i64();
++    TCGv_i64 u = tcg_temp_new_i64();
++
++    tcg_gen_shli_i64(t, src, 1);
++    tcg_gen_brcondi_i64(TCG_COND_LTU, t, 897ull << 53, small);
++    tcg_gen_shri_i64(t, src, 32);
++    tcg_gen_andi_i64(t, t, 0xc0000000u);
++    tcg_gen_extract_i64(u, src, 29, 30);
++    tcg_gen_or_i64(t, t, u);
++    tcg_gen_extrl_i64_i32(dest, t);
+     tcg_gen_br(done);
+-    gen_set_label(slow);
++
++    gen_set_label(small);
++    tcg_gen_extrh_i64_i32(dest, src);           /* 0 or the sign */
++    tcg_gen_brcondi_i64(TCG_COND_EQ, t, 0, zero);
+     gen_helper_tosingle(dest, src);
++    gen_set_label(zero);
+     gen_set_label(done);
+ }
+ 

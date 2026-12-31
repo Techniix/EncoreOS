@@ -44,3 +44,4 @@
 0044-escc-macio-DMA-for-the-serial-ports-of-New-World-Mac.patch
 0045-escc-a-serial-port-changes-its-device-while-running-.patch
 0046-target-ppc-fres-frsqrte-fsel-and-lfs-on-the-host.patch
+0047-target-ppc-vlogefp-on-the-host-shorter-vrefp-vrsqrte.patch

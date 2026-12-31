@@ -28,6 +28,7 @@ GPL-3 code may be linked into macrt.
 | `patches/0044-…` | escc, macio: DMA, line speed and clear-to-send for the two serial ports of New World Macs |
 | `patches/0045-…` | escc: a serial port changes its device while running; DTR and break |
 | `patches/0046-…` | target/ppc: fres and frsqrte on the host, fsel and lfs inline, better |
+| `patches/0047-…` | target/ppc: vlogefp on the host, shorter vrefp, vrsqrtefp and stfs |
 
 Each patch builds on its own in series order (checked when the series
 was split) and carries a full commit message with the reasoning and

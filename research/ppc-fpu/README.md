@@ -13,6 +13,7 @@ probe, the BAT flush threshold and the SMC code-range fast path).
 | `fpbench.c` | Throughput kernels shaped like OS 9 workloads (3D transform, matmul, MathLib pattern, mixed, copy). Also builds as a Mac OS 9 app (`probe/fpbench`, adds Apple MathLib sin/cos). |
 | `vfpdiff.c` | AltiVec differential test (float ops and vperm, Java and non-Java mode); `--bench` for throughput. |
 | `vintdiff.c` | The other AltiVec instructions (102: sums, packs, multiplies, saturation, shifts, conversions, estimates, compares) with VSCR[SAT] and CR6; `--bench` for throughput; `--estimates` holds `vrefp`, `vrsqrtefp`, `vexptefp` and `vlogefp` to the architecture's accuracy. |
+| `vexhaust.c` | Every one of the 2^32 single operands through `vrefp`, `vrsqrtefp`, `vlogefp` or `vexptefp`, a checksum per 1/256 of the range; the output of two builds must be the same. |
 | `fpcount.c` | QEMU TCG plugin: executed FP/AltiVec instructions and FPSCR reads in a running guest. |
 
 ## Reproduce
