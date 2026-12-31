@@ -125,15 +125,19 @@ static bool pcm_simple(uint32_t code)
 /*
  * The driver is loaded during startup, before the System file's SoundLib
  * exists, and the Code Fragment Manager refuses to prepare a fragment
- * with an import it cannot resolve. So the five SoundLib calls are looked
- * up when the component is registered (accRun, later in startup) rather
- * than imported.
+ * with an import it cannot resolve. So the two SoundLib calls are looked
+ * up when they are made (soundlib()) rather than imported.
+ *
+ * Their addresses are not kept: a connection to SoundLib belongs to the
+ * program that is running when it is made, and SoundLib goes when the last
+ * program that uses it quits. An address kept from the first program that
+ * played a sound led the next one into freed memory (found with OpenCE,
+ * 2026-12-24: errors of type 2 and 3 at a program's first sound). The
+ * calls to the mixer while it plays need no SoundLib: they are ordinary
+ * component calls, made here through the Component Manager (mixer_call()).
  */
-static OSErr (*pOpenMixer)(SoundComponentDataPtr, long, ComponentInstance *);
-static OSErr (*pCloseMixer)(ComponentInstance);
-static ComponentResult (*pGetSourceData)(ComponentInstance, SoundComponentDataPtr *);
-static ComponentResult (*pGetInfo)(ComponentInstance, SoundSource, OSType, void *);
-static ComponentResult (*pSetInfo)(ComponentInstance, SoundSource, OSType, void *);
+typedef OSErr (*OpenMixerProc)(SoundComponentDataPtr, long, ComponentInstance *);
+typedef OSErr (*CloseMixerProc)(ComponentInstance);
 
 static void *lookup(CFragConnectionID conn, const char *name)
 {
@@ -146,19 +150,33 @@ static void *lookup(CFragConnectionID conn, const char *name)
 	return addr;
 }
 
-static bool bind_soundlib(void)
+/* A SoundLib function, for a call made at once (task time only). */
+static void *soundlib(const char *name)
 {
 	CFragConnectionID conn;
 	Ptr main;
 	Str255 err;
 	if (GetSharedLibrary("\pSoundLib", kPowerPCCFragArch, kReferenceCFrag, &conn, &main, err) != noErr)
-		return false;
-	pOpenMixer = lookup(conn, "OpenMixerSoundComponent");
-	pCloseMixer = lookup(conn, "CloseMixerSoundComponent");
-	pGetSourceData = lookup(conn, "SoundComponentGetSourceData");
-	pGetInfo = lookup(conn, "SoundComponentGetInfo");
-	pSetInfo = lookup(conn, "SoundComponentSetInfo");
-	return pOpenMixer && pCloseMixer && pGetSourceData && pGetInfo && pSetInfo;
+		return NULL;
+	return lookup(conn, name);
+}
+
+/* SoundComponentGetSourceData, GetInfo and SetInfo, as SoundLib makes them:
+ * the arguments last one first, each a long. Safe at interrupt time. */
+static ComponentResult mixer_call(ComponentInstance ci, short what, int n, long a0, long a1, long a2)
+{
+	struct {
+		ComponentParameters p;          /* with room for one argument */
+		long more[3];                   /* the others, and the instance */
+	} c;
+	long *arg = c.p.params;
+	c.p.flags = 0;
+	c.p.paramSize = 4 * n;
+	c.p.what = what;
+	arg[0] = a0;
+	arg[1] = a1;
+	arg[2] = a2;
+	return DelegateComponentCall(&c.p, ci);
 }
 
 /*
@@ -225,7 +243,7 @@ static void fill(int i)
 
 	static int calls, frames, errs;
 	while (mixer && got < PERIOD) {
-		ComponentResult e = pGetSourceData(mixer, &data);
+		ComponentResult e = mixer_call(mixer, kSoundComponentGetSourceDataSelect, 1, (long)&data, 0, 0);
 		calls++;
 		if (e != noErr) errs++;
 		if (data) frames += data->sampleCount;
@@ -362,7 +380,7 @@ static ComponentResult sdev_getinfo(SoundSource src, OSType selector, void *info
 		return noErr;
 	}
 	}
-	return mixer ? pGetInfo(mixer, src, selector, info) : badComponentSelector;
+	return mixer ? mixer_call(mixer, kSoundComponentGetInfoSelect, 3, (long)info, selector, (long)src) : badComponentSelector;
 }
 
 static ComponentResult sdev_setinfo(SoundSource src, OSType selector, void *info)
@@ -374,7 +392,7 @@ static ComponentResult sdev_setinfo(SoundSource src, OSType selector, void *info
 	case siHardwareVolume: hwvolume = (uint32_t)info; return noErr;
 	case siHardwareMute:   hwmute = (short)(long)info; return noErr;
 	}
-	return mixer ? pSetInfo(mixer, src, selector, info) : badComponentSelector;
+	return mixer ? mixer_call(mixer, kSoundComponentSetInfoSelect, 3, (long)info, selector, (long)src) : badComponentSelector;
 }
 
 /* Arguments are in ComponentParameters.params, last argument first, each
@@ -390,7 +408,9 @@ static pascal ComponentResult sdev_dispatch(ComponentParameters *params, Handle 
 		return noErr;
 	case kComponentCloseSelect:
 		if (--open_count == 0 && mixer) {
-			pCloseMixer(mixer);
+			CloseMixerProc close = (CloseMixerProc)soundlib("CloseMixerSoundComponent");
+			if (close) close(mixer);
+			else CloseComponent(mixer);
 			mixer = NULL;
 			sources = 0;
 		}
@@ -415,11 +435,14 @@ static pascal ComponentResult sdev_dispatch(ComponentParameters *params, Handle 
 	case kSoundComponentInitOutputDeviceSelect:
 		if (!device_up) return noHardwareErr;
 		if (mixer) return noErr;
-		if (!pOpenMixer && !bind_soundlib()) {
-			printf("SoundLib not available\n");
-			return noHardwareErr;
+		{
+			OpenMixerProc open = (OpenMixerProc)soundlib("OpenMixerSoundComponent");
+			if (!open) {
+				printf("SoundLib not available\n");
+				return noHardwareErr;
+			}
+			return open(&hwformat, 0, &mixer);
 		}
-		return pOpenMixer(&hwformat, 0, &mixer);
 	case kSoundComponentGetSourceSelect:
 		*(ComponentInstance *)(*(void **)p) = mixer;   /* GetSource(ti, sourceID, *source) */
 		return noErr;

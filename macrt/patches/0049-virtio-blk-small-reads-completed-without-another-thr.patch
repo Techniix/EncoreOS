@@ -1,0 +1,139 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 16:45:07 -0500
+Subject: [PATCH] virtio-blk: small reads completed without another thread
+
+Mac OS 9 reads its disk in small pieces and waits for each: 9,900 reads of
+2 KB on average until the desktop comes up. Each went from the processor's
+thread to the main loop, from there to a worker thread, and back the same
+way, while Mac OS waited. Half of what it ran while starting was that wait.
+
+- file-posix tries a read of up to 256 KB with RWF_NOWAIT first: what the
+  host has in memory is copied at once. Otherwise the worker does it as
+  before.
+- virtio-blk completes a read where it is done and not from a bottom half.
+- The paravirt machine has no ioeventfd for its disks, so that the
+  processor's own thread hands in the request.
+
+From the start of macrt to the desktop's first dialog, median of eight
+starts in turn: 9.4 s before, 7.9 s now.
+---
+ block/file-posix.c       | 14 +++++++++++
+ hw/block/virtio-blk.c    | 50 +++++++++++++++++++++++++++++++++++++---
+ hw/ppc/encore_paravirt.c | 10 ++++++++
+ 3 files changed, 71 insertions(+), 3 deletions(-)
+
+diff --git a/block/file-posix.c b/block/file-posix.c
+index 6265d2e..2fb2127 100644
+--- a/block/file-posix.c
++++ b/block/file-posix.c
+@@ -2613,6 +2613,20 @@ raw_co_prw(BlockDriverState *bs, int64_t *offset_ptr, uint64_t bytes,
+ #endif
+     }
+ 
++#if defined(CONFIG_PREADV) && defined(RWF_NOWAIT)
++    /*
++     * EncoreOS: a guest that waits for each small read, like Mac OS 9,
++     * spends most of the wait on the way to a worker thread and back. What
++     * the host has in memory is copied at once; RWF_NOWAIT gives up where
++     * the disk would have to be asked, and then the thread does it.
++     */
++    if (type == QEMU_AIO_READ && bytes && bytes <= 256 * KiB &&
++        qiov->niov <= IOV_MAX &&
++        preadv2(s->fd, qiov->iov, qiov->niov, offset, RWF_NOWAIT) == bytes) {
++        return 0;
++    }
++#endif
++
+     acb = (RawPosixAIOData) {
+         .bs             = bs,
+         .aio_fildes     = s->fd,
+diff --git a/hw/block/virtio-blk.c b/hw/block/virtio-blk.c
+index 7c4c803..a80d36a 100644
+--- a/hw/block/virtio-blk.c
++++ b/hw/block/virtio-blk.c
+@@ -218,6 +218,45 @@ fail:
+     g_free(req);
+ }
+ 
++/*
++ * EncoreOS: a read is completed right where it is done. blk_aio_preadv()
++ * leaves the completion to a bottom half when the data was there at once
++ * (block/file-posix.c), for callers that cannot take it before the call has
++ * returned; this one can. An error still goes that way, as it may stop the
++ * machine.
++ */
++typedef struct {
++    VirtIOBlockReq *req;
++    BlockBackend *blk;
++    int64_t offset;
++    BdrvRequestFlags flags;
++    int ret;
++} VirtIOBlockRead;
++
++static void virtio_blk_read_failed_bh(void *opaque)
++{
++    g_autofree VirtIOBlockRead *r = opaque;
++
++    virtio_blk_rw_complete(r->req, r->ret);
++    blk_dec_in_flight(r->blk);
++}
++
++static void coroutine_fn virtio_blk_read_entry(void *opaque)
++{
++    g_autofree VirtIOBlockRead *r = opaque;
++
++    r->ret = blk_co_preadv(r->blk, r->offset, r->req->qiov.size,
++                           &r->req->qiov, r->flags);
++    if (r->ret < 0) {
++        VirtIOBlockRead *failed = g_steal_pointer(&r);
++        aio_bh_schedule_oneshot(qemu_get_current_aio_context(),
++                                virtio_blk_read_failed_bh, failed);
++        return;
++    }
++    virtio_blk_rw_complete(r->req, 0);
++    blk_dec_in_flight(r->blk);
++}
++
+ static inline void submit_requests(VirtIOBlock *s, MultiReqBuffer *mrb,
+                                    int start, int num_reqs, int niov)
+ {
+@@ -265,9 +304,14 @@ static inline void submit_requests(VirtIOBlock *s, MultiReqBuffer *mrb,
+                         flags, virtio_blk_rw_complete,
+                         mrb->reqs[start]);
+     } else {
+-        blk_aio_preadv(blk, sector_num << BDRV_SECTOR_BITS, qiov,
+-                       flags, virtio_blk_rw_complete,
+-                       mrb->reqs[start]);
++        VirtIOBlockRead *r = g_new(VirtIOBlockRead, 1);
++
++        *r = (VirtIOBlockRead) {
++            .req = mrb->reqs[start], .blk = blk, .flags = flags,
++            .offset = sector_num << BDRV_SECTOR_BITS,
++        };
++        blk_inc_in_flight(blk);
++        qemu_coroutine_enter(qemu_coroutine_create(virtio_blk_read_entry, r));
+     }
+ }
+ 
+diff --git a/hw/ppc/encore_paravirt.c b/hw/ppc/encore_paravirt.c
+index f507c55..d38d526 100644
+--- a/hw/ppc/encore_paravirt.c
++++ b/hw/ppc/encore_paravirt.c
+@@ -568,6 +568,16 @@ static void paravirt_machine_class_init(ObjectClass *oc, const void *data)
+ {
+     MachineClass *mc = MACHINE_CLASS(oc);
+     FWPathProviderClass *fwc = FW_PATH_PROVIDER_CLASS(oc);
++    /*
++     * Mac OS waits for its small disk reads one by one. Without the event
++     * file the processor's own thread takes them to the disk, and with the
++     * data in the host's memory it has them without waking another.
++     */
++    static GlobalProperty compat[] = {
++        { "virtio-blk-pci", "ioeventfd", "off" },
++    };
++
++    compat_props_add(mc->compat_props, compat, G_N_ELEMENTS(compat));
+ 
+     mc->desc = "EncoreOS paravirtual PowerMac (G4, Mac OS 9)";
+     mc->init = paravirt_init;

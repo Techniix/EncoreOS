@@ -27,13 +27,22 @@ Mac OS 9.2.2, best of five:
 
 Faster from 512 bytes on, and up to six times. But:
 
-- the copy routine is **0.01 to 0.06 %** of the instructions while Mac OS
-  starts, and 0.08 to 0.09 % while folders are opened in the Finder;
+- the copy routine is under **0.1 %** of the instructions while Mac OS starts
+  and while folders are opened in the Finder;
 - PowerPC programs reach it in the ROM's library directly, so that a patched
   trap would not be called by them.
 
-Not made. The same counts while Mac OS starts: 22 to 24 % in one 64 KB of the
-ROM's library, 15 to 16 % in the 68K emulator.
+Not made.
+
+## Starting (2026-12-31)
+
+In slices of a second: the first two are the firmware, about eight are Mac
+OS starting, and then the disk check's dialog keeps the processor busy for
+as long as nobody clicks, so that longer slices measure the dialog. Of the
+eight seconds, 30 to 64 % of the instructions were three short blocks of
+EncoreOS's own block driver, waiting for a read to finish. 9,900 reads of
+2 KB on average, each handed from thread to thread in macrt: patch 0049 does
+them at once and takes a sixth off the whole start.
 
 ## A wait that looked like work
 
