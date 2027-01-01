@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=53171942738
+          tried=53187883715
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -145,13 +145,14 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20270101-1424-e281a87**
-          - **Half the processor time when idle,** with Linux apps set up: Mac OS asks for news of them only when something happens, and the USB timer rests while no game controller is connected.
-          - **Menus of Linux apps:** programs that showed their menu bar in their window, or hid it without it appearing anywhere, now have it in the Mac's menu bar. Commands chosen there are carried out at once; in GTK 3 programs they could take up to 9 seconds.
-          - **Brightness of external monitors** (Control Strip, brightness keys), for monitors that understand DDC/CI.
-          - `docs/real-pc-checklist.md` in the repository lists what is best tried on a real PC.
+          **New since preview-20270101-1854-042c8bd**
+          - **Microphone for Linux apps:** they record from the one chosen in EncoreOS Sound Device. Its level, and off for every program, is in the same Control Strip menu.
+          - **In-use signs:** a red microphone or camera beside the headphones in the Control Strip while a program uses one; the menu names the program.
+          - **Replies to notifications:** a Linux app's Reply button opens a Mac dialog to type in. Long notifications keep their buttons.
+          - **Linux App Settings:** an app that may not use cameras does not see one plugged in later, and "no sound" now covers direct use of the sound card, too.
+          - EncoreOS's dialogs are grey with white lists and fields, as Mac OS 9's own.
 
-          How far this was tested: menus and idle time with Mac OS 9.2.2 and programs from Debian, not on a real PC. Not tested: the brightness of a real monitor, apps from Flathub. Known: a Qt program with several windows has only general File and Edit menus.
+          How far this was tested: with Mac OS 9.2.2, a virtual microphone, a stand-in for a camera and programs from Debian, not on a real PC. Not tested: real microphones, cameras and headsets, a real chat program. Known: Linux apps do not offer the PC's printers, and PDF and AirPrint printing does not work in this image; a mend is in the next one.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 

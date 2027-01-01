@@ -96,10 +96,11 @@ part of the work.
   brightness of external monitors, menus of GTK programs that showed or hid
   their own bar, and no more waiting for what was chosen in them. What only
   real PCs can show is in `docs/real-pc-checklist.md`.
-  For the next image: the microphone for Linux apps with its level, signs in
+  Image 8b56b04 passed its self-test, and its preview was started on
+  2027-01-01 at 16:12: the microphone for Linux apps with its level, signs in
   the Control Strip while a program uses it or a camera, replies typed into
-  notifications, a `/dev` of their own for restricted apps, and grey dialogs
-  (8b56b04). For the one after it: the Mac's fonts in Linux apps, Charcoal in
+  notifications, a `/dev` of their own for restricted apps, and grey dialogs.
+  For the one after it (2c1d6f4): the Mac's fonts in Linux apps, Charcoal in
   their menus and dialogs, and printing that works: from Linux apps, and from
   either side to AirPrint and PostScript printers.
 
