@@ -355,7 +355,7 @@ fn serve(mut s: UnixStream, asks: &Asks, place: &Place) -> std::io::Result<()> {
 /// Listens where linux-run looks for it. Only the linux user may connect.
 pub fn start(asks: Asks) {
     let dir = std::env::var_os("ENCORED_LINUX_ROOT").map(PathBuf::from)
-        .unwrap_or_else(|| "/run/encoreos/linux-root".into());
+        .unwrap_or_else(|| "/run/encoreos-linux-root".into());
     let Some((uid, gid)) = linux_user() else { return };    // no Linux user: no Linux apps either
     let place = Arc::new(Place {
         root: crate::linuxwin::system_root(),

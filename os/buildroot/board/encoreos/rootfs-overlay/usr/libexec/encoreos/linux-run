@@ -42,11 +42,14 @@ mappings=
 # sudo (host/encored/src/linuxroot.rs): Debian's own cannot work in here, as
 # nothing gains rights inside the sandbox; EncoreOS's asks encored, which
 # asks the person in Mac OS and runs the command as the system's root.
-ROOTDIR=${ENCOREOS_LINUX_ROOT:-/run/encoreos/linux-root}
+# The sockets' folder is bound, not each socket, and is not in /run/encoreos,
+# which goes when encored is started again: apps that run find the new ones.
+ROOTDIR=${ENCOREOS_LINUX_ROOT:-/run/encoreos-linux-root}
 SUDO=/usr/lib/encoreos/linux/sudo.py
 root=
+[ -d "$ROOTDIR" ] && root="--bind $ROOTDIR /run/encoreos/root"
 [ -S "$ROOTDIR/sock" ] && [ -f "$SUDO" ] && [ -e "$ROOT/usr/bin/sudo" ] && \
-    root="--bind $ROOTDIR /run/encoreos/root --ro-bind $SUDO /usr/bin/sudo"
+    root="$root --ro-bind $SUDO /usr/bin/sudo"
 # Open and Save dialogs are Mac OS's (host/encored/src/filedialog.rs): the
 # apps ask the file-chooser portal, whose backend in here is filechooser.py
 # (D-Bus starts it at the first dialog). GTK 3 programs with the older dialog
@@ -56,7 +59,7 @@ CHOOSER=/usr/lib/encoreos/linux/filechooser.py
 GTKFILES=/usr/lib/encoreos/linux/gtkfiles.so
 files=
 [ -S "$ROOTDIR/files" ] && [ -f "$CHOOSER" ] && [ -x "$ROOT/usr/libexec/xdg-desktop-portal" ] && \
-    files="--bind $ROOTDIR/files /run/encoreos/files --ro-bind $CHOOSER /run/encoreos/filechooser.py
+    files="--ro-bind $CHOOSER /run/encoreos/filechooser.py
            --setenv GTK_USE_PORTAL 1 --setenv GDK_DEBUG portals --setenv QT_QPA_PLATFORMTHEME xdgdesktopportal"
 [ -n "$files" ] && [ -f "$GTKFILES" ] && \
     files="$files --ro-bind $GTKFILES /run/encoreos/gtkfiles.so --setenv LD_PRELOAD /run/encoreos/gtkfiles.so"

@@ -201,7 +201,7 @@ fn serve(mut s: UnixStream, choices: &Choices) -> std::io::Result<()> {
 /// Listens where linux-run shares it with the apps. Only the linux user may
 /// connect.
 pub fn start(choices: Choices) {
-    let dir = std::env::var_os("ENCORED_LINUX_ROOT").map(PathBuf::from).unwrap_or_else(|| "/run/encoreos/linux-root".into());
+    let dir = std::env::var_os("ENCORED_LINUX_ROOT").map(PathBuf::from).unwrap_or_else(|| "/run/encoreos-linux-root".into());
     let Some((uid, gid)) = linux_user() else { return };
     let path = dir.join("files");
     let _ = std::fs::create_dir_all(&dir);

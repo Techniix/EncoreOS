@@ -87,7 +87,7 @@ CHECKS = [
                 "python3 -m encoreos.setup apply plan.json | tail -1", "done /dev/nvme0n1p3\n"),
     ("startup entry", "[ -d /sys/firmware/efi ] || echo EncoreOS; "
                       "[ -d /sys/firmware/efi ] && n=$(efibootmgr 2>/dev/null | grep ^BootOrder | cut -c12-15); efibootmgr 2>/dev/null | grep ^Boot$n | cut -c11-18", "EncoreOS\n"),
-    ("sudo for Linux apps", "test -S /run/encoreos/linux-root/sock && echo done", "done\n"),
+    ("sudo for Linux apps", "test -S /run/encoreos-linux-root/sock && echo done", "done\n"),
 ]
 
 # An installed EncoreOS starts by its own boot loader, whose kernel arguments

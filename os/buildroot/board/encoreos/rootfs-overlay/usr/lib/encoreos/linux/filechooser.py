@@ -33,7 +33,7 @@ PATH = "/org/freedesktop/portal/desktop"
 CHOOSER = "org.freedesktop.impl.portal.FileChooser"
 REQUEST = "org.freedesktop.impl.portal.Request"
 GTK = "org.freedesktop.impl.portal.desktop.gtk"
-SOCKET = os.environ.get("ENCOREOS_FILES_SOCKET", "/run/encoreos/files")
+SOCKET = os.environ.get("ENCOREOS_FILES_SOCKET", "/run/encoreos/root/files")
 IDLE = 60
 OK, CANCELLED, OTHER = 0, 1, 2
 
