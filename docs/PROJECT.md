@@ -98,7 +98,10 @@ part of the work.
   real PCs can show is in `docs/real-pc-checklist.md`.
   For the next image: the microphone for Linux apps with its level, signs in
   the Control Strip while a program uses it or a camera, replies typed into
-  notifications, a `/dev` of their own for restricted apps, and grey dialogs.
+  notifications, a `/dev` of their own for restricted apps, and grey dialogs
+  (8b56b04). For the one after it: the Mac's fonts in Linux apps, Charcoal in
+  their menus and dialogs, and printing that works: from Linux apps, and from
+  either side to AirPrint and PostScript printers.
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
@@ -638,6 +641,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2027-01-01 | What only needs trying on real PCs is in a checklist of its own | It was spread over 15 places here, and can be done in one sitting by someone with the PCs; what it finds comes back here |
 | 2027-01-01 | The sign for a microphone or camera in use lives in EncoreOS Sound Device, told by Gestalt | The place where the microphone is chosen anyway; a module of its own would take room all the time, and a Gestalt value costs the strip nothing to read |
 | 2027-01-01 | Dialogs get the theme's background without a control hierarchy | With it a list's scroll bar and the list's item redraw each other and Mac OS stops; the background alone already gives white fields with a focus ring |
+| 2027-01-01 | The Mac's fonts are read from its disk before it starts, not asked for over the Bridge | Nothing to write for Mac OS, they are there before the first Linux app, and the disk is quiet then |
+| 2027-01-01 | A Charcoal of its own for 12 pixels, next to the normal one | Linux spaces letters by ideal widths, which looks uneven at 12 pixels; changing Charcoal itself would spoil it at larger sizes |
+| 2027-01-01 | Accents in Linux text files wait | Mac OS Roman and UTF-8 differ in length, so the file server would have to keep a converted copy and write it back: a mistake there costs somebody a file. The size-keeping line ends stay |
 
 ## Milestones and checklist
 
@@ -902,6 +908,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Printing from Mac OS → CUPS (2026-12-21): Apple's own LaserWriter 8 prints to an LPR printer at 10.0.2.2 (Desktop Printer Utility, Printer (LPR)); encored receives the job (`lpd.rs`, loopback only) and hands it to CUPS. cups-lpd hangs up on LaserWriter's extra bytes. CUPS, cups-filters and Ghostscript are in the image. Checked on 9.2.2 with a real CUPS here: a Finder window printed in colour, to a PDF queue
   - [x] The printer comes to the desktop by itself (2026-12-23): when the PC has a printer (CUPS's default one, else the first found) and Mac OS has no desktop printer, EncoreOS Disks makes one with the PC's name for it and chooses it (`os/pcdisks/printer.c`; what a desktop printer consists of was read from one Apple's utility had made; its own icon). Once per printer; one thrown away does not return. Checked on a freshly installed 9.2.2: the Finder shows it as a printer at once, and after the restart its notice asks for, a window printed to the right queue. Before that restart LaserWriter 8 fails with -2804
   - [x] More than one printer (2026-12-23): all of the PC's printers come to the desktop, the default one chosen; only that one where there are more than six. One added later appears at the next start, one thrown away stays away. Checked on a fresh 9.2.2 with three printers, then one thrown away and one added
+  - [x] Printing to AirPrint and PostScript printers could not work in the image (found and mended 2027-01-01): Buildroot builds Ghostscript without its PDF reader unless jbig2dec and OpenJPEG are chosen, and every job for an AirPrint printer, Mac OS's too, goes through PDF; PDF to PostScript asked for poppler's `pdftops`, which is not there (now Ghostscript). The image's self-test has both conversions ("printing")
+  - [x] Linux apps print on the PC's printers (2027-01-01): CUPS's socket is in their sandbox, so the same printers as in Mac OS, with the same default. Checked with the image's CUPS: the printer in Geany's Print dialog and in `print.printers`, and the document's arrival at CUPS as PDF; what follows is the item above, to be seen in the next image
   - [ ] Printing in the image: USB printers; a real AirPrint printer
 - [ ] NSL plug-in: SMB shares and DNS-SD services in Network Browser (`docs/design/system-apps.md`, Disks, networks and sharing)
 - [x] ~~File Sharing panel and Users & Groups configure netatalk (AFP) and Samba (SMB) on the host for the same folders~~ (audit 2026-12-22: Apple's File Sharing itself serves AppleShare clients since 2026-12-22; SMB is "The same folders over SMB" in M10)
@@ -1134,7 +1142,11 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] A single disk of the PC comes back after the file server was started anew (2026-12-31): with only Linux Home on the desktop it was taken for put away
   - [x] The Trash in image 545d142's own system with real Debian applications and Mac OS 9.2.2 (2027-01-01): a file from the Finder and one from `gio trash` lie in the same Trash
   - [ ] The Trash on a USB stick
-  - [ ] One set of mounted volumes (eject for both), one set of printers and fonts
+  - [x] One set of fonts (2027-01-01, `tools/encoreos/macfonts.py`): Linux apps have the Mac's. Before Mac OS starts, the session reads the TrueType fonts of its Fonts folder from the disk (0.3 s when something changed), gives them a Unicode map, names and metrics, and linux-run shows them as `/usr/local/share/fonts/mac-os` (Flatpak passes that on). 60 fonts from a 9.2.2 disk: Arial, Times New Roman, Georgia, Verdana, Charcoal, Geneva, Palatino and the rest; web pages and letters that ask for them get them, and pages that ask for none get Times New Roman and Arial. Nothing of it is in the repository or the image. Checked in Firefox, LibreOffice, Geany and FeatherPad on 9.2.2; not with a Flathub app
+  - [x] Linux apps' menus, buttons and labels in Charcoal, as the Mac's own (2027-01-01): "Charcoal UI", the person's Charcoal with the widths its designer gave it for 12 pixels ('hdmx'), drawn pixel for pixel at that size. GTK by its settings, Qt by a rule in front of Debian's fonts.conf. Without the Mac's fonts it stays DejaVu Sans
+  - [x] One set of printers: see Printing, M5
+  - [ ] Mac programs see the fonts of Linux (only if somebody asks for it: it would fill every Font menu)
+  - [ ] One set of mounted volumes (eject for both)
   - [x] Notifications as Mac notices (2026-12-20): notifyd.py is the freedesktop notification server in each Linux app's D-Bus session (linux-run starts it; Flatpak apps reach it directly or through the portal); each notification is spooled as one file, encored passes it in linux.poll ("notify APP TAB SUMMARY TAB BODY"; three at a time, a flood trimmed to the newest ten), and Linux Windows shows it with the Notification Manager ("Firefox: Download finished" and the body, Mac OS Roman), silently, the Application menu marked. The Linux system gets python3-dbus and python3-gi (also added to systems set up earlier, at the next app install). Checked: notifyd with notify-send (markup and entities removed, transient ones skipped); on 9.2.2 Mac OS 9's floating notice showed "Firefox: Download finished / résumé.pdf was saved in Downloads"
   - [x] Firefox (Debian's, as the Linux user through linux-run) in the image of 452b0b0 (2026-12-22): its window read from encore-ws's buffer shows the page, umlauts, emoji and canvas right; resizing over the Bridge works. Windows that ask to be maximised open large instead of tiny (`tests/large-smoke.sh`)
   - [x] Fonts in the Linux system (2026-12-22): Liberation, Noto Color Emoji and Droid Sans Fallback (16 MB) for everyone, Noto CJK when the Mac is in Chinese, Japanese or Korean; systems set up earlier get them at the next app install. Checked in the image with Firefox (Chinese text and emoji)

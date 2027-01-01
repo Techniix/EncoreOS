@@ -22,3 +22,7 @@ QEMU_DEPENDENCIES += libusb
 # no driver for work. The libusb way stays off: hidraw reaches the same
 # pads without taking them from the kernel.
 SDL2_CONF_OPTS += --enable-hidapi-joystick
+
+# PostScript printers: PDF becomes PostScript with Ghostscript, not with
+# poppler's pdftops, which Buildroot sets and the image does not have
+CUPS_FILTERS_CONF_OPTS += --with-pdftops=gs

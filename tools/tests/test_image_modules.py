@@ -21,3 +21,6 @@ def test_modules_the_image_runs_are_installed():
         for name in re.findall(r"^\s*from \. import ([\w, ]+)", (TOOLS / f"{m}.py").read_text(), re.M):
             for n in (x.strip().split(" as ")[0] for x in name.split(",")):
                 assert n in installed or (TOOLS / n).is_dir(), f"{m} imports {n}"
+        # from .mac.rsrc import ...: that file of a folder, or the whole folder
+        for folder, n in re.findall(r"^\s*from \.(\w+)\.(\w+) import", (TOOLS / f"{m}.py").read_text(), re.M):
+            assert f"$(@D)/{folder}/{n}.py" in rules or re.search(rf"for d in [\w ]*\b{folder}\b", rules), f"{m} imports {folder}.{n}"

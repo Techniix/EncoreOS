@@ -412,6 +412,14 @@ XCURSOR_THEME=$pointers}"
     export ENCOREOS_WS_DISPLAY=/run/encoreos-linux/display.sock
 }
 
+# The Mac's fonts for Linux applications, from its disk while Mac OS is not
+# running yet (a third of a second when the Fonts folder changed, else less)
+mac_fonts() {
+    [ -s "$disk" ] || return 0
+    PYTHONPATH=/usr/lib/encoreos/python nice python3 -m encoreos.macfonts "$disk" "$data/mac-fonts" >&2 ||
+        log "the Mac's fonts could not be read"
+}
+
 # Full web pages are rendered as wide as a browser window that fills the Mac
 # screen (WRP has no way to learn a proxy client's window width); WRP picks
 # a new width up when it next starts, or now if it is running.
@@ -504,6 +512,7 @@ run_macrt() {
     res=$(mac_screen "$vram" "$card")
     edid="xres=${res%x*},yres=${res#*x},refresh_rate=${rate}000"
     start_linux_apps "$res"
+    mac_fonts
     web_width "$res"
     if [ "$card" = radeon ]; then
         cursor=on; [ "$(setting display-hw-cursor)" = 0 ] && cursor=off

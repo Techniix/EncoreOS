@@ -132,6 +132,10 @@ BR2_PACKAGE_POLKIT=y
 BR2_PACKAGE_CUPS=y
 BR2_PACKAGE_CUPS_FILTERS=y
 BR2_PACKAGE_GHOSTSCRIPT=y
+# with these two Ghostscript can read PDF, which Linux apps print and every
+# job for an AirPrint printer goes through; without them it is built unable to
+BR2_PACKAGE_JBIG2DEC=y
+BR2_PACKAGE_OPENJPEG=y
 BR2_PACKAGE_GHOSTSCRIPT_FONTS=y
 
 # Images: a SquashFS root the initramfs mounts from the boot media

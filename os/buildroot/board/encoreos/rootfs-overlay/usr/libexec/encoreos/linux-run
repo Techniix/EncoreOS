@@ -20,6 +20,9 @@ if [ ! -f "$ROOT/etc/encoreos-linux-system" ]; then
     exit 1
 fi
 uid=$(id -u)
+# the Mac's fonts (encoreos.macfonts), and the PC's printers: its CUPS,
+# which Mac OS prints with, too
+FONTS=${ENCOREOS_MAC_FONTS:-/var/lib/encoreos/mac-fonts}
 NOTIFY=${ENCOREOS_NOTIFY_SPOOL:-/run/encoreos-linux/notify}
 mkdir -p "$NOTIFY" 2>/dev/null
 # /run is made afresh: the linux user cannot create anything in the
@@ -161,6 +164,9 @@ set -- bwrap --bind "$ROOT" / $dev $hidden --proc /proc --ro-bind /sys /sys \
     $( [ -S /run/pipewire/pipewire-0 ] && may sound && may cameras && echo "--bind /run/pipewire/pipewire-0 /run/user/$uid/pipewire-0" ) \
     $( [ -S /run/pulse/native ] && may sound && echo "--dir /run/user/$uid/pulse --bind /run/pulse/native /run/user/$uid/pulse/native" ) \
     $( [ -d /tmp/.X11-unix ] && echo "--bind /tmp/.X11-unix /tmp/.X11-unix" ) \
+    $( [ -d "$FONTS" ] && [ -d "$ROOT/usr/local/share/fonts/mac-os" ] && echo "--ro-bind $FONTS /usr/local/share/fonts/mac-os" ) \
+    $( [ -s "$ROOT/etc/fonts/encoreos-fonts.conf" ] && echo "--ro-bind $ROOT/etc/fonts/encoreos-fonts.conf /etc/fonts/fonts.conf" ) \
+    $( [ -S /run/cups/cups.sock ] && echo "--ro-bind /run/cups /run/cups" ) \
     $( [ -d "$NOTIFY" ] && may notifications && echo "--bind $NOTIFY /run/encoreos/notify" ) \
     --ro-bind /usr/lib/encoreos/linux/links /run/encoreos/links $session \
     --ro-bind /usr/lib/encoreos/linux/dbus-quiet /run/encoreos/dbus-quiet \

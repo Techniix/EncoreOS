@@ -91,6 +91,11 @@ CHECKS = [
     # listening to udev (protocol 15) for disks that come and go
     ("firewall", "nft list chain inet encoreos input | grep -c 'policy drop\\|dport 548 accept'", "2\n"),
     ("disks noticed", "awk -v p=$(pidof encored) '$2 == 15 && $3 == p' /proc/net/netlink | wc -l", "1\n"),
+    # PDF to an AirPrint printer's raster and to a PostScript printer: what
+    # Linux apps print, and what Mac OS prints to the first kind
+    ("printing", "echo '%!PS 72 72 moveto 200 200 lineto stroke showpage' > /tmp/t.ps; gs -q -sDEVICE=pdfwrite -o /tmp/t.pdf /tmp/t.ps; "
+                 "gs -q -sstdout=%stderr -sDEVICE=cups -r72 -o - /tmp/t.pdf 2>/dev/null | head -c 4; "
+                 "/usr/lib/cups/filter/pdftops 1 u t 1 '' /tmp/t.pdf 2>/dev/null | head -c 4; echo", "3SaR%!PS\n"),
     ("sudo for Linux apps", "test -S /run/encoreos-linux-root/sock && echo done", "done\n"),
 ]
 

@@ -204,6 +204,7 @@ def setup() -> None:
     set_theme()
     with open(os.path.join(ROOT, "etc/encoreos-linux-system"), "w") as f:
         f.write("Set up by EncoreOS: Debian 13 with Flatpak and Flathub.\n")
+    set_mac_fonts()
     status("ready", 100, "The Linux system is ready.")
 
 
@@ -307,13 +308,13 @@ def set_firefox_menus() -> None:
             f.write("\n")
 
 
-# The Mac's system text is 12 pixels high, which is 9 points for Linux
-# programs (96 dots per inch); DejaVu Sans, their usual font, is within 2 %
-# of Charcoal's widths. An override of the desktop's start values: GTK 3 and
+# The Mac's system text is Charcoal, 12 pixels high, which is 9 points for
+# Linux programs (96 dots per inch). Without the Mac's fonts (macfonts.py)
+# they take DejaVu Sans, which is within 2 % of its widths. An override of the desktop's start values: GTK 3 and
 # 4 read it themselves, Flatpak apps through the portal; Qt's own is 9 too.
 FONT_OVERRIDE = """[org.gnome.desktop.interface]
-font-name='Sans 9'
-document-font-name='Sans 9'
+font-name='Charcoal UI 9'
+document-font-name='Geneva 9'
 monospace-font-name='Monospace 8'
 """
 
@@ -332,6 +333,67 @@ def set_font_size() -> None:
     with open(path, "w", encoding="utf-8") as f:
         f.write(FONT_OVERRIDE)
     _run(["glib-compile-schemas", "/usr/share/glib-2.0/schemas"])
+
+
+# The Mac's fonts, which linux-run shows here to every application. Charcoal
+# in menus and labels is drawn as Mac OS draws it, every pixel on or off, at
+# the one size its letters are spaced for; all else is smoothed. Pages and documents that name no font
+# get those they would have on a Mac.
+MAC_FONTS = "usr/local/share/fonts/mac-os"
+MAC_FONTS_CONF = """<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<!-- written by EncoreOS (encoreos.linuxsystem) -->
+<fontconfig>
+  <alias><family>serif</family><prefer><family>Times New Roman</family></prefer></alias>
+  <alias><family>sans-serif</family><prefer><family>Arial</family></prefer></alias>
+  <alias binding="same"><family>Charcoal UI</family><default><family>DejaVu Sans</family></default></alias>
+  <alias binding="same"><family>Geneva</family><default><family>DejaVu Sans</family></default></alias>
+  <match target="font">
+    <test name="family"><string>Charcoal UI</string></test>
+    <test name="pixelsize" compare="more"><double>11.9</double></test>
+    <test name="pixelsize" compare="less"><double>12.1</double></test>
+    <edit name="antialias" mode="assign"><bool>false</bool></edit>
+    <edit name="hinting" mode="assign"><bool>true</bool></edit>
+    <edit name="hintstyle" mode="assign"><const>hintfull</const></edit>
+  </match>
+</fontconfig>
+"""
+
+# What Qt programs call the system's own font. Debian's fonts.conf makes it
+# "sans-serif" before it reads anything else, as pages on the web say for
+# theirs: linux-run puts a copy with this rule at the top in its place.
+QT_FONT = """
+  <match target="pattern">
+    <test name="family"><string>Sans Serif</string></test>
+    <edit name="family" mode="assign" binding="strong"><string>Charcoal UI</string></edit>
+  </match>
+"""
+
+
+def _write(path: str, text: str) -> None:
+    try:
+        with open(path, encoding="utf-8") as f:
+            if f.read() == text:
+                return
+    except OSError:
+        pass
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def set_mac_fonts() -> None:
+    """Also for Linux systems set up before. Nothing without one."""
+    if not os.path.exists(os.path.join(ROOT, "etc/encoreos-linux-system")):
+        return
+    os.makedirs(os.path.join(ROOT, MAC_FONTS), exist_ok=True)
+    d = os.path.join(ROOT, "etc/fonts/conf.d")
+    if not os.path.isdir(d):
+        return          # no fontconfig yet: at the next application
+    _write(os.path.join(d, "52-encoreos-mac.conf"), MAC_FONTS_CONF)
+    with open(os.path.join(ROOT, "etc/fonts/fonts.conf"), encoding="utf-8") as f:
+        top, tag, rest = f.read().partition("<fontconfig>")
+    if tag:
+        _write(os.path.join(ROOT, "etc/fonts/encoreos-fonts.conf"), top + tag + QT_FONT + rest)
 
 
 def add_notifications() -> None:
@@ -378,6 +440,7 @@ def install(app: str) -> None:
     add_notifications()
     add_fonts()
     set_font_size()
+    set_mac_fonts()
     status("installing", 40, f"Installing {app}", app)
 
     def progress(line: str) -> None:

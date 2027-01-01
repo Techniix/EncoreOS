@@ -64,6 +64,8 @@ has what is needed to look into it.
 - [ ] Wi-Fi cards, one of a family: MediaTek MT7922, MT7925; Intel AX, BE200;
       Qualcomm WCN785x; Realtek rtw89
 - [ ] A network with a sign-in page (a hotel's, a phone's hotspot)
+- [ ] The same printer from a Linux app (File, Print), and a page from Mac
+  OS to an AirPrint printer: neither could work before 2027-01-01.
 - [ ] A printer: USB, AirPrint
 - [ ] A disc drive: a data disc, burning, an audio CD (no analogue sound)
 - [ ] A serial adapter with a modem or a Palm cradle

@@ -232,4 +232,4 @@ def test_text_of_the_mac_s_size(tmp_path, monkeypatch):
     ls.set_font_size()
     ls.set_font_size()
     assert ran == [["glib-compile-schemas", "/usr/share/glib-2.0/schemas"]]
-    assert "'Sans 9'" in (d / "90_encoreos.gschema.override").read_text()
+    assert "'Charcoal UI 9'" in (d / "90_encoreos.gschema.override").read_text()
