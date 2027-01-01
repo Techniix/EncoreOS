@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=53030235078
+          tried=53046222151
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -145,13 +145,14 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20261225-0332-aefdced**
-          - **PCI cards for Mac OS 9.** *Real Hardware* (control panel) also lists FireWire, SCSI, sound, video capture, serial and old video cards, in a slot or a Thunderbolt or USB4 box. A card you choose goes to Mac OS when Mac OS starts again, and needs its maker's Mac OS 9 software there. If a start with a card fails, the next one leaves the card out. On PCs with Intel processors EncoreOS turns on the setting that cards need (VT-d) by itself, and off again if the PC does not start with it.
-          - **Faster 3D arithmetic** for programs that use square roots and reciprocals a lot.
+          **New since preview-20261231-2216-42950b4**
+          - **Programs no longer quit at their first sound** after another program that played one had quit.
+          - **Mac OS 9 starts faster:** about a sixth less time in our test machine, because small disk reads no longer wait. Every program that reads its disk gains.
+          - **An Internet modem.** In *Real Hardware*, give *Internet modem* to the modem or printer port. Terminal programs then call bulletin boards by address (\`ATDTbbs.example.com\`), and another EncoreOS PC by its IP address. While a program has the port open, other computers on your network can call this PC (port 6400).
+          - **Unplugging a USB serial adapter** that Mac OS uses can no longer end Mac OS.
+          - Fewer short pauses while EncoreOS starts, and faster AltiVec arithmetic.
 
-          Cards were tested with emulated ones only. Reports with real ones are very welcome: which card, what Mac OS did, and what the panel says.
-
-          **Known problem:** after a program that played a sound has quit, the next one can quit with an error at its first sound. The cause is found, and the fix comes with the next preview.
+          The Internet modem was tested in Mac OS 9 with a small terminal program of our own. Reports with ZTerm, games that play by modem, and Remote Access are welcome.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 

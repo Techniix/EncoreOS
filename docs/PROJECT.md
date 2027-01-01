@@ -64,7 +64,9 @@ part of the work.
   others). Two images failed their self-test: an installed system could not
   confirm an update, by a misplaced decorator; mended 2026-12-31, with tests. 2026-12-31: the
   Internet modem (Real Hardware), and macrt 0048: a serial port taken
-  away no longer ends Mac OS.
+  away no longer ends Mac OS. Two previews that day: image 42950b4 (PCI
+  cards) and 394d58c (modem, sound driver, faster disk reads, macrt 0049).
+  Next image: macrt 0050 (Radeon depth).
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
@@ -962,7 +964,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] ~~First Toolbox overlay through the hypercall: BlockMove/BlockMoveData~~ measured and not made (2026-12-31, `research/hot-code/README.md`): up to six times as fast from 512 bytes on, but copying is under 0.1 % of what Mac OS runs, starting or in the Finder, and PowerPC programs do not come by the trap
 - [ ] Choose the first overlay from what is hot in real use (`research/hot-code/pages.c`). While Mac OS starts, half of what it ran was our disk driver waiting (next item); of the rest nothing stands out but the 68K emulator, a third
 - [x] Disk reads without the wait (2026-12-31, macrt 0049): a read that the PC has in memory is done at once by the processor's own thread, no longer handed through two others. From the start of macrt to the desktop's first dialog 9.4 s before, 7.9 s now, median of eight each; about 50 microseconds less for each small read in every program
-- [ ] A dialog (ModalDialog) keeps the processor fully busy in Mac OS 9 although it only waits for a click: let the idle detection see it, for quiet laptops
+- [x] Waiting dialogs looked at (2026-12-31): EncoreOS's panels are quiet (12 % of a core open and waiting, the desktop 11 %). Only the disk check's dialog while Mac OS starts keeps a core busy; it is there only after a start that did not end properly, and is left alone
 - [x] Mac OS no longer waits for a file server that does not run (`disks.pc`: 101 ms every three seconds, now under 1; on a PC that happened while EncoreOS starts or if the server had failed), nor for the list of EncoreOS's programs (152 ms, once, read ahead now) (2026-12-31)
 - [ ] Hot-path profiling; first overlays (QuickDraw blits, regions, text, Memory Manager)
 - [ ] **Gate:** overlays pass their probes and speed up benchmark apps
