@@ -72,6 +72,7 @@ part of the work.
   restart also for the PC's disks, long names kept when files move, and Mac
   OS's dialogs in LibreOffice and other GTK 3 programs. The image after it:
   GTK 3 programs' and LibreOffice's own menus in the Mac menu bar.
+  Preview preview-20270101-0413-5ee2ed6 has all but those menus.
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
