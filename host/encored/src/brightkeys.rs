@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! A laptop's brightness keys. Mac OS never sees them as anything it
+//! Brightness keys, a laptop's or a keyboard's (for an external monitor). Mac OS never sees them as anything it
 //! knows, so encored acts on them itself: each press moves the backlight
 //! (power::set_brightness) by a tenth, as a PowerBook's keys did.
 //!

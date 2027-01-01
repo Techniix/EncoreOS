@@ -1,8 +1,11 @@
 /* Copyright (c) 2026 Techniix. MIT licence (see LICENSE). See gtkshell.h.
  *
- * Nothing is promised: the capabilities are 0, so GTK keeps showing menus
- * itself unless its menu module or the app finds somebody who takes them
- * (appmenu.py). Modality, startup IDs and "present" are not used. */
+ * That the desktop shows menu bars is said only to programs in whose session
+ * somebody takes them (appmenu.py; linux-run then sets ENCOREOS_MENUS): a
+ * GtkApplication with a menu bar leaves it out of its window. The others keep
+ * showing their menus themselves. Modality, startup IDs and "present" are not used. */
+#define _POSIX_C_SOURCE 200809L      /* getdelim */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wayland-server-core.h>
@@ -36,9 +39,10 @@ static void set_dbus_properties(struct wl_client *c, struct wl_resource *r,
 		const char *app_id, const char *app_menu, const char *menubar,
 		const char *window, const char *application, const char *bus) {
 	struct gsurf *g = wl_resource_get_user_data(r);
-	(void)c; (void)app_id; (void)app_menu; (void)window; (void)application;
+	(void)c; (void)app_id; (void)app_menu; (void)application;
 	if (g->surface && menubar && *menubar && bus && *bus)
-		shell.cb(shell.data, g->surface, bus, menubar);
+		shell.cb(shell.data, g->surface, bus, menubar,
+			window && *window ? window : NULL);
 }
 
 static void nothing(struct wl_client *c, struct wl_resource *r) { (void)c; (void)r; }
@@ -82,6 +86,25 @@ static const struct gtk_shell1_interface shell_impl = {
 	.system_bell = system_bell,
 };
 
+/* Whether the program was started where its menus are taken */
+static int menus_taken(struct wl_client *c) {
+	static const char want[] = "ENCOREOS_MENUS=1";
+	char path[40], *line = NULL;
+	size_t size = 0;
+	pid_t pid = 0;
+	int found = 0;
+	wl_client_get_credentials(c, &pid, NULL, NULL);
+	snprintf(path, sizeof path, "/proc/%d/environ", (int)pid);
+	FILE *f = pid > 0 ? fopen(path, "re") : NULL;
+	if (!f)
+		return 0;
+	while (!found && getdelim(&line, &size, 0, f) > 0)
+		found = !strcmp(line, want);
+	free(line);
+	fclose(f);
+	return found;
+}
+
 static void bind(struct wl_client *c, void *data, uint32_t version, uint32_t id) {
 	struct wl_resource *r = wl_resource_create(c, &gtk_shell1_interface, version, id);
 	if (!r) {
@@ -89,7 +112,7 @@ static void bind(struct wl_client *c, void *data, uint32_t version, uint32_t id)
 		return;
 	}
 	wl_resource_set_implementation(r, &shell_impl, data, NULL);
-	gtk_shell1_send_capabilities(r, 0);
+	gtk_shell1_send_capabilities(r, menus_taken(c) ? 2 /* menu bars */ : 0);
 }
 
 /* --- org_kde_kwin_appmenu ------------------------------------------------- */
@@ -99,7 +122,7 @@ static void set_address(struct wl_client *c, struct wl_resource *r,
 	struct gsurf *g = wl_resource_get_user_data(r);
 	(void)c;
 	if (g->surface && *bus && *path)
-		shell.cb(shell.data, g->surface, bus, path);
+		shell.cb(shell.data, g->surface, bus, path, NULL);
 }
 
 static void release(struct wl_client *c, struct wl_resource *r) {

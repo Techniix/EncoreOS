@@ -169,6 +169,7 @@ set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bin
         if [ -f /run/encoreos/appmenu.py ] && [ -x /usr/bin/python3 ]; then
             /usr/bin/python3 /run/encoreos/appmenu.py 2>/dev/null &
             /usr/bin/gdbus wait --session --timeout 2 com.canonical.AppMenu.Registrar 2>/dev/null &&
+                export ENCOREOS_MENUS=1 &&      # for encore-ws, gtkshell.c
                 # some notify at once (started a moment before, so ready by now)
                 /usr/bin/gdbus wait --session --timeout 2 org.freedesktop.Notifications 2>/dev/null
         fi

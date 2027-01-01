@@ -59,3 +59,21 @@ menus should be there instead. This is the plan, from what real programs do
 `appmenu-gtk3-module` and `appmenu-registrar` (vala-panel-appmenu project,
 packaged by Debian) do the exporting; the registrar is not needed as a
 program, only its name on the bus.
+
+## GtkApplication and sessions (2027-01-01)
+
+`gtk_shell1` tells GTK 3 and 4 that the desktop shows menu bars only when the
+client has `ENCOREOS_MENUS=1` in its environment, which linux-run sets once
+`appmenu.py` has its name on the bus. Otherwise a program without the agent
+would hide its bar for nobody. `set_dbus_properties` also names the window's
+own object, where "win." actions are; encore-ws passes it on in
+`menubar ID BUS PATH WINDOW`.
+
+Menus belong to a session (one `linux-run`, one agent), windows to an app. They
+differ for programs started from the Terminal, and for those whose window
+names no installed app. So encore-ws says both, `app ID TEXT SESSION`, with
+ENCOREOS_APP of the window's process, and encored looks up the session's menus.
+
+Some connections of a program never answer (GTK 3 has one for
+accessibility). The agent greets each new one without waiting, and reads only
+those that have answered.

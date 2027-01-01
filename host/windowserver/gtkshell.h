@@ -9,9 +9,10 @@ struct wl_display;
 struct wl_resource;
 
 /* surface: the window's wl_surface; the menu bar's object path and the
- * app's name on the bus */
+ * app's name on the bus; and of GTK programs the window's own object, which
+ * has the actions of that window alone (or NULL) */
 typedef void (*gtkshell_menubar)(void *data, struct wl_resource *surface,
-	const char *bus, const char *path);
+	const char *bus, const char *path, const char *window);
 
 void gtkshell_create(struct wl_display *display, gtkshell_menubar cb, void *data);
 

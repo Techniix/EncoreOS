@@ -239,9 +239,10 @@ impl LinuxWin {
         let mut out: Vec<String> = g.events.drain(..n).collect();
         drop(g);                    // reading desktop files needs no lock
         for l in out.iter_mut().filter(|l| l.starts_with("app ")) {
-            *l = with_desktop_id(std::mem::take(l), &app_dirs());
+            let (line, session) = with_desktop_id(std::mem::take(l), &app_dirs());
+            *l = line;
             if let Some((id, app)) = l[4..].split_once(' ') {
-                self.menus.window_app(id.parse().unwrap_or(0), &decode(app));
+                self.menus.window_app(id.parse().unwrap_or(0), &decode(app), &session);
             }
         }
         for l in notifications(&notify_spool()) {
@@ -573,14 +574,17 @@ fn desktop_id(app: &str, entries: &[Entry]) -> Option<String> {
         .map(|e| e.id.clone())
 }
 
-/// "app N NAME" from the window server with NAME as the desktop ID.
-fn with_desktop_id(line: String, dirs: &[PathBuf]) -> String {
-    let mut w = line.splitn(3, ' ');
-    let (Some("app"), Some(win), Some(name)) = (w.next(), w.next(), w.next()) else { return line };
-    match desktop_id(&decode(name), &entries(dirs)) {
-        Some(id) => format!("app {win} {}", encode(&id)),
-        None => line,
-    }
+/// "app N NAME [SESSION]" from the window server as "app N ID", with the
+/// desktop ID, and the session's app. A name that is no installed app's is
+/// the session's: GTK 3 calls a Python program's windows "python3".
+fn with_desktop_id(line: String, dirs: &[PathBuf]) -> (String, String) {
+    let mut w = line.split(' ');
+    let (Some("app"), Some(win), Some(name), session) = (w.next(), w.next(), w.next(), w.next().map(decode).unwrap_or_default()) else { return (line, String::new()) };
+    let entries = entries(dirs);
+    let id = desktop_id(&decode(name), &entries)
+        .or_else(|| entries.iter().find(|e| !session.is_empty() && e.id == session).map(|e| e.id.clone()))
+        .unwrap_or_else(|| decode(name));
+    (format!("app {win} {}", encode(&id)), session)
 }
 
 /// Where apps are installed: the Linux user's own, then the system's and
@@ -967,7 +971,7 @@ mod tests {
         w(&sys, "org.gnome.TextEditor.desktop", "[Desktop Entry]\nType=Application\nName=Text Editor\nExec=/usr/bin/flatpak run --branch=stable --command=gnome-text-editor org.gnome.TextEditor\n");
         w(&sys, "debian-xterm.desktop", "[Desktop Entry]\nType=Application\nName=XTerm\nExec=env LANG=C /usr/bin/xterm\n");
         let dirs = [user, sys];
-        let app = |a: &str| with_desktop_id(format!("app 7 {}", encode(a)), &dirs);
+        let app = |a: &str| with_desktop_id(format!("app 7 {}", encode(a)), &dirs).0;
         assert_eq!(app("navigator"), "app 7 firefox-esr");
         assert_eq!(app("TextEditor"), "app 7 org.gnome.TextEditor");
         assert_eq!(app("gnome-text-editor"), "app 7 org.gnome.TextEditor");
@@ -975,7 +979,11 @@ mod tests {
         assert_eq!(app("GIMP"), "app 7 gimp");
         assert_eq!(app("flatpak"), "app 7 flatpak", "a wrapper is not an app");
         assert_eq!(app("My App"), "app 7 My%20App", "unknown names pass unchanged");
-        assert_eq!(with_desktop_id("title 7 GIMP".into(), &dirs), "title 7 GIMP");
+        let of = |l: &str| with_desktop_id(l.into(), &dirs);
+        assert_eq!(of("app 7 python3 foot"), ("app 7 foot".into(), "foot".into()), "the session's app, for want of a name");
+        assert_eq!(of("app 7 GIMP foot"), ("app 7 gimp".into(), "foot".into()), "an app of its own in another's session");
+        assert_eq!(of("app 7 python3 gone"), ("app 7 python3".into(), "gone".into()));
+        assert_eq!(with_desktop_id("title 7 GIMP".into(), &dirs).0, "title 7 GIMP");
     }
 
     #[test]

@@ -56,6 +56,8 @@ CONFIG_INPUT_EVDEV=y
 CONFIG_HID_GENERIC=y
 CONFIG_USB_HID=y
 CONFIG_HID_MULTITOUCH=m
+# external monitors' brightness over DDC/CI (encored ddc.rs)
+CONFIG_I2C_CHARDEV=y
 # laptop touchpads: I2C HID (most since ~2016; ACPI-described, on the
 # DesignWare I2C controller, interrupts through the chipset's GPIO), the
 # Synaptics/Elan PS/2 ones with their SMBus (RMI4) mode, and uinput for

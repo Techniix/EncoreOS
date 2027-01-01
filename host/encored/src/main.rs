@@ -17,6 +17,7 @@
 mod boot;
 mod brightkeys;
 mod bridge;
+mod ddc;
 mod disks;
 mod documents;
 mod filedialog;
@@ -125,6 +126,7 @@ fn main() {
     state.lock().unwrap().apply_power(true);
     state.lock().unwrap().apply_time(false);
     state.lock().unwrap().apply_firewall();
+    state.lock().unwrap().look_at_monitors();
     // the daily start time: its alarm is good for once, so it is looked at
     // again every quarter of an hour
     {

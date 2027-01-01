@@ -18,7 +18,7 @@ is in it), item or line (a separator). FLAGS: d disabled, c checked, r one
 of several, h the app's Help menu, a its About item, which comes last and
 outside the menus, as it has another place on a Mac. KEY: modifiers (c Control, s Shift, a Alt), ":" and the GDK
 name of the key. encored says "look" (Mac OS fetches the menus), "front BUS
-PATH" (which window's are wanted) and "choose SERIAL NUMBER".
+PATH [WINDOW]" (which window's are wanted, and where its own actions are) and "choose SERIAL NUMBER".
 
 Needs python3-dbus and python3-gi, as notifyd.py does.
 """
@@ -144,8 +144,8 @@ def menu_bar(menus: dict, actions: dict):
     def state(item):
         """The action's name on the bus, and the flags."""
         name = str(item.get("action", ""))
-        a = name.split(".", 1)[-1]
-        a = a if a in actions else name
+        # a GtkApplication's window has its own ("win."), kept by full name
+        a = name if name in actions else name.split(".", 1)[-1]
         if a not in actions:
             return None, "d" if name else ""
         enabled, _type, now = actions[a]
@@ -202,13 +202,17 @@ def titles(lines) -> int:
 class Window:
     """What one of the app's windows exports, kept up to date by signals."""
 
-    def __init__(self, menus, actions, actions_path):
+    def __init__(self, menus, actions, actions_path, window_path=None, window_actions=None):
         self.menus, self.actions, self.actions_path = menus, actions, actions_path
+        # GtkApplication: the menus are the application's, and some of what
+        # they do ("win.NAME") is the window's that is in front
+        self.window_path, self.window_actions = window_path, window_actions or {}
 
     def bar(self):
         """The lines, and for each number (path, action, target)."""
-        lines, chosen = menu_bar(self.menus, self.actions)
-        return lines, [(self.actions_path, *c) for c in chosen]
+        own = {"win." + k: v for k, v in self.window_actions.items()}
+        lines, chosen = menu_bar(self.menus, {**self.actions, **own} if own else self.actions)
+        return lines, [(self.window_path, a[4:], t) if a in own else (self.actions_path, a, t) for a, t in chosen]
 
     def menus_changed(self, changes):
         """org.gtk.Menus.Changed: in a menu, from a place, so many items out
@@ -220,17 +224,18 @@ class Window:
         return any(int(i[k][0]) not in groups for *_, items in changes for i in map(plain, items)
                    for k in (":section", ":submenu") if k in i)
 
-    def actions_changed(self, gone, enabled, states, new):
+    def actions_changed(self, gone, enabled, states, new, path=None):
+        actions = self.window_actions if path and path == self.window_path else self.actions
         for a in gone:
-            self.actions.pop(str(a), None)
+            actions.pop(str(a), None)
         for a, on in enabled.items():
-            if str(a) in self.actions:
-                self.actions[str(a)][0] = bool(on)
+            if str(a) in actions:
+                actions[str(a)][0] = bool(on)
         for a, v in states.items():
-            if str(a) in self.actions:
-                self.actions[str(a)][2] = [plain(v)]
+            if str(a) in actions:
+                actions[str(a)][2] = [plain(v)]
         for a, v in new.items():
-            self.actions[str(a)] = plain(v)
+            actions[str(a)] = plain(v)
 
 
 class DBusMenu:
@@ -269,7 +274,10 @@ class Agent:
     def __init__(self, bus, glib, app):
         self.bus, self.glib, self.app = bus, glib, app
         self.windows, self.sent, self.serial, self.choices = {}, None, 0, {}
-        self.front, self.shown = None, None
+        self.front, self.front_window, self.shown = None, None, None
+        # connections by whether they answer: GTK 3 programs have one that
+        # never does, and waiting for it held up what the person chose
+        self.answers = {}
         self.registered = {}            # X11 window number: (name, path) of its dbusmenu
         self.sock, self.got, self.timer, self.looking = None, b"", None, None
         keys = {"sender_keyword": "sender", "path_keyword": "path"}
@@ -291,8 +299,8 @@ class Agent:
 
     def on_actions(self, gone, enabled, states, new, sender=None, path=None):
         for (name, _), w in self.windows.items():
-            if name == sender and w.actions_path == path:
-                w.actions_changed(gone, enabled, states, new)
+            if name == sender and path in (w.actions_path, getattr(w, "window_path", None)):
+                w.actions_changed(gone, enabled, states, new, path)
                 self.show_soon()
 
     def on_dbusmenu(self, *_what, sender=None, path=None):
@@ -361,23 +369,60 @@ class Agent:
                 rows = o.Start([dbus.UInt32(g) for g in sorted(todo)], timeout=5)
                 menus.update({(int(g), int(m)): [plain(i) for i in items] for g, m, items in rows})
                 todo = {int(i[k][0]) for items in menus.values() for i in items for k in (":section", ":submenu") if k in i} - asked
-            # the actions are beside the menus or, in LibreOffice, above them
-            for p in (path, path.rsplit("/menus/", 1)[0]):
-                try:
-                    a = dbus.Interface(self.bus.get_object(name, p, introspect=False), ACTIONS).DescribeAll(timeout=5)
-                    return Window(menus, {str(k): plain(v) for k, v in a.items()}, p)
-                except dbus.DBusException:
+            # the actions are beside the menus or, in LibreOffice and
+            # GtkApplication programs, above them
+            above = path.rsplit("/menus/", 1)[0]
+            for p in (path, above):
+                a = self.read_actions(name, p)
+                if a is None or not a and p != above:       # the GTK module makes an empty one
                     continue
+                window = self.app_window(name, path, above) if p != path else None
+                return Window(menus, a, p, window, self.read_actions(name, window) if window else None)
         except dbus.DBusException:
             pass
         return None
+
+    def greet(self, name):
+        """Looks at a connection as soon as it has answered once."""
+        self.answers[name] = False
+
+        def yes(_xml):
+            if name in self.answers:
+                self.answers[name] = True
+                self.look_soon(20)
+        self.bus.get_object(name, "/", introspect=False).Introspect(
+            dbus_interface="org.freedesktop.DBus.Introspectable", timeout=60, reply_handler=yes, error_handler=lambda _e: None)
+
+    def read_actions(self, name, path):
+        import dbus
+        try:
+            a = dbus.Interface(self.bus.get_object(name, path, introspect=False), ACTIONS).DescribeAll(timeout=5)
+        except dbus.DBusException:
+            return None
+        return {str(k): plain(v) for k, v in a.items()}
+
+    def app_window(self, name, path, app):
+        """The path of a GtkApplication's window: the one in front, or the
+        only one."""
+        if self.front == (name, path) and self.front_window:
+            return self.front_window if self.front_window != app else None
+        try:
+            xml = self.bus.get_object(name, app + "/window", introspect=False).Introspect(
+                dbus_interface="org.freedesktop.DBus.Introspectable", timeout=3)
+            nodes = [n.get("name") for n in ElementTree.fromstring(xml).findall("node")]
+        except Exception:
+            return None
+        return f"{app}/window/{nodes[0]}" if len(nodes) == 1 else None
 
     def look(self):
         """Windows that came and went."""
         self.looking = None
         me = self.bus.get_unique_name()
-        found = {(name, path) for name in [str(n) for n in self.bus.list_names() if str(n).startswith(":") and str(n) != me]
-                 for path in self.find(name, "/")}
+        names = [str(n) for n in self.bus.list_names() if str(n).startswith(":") and str(n) != me]
+        self.answers = {n: self.answers.get(n) for n in names}
+        for name in [n for n in names if self.answers[n] is None]:
+            self.greet(name)
+        found = {(name, path) for name in names if self.answers[name] for path in self.find(name, "/")}
         # known by being registered (X11, and Qt), or by the window server
         listed = set(self.registered.values()) | ({self.front} if self.front and self.front[0] != "x11" else set())
         listed -= found
@@ -462,8 +507,12 @@ class Agent:
             w = line.decode("utf-8", "replace").split()
             if w == ["look"]:
                 self.look_soon()
-            elif len(w) == 3 and w[0] == "front":
-                self.front = (w[1], w[2])
+            elif len(w) in (3, 4) and w[0] == "front":
+                self.front, self.front_window = (w[1], w[2]), (w[3:] or [None])[0]
+                have = self.windows.get(self.front)
+                if self.front_window and isinstance(have, Window) and self.front_window not in (have.window_path, have.actions_path):
+                    have.window_path = self.front_window        # another window of a GtkApplication
+                    have.window_actions = self.read_actions(w[1], self.front_window) or {}
                 self.look_soon(1) if self.front not in self.windows and w[1] != "x11" else self.show()
             elif len(w) == 3 and w[0] == "choose" and w[1].isdigit() and w[2].isdigit():
                 self.choose(int(w[1]), int(w[2]))

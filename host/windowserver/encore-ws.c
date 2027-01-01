@@ -45,9 +45,9 @@
  *   new ID toplevel
  *   new ID popup PARENT X Y          position in points relative to the
  *                                    parent's content origin
- *   title ID TEXT                    app ID TEXT
+ *   title ID TEXT                    app ID TEXT [SESSION]
  *   size ID WIDTH HEIGHT PXW PXH PATH
- *   menubar ID BUS PATH              the window's menus on the app's own
+ *   menubar ID BUS PATH [WINDOW]     the window's menus on the app's own
  *                                    D-Bus session (org.gtk.Menus)
  *   frame ID SEQ X Y W H             damaged pixel rectangle
  *   cursor ID NAME                   a cursor-shape-v1 name, or "none"
@@ -201,7 +201,7 @@ struct win {
 	size_t map_len;
 	uint32_t seq;
 	char path[128];
-	char menubar[400];               /* "BUS PATH", encoded: where the app's menus are */
+	char menubar[660];               /* "BUS PATH" or "BUS PATH WINDOW", encoded: where the app's menus are */
 
 	struct wl_listener map_l, unmap_l, commit_l, destroy_l;
 	struct wl_listener title_l, appid_l, frame_l;
@@ -415,6 +415,28 @@ static void emit_text(struct server *s, const char *ev, unsigned id,
 	char enc[768];
 	ws_encode(text ? text : "", enc, sizeof enc);
 	emit(s, "%s %u %s", ev, id, enc);
+}
+
+static pid_t pid_of(struct win *w);
+
+/* "app ID TEXT SESSION": what the window calls its app, and the app that was
+ * opened (linux-run's ENCOREOS_APP), which is often all there is to go by:
+ * GTK 3 names a window after the program's file. */
+static void emit_app(struct server *s, struct win *w, const char *text) {
+	static const char want[] = "ENCOREOS_APP=";
+	char path[40], name[768], session[300] = "", *line = NULL;
+	size_t size = 0;
+	pid_t pid = pid_of(w);
+	snprintf(path, sizeof path, "/proc/%d/environ", (int)pid);
+	FILE *f = pid > 1 ? fopen(path, "re") : NULL;
+	while (f && !session[0] && getdelim(&line, &size, 0, f) > 0)
+		if (!strncmp(line, want, sizeof want - 1))
+			ws_encode(line + sizeof want - 1, session, sizeof session);
+	free(line);
+	if (f)
+		fclose(f);
+	ws_encode(text ? text : "", name, sizeof name);
+	emit(s, "app %u %s%s%s", w->id, name, session[0] ? " " : "", session);
 }
 
 /* --------------------------------------------------------- frame buffers */
@@ -778,7 +800,7 @@ static void on_title(struct wl_listener *l, void *data) {
 static void on_appid(struct wl_listener *l, void *data) {
 	(void)data;
 	struct win *w = wl_container_of(l, w, appid_l);
-	emit_text(w->srv, "app", w->id, w->xs->toplevel->app_id);
+	emit_app(w->srv, w, w->xs->toplevel->app_id);
 }
 
 #define WANTS(fn, field, word) \
@@ -944,21 +966,23 @@ static void on_new_toplevel(struct wl_listener *l, void *data) {
 	if (tl->title)
 		emit_text(s, "title", w->id, tl->title);
 	if (tl->app_id)
-		emit_text(s, "app", w->id, tl->app_id);
+		emit_app(s, w, tl->app_id);
 }
 
 /* gtkshell.c: a window says where its menu bar is on D-Bus. GTK can do so
  * before it is a window here, and then says it again. */
 static void on_menubar(void *data, struct wl_resource *surface, const char *bus,
-		const char *path) {
+		const char *path, const char *window) {
 	struct server *s = data;
 	struct win *w = win_for_surface(s, wlr_surface_from_resource(surface));
-	char b[128], p[256];
+	char b[128], p[256], o[256] = "";
 	if (!w || w->popup)
 		return;
 	ws_encode(bus, b, sizeof b);
 	ws_encode(path, p, sizeof p);
-	snprintf(w->menubar, sizeof w->menubar, "%s %s", b, p);
+	if (window)
+		ws_encode(window, o, sizeof o);
+	snprintf(w->menubar, sizeof w->menubar, "%s %s%s%s", b, p, window ? " " : "", o);
 	emit(s, "menubar %u %s", w->id, w->menubar);
 }
 
@@ -1059,7 +1083,7 @@ static void x_announce(struct win *w) {
 	if (w->xw->title)
 		emit_text(s, "title", w->id, w->xw->title);
 	if (w->xw->class)
-		emit_text(s, "app", w->id, w->xw->class);
+		emit_app(s, w, w->xw->class);
 	/* an X program gives its menus under the number of its window (the
 	 * registrar in appmenu.py) */
 	emit(s, "menubar %u x11 /%u", w->id, (unsigned)w->xw->window_id);
@@ -1198,7 +1222,7 @@ static void on_x_class(struct wl_listener *l, void *data) {
 	(void)data;
 	struct win *w = wl_container_of(l, w, x_class_l);
 	if (w->x_announced && !w->popup && w->xw->class)
-		emit_text(w->srv, "app", w->id, w->xw->class);
+		emit_app(w->srv, w, w->xw->class);
 }
 
 static void on_new_xsurface(struct wl_listener *l, void *data) {
@@ -2520,18 +2544,22 @@ static int on_drag_timer(void *data) {
 	return 0;
 }
 
-/* Force Quit: the app's whole process group when it was launched from here
- * (each has its own), else the process that has the window. */
-static void kill_app(struct win *w) {
+static pid_t pid_of(struct win *w) {
 	pid_t pid = 0;
 #ifdef ENCORE_WS_XWAYLAND
 	if (IS_X(w))
-		pid = w->xw->pid;
-	else
+		return w->xw->pid;
 #endif
 	if (w->xs)
 		wl_client_get_credentials(wl_resource_get_client(
 			w->xs->surface->resource), &pid, NULL, NULL);
+	return pid;
+}
+
+/* Force Quit: the app's whole process group when it was launched from here
+ * (each has its own), else the process that has the window. */
+static void kill_app(struct win *w) {
+	pid_t pid = pid_of(w);
 	if (pid <= 1 || pid == getpid())
 		return;
 	pid_t group = getpgid(pid);
@@ -2816,7 +2844,7 @@ static void greet(struct server *s) {
 					emit(s, "dialog %u %u", w->id, pw->id);
 			}
 			emit_text(s, "title", w->id, w->xs->toplevel->title);
-			emit_text(s, "app", w->id, w->xs->toplevel->app_id);
+			emit_app(s, w, w->xs->toplevel->app_id);
 			if (w->menubar[0])
 				emit(s, "menubar %u %s", w->id, w->menubar);
 		}

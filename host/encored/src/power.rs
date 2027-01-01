@@ -284,18 +284,22 @@ fn backlight(sysfs: &Path) -> Option<std::path::PathBuf> {
     devs.into_iter().next().map(|(_, p)| p)
 }
 
-/// The backlight's brightness, 0-100 %; None without a backlight.
+/// The display's brightness, 0-100 %: a laptop's backlight, else the external
+/// monitors' (ddc.rs); None when nothing can be set.
 pub fn brightness(sysfs: &Path) -> Option<u64> {
-    let b = backlight(sysfs)?;
+    let Some(b) = backlight(sysfs) else { return crate::ddc::brightness(sysfs) };
     let max = num(&b, "max_brightness")?;
     let now = num(&b, "brightness").unwrap_or(max);
     Some(((now * 100 + max / 2) / max).min(100))
 }
 
-/// Sets the backlight to a percentage (at least 5 %, so the screen never
+/// Sets it to a percentage (at least 5 %, so the screen never
 /// goes black from here).
 pub fn set_brightness(sysfs: &Path, percent: u64) -> Result<u64, (String, String)> {
-    let b = backlight(sysfs).ok_or(("unavailable".to_string(), "This computer's display has no brightness control.".to_string()))?;
+    let Some(b) = backlight(sysfs) else {
+        let p = percent.clamp(5, 100);
+        return if crate::ddc::set(sysfs, p) { Ok(p) } else { Err(("unavailable".to_string(), "This computer's display has no brightness control.".to_string())) };
+    };
     let max = num(&b, "max_brightness").unwrap_or(1);
     let p = percent.clamp(5, 100);
     let raw = ((p * max + 50) / 100).max(1);

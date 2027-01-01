@@ -148,6 +148,12 @@ impl State {
         }
     }
 
+    /// Asks monitors for their brightness, so that it is known when the Mac
+    /// wants it.
+    pub fn look_at_monitors(&self) {
+        let _ = crate::power::brightness(&self.sysfs);
+    }
+
     pub fn apply_firewall(&self) {
         if crate::is_the_pc() {
             if let Err(e) = crate::firewall::apply(&self.settings) {

@@ -4,7 +4,7 @@
 //! An agent in each app's session (appmenu.py in the image's
 //! usr/lib/encoreos/linux) connects here, says "app ID" and then, each time
 //! they change, "menu SERIAL COUNT" with COUNT lines of menus. It is told
-//! "look", "choose SERIAL NUMBER", and with "front BUS PATH" which window's
+//! "look", "choose SERIAL NUMBER", and with "front BUS PATH [WINDOW]" which window's
 //! menus are wanted: the window server knows where each window has them
 //! ("menubar" in encore-ws). Linux Windows hears "menus ID" in
 //! linux.poll, fetches the lines with linux.menus and chooses with
@@ -38,9 +38,12 @@ struct App {
 /// The windows that said where their menus are, and the one in front.
 #[derive(Default)]
 struct Windows {
-    /// window number: the app's ID, and "BUS PATH"
+    /// window number: the app's ID, and "BUS PATH" or "BUS PATH WINDOW"
     known: BTreeMap<u64, (String, String)>,
     front: u64,
+    /// an app (by its windows) to the session it runs in, where that is
+    /// another's: started from the Terminal, or by another app
+    guests: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Default)]
@@ -66,8 +69,8 @@ impl Menus {
             "menubar" => {
                 let place = rest.split(' ').map(crate::linuxwin::decode).collect::<Vec<_>>().join(" ");
                 // it becomes a line for the agent
-                let plain = place.len() < 400 && !place.contains(|c: char| c.is_control());
-                if plain && place.split(' ').count() == 2 {
+                let plain = place.len() < 660 && !place.contains(|c: char| c.is_control());
+                if plain && matches!(place.split(' ').count(), 2 | 3) {
                     self.windows().known.entry(id).or_default().1 = place;
                     self.front(id, true);
                 }
@@ -81,10 +84,23 @@ impl Menus {
         }
     }
 
-    /// The app a window belongs to, by its desktop ID.
-    pub fn window_app(&self, id: u64, app: &str) {
-        self.windows().known.entry(id).or_default().0 = app.into();
+    /// The app a window belongs to, by its desktop ID, and the session's.
+    pub fn window_app(&self, id: u64, app: &str, session: &str) {
+        {
+            let mut w = self.windows();
+            if session.is_empty() || session == app {
+                w.guests.remove(app);
+            } else if w.guests.len() < APPS_MAX || w.guests.contains_key(app) {
+                w.guests.insert(app.into(), session.into());
+            }
+            w.known.entry(id).or_default().0 = if session.is_empty() { app.into() } else { session.into() };
+        }
         self.front(id, true);
+    }
+
+    /// Whose session's menus an app's are.
+    fn host(&self, app: &str) -> String {
+        self.windows().guests.get(app).cloned().unwrap_or_else(|| app.into())
     }
 
     /// This window came to the front (`again`: if it is there, tell of it).
@@ -107,7 +123,10 @@ impl Menus {
 
     /// "menus ID" for each app whose menus Mac OS has not.
     pub fn events(&self) -> Vec<String> {
-        self.lock().1.iter_mut().filter_map(|(id, a)| (!std::mem::replace(&mut a.told, true)).then(|| format!("menus {id}"))).collect()
+        let guests = self.windows().guests.clone();
+        self.lock().1.iter_mut().filter_map(|(id, a)| (!std::mem::replace(&mut a.told, true)).then_some(id))
+            .flat_map(|id| std::iter::once(id).chain(guests.iter().filter(move |(_, s)| **s == *id).map(|(g, _)| g)))
+            .map(|id| format!("menus {id}")).collect()
     }
 
     /// Mac OS starts afresh.
@@ -118,6 +137,7 @@ impl Menus {
     /// The serial number, how many lines there are, and those from `from`.
     /// Asking from the start has the agent look again.
     pub fn lines(&self, app: &str, from: usize) -> (u64, usize, Vec<String>) {
+        let app = &self.host(app);
         let mut g = self.lock();
         let Some(a) = g.1.get_mut(app) else { return (0, 0, vec![]) };
         if from == 0 {
@@ -130,12 +150,17 @@ impl Menus {
 
     /// False when the app or its menus are gone.
     pub fn choose(&self, app: &str, serial: u64, number: u64) -> bool {
-        self.lock().1.get_mut(app).and_then(|a| a.agent.as_mut())
+        let app = self.host(app);
+        self.lock().1.get_mut(&app).and_then(|a| a.agent.as_mut())
             .is_some_and(|s| s.write_all(format!("choose {serial} {number}\n").as_bytes()).is_ok())
     }
 
     fn put(&self, from: u64, app: &str, serial: u64, lines: Vec<String>, agent: Option<UnixStream>) {
         let mut g = self.lock();
+        // a session that is ending must not speak for the one after it
+        if g.1.get(app).is_some_and(|a| a.agent.is_some() && a.from > from) {
+            return;
+        }
         if g.1.len() < APPS_MAX || g.1.contains_key(app) {
             g.1.insert(app.into(), App { from, serial, lines, agent, told: false });
         }
@@ -260,7 +285,7 @@ mod tests {
         assert_eq!(m.events(), ["menus geany"]);
         // which window: said before it is in front, and while it is
         assert!(m.window_event("menubar 7 :1.4 /org/a%2Db") && !m.window_event("title 7 x") && !m.window_event("gone 9"));
-        m.window_app(7, "geany");
+        m.window_app(7, "geany", "");
         m.front(8, false);
         m.front(7, false);
         assert!(m.window_event("menubar 7 :1.4 /org/c") && m.window_event("menubar 7 bad%0Aline /x"));
@@ -273,6 +298,14 @@ mod tests {
             r.read_line(&mut got).unwrap();
         }
         assert_eq!(got, "front :1.4 /org/a-b\nfront :1.4 /org/c\nchoose 1 5\n");
+        // started from the Terminal: its menus are in that session's
+        m.window_event("menubar 21 :1.9 /org/g");
+        m.window_app(21, "mousepad", "encoreos-terminal");
+        m.put(99, "encoreos-terminal", 4, vec!["menu\t0\t\t\t\tFile".into()], None);
+        assert_eq!(m.events(), ["menus encoreos-terminal", "menus mousepad"]);
+        assert_eq!((m.lines("mousepad", 0).0, m.lines("mousepad", 0).1), (4, 1));
+        m.window_app(22, "mousepad", "mousepad");         // and from the Finder
+        assert_eq!(m.lines("mousepad", 0).0, 0);
         // the same app again, and then the first one ends
         let (ours2, mut agent2) = UnixStream::pair().unwrap();
         let t2 = { let m = m.clone(); std::thread::spawn(move || serve(ours2, &m)) };

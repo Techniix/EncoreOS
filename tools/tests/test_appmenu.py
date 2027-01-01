@@ -142,3 +142,18 @@ def test_help_with_nothing_but_about(am):
     bar = ["menu\t0\t\t\t\tFile", "item\t1\t\t\t0\tQuit", "menu\t0\t\t\t\tHilfe", "line\t1\t\t\t\t", "item\t1\td\t\t1\t\u00dcber X"]
     assert am.placed(bar) == [*bar[:2], "item\t0\tda\t\t1\t\u00dcber X"]
     assert am.placed(bar[2:]) == bar[2:]
+
+
+def test_actions_of_a_gtk_applications_window(am):
+    """app. actions are the application's, win. actions the window's."""
+    menus = {(0, 0): [{"label": "File", ":submenu": [1, 0]}, {"label": "Look", ":submenu": [2, 0]}],
+             (1, 0): [{"label": "New", "action": "app.new"}, {"label": "Close", "action": "win.close"}],
+             (2, 0): [{"label": "Wrap", "action": "win.wrap"}]}
+    w = am.Window(menus, {"new": [True, "", []], "close": [True, "", []]}, "/a", "/a/window/1",
+                  {"wrap": [True, "", [True]], "close": [False, "", []]})
+    lines, chosen = w.bar()
+    assert lines == ["menu\t0\t\t\t\tFile", "item\t1\t\t\t0\tNew", "item\t1\td\t\t1\tClose", "menu\t0\t\t\t\tLook", "item\t1\tc\t\t2\tWrap"]
+    assert chosen == [("/a", "new", None), ("/a/window/1", "close", None), ("/a/window/1", "wrap", None)]
+    w.actions_changed([], {}, {"wrap": False}, {}, "/a/window/1")
+    w.actions_changed([], {"new": False}, {}, {}, "/a")
+    assert [ln.split("\t")[2] for ln in w.bar()[0] if ln.startswith("item")] == ["d", "d", ""]

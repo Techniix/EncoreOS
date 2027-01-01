@@ -361,11 +361,11 @@ doc = "Mains power (ac 1/0; 1 on a PC without a battery), number of the PC's own
 args = {}
 returns = { ac = "uint", batteries = "uint", percent = "uint", state = "text", minutes = "uint", health = "uint", cycles = "uint", limit = "uint", can_limit = "uint", profile = "text" }
 [services.power.methods.brightness]
-doc = "The display's backlight (laptops): available (0 on PCs without one) and the brightness in percent"
+doc = "The display's brightness in percent, a laptop's backlight or an external monitor's (DDC/CI), and whether it can be set (available)"
 args = {}
 returns = { available = "uint", percent = "uint" }
 [services.power.methods.set_brightness]
-doc = "Set the backlight's brightness in percent (5-100: never black); returns what was set"
+doc = "Set that brightness in percent (5-100: never black); returns what was set"
 args = { percent = "uint" }
 returns = { now = "uint" }
 [services.power.methods.idle_sleep]
