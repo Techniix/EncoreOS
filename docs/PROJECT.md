@@ -84,9 +84,10 @@ part of the work.
   Linux notifications, styled text from programs that offer only RTF, Mac
   text size in Linux apps, and the fix that encored in the image knows it is
   the PC's own (the clock, disks and brightness keys; see ENCORED_PC).
-  Image 7903f05 has these and passed its self-test; its preview was started
-  2027-01-01, 07:40. For the image after it: Linux App Settings (what each
-  app may use), no limit of 64 Linux windows, Command keys once.
+  Image 7903f05 has these; its preview is preview-20270101-1240-7903f05.
+  Image e281a87 passed its self-test, too, and its preview was started
+  2027-01-01, 09:20: Linux App Settings (what each app may use), no limit of
+  64 Linux windows, Command keys once.
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a

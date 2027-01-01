@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=53126979345
+          tried=53139160736
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -145,14 +145,13 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20270101-1008-08a0743**
-          - **Fixed: settings that did nothing in earlier previews.** Setting the clock in Mac OS now sets the PC's clock, and "Set the clock over the Internet" can be turned off. Disks are noticed as they are plugged in, and brightness keys work on PCs that leave them to the system.
-          - **A firewall,** on by default (*EncoreOS* control panel, Network): others on the network reach only what Mac OS shares. Turn it off to run a server, such as a game's, in a Linux app.
-          - **Linux apps' notifications can be answered:** Mac OS's alert has the app's own buttons.
-          - **Linux apps' text has the Mac's size.**
-          - **Copying from Linux apps** that offer styled text only as RTF keeps fonts, sizes, colors and styles.
+          **New since preview-20270101-1240-7903f05**
+          - **Fixed: all Linux apps closed** when more than 64 Linux windows were open, hidden ones included.
+          - **Linux App Settings** (*Linux Windows*, Applications menu): what each Linux app may use: the network, your documents, sound and microphone, cameras, notifications. An app that may not open every document has a folder of its own in Private on Linux Home.
+          - **Command keys reach Linux apps once.** With the Mac busy, Command-O could open several dialogs.
+          - Linux windows stay drawn behind alerts and dialogs.
 
-          How far this was tested: notifications, text size and copying with Mac OS 9.2.2 and Linux apps from Debian; the firewall between two simulated networks and in this image's self-test; not on a real PC. Not tested: apps from Flathub, brightness keys, files on USB sticks. Known: with more than 64 Linux windows open, including hidden ones, all Linux apps close (fixed in the next preview), and a Qt program with several windows has only general File and Edit menus.
+          How far this was tested: with Mac OS 9.2.2 and Firefox, Geany and XTerm from Debian, not on a real PC. Not tested: apps from Flathub, the sound and camera settings with real devices. Known: a Qt program with several windows has only general File and Edit menus.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 
