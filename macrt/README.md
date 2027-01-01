@@ -31,6 +31,7 @@ GPL-3 code may be linked into macrt.
 | `patches/0047-…` | target/ppc: vlogefp on the host, shorter vrefp, vrsqrtefp and stfs |
 | `patches/0048-…` | chardev/serial: `O_NOCTTY` (a port taken away ended macrt), and DTR of a pseudo-terminal as HUPCL |
 | `patches/0049-…` | virtio-blk, file-posix: small reads completed at once, without another thread (Mac OS starts in 7.9 s, was 9.4) |
+| `patches/0050-…` | hw/display/ati: depth interpolated in window coordinates (surfaces drawn in several passes were hatched) |
 
 Each patch builds on its own in series order (checked when the series
 was split) and carries a full commit message with the reasoning and

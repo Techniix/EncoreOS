@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 19:05:18 -0500
+Subject: [PATCH] hw/display/ati: interpolate depth in window coordinates
+
+The vertices come in window coordinates with 1/w. The vertex shader
+multiplied x, y and z by w for the host to divide again, which rounds z.
+ATI's Mac OS OpenGL leaves 1/w out of the vertices of an untextured draw,
+so such a pass had other depths than the textured one before it, and the
+depth function "equal" failed on about half the pixels: surfaces lit in
+several passes were hatched. The R100 interpolates depth on the screen,
+where both are the same.
+
+Keep w at 1, and do the perspective division of colors and texture
+coordinates in the fragment shader, with one reciprocal for all of them.
+
+Found and first fixed with OpenCE (Halo) for Mac OS 9, where the hatching
+went away. Quake III's timed demo draws as before, six runs each in turn on
+llvmpipe: 23.1 fps before, 22.7 now, with 3 fps between runs of the same.
+---
+ hw/display/ati_glr.c | 28 +++++++++++++++++++---------
+ 1 file changed, 19 insertions(+), 9 deletions(-)
+
+diff --git a/hw/display/ati_glr.c b/hw/display/ati_glr.c
+index 8d39162..b6a6425 100644
+--- a/hw/display/ati_glr.c
++++ b/hw/display/ati_glr.c
+@@ -468,14 +468,22 @@ static const char *vs_src =
+     "out vec4 v_t1;\n"
+     "out vec4 v_t2;\n"
+     "out float v_z;\n"
++    "out float v_rhw;\n"
+     "void main() {\n"
+-    "  float w = a_pos.w > 0.0 ? 1.0 / a_pos.w : 1.0;\n"
++    /*
++     * The vertices are in window coordinates, and depth is interpolated
++     * there: w stays 1, so that a pass whose vertices come without rhw has
++     * exactly the depths of the one before it (the depth function "equal").
++     * What is interpolated in perspective is multiplied by rhw here and
++     * divided by it for each pixel.
++     */
++    "  float q = a_pos.w > 0.0 ? a_pos.w : 1.0;\n"
+     "  vec2 ndc = vec2(a_pos.x / fbsize.x * 2.0 - 1.0,\n"
+     "                  a_pos.y / fbsize.y * 2.0 - 1.0);\n"
+     "  float z = clamp(a_pos.z, 0.0, 1.0) * 2.0 - 1.0;\n"
+-    "  gl_Position = vec4(ndc * w, z * w, w);\n"
+-    "  v_c0 = a_c0; v_c1 = a_c1; f_c0 = a_c0; f_c1 = a_c1;\n"
+-    "  v_t0 = a_t0; v_t1 = a_t1; v_t2 = a_t2; v_z = a_pos.z;\n"
++    "  gl_Position = vec4(ndc, z, 1.0);\n"
++    "  v_c0 = a_c0 * q; v_c1 = a_c1 * q; v_rhw = q; f_c0 = a_c0; f_c1 = a_c1;\n"
++    "  v_t0 = a_t0 * q; v_t1 = a_t1 * q; v_t2 = a_t2 * q; v_z = a_pos.z;\n"
+     "}\n";
+ 
+ static const char *fs_src =
+@@ -504,6 +512,7 @@ static const char *fs_src =
+     "in vec4 v_t1;\n"
+     "in vec4 v_t2;\n"
+     "in float v_z;\n"
++    "in float v_rhw;\n"
+     "layout(location = 0) out vec4 o_c;\n"
+     "vec4 T[4];\n"
+     "vec4 cur; vec4 dif; vec4 spec;\n"
+@@ -549,12 +558,13 @@ static const char *fs_src =
+     "  return true;\n"
+     "}\n"
+     "void main() {\n"
+-    "  dif = flags.x != 0 ? f_c0 : v_c0;\n"
+-    "  spec = flags.x != 0 ? f_c1 : v_c1;\n"
++    "  float w = 1.0 / v_rhw;\n"
++    "  dif = flags.x != 0 ? f_c0 : v_c0 * w;\n"
++    "  spec = flags.x != 0 ? f_c1 : v_c1 * w;\n"
+     "  if (flags.z != 0) dif = solid;\n"
+-    "  T[0] = (tex_en & 1) != 0 ? sampleu(0, v_t0) : vec4(0.0);\n"
+-    "  T[1] = (tex_en & 2) != 0 ? sampleu(1, v_t1) : vec4(0.0);\n"
+-    "  T[2] = (tex_en & 4) != 0 ? sampleu(2, v_t2) : vec4(0.0);\n"
++    "  T[0] = (tex_en & 1) != 0 ? sampleu(0, v_t0 * w) : vec4(0.0);\n"
++    "  T[1] = (tex_en & 2) != 0 ? sampleu(1, v_t1 * w) : vec4(0.0);\n"
++    "  T[2] = (tex_en & 4) != 0 ? sampleu(2, v_t2 * w) : vec4(0.0);\n"
+     "  T[3] = vec4(0.0);\n"
+     "  for (int u = 0; u < 3; u++) {\n"
+     "    if ((tex_en & (1 << u)) == 0) continue;\n"
