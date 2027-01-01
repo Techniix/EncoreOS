@@ -79,7 +79,8 @@ part of the work.
   together that night; found and mended for the image after it: green Linux
   windows on the standard display (macrt 0051), LibreOffice's pale icons,
   Firefox's own close button, and the Finder now shows what Linux apps save.
-  Preview preview-20270101-0413-5ee2ed6 has all but those menus.
+  Image 08a0743 has all of it and passed its self-test; its preview was
+  started 2027-01-01, 05:05.
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a

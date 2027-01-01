@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=53077727811
+          tried=53113739114
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -145,15 +145,15 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20270101-0016-394d58c**
-          - **The Trash keeps what you put in it.** Files thrown away from the PC's disks or Linux Home were deleted, without asking, when Mac OS restarted or shut down. They are in the Trash again now after the start, also after a crash. What Linux apps throw away goes into the same Trash.
-          - **Files open in the right program, from both sides.** A double-click opens a file of today (.docx, .odt, .webp, .mkv, ...) in the Linux app for it, and pictures, sounds and archives from Linux apps open in their Mac program. Such files have icons and kinds in the Finder.
-          - **Linux apps open and save with Mac OS's own dialogs:** LibreOffice, Firefox, GNOME and other GTK programs, and Qt programs.
-          - **Long file names stay whole** when you move files on the PC's disks or put them in the Trash.
-          - **Halo (OpenCE) and other 3D programs:** striped surfaces with the Radeon driver are gone.
-          - A disk of the PC comes back to the desktop after the file server was restarted.
+          **New since preview-20270101-0413-5ee2ed6**
+          - **Fixed: Linux windows that stayed green.** With the standard display, the inside of Linux apps' windows was not shown. If you tried Linux apps in an earlier preview, please try them again.
+          - **Linux apps' own menus are in the Mac menu bar:** LibreOffice, Firefox, Geany and other GTK 3 programs, and Qt programs, with their Command keys, check marks and submenus. Their Help is in the Help menu and their About in the Apple menu.
+          - **The Mac's Open and Save dialogs have the app's choices:** its formats in the Format and Show menus, "All Files", and its check boxes, such as LibreOffice's "Save with password".
+          - **Finder windows show what Linux apps save or remove** in a folder that is open, at once or after about 12 seconds.
+          - **Looks:** LibreOffice has icons that can be seen on Platinum's grey (in a new LibreOffice profile), and Firefox no longer draws a close button of its own.
+          - *PC Monitor* shows a Linux app as one line with all its processes.
 
-          How far this was tested: the Mac side on Mac OS 9.2.2 with small test programs; LibreOffice, Firefox, Evince, Geany and GNOME Text Editor outside of Mac OS, with a script giving the answers in its place. Reports of both together are welcome. LibreOffice's "Save with password" is not in Mac OS's dialog yet.
+          How far this was tested: LibreOffice, Geany, FeatherPad and Firefox from Debian together with Mac OS 9.2.2, with this system's own programs but not on a real PC. Not tested: apps from Flathub, files on USB sticks. Known: text in Linux apps is larger than in Mac programs, and a Qt program with several windows has only general File and Edit menus.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 
