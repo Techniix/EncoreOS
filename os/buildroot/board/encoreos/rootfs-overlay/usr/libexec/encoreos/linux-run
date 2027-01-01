@@ -49,12 +49,17 @@ root=
     root="--bind $ROOTDIR /run/encoreos/root --ro-bind $SUDO /usr/bin/sudo"
 # Open and Save dialogs are Mac OS's (host/encored/src/filedialog.rs): the
 # apps ask the file-chooser portal, whose backend in here is filechooser.py
-# (D-Bus starts it at the first dialog). Without encored they stay as they are.
+# (D-Bus starts it at the first dialog). GTK 3 programs with the older dialog
+# get there with gtkfiles.so (host/windowserver/gtkfiles.c). Without encored
+# they stay as they are.
 CHOOSER=/usr/lib/encoreos/linux/filechooser.py
+GTKFILES=/usr/lib/encoreos/linux/gtkfiles.so
 files=
 [ -S "$ROOTDIR/files" ] && [ -f "$CHOOSER" ] && [ -x "$ROOT/usr/libexec/xdg-desktop-portal" ] && \
     files="--bind $ROOTDIR/files /run/encoreos/files --ro-bind $CHOOSER /run/encoreos/filechooser.py
            --setenv GTK_USE_PORTAL 1 --setenv GDK_DEBUG portals --setenv QT_QPA_PLATFORMTHEME xdgdesktopportal"
+[ -n "$files" ] && [ -f "$GTKFILES" ] && \
+    files="$files --ro-bind $GTKFILES /run/encoreos/gtkfiles.so --setenv LD_PRELOAD /run/encoreos/gtkfiles.so"
 # The app's session: a file it holds a shared lock on while it runs, with
 # its environment in it (written below, inside the sandbox).
 app=$(printf %s "${ENCOREOS_APP:-}" | tr -c 'A-Za-z0-9._-' _)

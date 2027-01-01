@@ -48,3 +48,10 @@ menu, and saves the frames. The other tests, each run with
   (Xwayland and xterm);
 - `crash-smoke.sh`: a launched app killed by SIGSEGV is reported, a
   normal exit is not.
+
+## gtkfiles.so
+
+A small library loaded into Linux apps (`gtkfiles.c`, by `linux-run`): GTK 3
+programs with the older file dialog (LibreOffice, Geany, GIMP, Inkscape) ask
+the portal as newer ones do, and so get Mac OS's Open and Save. Checked with
+LibreOffice 26.8, Geany 2.0 and Evince 48 on Debian 13.

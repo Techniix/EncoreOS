@@ -93,7 +93,9 @@ fn defaults(home: &Path, system: &Path) -> BTreeMap<String, Vec<String>> {
 }
 
 /// The Linux application for a document: the one chosen for its kind in
-/// Linux, else one that opens it, a browser last, by name.
+/// Linux, else one that opens it: the one that opens the fewest kinds, made
+/// for this one (a text editor before LibreOffice Writer, a PDF viewer
+/// before GIMP), a browser last.
 pub fn app_for(file: &Path, apps: &[Entry], home: &Path, system: &Path) -> Option<String> {
     let mimes = mimes_of(file, system);
     let chosen = defaults(home, system);
@@ -106,7 +108,7 @@ pub fn app_for(file: &Path, apps: &[Entry], home: &Path, system: &Path) -> Optio
     }
     mimes.iter().find_map(|m| {
         apps.iter().filter(|a| opens(a, std::slice::from_ref(m)))
-            .min_by_key(|a| (a.schemes.iter().any(|s| s == "http"), a.name.to_lowercase())).map(|a| a.id.clone())
+            .min_by_key(|a| (a.schemes.iter().any(|s| s == "http"), a.mimes.len(), a.name.to_lowercase())).map(|a| a.id.clone())
     })
 }
 
@@ -203,9 +205,9 @@ mod tests {
         std::fs::create_dir_all(sys.join("usr/share/mime")).unwrap();
         std::fs::write(sys.join("usr/share/mime/globs2"), "# list\n50:application/x-sonic:*.son\n50:text/x-nim:*.nim\n").unwrap();
         let apps = [app("firefox", "Firefox", "x-scheme-handler/http;application/pdf;image/webp"), app("org.gnome.Loupe", "Image Viewer", "image/webp;image/png"),
-                    app("gimp", "GNU Image Manipulation Program", "image/webp;image/x-xcf"), app("sonic", "Sonic", "application/x-sonic"), app("ed", "Ed", "text/plain")];
+                    app("gimp", "GNU Image Manipulation Program", "image/webp;image/x-xcf;image/png"), app("sonic", "Sonic", "application/x-sonic"), app("ed", "Ed", "text/plain")];
         let f = |n: &str| app_for(Path::new(n), &apps, &home, &sys);
-        assert_eq!(f("/x/A.WEBP").as_deref(), Some("gimp"));            // by name, the browser last
+        assert_eq!(f("/x/A.WEBP").as_deref(), Some("org.gnome.Loupe")); // the fewest kinds, the browser last
         assert_eq!(f("a.pdf").as_deref(), Some("firefox"));             // better than none
         assert_eq!(f("a.son").as_deref(), Some("sonic"));
         assert_eq!(f("a.nim").as_deref(), Some("ed"));
@@ -219,10 +221,10 @@ mod tests {
         assert_eq!(o("a.pdf"), Opener::Linux("firefox".into()));
         assert_eq!(opener(Path::new("a.pdf"), &[], &home, &sys), Opener::Mac("PDF "));
         assert_eq!((o("a.odt"), o("run")), (Opener::Nothing, Opener::Nothing));
-        std::fs::write(home.join(".config/mimeapps.list"), "[Added Associations]\nimage/webp=sonic.desktop;\n[Default Applications]\nimage/webp=gone.desktop;org.gnome.Loupe.desktop;\n").unwrap();
-        assert_eq!(f("a.webp").as_deref(), Some("org.gnome.Loupe"));
+        std::fs::write(home.join(".config/mimeapps.list"), "[Added Associations]\nimage/webp=sonic.desktop;\n[Default Applications]\nimage/webp=gone.desktop;gimp.desktop;\n").unwrap();
+        assert_eq!(f("a.webp").as_deref(), Some("gimp"));
         let g = by_app(vec!["a.webp".into(), "b.xcf".into(), "c.webp".into()], &apps, &home, &sys).unwrap();
-        assert_eq!((g.len(), g["org.gnome.Loupe"].len()), (2, 2));
+        assert_eq!((g.len(), g["gimp"].len()), (1, 3));
         assert_eq!(by_app(vec!["a.webp".into(), "b.odt".into()], &apps, &home, &sys), Err("b.odt".into()));
         std::fs::remove_dir_all(d).unwrap();
     }

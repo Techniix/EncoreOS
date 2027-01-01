@@ -29,6 +29,18 @@ if wlroots.found()
     install : true)
 endif
 
+# loaded into Linux apps (linux-run): Mac OS's Open and Save for GTK 3's
+# older file dialog
+gtkfiles = shared_library('gtkfiles', 'gtkfiles.c',
+  name_prefix : '',
+  override_options : ['c_std=gnu11'],
+  install : true,
+  install_dir : get_option('prefix') / 'lib/encoreos/linux')
+# any program must be able to load it
+test('gtkfiles', find_program('env'),
+  depends : gtkfiles,
+  args : ['LD_BIND_NOW=1', 'LD_PRELOAD=' + gtkfiles.full_path(), 'sh', '-c', 'test -z "$(ls / 2>&1 >/dev/null)"'])
+
 executable('ws-probe', 'tests/ws-probe.c', link_with : proto,
   dependencies : m)
 test('wsproto', executable('wsproto_test', 'tests/wsproto_test.c',
