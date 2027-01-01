@@ -393,7 +393,7 @@ fn tidy(v: &Volume) {
 /// netatalk makes section names lower case ("linux home" on the desktop),
 /// takes "#" and ";" as comments and "$v" as a variable. Files whose name begins with a dot are there for
 /// programs and invisible in the Finder.
-pub fn afp_conf(vols: &[Volume], guest: &str, cnid: &Path) -> String {
+pub fn afp_conf(vols: &[Volume], guest: &str, cnid: &Path, kinds: &Path) -> String {
     let mut s = format!(
         "; Written by encored: the PC's disks for Mac OS (pcdisks.rs)\n\
          [Global]\n\
@@ -403,8 +403,9 @@ pub fn afp_conf(vols: &[Volume], guest: &str, cnid: &Path) -> String {
          guest account = {guest}\n\
          vol dbpath = {}/$v\n\
          log file = /var/log/encoreos-afp.log\n\
-         log level = default:warn\n",
-        cnid.display()
+         log level = default:warn\n\
+         extmap file = {}\n",
+        cnid.display(), kinds.display()
     );
     for (i, v) in vols.iter().enumerate() {
         let ea = if matches!(v.fs.as_str(), "vfat" | "exfat") { "ad" } else { "auto" };
@@ -576,10 +577,19 @@ pub fn refresh(sysfs: &Path, enabled: bool, home: bool, state_dir: &Path) -> Vec
     if let Some(v) = linux_home(home, state_dir, &served) {
         served.push(v);
     }
-    let conf = afp_conf(&served, "linux", &state_dir.join("afp-cnid"));
+    // kinds of documents (kinds.rs): looked at again when a Linux app came
+    // or went, which changes its folder's date
+    static KINDS: crate::hotplug::Kept<String> = crate::hotplug::Kept::new();
+    let dirs = crate::linuxwin::app_dirs();
+    let dates: String = dirs.iter().map(|d| format!("{:?};", fs::metadata(d.join("applications")).and_then(|m| m.modified()).ok())).collect();
+    let (kinds, _) = KINDS.get(&dates, || crate::kinds::extension_map(&crate::linuxwin::entries(&dirs)));
+    let kinds_path = Path::new(MOUNT_ROOT).join("extmap.conf");
+    let conf = afp_conf(&served, "linux", &state_dir.join("afp-cnid"), &kinds_path);
     let path = Path::new(MOUNT_ROOT).join("afp.conf");
-    if fs::read_to_string(&path).ok().as_deref() != Some(conf.as_str()) {
+    let same = |p: &Path, s: &str| fs::read_to_string(p).ok().as_deref() == Some(s);
+    if !same(&path, &conf) || !same(&kinds_path, &kinds) {
         let _ = fs::create_dir_all(MOUNT_ROOT);
+        let _ = fs::write(&kinds_path, &kinds);
         let _ = fs::create_dir_all(state_dir.join("afp-cnid"));
         if fs::write(&path, &conf).is_ok() {
             // netatalk re-reads its volumes on reload; started on first use
@@ -740,8 +750,8 @@ mod tests {
             Volume { name: "STICK [1] $v; #2".into(), dev: "sdb1".into(), fs: "exfat".into(),
                      mountpoint: "/run/encoreos-pc/sdb1".into(), readonly: false, removable: true },
         ];
-        let c = afp_conf(&v, "linux", Path::new("/var/lib/encoreos/afp-cnid"));
-        assert!(c.contains("afp listen = 127.0.0.1\n") && c.contains("guest account = linux\n"));
+        let c = afp_conf(&v, "linux", Path::new("/var/lib/encoreos/afp-cnid"), Path::new("/run/k.conf"));
+        assert!(c.contains("extmap file = /run/k.conf\n\n[disk 0]") && c.contains("afp listen = 127.0.0.1\n") && c.contains("guest account = linux\n"));
         assert!(c.contains("volume name = \"Acer\"\npath = /run/encoreos-pc/nvme0n1p3\ninvisible dots = yes\nea = auto\nread only = yes\n"));
         assert!(c.contains("volume name = \"STICK [1] $$v; #2\"\npath = /run/encoreos-pc/sdb1\ninvisible dots = yes\nea = ad\nread only = no\n"));
     }

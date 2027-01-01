@@ -67,7 +67,8 @@ part of the work.
   away no longer ends Mac OS. Two previews that day: image 42950b4 (PCI
   cards) and 394d58c (modem, sound driver, faster disk reads, macrt 0049).
   Next image: macrt 0050 (Radeon depth), Mac OS's Open and Save dialogs in
-  Linux apps.
+  Linux apps, kinds of documents (a double-click opens a file in the Mac or
+  Linux program for it, from either side).
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
@@ -588,6 +589,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-31 | Long-term direction adopted (`docs/design/long-term-architecture.md`): an independent continuation of Mac OS 9 later, today's boundaries kept, no release task added | Owner's decision. Assessed against the code: the Mac side is free of Linux already; the Bridge needs pairing and encryption before any network transport |
 | 2026-12-31 | Fixes made in the owner's OpenCE session are looked up there, not only waited for | Two of its four (a depth fix for the Radeon, the sound driver) had never been handed over |
 | 2026-12-31 | The Internet modem is EncoreOS's own (`host/encored/src/modem.rs`), not tcpser | tcpser (FozzTexx's, maintained) was read first: data from the network is read past its buffers, `ATS999=` and long numbers write past theirs, its DTR escape compares a signed char with 255 and never matches on a PC, and it always listens on every interface. Its commands and port 6400 are kept, so both can call each other |
+| 2026-12-31 | Documents of kinds only Linux reads belong to Linux Windows (creator EnLW) as a whole, not to the single Linux application's icon | The Finder needs one creator for a kind and its icon; which Linux application opens it can change at any time and is Linux's own setting, looked up at the double-click |
+| 2026-12-31 | From Linux applications, pictures, sounds and archives open as by a double-click in the Finder; text and web pages in a Linux application if there is one | One binding for both sides; SimpleText stops at 32 KB and Internet Explorer 5 cannot show today's pages (the same rule as for links) |
 
 ## Milestones and checklist
 
@@ -1027,7 +1030,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] ~~File references~~ (not needed, 2026-12-22: Mac OS 9 has no copying of files with the clipboard, the Finder copies names; files go by dragging, which is its own item)
 - [ ] Seamless Linux apps (rule 9, `docs/design/seamless-linux-apps.md`, owner requirement 2026-12-18):
   - [ ] One set of files: the user's Mac volume is the Linux apps' home; live Finder updates; lossless name translation; no `._`/escaped names shown
-  - [ ] Kinds and opening: MIME ↔ type/creator, one shared "open with" binding for Mac and Linux documents
+  - [x] Kinds and opening (2026-12-31): one table (`host/encored/src/kinds.txt`, 119 name endings) says what a file is to Mac OS and to Linux. Files on Linux Home and the PC's disks get the type and creator of the Mac program that reads them (SimpleText, PictureViewer, QuickTime, StuffIt Expander, Acrobat, …) through netatalk's extension map, or those of Linux Windows with an icon and a kind of their own ("OpenDocument text"); PDF, Word, Excel and the like go to Linux once an application for them is installed, without a restart (netatalk patch 0003). A double-click opens them with the Linux application chosen for the kind (`mimeapps.list`, else the first by name, a browser last); File Exchange offers Linux Windows for them by itself. A document opened *from* a Linux application (xdg-open, GTK) whose kind is a Mac program's is opened by the Finder, so a program chosen there counts; only if it has the type its name says, as a Linux application must not start Mac programs. Checked on 9.2.2 with netatalk 4.4.3 and a stand-in window server: 17 files with kinds and icons, a letter and a PDF to Linux, a text file from Linux into SimpleText, a program named .sit refused, no application installed; xdg-open and GIO pick the new entry
+  - [ ] Kinds and opening in the image with real applications (LibreOffice, a PDF reader); files opened by Flatpak apps through the OpenURI portal
+  - [ ] Text files without an ending (README, Makefile) have no type: the Finder does not know what opens them
   - [x] Drag from the Finder and Mac programs into Linux windows (2026-12-23): files and text dropped on a Linux window arrive as a real drag at that place ("drop" in encore-ws), for Wayland and X11 apps; a place that takes nothing beeps; files from Macintosh HD are offered as a copy, as when opened. Checked: a GTK window through Wayland and through Xwayland (`tests/drop-smoke.sh`), and on 9.2.2 a file from Linux Home and a word from SimpleText let go over a window
   - [x] Dragging within Linux apps and from one Linux window to another (2026-12-23): encore-ws dropped every such request (browser tabs, list rows, text). Checked with a GTK window through Wayland and Xwayland; between two windows built, not tried
   - [x] Pointer movements reached GTK apps only with the next click (2026-12-23): encore-ws left out the frame event after them, so hovering, scroll bars and selecting text lagged. Found in the drag test
@@ -1387,7 +1392,7 @@ complete; "Follow-up" items also appear in the milestone checklists.
 | RPCS3 (GPL-2.0) | Reference for VMX→SSE/AVX (NJ as FTZ/DAZ, accurate NaN) and PPU LLVM AOT with caching | Read, not linked | AltiVec (P4) and PEF ahead-of-time translation |
 | xemu TCG floating-point WIP (2021, unmerged) | Prior art for host-FP TCG opcodes (x87 on SSE2) | Same approach taken for PowerPC in our patch | Offer our opcodes upstream with both front ends as users |
 | Infinite Mac (Mihai Parparita, Apache-2.0; infinitemac.org) | Infinite HD on request: EncoreOS downloads the site's own chunked disk (manifest from the site's assets, chunks from /Disk, checked against their BLAKE2b names) when the person turns it on; nothing of it ships with EncoreOS. Credited in the control panel, the ready notice and the README | Uses the published disk as served; no code copied (the chunk format was read from the repository) | Ask the author whether he minds EncoreOS users fetching it (bandwidth); follow manifest changes; Infinite HD6 for System 6 not offered |
-| netatalk (GPL-2.0+) | The PC's disks to Mac OS over AFP (loopback) | Buildroot's 4.4; tested against Ubuntu's 3.1 | Volume icons, hidden Mac folders on Windows volumes |
+| netatalk (GPL-2.0+) | The PC's disks to Mac OS over AFP (loopback) | Buildroot's 4.4; tested against Ubuntu's 3.1 | Volume icons, hidden Mac folders on Windows volumes, line ends of text files, extension map (read again in running sessions) |
 | WRP (Apache-2.0) | Full web: pages rendered by headless Chromium as image maps for Mac browsers | Pinned 10c7498 + patch 0001 (maps kept across captures, clean downloads) | Offer patch 0001 upstream |
 | vt100 (MIT, Rust) | Terminal emulation for Prompter, in encored | 0.18.1 (newest, 2026-12-23) | Replaces the planned libvterm port. Its callbacks answer what programs ask the terminal; mouse modes are known to it and not used yet |
 | LLVM (Apache-2.0 with LLVM exception) | Candidate tier-1/AOT backend | Not used; licence checked: the exception was written for GPLv2 combinations such as QEMU | Decide backend when tier-1 starts |

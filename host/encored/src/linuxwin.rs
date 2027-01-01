@@ -221,7 +221,8 @@ impl LinuxWin {
 
     /// Up to POLL_MAX queued events, oldest first; "down" when there is no
     /// window server (Linux apps are not running or not installed).
-    pub fn poll(&self) -> Vec<String> {
+    /// `volumes` is asked for Mac OS's disks when a document is to be opened.
+    pub fn poll(&self, volumes: impl Fn() -> Vec<crate::pcdisks::Volume>) -> Vec<String> {
         let up = self.ensure();
         let mut g = self.inner.lock().unwrap();
         let n = g.events.len().min(POLL_MAX);
@@ -233,7 +234,10 @@ impl LinuxWin {
         for l in notifications(&notify_spool()) {
             match l.strip_prefix("link ") {
                 Some(url) => out.push(self.link(url)),
-                None => out.push(l),
+                None => match l.strip_prefix("document ") {
+                    Some(file) => out.push(self.document(file, &volumes())),
+                    None => out.push(l),
+                },
             }
         }
         out.extend(self.asks.events());
@@ -259,6 +263,33 @@ impl LinuxWin {
         } else {
             format!("link {url}")
         }
+    }
+
+    /// A document a Linux app wants opened (its path as the app sees it):
+    /// opened with a Linux application, or "document TYPE PATH" for the
+    /// Finder, both encoded (kinds.rs decides).
+    fn document(&self, inside: &str, vols: &[crate::pcdisks::Volume]) -> String {
+        use crate::kinds::Opener;
+        let home = home_dir();
+        let name: String = inside.rsplit('/').next().unwrap_or("").chars().filter(|c| !c.is_control()).collect();
+        let why = match crate::filedialog::outside(&home, inside).filter(|f| f.is_file()) {
+            None => "It is in a place that only the application can see.",
+            Some(f) => match crate::kinds::opener(&f, &entries(&app_dirs()), &home, &system_root()) {
+                Opener::Linux(app) => {
+                    let line = crate::documents::command(&app, std::slice::from_ref(&f));
+                    if line.is_some_and(|l| self.write(&[l]).is_ok()) {
+                        return format!("opened {app}");
+                    }
+                    "Linux applications are not running."
+                }
+                Opener::Mac(t) => match crate::documents::mac_path(vols, &f) {
+                    Some(p) => return format!("document {} {}", encode(t), encode(&p)),
+                    None => "Mac OS does not have the disk that it is on.",
+                },
+                Opener::Nothing => "No application that opens this kind of document is installed.",
+            },
+        };
+        format!("notify Linux\t{name} could not be opened\t{why}")
     }
 
     /// The latest text copied in a Linux app, and its serial number.
@@ -391,15 +422,17 @@ impl LinuxWin {
 }
 
 /// An installed app that is meant to be shown, from its desktop entry.
-struct Entry {
-    id: String,
-    name: String,
+pub struct Entry {
+    pub id: String,
+    pub name: String,
     /// StartupWMClass: what the app calls its windows, when that is not the ID
-    wm_class: String,
+    pub wm_class: String,
     /// the program it runs (last path component; Flatpak's --command)
-    program: String,
+    pub program: String,
     /// the address schemes it opens ("http", "mailto")
-    schemes: Vec<String>,
+    pub schemes: Vec<String>,
+    /// all the MIME types it opens
+    pub mimes: Vec<String>,
 }
 
 /// The program a desktop entry's Exec line runs, for matching windows.
@@ -419,7 +452,7 @@ fn exec_program(exec: &str) -> String {
 
 /// Desktop entries of Type=Application that are meant to be shown. The
 /// first file found for an ID wins, as in XDG.
-fn entries(dirs: &[PathBuf]) -> Vec<Entry> {
+pub fn entries(dirs: &[PathBuf]) -> Vec<Entry> {
     let mut seen = std::collections::BTreeSet::new();
     let mut out = Vec::new();
     for d in dirs {
@@ -436,7 +469,7 @@ fn entries(dirs: &[PathBuf]) -> Vec<Entry> {
             let Ok(text) = std::fs::read_to_string(&f) else { continue };
             let (mut entry, mut ok, mut app) = (false, true, false);
             let (mut name, mut wm_class, mut program) = (String::new(), String::new(), String::new());
-            let mut schemes = Vec::new();
+            let mut mimes: Vec<String> = Vec::new();
             for line in text.lines() {
                 if line.starts_with('[') {
                     entry = line == "[Desktop Entry]";
@@ -450,8 +483,7 @@ fn entries(dirs: &[PathBuf]) -> Vec<Entry> {
                     Some(("Type", v)) => app = v.trim() == "Application",
                     Some(("StartupWMClass", v)) => wm_class = v.trim().to_string(),
                     Some(("Exec", v)) => program = exec_program(v),
-                    Some(("MimeType", v)) => schemes = v.split(';')
-                        .filter_map(|t| t.trim().strip_prefix("x-scheme-handler/")).map(String::from).collect(),
+                    Some(("MimeType", v)) => mimes = v.split(';').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect(),
                     Some(("NoDisplay" | "Hidden" | "Terminal", v)) if v.trim() == "true" => ok = false,
                     _ => {}
                 }
@@ -459,7 +491,8 @@ fn entries(dirs: &[PathBuf]) -> Vec<Entry> {
             let valid_id = !id.is_empty() && !id.starts_with('.')
                 && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
             if ok && app && !name.is_empty() && valid_id && !name.contains('\t') {
-                out.push(Entry { id: id.to_string(), name, wm_class, program, schemes });
+                let schemes = mimes.iter().filter_map(|t| t.strip_prefix("x-scheme-handler/")).map(String::from).collect();
+                out.push(Entry { id: id.to_string(), name, wm_class, program, schemes, mimes });
             }
         }
     }
@@ -564,7 +597,8 @@ fn notify_spool() -> PathBuf {
 /// oldest first, and removed. At most three at a time; a flood (more than
 /// ten waiting) keeps only the newest ten, as nobody reads a stack of
 /// alerts. A clicked link (links/open-link) waits in the same place, as
-/// "link" and the address on the next line, and becomes "link ADDRESS".
+/// "link" and the address on the next line, and becomes "link ADDRESS"; a
+/// document likewise, "document" and its path or file: address.
 pub fn notifications(dir: &std::path::Path) -> Vec<String> {
     let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
     let mut names: Vec<String> = rd.filter_map(|e| e.ok())
@@ -587,6 +621,13 @@ pub fn notifications(dir: &std::path::Path) -> Vec<String> {
         let _ = std::fs::remove_file(&p);
         if let Some(url) = text.strip_prefix("link\n") {
             out.extend(url.lines().next().and_then(clean_link).map(|u| format!("link {u}")));
+            continue;
+        }
+        if let Some(file) = text.strip_prefix("document\n") {
+            out.extend(file.lines().next().map(|f| match f.strip_prefix("file://") {
+                Some(u) => decode(&u[u.find('/').unwrap_or(0)..]),
+                None => f.to_string(),
+            }).filter(|f| f.starts_with('/')).map(|f| format!("document {f}")));
             continue;
         }
         let line: String = text.lines().next().unwrap_or("").chars().filter(|c| *c == '\t' || !c.is_control()).collect();
@@ -795,7 +836,7 @@ mod tests {
             events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
         let mut events = Vec::new();
         for _ in 0..50 {
-            events.extend(lw.poll());
+            events.extend(lw.poll(Vec::new));
             if events.len() >= 4 { break; }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -811,7 +852,7 @@ mod tests {
         // the server hung up
         let mut tail = Vec::new();
         for _ in 0..50 {
-            tail.extend(lw.poll());
+            tail.extend(lw.poll(Vec::new));
             if tail.contains(&"down".to_string()) { break; }
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -864,7 +905,7 @@ mod tests {
     fn no_server_is_down() {
         let lw = LinuxWin { path: PathBuf::from("/nonexistent/ws.sock"), asks: Default::default(), choices: Default::default(), inner: Arc::new(Mutex::new(Inner {
             events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
-        assert_eq!(lw.poll(), ["down"]);
+        assert_eq!(lw.poll(Vec::new), ["down"]);
         assert_eq!(lw.send(&["focus 0".into()]).unwrap_err().0, "down");
     }
 }

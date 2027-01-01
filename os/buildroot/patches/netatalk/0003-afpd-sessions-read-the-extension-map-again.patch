@@ -1,0 +1,53 @@
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 20:00:00 -0500
+Subject: [PATCH] afpd: running sessions read the extension map again
+
+On a reload the main process reads afp.conf and the extension map again,
+and a running session its volumes, but not the map: a changed mapping was
+seen only after the next login. Read it in the session, too.
+
+Upstream: not sent yet
+---
+diff --git a/etc/afpd/afp_dsi.c b/etc/afpd/afp_dsi.c
+index 27342d9..c6024c5 100644
+--- a/etc/afpd/afp_dsi.c
++++ b/etc/afpd/afp_dsi.c
+@@ -595,6 +595,7 @@ void afp_over_dsi(AFPObj *obj)
+         if (reload_request) {
+             reload_request = 0;
+             load_volumes(AFPobj, LV_FORCE);
++            reload_extmap(AFPobj);
+         }
+ 
+         /* The first SIGINT enables debugging, the next restores the config */
+diff --git a/include/atalk/netatalk_conf.h b/include/atalk/netatalk_conf.h
+index 1aada8a..018b727 100644
+--- a/include/atalk/netatalk_conf.h
++++ b/include/atalk/netatalk_conf.h
+@@ -35,5 +35,6 @@ extern void       volume_unlink(struct vol *volume);
+ /* Extension type/creator mapping */
+ struct extmap *getdefextmap(void);
+ struct extmap *getextmap(const char *path);
++extern int        reload_extmap(const AFPObj *obj);
+ 
+ #endif
+diff --git a/libatalk/util/netatalk_conf.c b/libatalk/util/netatalk_conf.c
+index fde8fd6..28a9052 100644
+--- a/libatalk/util/netatalk_conf.c
++++ b/libatalk/util/netatalk_conf.c
+@@ -1895,6 +1895,15 @@ EC_CLEANUP:
+     EC_EXIT;
+ }
+ 
++/*!
++ * Read the extension map again, in a session told to reload
++ */
++int reload_extmap(const AFPObj *obj)
++{
++    free_extmap();
++    return readextmap(obj->options.extmapfile);
++}
++
+ /**************************************************************
+  * API functions
+  **************************************************************/

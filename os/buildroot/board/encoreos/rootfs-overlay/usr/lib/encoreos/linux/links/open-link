@@ -4,8 +4,16 @@
 # portal of Flatpak apps start this: encoreos-link.desktop). It is left
 # where notifications are, as one file; encored takes it and opens it in a
 # browser of the Linux system if there is one, otherwise in the Mac's
-# (host/encored/src/linuxwin.rs).
+# (host/encored/src/linuxwin.rs). A document opened from one
+# (encoreos-document.desktop) goes the same way, to the program Mac OS has
+# for it or a Linux one (host/encored/src/kinds.rs).
 dir=${ENCOREOS_NOTIFY_DIR:-/run/encoreos/notify}
-case "$1" in http://*|https://*|ftp://*|mailto:*) ;; *) exit 1 ;; esac
+# xdg-open passes a name as it was given
+[ -e "$1" ] && set -- "$(realpath -- "$1")"
+case "$1" in
+    http://*|https://*|ftp://*|mailto:*) what=link ;;
+    file:/*|/*) what=document ;;
+    *) exit 1 ;;
+esac
 name=$(date +%s%N)-$$
-printf 'link\n%s\n' "$1" > "$dir/.$name" && mv "$dir/.$name" "$dir/$name"
+printf '%s\n%s\n' "$what" "$1" > "$dir/.$name" && mv "$dir/.$name" "$dir/$name"

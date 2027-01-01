@@ -253,6 +253,67 @@ def linux_windows():
     save(img, "linux-windows")
 
 
+def document(name, symbol):
+    """A document Linux Windows opens: a page with a folded corner and a
+    symbol for its kind (host/encored/src/kinds.txt)."""
+    img, d = new()
+    d.polygon([(90, 30), (310, 30), (422, 142), (422, 482), (90, 482)], fill=(252, 252, 252))
+    symbol(d)
+    d.line([(90, 30), (310, 30), (422, 142), (422, 482), (90, 482), (90, 30)], fill=INK, width=W, joint="curve")
+    d.polygon([(310, 30), (310, 142), (422, 142)], fill=GREY, outline=INK, width=W)
+    save(img, "doc-" + name)
+
+
+def doc_text(d):
+    for i, x in enumerate((370, 340, 370, 360, 290)):
+        d.rectangle([142, 190 + i * 52, x, 210 + i * 52], fill=BLUE if i == 0 else DARK)
+
+
+def doc_table(d):
+    d.rectangle([136, 190, 376, 238], fill=(90, 170, 90))
+    for y in (190, 238, 292, 346, 400):
+        d.line([(136, y), (376, y)], fill=INK, width=W // 2)
+    for x in (136, 216, 296, 376):
+        d.line([(x, 190), (x, 400)], fill=INK, width=W // 2)
+
+
+def doc_slides(d):
+    d.rectangle([130, 190, 382, 360], fill=(240, 160, 60), outline=INK, width=W)
+    d.rectangle([166, 290, 206, 334], fill=(252, 252, 252))
+    d.rectangle([236, 256, 276, 334], fill=(252, 252, 252))
+    d.rectangle([306, 222, 346, 334], fill=(252, 252, 252))
+    d.line([(256, 360), (200, 436)], fill=INK, width=W)
+    d.line([(256, 360), (312, 436)], fill=INK, width=W)
+
+
+def doc_picture(d):
+    d.rectangle([130, 190, 382, 410], fill=(150, 200, 250), outline=INK, width=W)
+    d.ellipse([310, 214, 354, 258], fill=(250, 210, 60))
+    d.polygon([(137, 403), (220, 280), (280, 350), (316, 310), (375, 403)], fill=(70, 150, 80))
+
+
+def doc_sound(d):
+    d.line([(210, 396), (210, 220), (346, 190), (346, 366)], fill=PURPLE, width=26, joint="curve")
+    d.ellipse([146, 360, 222, 424], fill=PURPLE)
+    d.ellipse([282, 330, 358, 394], fill=PURPLE)
+
+
+def doc_movie(d):
+    d.rectangle([130, 190, 382, 410], fill=(60, 60, 70), outline=INK, width=W)
+    for x in range(150, 370, 48):
+        d.rectangle([x, 206, x + 24, 228], fill=(252, 252, 252))
+        d.rectangle([x, 372, x + 24, 394], fill=(252, 252, 252))
+    d.polygon([(222, 248), (222, 352), (312, 300)], fill=(252, 252, 252))
+
+
+def doc_archive(d):
+    for i in range(7):
+        x = 226 if i % 2 else 256
+        d.rectangle([x, 50 + i * 32, x + 30, 82 + i * 32], fill=DARK)
+    d.rounded_rectangle([212, 280, 300, 400], radius=16, fill=(240, 180, 40), outline=INK, width=W)
+    d.rectangle([242, 340, 270, 376], fill=INK)
+
+
 def extension(name, symbol):
     """An extension: the classic puzzle-piece outline with a symbol."""
     img, d = new()
@@ -491,3 +552,6 @@ if __name__ == "__main__":
     bluetooth()
     extension("strip-sound", sym_headphones)
     extension("strip-bluetooth", sym_radio_key)
+    for name, symbol in (("text", doc_text), ("table", doc_table), ("slides", doc_slides), ("picture", doc_picture),
+                         ("sound", doc_sound), ("movie", doc_movie), ("archive", doc_archive)):
+        document(name, symbol)

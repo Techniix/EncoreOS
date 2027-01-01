@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Mac OS
+Comment=Opens documents with the program Mac OS has for them, or a Linux one (host/encored/src/kinds.txt)
+Exec=/run/encoreos/links/open-link %u
+NoDisplay=true
+MimeType=text/plain;text/html;image/gif;image/jpeg;image/png;image/tiff;image/bmp;image/x-pict;image/x-tga;video/quicktime;video/x-msvideo;video/vnd.avi;video/mpeg;audio/mpeg;audio/x-wav;audio/vnd.wave;audio/x-aiff;audio/basic;audio/midi;application/x-stuffit;application/mac-binhex40;application/zip;application/gzip;application/x-tar;application/x-raw-disk-image;application/x-cd-image;application/vnd.efi.iso;application/pdf;application/msword;application/vnd.ms-excel;application/vnd.ms-powerpoint;image/vnd.adobe.photoshop;application/x-bzip;application/x-bzip2;application/bzip2;application/vnd.rar;application/x-rar;

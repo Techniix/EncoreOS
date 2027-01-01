@@ -576,7 +576,10 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             ]))
         }
         "linux.poll" => reply_ok(&id, map(vec![
-            ("events", Value::Array(st.linux.poll().iter().map(|l| text(l)).collect())),
+            ("events", Value::Array(st.linux.poll(|| {
+                let on = |k: &str| st.settings.get(k).map(String::as_str) != Some("0");
+                crate::pcdisks::refresh(&st.sysfs, on("disks-pc"), on("disks-home"), &st.dir)
+            }).iter().map(|l| text(l)).collect())),
         ])),
         "linux.apps" => reply_ok(&id, map(vec![
             ("apps", Value::Array(crate::linuxwin::apps(&crate::linuxwin::app_dirs()).iter().map(|l| text(l)).collect())),
@@ -624,8 +627,25 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                     }
                 }
             }
+            let app = get(args, "app").and_then(|v| v.as_text()).unwrap_or("");
+            // documents opened from the Finder without an app: each with the
+            // one for its kind (kinds.rs)
+            if method == "linux.open" && app.is_empty() && !files.is_empty() {
+                let apps = crate::linuxwin::entries(&crate::linuxwin::app_dirs());
+                let n = files.len() as u64;
+                let groups = match crate::kinds::by_app(files, &apps, &crate::linuxwin::home_dir(), &crate::linuxwin::system_root()) {
+                    Ok(g) => g,
+                    Err(f) => return reply_err(&id, "no-app", &f.file_name().unwrap_or_default().to_string_lossy()),
+                };
+                let lines: Option<Vec<String>> = groups.iter().map(|(a, f)| crate::documents::command(a, f)).collect();
+                let Some(lines) = lines else { return reply_err(&id, "bad-args", "nothing to open") };
+                return match st.linux.write(&lines) {
+                    Ok(_) => reply_ok(&id, map(vec![("opened", Value::Integer(n.into()))])),
+                    Err((code, message)) => reply_err(&id, &code, &message),
+                };
+            }
             let line = if method == "linux.open" {
-                crate::documents::command(get(args, "app").and_then(|v| v.as_text()).unwrap_or(""), &files)
+                crate::documents::command(app, &files)
             } else {
                 crate::documents::drop_command(uint_arg(args, "window"), uint_arg(args, "x"), uint_arg(args, "y"),
                     &files, get(args, "text").and_then(|v| v.as_text()).unwrap_or(""))

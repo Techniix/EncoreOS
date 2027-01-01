@@ -117,6 +117,7 @@ static short gScrapSeen = -1;
 static Boolean gGiveClip;
 static Boolean gLoadApps;
 static char gLink[1024];   /* a link clicked in a Linux app, to open after the poll */
+static char gDocument[1024];    /* a document for its Mac program, likewise: "TYPE PATH" */
 static char gAlert[320];   /* a launch failure to report after the poll */
 static char gCrash[320];   /* a crash, likewise */
 /* sudo in the Terminal: questions to ask after the poll (AskRoot) */
@@ -608,6 +609,35 @@ static void RemoveOldStubs(void)
     }
 }
 
+/* The Finder opens a file, exactly as a double-click does */
+static OSErr FinderOpens(FSSpec *spec)
+{
+    AliasHandle alias = NULL;
+    AEAddressDesc finder;
+    AEDescList list;
+    AppleEvent ev, reply;
+    OSType sig = 'MACS';
+    OSErr e = NewAliasMinimal(spec, &alias);
+    if (e == noErr) e = AECreateDesc(typeApplSignature, &sig, sizeof sig, &finder);
+    if (e == noErr) {
+        if ((e = AECreateList(NULL, 0, false, &list)) == noErr) {
+            HLock((Handle)alias);
+            AEPutPtr(&list, 1, typeAlias, *alias, GetHandleSize((Handle)alias));
+            HUnlock((Handle)alias);
+            if ((e = AECreateAppleEvent(kCoreEventClass, kAEOpenDocuments, &finder, kAutoGenerateReturnID,
+                                        kAnyTransactionID, &ev)) == noErr) {
+                AEPutParamDesc(&ev, keyDirectObject, &list);
+                e = AESend(&ev, &reply, kAENoReply, kAENormalPriority, kAEDefaultTimeout, NULL, NULL);
+                AEDisposeDesc(&ev);
+            }
+            AEDisposeDesc(&list);
+        }
+        AEDisposeDesc(&finder);
+    }
+    if (alias) DisposeHandle((Handle)alias);
+    return e;
+}
+
 /* An app chosen from the Applications menu is opened through its Finder
    icon when it has one, so it gets its own process (Application menu,
    Command-Tab) as when opened from the Finder. */
@@ -620,7 +650,6 @@ static Boolean OpenStub(short item)
     Str63 name;
     FSSpec spec;
     FInfo fi;
-    LaunchParamBlockRec lp;
     int i, n;
     /* by name: an icon looked up by ID (FindStub, which opens its resource
        fork) launched but did not start its app in tests on 9.2.2; a
@@ -635,33 +664,7 @@ static Boolean OpenStub(short item)
     /* the Finder opens it, exactly as a double-click does (launching it
        from here with LaunchApplication left its first Apple event to us
        failing with memFullErr) */
-    (void)lp;
-    {
-        AliasHandle alias = NULL;
-        AEAddressDesc finder;
-        AEDescList list;
-        AppleEvent ev, reply;
-        OSType sig = 'MACS';
-        OSErr e = NewAliasMinimal(&spec, &alias);
-        if (e == noErr) e = AECreateDesc(typeApplSignature, &sig, sizeof sig, &finder);
-        if (e == noErr) {
-            if ((e = AECreateList(NULL, 0, false, &list)) == noErr) {
-                HLock((Handle)alias);
-                AEPutPtr(&list, 1, typeAlias, *alias, GetHandleSize((Handle)alias));
-                HUnlock((Handle)alias);
-                if ((e = AECreateAppleEvent(kCoreEventClass, kAEOpenDocuments, &finder, kAutoGenerateReturnID,
-                                            kAnyTransactionID, &ev)) == noErr) {
-                    AEPutParamDesc(&ev, keyDirectObject, &list);
-                    e = AESend(&ev, &reply, kAENoReply, kAENormalPriority, kAEDefaultTimeout, NULL, NULL);
-                    AEDisposeDesc(&ev);
-                }
-                AEDisposeDesc(&list);
-            }
-            AEDisposeDesc(&finder);
-        }
-        if (alias) DisposeHandle((Handle)alias);
-        return e == noErr;
-    }
+    return FinderOpens(&spec) == noErr;
 }
 
 static void MakeNextStub(void)
@@ -715,6 +718,28 @@ static pascal OSErr DocsEvent(const AppleEvent *e, AppleEvent *r, long refcon)
         AEGetParamDesc((AppleEvent *)e, 'Docs', typeAEList, &list) != noErr)
         return errAEDescNotFound;
     gDocsFor[got < (Size)sizeof gDocsFor ? got : (Size)sizeof gDocsFor - 1] = 0;
+    AECountItems(&list, &n);
+    for (i = 1; i <= n && gDocCount < kMaxDocs; i++)
+        if (AEGetNthPtr(&list, i, typeFSS, &k, &t, &gDocs[gDocCount], sizeof(FSSpec), &got) == noErr) gDocCount++;
+    AEDisposeDesc(&list);
+    gDocsWin = 0;
+    return noErr;
+}
+
+/* Documents of ours (creator 'EnLW', which the PC's file server gives to
+   kinds only Linux has programs for) double-clicked in the Finder: the PC
+   picks the Linux application for each (an empty gDocsFor) */
+static pascal OSErr OpenEvent(const AppleEvent *e, AppleEvent *r, long refcon)
+{
+    AEDescList list;
+    long n = 0, i;
+    DescType t;
+    AEKeyword k;
+    Size got;
+    (void)r; (void)refcon;
+    if (gDocCount) return errAEEventNotHandled;
+    if (AEGetParamDesc((AppleEvent *)e, keyDirectObject, typeAEList, &list) != noErr) return errAEDescNotFound;
+    gDocsFor[0] = 0;
     AECountItems(&list, &n);
     for (i = 1; i <= n && gDocCount < kMaxDocs; i++)
         if (AEGetNthPtr(&list, i, typeFSS, &k, &t, &gDocs[gDocCount], sizeof(FSSpec), &got) == noErr) gDocCount++;
@@ -1214,6 +1239,11 @@ static void OpenDocs(void)
                 if (MacPath(&gDocs[i], paths[n], sizeof paths[n])) list[n] = paths[n], n++;
             }
             continue;
+        }
+        if (!strcmp(c->error, "no-app")) {
+            LaunchAlert("No Linux application that opens this kind of document is installed.",
+                        "Choose Get Linux Apps in the Applications menu to install one.");
+            break;
         }
         LaunchAlert("The document could not be opened.",
                     !strcmp(c->error, "not-found") ? "It was not found on the PC." : "Linux applications are not running.");
@@ -1910,6 +1940,9 @@ static void Event(void *user, const char *line)
     case LA_LINK:
         snprintf(gLink, sizeof gLink, "%s", e.image);
         break;
+    case LA_DOCUMENT:
+        snprintf(gDocument, sizeof gDocument, "%s", e.image);
+        break;
     case LA_FOCUSED:
         gFocused = e.id;
         break;
@@ -2263,6 +2296,35 @@ static Boolean SpecFor(const char *utf8, FSSpec *out)
         }
     }
     return false;
+}
+
+/* A document a Linux app wants opened whose kind a Mac program opens: the
+   Finder opens it, as by a double-click, so a program the person chose for
+   it counts. Only if it is of the type that kind has (the PC says which):
+   a Linux app must not start Mac programs this way. */
+static void OpenInMac(void)
+{
+    char type[8], path[1024], name[256], msg[320];
+    char *rest = strchr(gDocument, ' ');
+    FSSpec spec;
+    FInfo fi;
+    OSErr e = fnfErr;
+    path[0] = 0;
+    if (rest) {
+        *rest++ = 0;
+        la_decode(gDocument, type, sizeof type);
+        la_decode(rest, path, sizeof path);
+        if (strlen(type) == 4 && SpecFor(path, &spec) && (e = FSpGetFInfo(&spec, &fi)) == noErr)
+            e = memcmp(&fi.fdType, type, 4) || (fi.fdFlags & 0x8000) ? paramErr : FinderOpens(&spec);
+    }
+    gDocument[0] = 0;
+    if (e == noErr) return;
+    rest = strrchr(path, ':');
+    wc_utf8_to_mac(rest ? rest + 1 : path, name, sizeof name);
+    snprintf(msg, sizeof msg, "\322%.200s\323 could not be opened in Mac OS.", name);
+    SelfToFront();
+    LaunchAlert(msg, e == paramErr ? "It is not the kind of document that its name says." :
+                     "It was not found on the disks of Mac OS.");
 }
 
 /* An outline to drag: a file's icon and name, or a line of text */
@@ -3258,6 +3320,7 @@ int main(void)
         gDrags = Gestalt('drag', &g) == noErr && (g & 1);
         if (gDrags) gDropProc = NewDragReceiveHandlerUPP(DropHandler);
     }
+    AEInstallEventHandler(kCoreEventClass, kAEOpenDocuments, NewAEEventHandlerUPP(OpenEvent), 0, false);
     AEInstallEventHandler('EnLW', 'docs', NewAEEventHandlerUPP(DocsEvent), 0, false);
     AEInstallEventHandler('EnLW', 'runs', NewAEEventHandlerUPP(RunsEvent), 0, false);
     AEInstallEventHandler('EnLW', 'frnt', NewAEEventHandlerUPP(FrontEvent), 0, false);
@@ -3297,6 +3360,7 @@ int main(void)
                 snprintf(gAlert, sizeof gAlert, "The link could not be opened, because an error of type %ld occurred. "
                          "Choose a browser in the Internet control panel.", (long)err);
         }
+        if (gDocument[0]) OpenInMac();
         if (gAlert[0]) {
             char msg[sizeof gAlert];
             strcpy(msg, gAlert);

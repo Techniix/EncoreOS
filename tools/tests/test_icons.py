@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
+from pathlib import Path
+
 import pytest
 
 PIL = pytest.importorskip("PIL")
@@ -110,3 +112,35 @@ def test_own_artwork_fills_the_icon_without_a_shadow(tmp_path):
     p = tmp_path / "a.png"
     src.save(p)
     assert len({cache_key(p, b, c) for b in (True, False) for c in (True, False)}) == 4
+
+
+def test_documents_get_icons_and_kinds(tmp_path):
+    from encoreos import addicon
+    from encoreos.mac import macbinary
+    from encoreos.mac.rsrc import ResourceFork, build_resource_fork
+    root = Path(__file__).resolve().parents[2]
+    line = next(x for x in (root / "os/icons/icons.txt").read_text().splitlines() if "Linux Windows.bin" in x)
+    app = macbinary.encode("Linux Windows", b"APPL", b"EnLW", b"code", build_resource_fork([("SIZE", -1, None, b"x" * 10)]))
+    table = root / "host/encored/src/kinds.txt"
+    assert (root / "os/icons" / line.split("\t")[2]).resolve() == table
+    out = macbinary.decode(addicon.add_icon(app, str(root / "os/icons/linux-windows.png"), str(table)))
+    res = {(r.type, r.id): r.data for r in ResourceFork(out.rsrc)}
+    kinds = addicon.document_kinds(str(table), "EnLW")
+    assert (b"ODT ", "text", "OpenDocument text") in kinds and len(kinds) < 120
+    # 'kind': creator, region, 0, count, then type and an even-length string
+    data = res[("kind", 128)]
+    assert data[:4] == b"EnLW" and int.from_bytes(data[8:10], "big") == len(kinds)
+    at, seen = 10, []
+    while at < len(data):
+        n = data[at + 4]
+        seen.append((data[at:at + 4], data[at + 5:at + 5 + n].decode("mac_roman")))
+        at += 5 + n + (n + 1) % 2
+    assert seen == [(t, k) for t, _, k in kinds]
+    # every FREF's icon is in the bundle, and there
+    b = res[("BNDL", 128)]
+    icons = int.from_bytes(b[12:14], "big") + 1
+    assert all(("icl8", 128 + n) in res for n in range(icons))
+    for n in range(len(kinds) + 1):
+        assert int.from_bytes(res[("FREF", 128 + n)][4:6], "big") < icons
+    assert b[14 + icons * 4:18 + icons * 4] == b"FREF"
+    assert int.from_bytes(b[18 + icons * 4:20 + icons * 4], "big") == len(kinds)

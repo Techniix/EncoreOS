@@ -39,6 +39,7 @@ mod wsd;
 mod services;
 mod timezone;
 mod bluetooth;
+mod kinds;
 mod lpd;
 mod macshare;
 mod sound;

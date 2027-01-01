@@ -1,7 +1,45 @@
-# Links in Linux applications (open-link). A choice made in Linux itself
+# Links and documents opened from Linux applications (open-link); encored
+# knows who opens what (host/encored/src/kinds.txt). A choice made in Linux itself
 # (~/.config/mimeapps.list) comes first.
 [Default Applications]
 x-scheme-handler/http=encoreos-link.desktop
 x-scheme-handler/https=encoreos-link.desktop
 x-scheme-handler/ftp=encoreos-link.desktop
 x-scheme-handler/mailto=encoreos-link.desktop
+text/plain=encoreos-document.desktop
+text/html=encoreos-document.desktop
+image/gif=encoreos-document.desktop
+image/jpeg=encoreos-document.desktop
+image/png=encoreos-document.desktop
+image/tiff=encoreos-document.desktop
+image/bmp=encoreos-document.desktop
+image/x-pict=encoreos-document.desktop
+image/x-tga=encoreos-document.desktop
+video/quicktime=encoreos-document.desktop
+video/x-msvideo=encoreos-document.desktop
+video/vnd.avi=encoreos-document.desktop
+video/mpeg=encoreos-document.desktop
+audio/mpeg=encoreos-document.desktop
+audio/x-wav=encoreos-document.desktop
+audio/vnd.wave=encoreos-document.desktop
+audio/x-aiff=encoreos-document.desktop
+audio/basic=encoreos-document.desktop
+audio/midi=encoreos-document.desktop
+application/x-stuffit=encoreos-document.desktop
+application/mac-binhex40=encoreos-document.desktop
+application/zip=encoreos-document.desktop
+application/gzip=encoreos-document.desktop
+application/x-tar=encoreos-document.desktop
+application/x-raw-disk-image=encoreos-document.desktop
+application/x-cd-image=encoreos-document.desktop
+application/vnd.efi.iso=encoreos-document.desktop
+application/pdf=encoreos-document.desktop
+application/msword=encoreos-document.desktop
+application/vnd.ms-excel=encoreos-document.desktop
+application/vnd.ms-powerpoint=encoreos-document.desktop
+image/vnd.adobe.photoshop=encoreos-document.desktop
+application/x-bzip=encoreos-document.desktop
+application/x-bzip2=encoreos-document.desktop
+application/bzip2=encoreos-document.desktop
+application/vnd.rar=encoreos-document.desktop
+application/x-rar=encoreos-document.desktop

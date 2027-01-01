@@ -1,0 +1,76 @@
+# Kinds of documents: file name endings, and what they are to Mac OS and to
+# Linux. One line for each, fields separated by tabs:
+#   endings   type   creator   MIME types   icon   kind in the Finder
+# The creator is the program a double-click starts: one of Mac OS 9's or its
+# time where there is one that reads such files, or EnLW, Linux Windows,
+# which has a Linux application open it. "CARO|EnLW": Linux Windows if a
+# Linux application for it is installed (files of today that the old program
+# often cannot read), else the Mac one. Kind and icon are used for what is
+# Linux Windows' (tools/encoreos/addicon.py); a "-" says there is none.
+# Used by host/encored/src/kinds.rs: netatalk's extension map for files that
+# Mac OS has not given a type yet, and Linux applications for documents.
+txt text log nfo readme	TEXT	ttxt	text/plain	-	-
+md markdown csv ini cfg conf diff patch tex	TEXT	ttxt	text/plain	-	-
+c h cpp hpp cc py js css sh pl rb rs go java json xml yaml yml toml	TEXT	ttxt	text/plain	-	-
+htm html	TEXT	MSIE	text/html	-	-
+gif	GIFf	ogle	image/gif	-	-
+jpg jpeg jpe	JPEG	ogle	image/jpeg	-	-
+png	PNGf	ogle	image/png	-	-
+tif tiff	TIFF	ogle	image/tiff	-	-
+bmp	BMPp	ogle	image/bmp	-	-
+pct pict	PICT	ogle	image/x-pict	-	-
+tga	TPIC	ogle	image/x-tga	-	-
+mov qt	MooV	TVOD	video/quicktime	-	-
+avi	VfW 	TVOD|EnLW	video/x-msvideo,video/vnd.avi	movie	AVI movie
+mpg mpeg	MPEG	TVOD	video/mpeg	-	-
+mp3	MPG3	TVOD	audio/mpeg	-	-
+wav	WAVE	TVOD	audio/x-wav,audio/vnd.wave	-	-
+aif aiff	AIFF	TVOD	audio/x-aiff	-	-
+au snd	ULAW	TVOD	audio/basic	-	-
+mid midi	Midi	TVOD	audio/midi	-	-
+sit	SIT5	SITx	application/x-stuffit	-	-
+hqx	TEXT	SITx	application/mac-binhex40	-	-
+zip	ZIP 	SITx	application/zip	-	-
+gz tgz	Gzip	SITx	application/gzip	-	-
+tar	TARF	SITx	application/x-tar	-	-
+img	rohd	ddsk	application/x-raw-disk-image	-	-
+iso	rodh	ddsk	application/x-cd-image,application/vnd.efi.iso	-	-
+pdf	PDF 	CARO|EnLW	application/pdf	text	PDF document
+doc	W8BN	MSWD|EnLW	application/msword	text	Word document
+xls	XLS8	XCEL|EnLW	application/vnd.ms-excel	table	Excel document
+ppt pps	SLD8	PPT3|EnLW	application/vnd.ms-powerpoint	slides	PowerPoint document
+rtf	RTF 	EnLW	application/rtf,text/rtf	text	Rich Text document
+docx	WXBN	EnLW	application/vnd.openxmlformats-officedocument.wordprocessingml.document	text	Word document
+xlsx	XLSX	EnLW	application/vnd.openxmlformats-officedocument.spreadsheetml.sheet	table	Excel document
+pptx	PPTX	EnLW	application/vnd.openxmlformats-officedocument.presentationml.presentation	slides	PowerPoint document
+odt ott	ODT 	EnLW	application/vnd.oasis.opendocument.text	text	OpenDocument text
+ods ots	ODS 	EnLW	application/vnd.oasis.opendocument.spreadsheet	table	OpenDocument spreadsheet
+odp otp	ODP 	EnLW	application/vnd.oasis.opendocument.presentation	slides	OpenDocument presentation
+odg	ODG 	EnLW	application/vnd.oasis.opendocument.graphics	picture	OpenDocument drawing
+epub	EPUB	EnLW	application/epub+zip	text	EPUB book
+mobi azw3	MOBI	EnLW	application/x-mobipocket-ebook,application/vnd.amazon.mobi8-ebook	text	Kindle book
+djvu djv	DjVu	EnLW	image/vnd.djvu	text	DjVu document
+svg svgz	SVG 	EnLW	image/svg+xml	picture	SVG picture
+webp	WEBP	EnLW	image/webp	picture	WebP picture
+avif	AVIF	EnLW	image/avif	picture	AVIF picture
+heic heif	HEIC	EnLW	image/heif,image/heic	picture	HEIC picture
+xcf	XCF 	EnLW	image/x-xcf	picture	GIMP picture
+kra	KRA 	EnLW	application/x-krita	picture	Krita picture
+psd	8BPS	ogle|EnLW	image/vnd.adobe.photoshop	picture	Photoshop picture
+blend	BLND	EnLW	application/x-blender	picture	Blender document
+flac	fLaC	EnLW	audio/flac	sound	FLAC sound
+ogg oga	OggS	EnLW	audio/ogg,audio/x-vorbis+ogg	sound	Ogg sound
+opus	OPUS	EnLW	audio/ogg,audio/x-opus+ogg	sound	Opus sound
+m4a aac	M4A 	EnLW	audio/mp4,audio/aac	sound	AAC sound
+wma	WMA 	EnLW	audio/x-ms-wma	sound	Windows Media sound
+mp4 m4v	mpg4	EnLW	video/mp4	movie	MPEG-4 movie
+mkv	MKV 	EnLW	video/x-matroska,video/matroska	movie	Matroska movie
+webm	WEBM	EnLW	video/webm	movie	WebM movie
+ogv	OggV	EnLW	video/ogg	movie	Ogg movie
+wmv	WMV 	EnLW	video/x-ms-wmv	movie	Windows Media movie
+flv	FLV 	EnLW	video/x-flv	movie	Flash movie
+7z	7Zip	EnLW	application/x-7z-compressed	archive	7-Zip archive
+xz txz	XZ  	EnLW	application/x-xz,application/x-xz-compressed-tar	archive	XZ archive
+zst	Zstd	EnLW	application/zstd	archive	Zstandard archive
+bz2 tbz2	Bzp2	SITx|EnLW	application/x-bzip,application/x-bzip2,application/bzip2	archive	Bzip2 archive
+rar	RAR 	SITx|EnLW	application/vnd.rar,application/x-rar	archive	RAR archive
