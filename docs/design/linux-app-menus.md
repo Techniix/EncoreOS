@@ -1,5 +1,8 @@
 # A Linux app's own menus in the Mac menu bar
 
+Built on 2026-12-31 for GTK 3 programs and LibreOffice, as planned here; the
+open points are in the checklist (`docs/PROJECT.md`, M9).
+
 Rule 9: Linux apps behave like Mac apps. Today Linux Windows shows its own
 File and Edit menus for every app and sends the usual keys. The app's real
 menus should be there instead. This is the plan, from what real programs do
@@ -17,8 +20,8 @@ menus should be there instead. This is the plan, from what real programs do
 - No support of the compositor is needed for the export itself. It would
   say which window a menu belongs to (`gtk_shell1`, KDE's `appmenu`
   protocol); without it the window has to be guessed.
-- The module's own menu bar stays visible in the window under Wayland. To
-  try: GTK's setting `gtk-shell-shows-menubar`.
+- The menu bar in the window goes when the registrar's name is there before
+  the program starts.
 - Sizes: Geany 155 menus and sections with 456 actions; LibreOffice Writer
   583 and 749. Reading everything at once and keeping only what the menu
   bar reaches is necessary; some of LibreOffice's menus are empty until

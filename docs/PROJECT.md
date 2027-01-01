@@ -70,7 +70,8 @@ part of the work.
   Linux apps, kinds of documents (a double-click opens a file in the Mac or
   Linux program for it, from either side), one Trash that survives a
   restart also for the PC's disks, long names kept when files move, and Mac
-  OS's dialogs in LibreOffice and other GTK 3 programs.
+  OS's dialogs in LibreOffice and other GTK 3 programs. The image after it:
+  GTK 3 programs' and LibreOffice's own menus in the Mac menu bar.
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
@@ -596,6 +597,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-31 | What Linux applications throw away is put back in its place for a moment and thrown away by the Finder | Then it is the Finder's own Trash in every respect (Put Away, Empty Trash, the icon), with no second list to keep in step; if the Finder does not take a file, it stays in the Linux trash |
 | 2026-12-31 | The Trash of the PC's disks is kept over a restart in the Linux trash of each disk | The Finder deletes it on file servers, which the PC's disks are to it; the Linux trash is a place any Linux system knows, so nothing is lost if EncoreOS does not start again |
 | 2026-12-31 | GTK 3's older file dialog is answered by a preloaded library (`host/windowserver/gtkfiles.c`), not by patching programs or GTK | It covers every such program, also ones installed later with apt; no existing project does it; GTK's own GtkFileChooserNative does the work, so the library stays small |
+| 2026-12-31 | encore-ws offers version 1 of GTK's private `gtk_shell1`, for the place of a window's menus only | It is the one way GTK tells which window a menu belongs to; without that a command could act on another document. Its capabilities are 0, so GTK expects nothing of it |
 
 ## Milestones and checklist
 
@@ -1048,7 +1050,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Dragging on: out of X11 apps (wlroots 0.20 keeps their drags inside Xwayland), pictures, files for Flatpak apps that may not read them; all of it with real apps in the image
   - [ ] The app's own menus in the Mac menu bar (DBusMenu). Generated File and Edit menus are done and checked on 9.2.2 (2026-12-20)
     - [x] What real programs export, and the plan (`docs/design/linux-app-menus.md`, 2026-12-31): LibreOffice and GTK 3 programs give `org.gtk.Menus` on their own bus, also under Wayland
-    - [ ] The agent, encored's part, Linux Windows' menus; the window's own menu bar hidden; Qt programs
+    - [x] GTK 3 programs and LibreOffice have their real menus in the Mac menu bar (2026-12-31): `appmenu.py` in each app's session, `host/encored/src/appmenu.rs`, `os/linuxapps/app/appmenus.c`; which window's they are comes from encore-ws (GTK's `gtk_shell1`). Submenus, check marks, dimmed items and Command keys; the menu bar in the app's window goes. Checked in parts: on 9.2.2 with Geany's and LibreOffice's menus as they export them, choosing items and check marks that change; real Geany and LibreOffice 26.8 with the real agent, encored and encore-ws, chosen items done, two documents each with their own menus. Not yet all of it together
+    - [ ] The menus in the image with real programs, all parts together
+    - [ ] The app's Help menu in Mac OS's Help menu (two stand side by side now); Preferences and About where a Mac program has them
+    - [ ] Qt programs (`com.canonical.dbusmenu`), Firefox; GtkApplication programs that show their menu bar themselves
   - [x] Accents and Option's characters in Linux apps (2026-12-23): Mac OS composes them itself (Option-e sends nothing, the "e" after it comes as "é"), so Linux Windows sends the finished character ("char CODE") when it is not simply its key's, and encore-ws types it with a spare key (F13 to F24) of the layout. Option by itself is no longer passed on, since Linux apps open their menus on an Alt tap; with arrows and other keys without a character it is still Alt. Checked: 9.2.2 with the U.S. layout sends é, Ö, © and ° against a stand-in window server; `keymap-smoke.sh` types 14 different characters under the U.S. layout into xterm (Xwayland) and a GTK 3 field (Wayland)
   - [x] Accents on a layout with dead keys of its own (2026-12-23): Swiss French on 9.2.2 sends ê, ö and a lone ^; è, which has a key, goes as its key
   - [ ] Accents: the two halves together in the image

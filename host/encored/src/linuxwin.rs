@@ -97,6 +97,7 @@ pub struct LinuxWin {
     pub asks: crate::linuxroot::Asks,
     pub choices: crate::filedialog::Choices,
     pub trash: Mutex<crate::trash::Trash>,
+    pub menus: crate::appmenu::Menus,
 }
 
 /// The HTML the window server left beside a copied text.
@@ -129,7 +130,7 @@ impl LinuxWin {
         let path = std::env::var_os("ENCORED_WS")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/run/encoreos/encore-ws.sock"));
-        LinuxWin { path, asks: Default::default(), choices: Default::default(), trash: Default::default(), inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) }
+        LinuxWin { path, asks: Default::default(), choices: Default::default(), trash: Default::default(), menus: Default::default(), inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) }
     }
 
     /// Connects when not connected (at most every 2 s); a reader thread
@@ -148,9 +149,13 @@ impl LinuxWin {
         g.writer = Some(stream);
         let inner = Arc::clone(&self.inner);
         let dir = self.picture_dir();
+        let menus = self.menus.clone();
         std::thread::spawn(move || {
             for line in BufReader::new(reader).lines() {
                 let Ok(line) = line else { break };
+                if menus.window_event(&line) {
+                    continue;
+                }
                 // A picture is read before the lock is taken: a large one
                 // takes a while. Mac OS hears "picture N".
                 let picture = if line == "picture" {
@@ -231,6 +236,9 @@ impl LinuxWin {
         drop(g);                    // reading desktop files needs no lock
         for l in out.iter_mut().filter(|l| l.starts_with("app ")) {
             *l = with_desktop_id(std::mem::take(l), &app_dirs());
+            if let Some((id, app)) = l[4..].split_once(' ') {
+                self.menus.window_app(id.parse().unwrap_or(0), &decode(app));
+            }
         }
         for l in notifications(&notify_spool()) {
             match l.strip_prefix("link ") {
@@ -243,6 +251,7 @@ impl LinuxWin {
         }
         out.extend(self.asks.events());
         out.extend(self.choices.events());
+        out.extend(self.menus.events());
         if crate::pcdisks::mac_is_connected() {
             let mut trash = self.trash.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             out.extend(trash.look(&home_dir(), &volumes, crate::pcdisks::linux_ids(), std::time::Instant::now()).iter().map(|p| format!("trash {}", encode(p))));
@@ -400,6 +409,11 @@ impl LinuxWin {
     pub fn send(&self, lines: &[String]) -> Result<u64, (String, String)> {
         if lines.iter().any(|l| l.is_empty() || l.len() > 1000 || l.chars().any(|c| c.is_control())) {
             return Err(("bad-args".into(), "each command must be one line of text".into()));
+        }
+        for l in lines {
+            if let Some(id) = l.strip_prefix("focus ").and_then(|n| n.parse().ok()).filter(|n| *n > 0) {
+                self.menus.front(id, false);
+            }
         }
         self.write(lines)
     }
@@ -837,7 +851,7 @@ mod tests {
             }
             String::from_utf8_lossy(&got).to_string()
         });
-        let lw = LinuxWin { path: sock.clone(), asks: Default::default(), choices: Default::default(), trash: Default::default(), inner: Arc::new(Mutex::new(Inner {
+        let lw = LinuxWin { path: sock.clone(), asks: Default::default(), choices: Default::default(), trash: Default::default(), menus: Default::default(), inner: Arc::new(Mutex::new(Inner {
             events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
         let mut events = Vec::new();
         for _ in 0..50 {
@@ -908,7 +922,7 @@ mod tests {
 
     #[test]
     fn no_server_is_down() {
-        let lw = LinuxWin { path: PathBuf::from("/nonexistent/ws.sock"), asks: Default::default(), choices: Default::default(), trash: Default::default(), inner: Arc::new(Mutex::new(Inner {
+        let lw = LinuxWin { path: PathBuf::from("/nonexistent/ws.sock"), asks: Default::default(), choices: Default::default(), trash: Default::default(), menus: Default::default(), inner: Arc::new(Mutex::new(Inner {
             events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
         assert_eq!(lw.poll(Vec::new), ["down"]);
         assert_eq!(lw.send(&["focus 0".into()]).unwrap_err().0, "down");

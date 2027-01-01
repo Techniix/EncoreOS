@@ -462,6 +462,14 @@ returns = { kind = "text", app = "text", title = "text", button = "text", name =
 doc = "The answer: chosen 1 and the files (VOLUME:FOLDER:NAME; a file to save need not be there), or 0 for Cancel. shown: the name the dialog suggested, which stands for the app's own if left so. Errors, and the question stays: not-on-pc (a disk Linux apps cannot see), not-found; gone: nobody waits any more"
 args = { id = "uint", chosen = "uint", files = "array<text>", shown = "text" }
 returns = {}
+[services.linux.methods.menus]
+doc = "A Linux app's own menus, after the event \"menus APP\" in linux.poll (APP: its desktop ID): count lines in all, given in parts beginning at from; serial changes with them, and 0 lines mean it has none. A line: KIND (menu, item, line) TAB DEPTH TAB FLAGS (d disabled, c checked, r one of several) TAB KEY (c Control, s Shift, a Alt, then : and the GDK name) TAB NUMBER TAB LABEL; what follows a menu one deeper is in it"
+args = { app = "text", from = "uint" }
+returns = { serial = "uint", count = "uint", lines = "array<text>" }
+[services.linux.methods.menu_choose]
+doc = "Choose an item of these menus: the serial they came with and the item's number. gone: the app has none any more"
+args = { app = "text", serial = "uint", item = "uint" }
+returns = {}
 [services.linux.methods.open]
 doc = "Start a Linux app with documents, named as Mac OS has them (VOLUME:FOLDER:NAME, at most 32). Errors: not-on-pc (a disk Linux apps cannot see), not-found; nothing is started then"
 args = { app = "text", files = "array<text>" }

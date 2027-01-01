@@ -284,8 +284,10 @@ def add_qt_style() -> None:
 
 # EncoreOS's notification server in each app's D-Bus session (rootfs
 # /usr/lib/encoreos/linux/notifyd.py, started by linux-run)
-# and xdg-open, which programs call to open a link (links/open-link there)
-NOTIFY_PACKAGES = ("python3-dbus", "python3-gi", "xdg-utils")
+# and xdg-open, which programs call to open a link (links/open-link there);
+# GTK 3 programs' own menus for the Mac menu bar (appmenu.py there), with
+# gdbus, which waits for it
+NOTIFY_PACKAGES = ("python3-dbus", "python3-gi", "xdg-utils", "appmenu-gtk3-module", "libglib2.0-bin")
 
 
 def add_notifications() -> None:
@@ -293,7 +295,8 @@ def add_notifications() -> None:
     these need."""
     if os.path.exists(os.path.join(ROOT, "usr/lib/python3/dist-packages/dbus/__init__.py")) and \
             os.path.isdir(os.path.join(ROOT, "usr/lib/python3/dist-packages/gi")) and \
-            os.path.exists(os.path.join(ROOT, "usr/bin/xdg-open")):
+            os.path.exists(os.path.join(ROOT, "usr/bin/xdg-open")) and \
+            os.path.exists(os.path.join(ROOT, "var/lib/dpkg/info/appmenu-gtk3-module.list")):
         return
     _run(["apt-get", "install", "-y", "--no-install-recommends", *NOTIFY_PACKAGES], progress=lambda ln: None)
 

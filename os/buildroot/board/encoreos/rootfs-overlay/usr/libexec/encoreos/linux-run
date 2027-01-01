@@ -63,6 +63,14 @@ files=
            --setenv GTK_USE_PORTAL 1 --setenv GDK_DEBUG portals --setenv QT_QPA_PLATFORMTHEME xdgdesktopportal"
 [ -n "$files" ] && [ -f "$GTKFILES" ] && \
     files="$files --ro-bind $GTKFILES /run/encoreos/gtkfiles.so --setenv LD_PRELOAD /run/encoreos/gtkfiles.so"
+# The app's own menus in the Mac menu bar (host/encored/src/appmenu.rs):
+# appmenu.py reads what programs export on this session's bus. GTK 3 programs
+# do so with Debian's module.
+APPMENU=/usr/lib/encoreos/linux/appmenu.py
+GTKMENUS=$(ls "$ROOT"/usr/lib/*/gtk-3.0/modules/libappmenu-gtk-module.so 2>/dev/null | head -1)
+menus=
+[ -S "$ROOTDIR/menus" ] && [ -f "$APPMENU" ] && menus="--ro-bind $APPMENU /run/encoreos/appmenu.py"
+[ -n "$menus" ] && [ -n "$GTKMENUS" ] && menus="$menus --setenv GTK_MODULES appmenu-gtk-module"
 # The app's session: a file it holds a shared lock on while it runs, with
 # its environment in it (written below, inside the sandbox).
 app=$(printf %s "${ENCOREOS_APP:-}" | tr -c 'A-Za-z0-9._-' _)
@@ -93,7 +101,7 @@ set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bin
     $( [ -d "$NOTIFY" ] && echo "--bind $NOTIFY /run/encoreos/notify" ) \
     --ro-bind /usr/lib/encoreos/linux/links /run/encoreos/links $session \
     --ro-bind /usr/lib/encoreos/linux/dbus-quiet /run/encoreos/dbus-quiet \
-    --ro-bind /usr/lib/encoreos/linux/notifyd.py /run/encoreos/notifyd.py $mappings $files \
+    --ro-bind /usr/lib/encoreos/linux/notifyd.py /run/encoreos/notifyd.py $mappings $files $menus \
     --setenv HOME /home/linux --setenv USER linux --setenv XDG_RUNTIME_DIR "/run/user/$uid" \
     --setenv WAYLAND_DISPLAY wayland-0 --setenv LANG "$lang" \
     --unsetenv PIPEWIRE_RUNTIME_DIR --setenv PULSE_SINK encoreos_linux --setenv PIPEWIRE_NODE encoreos_linux \
@@ -107,6 +115,11 @@ set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bin
     --chdir /home/linux -- \
     /usr/bin/dbus-run-session --dbus-daemon=/run/encoreos/dbus-quiet -- /bin/sh -c '
         [ -x /usr/bin/python3 ] && /usr/bin/python3 /run/encoreos/notifyd.py 2>/dev/null &
+        # before the app, which looks for it once at its start
+        if [ -f /run/encoreos/appmenu.py ] && [ -x /usr/bin/python3 ]; then
+            /usr/bin/python3 /run/encoreos/appmenu.py 2>/dev/null &
+            /usr/bin/gdbus wait --session --timeout 2 com.canonical.AppMenu.Registrar 2>/dev/null
+        fi
         [ -f /run/encoreos/session ] || exec "$@"
         { echo ": $$"; export -p; } > /run/encoreos/session
         "$@"; status=$?

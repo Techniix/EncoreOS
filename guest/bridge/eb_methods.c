@@ -2532,6 +2532,79 @@ int eb_linux_chosen(eb_conn *c, uint32_t id, uint32_t chosen, const char *const 
     return EB_OK;
 }
 
+struct eb_linux_menus_args {
+    const char *app;
+    uint32_t from;
+};
+static CborError eb_linux_menus_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_menus_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "app");
+    e |= cbor_encode_text_stringz(m, a->app);
+    e |= cbor_encode_text_stringz(m, "from");
+    e |= cbor_encode_uint(m, a->from);
+    return e;
+}
+int eb_linux_menus(eb_conn *c, const char *app, uint32_t from, uint32_t *serial, uint32_t *count, void (*lines_each)(void *user, const char *item), void *lines_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_menus_args a = { app, from };
+    int r = eb_call(c, "linux.menus", eb_linux_menus_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "serial", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (serial) *serial = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "count", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (count) *count = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "lines", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (lines_each) lines_each(lines_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_linux_menu_choose_args {
+    const char *app;
+    uint32_t serial;
+    uint32_t item;
+};
+static CborError eb_linux_menu_choose_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_menu_choose_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "app");
+    e |= cbor_encode_text_stringz(m, a->app);
+    e |= cbor_encode_text_stringz(m, "serial");
+    e |= cbor_encode_uint(m, a->serial);
+    e |= cbor_encode_text_stringz(m, "item");
+    e |= cbor_encode_uint(m, a->item);
+    return e;
+}
+int eb_linux_menu_choose(eb_conn *c, const char *app, uint32_t serial, uint32_t item)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_menu_choose_args a = { app, serial, item };
+    int r = eb_call(c, "linux.menu_choose", eb_linux_menu_choose_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 struct eb_linux_open_args {
     const char *app;
     const char *const *files;

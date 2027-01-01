@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* A Linux app's own menus in the Mac menu bar (appmenus.c). */
+#ifndef ENCOREOS_APPMENUS_H
+#define ENCOREOS_APPMENUS_H
+#include "../../wifi/core/wifimac.h"
+
+void am_init(wm_bridge *b);
+Boolean am_shown(void);
+void am_changed(const char *app);               /* "menus APP" in linux.poll */
+Boolean am_wanted(const char *app);             /* am_show would change something */
+Boolean am_show(const char *app, short before); /* false: this app has none */
+Boolean am_refresh(short before);
+Boolean am_choose(short menu, short item);      /* false: not one of these menus */
+#endif

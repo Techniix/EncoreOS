@@ -22,7 +22,13 @@ if wlroots.found()
   else
     xargs = []
   endif
-  executable('encore-ws', 'encore-ws.c',
+  scanner = find_program(dependency('wayland-scanner', native : true).get_variable('wayland_scanner'), native : true)
+  gtk_shell = [
+    custom_target('gtk-shell1-c', input : 'gtk-shell1.xml', output : 'gtk-shell1-protocol.c',
+      command : [scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
+    custom_target('gtk-shell1-h', input : 'gtk-shell1.xml', output : 'gtk-shell1-protocol.h',
+      command : [scanner, 'server-header', '@INPUT@', '@OUTPUT@'])]
+  executable('encore-ws', 'encore-ws.c', 'gtkshell.c', gtk_shell,
     link_with : proto,
     dependencies : deps,
     c_args : xargs,

@@ -142,6 +142,11 @@ def test_notification_packages_added_once(tmp_path, monkeypatch):
     (tmp_path / "usr/bin/xdg-open").write_text("")
     ran.clear()
     ls.add_notifications()
+    assert "appmenu-gtk3-module" in ran[0]      # before menus came
+    (tmp_path / "var/lib/dpkg/info").mkdir(parents=True)
+    (tmp_path / "var/lib/dpkg/info/appmenu-gtk3-module.list").write_text("")
+    ran.clear()
+    ls.add_notifications()
     assert ran == []
 
 

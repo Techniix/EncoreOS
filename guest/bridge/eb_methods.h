@@ -303,6 +303,12 @@ int eb_linux_choice(eb_conn *c, uint32_t id, char *kind, size_t kind_size, char 
 /* The answer: chosen 1 and the files (VOLUME:FOLDER:NAME; a file to save need not be there), or 0 for Cancel. shown: the name the dialog suggested, which stands for the app's own if left so. Errors, and the question stays: not-on-pc (a disk Linux apps cannot see), not-found; gone: nobody waits any more */
 int eb_linux_chosen(eb_conn *c, uint32_t id, uint32_t chosen, const char *const *files, int files_count, const char *shown);
 
+/* A Linux app's own menus, after the event "menus APP" in linux.poll (APP: its desktop ID): count lines in all, given in parts beginning at from; serial changes with them, and 0 lines mean it has none. A line: KIND (menu, item, line) TAB DEPTH TAB FLAGS (d disabled, c checked, r one of several) TAB KEY (c Control, s Shift, a Alt, then : and the GDK name) TAB NUMBER TAB LABEL; what follows a menu one deeper is in it */
+int eb_linux_menus(eb_conn *c, const char *app, uint32_t from, uint32_t *serial, uint32_t *count, void (*lines_each)(void *user, const char *item), void *lines_user);
+
+/* Choose an item of these menus: the serial they came with and the item's number. gone: the app has none any more */
+int eb_linux_menu_choose(eb_conn *c, const char *app, uint32_t serial, uint32_t item);
+
 /* Start a Linux app with documents, named as Mac OS has them (VOLUME:FOLDER:NAME, at most 32). Errors: not-on-pc (a disk Linux apps cannot see), not-found; nothing is started then */
 int eb_linux_open(eb_conn *c, const char *app, const char *const *files, int files_count, uint32_t *opened);
 

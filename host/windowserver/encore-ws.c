@@ -47,6 +47,8 @@
  *                                    parent's content origin
  *   title ID TEXT                    app ID TEXT
  *   size ID WIDTH HEIGHT PXW PXH PATH
+ *   menubar ID BUS PATH              the window's menus on the app's own
+ *                                    D-Bus session (org.gtk.Menus)
  *   frame ID SEQ X Y W H             damaged pixel rectangle
  *   cursor ID NAME                   a cursor-shape-v1 name, or "none"
  *   cursor ID image HX HY PIXELS     the app's own picture (wscursor.h)
@@ -162,6 +164,7 @@
 #include <wlr/xwayland.h>
 #endif
 
+#include "gtkshell.h"
 #include "wscursor.h"
 #include "wsproto.h"
 
@@ -195,6 +198,7 @@ struct win {
 	size_t map_len;
 	uint32_t seq;
 	char path[128];
+	char menubar[400];               /* "BUS PATH", encoded: where the app's menus are */
 
 	struct wl_listener map_l, unmap_l, commit_l, destroy_l;
 	struct wl_listener title_l, appid_l, frame_l;
@@ -938,6 +942,21 @@ static void on_new_toplevel(struct wl_listener *l, void *data) {
 		emit_text(s, "title", w->id, tl->title);
 	if (tl->app_id)
 		emit_text(s, "app", w->id, tl->app_id);
+}
+
+/* gtkshell.c: a GTK window says where its menu bar is on D-Bus. It can do
+ * so before it is a window here: GTK then says it again. */
+static void on_menubar(void *data, struct wl_resource *surface, const char *bus,
+		const char *path) {
+	struct server *s = data;
+	struct win *w = win_for_surface(s, wlr_surface_from_resource(surface));
+	char b[128], p[256];
+	if (!w || w->popup)
+		return;
+	ws_encode(bus, b, sizeof b);
+	ws_encode(path, p, sizeof p);
+	snprintf(w->menubar, sizeof w->menubar, "%s %s", b, p);
+	emit(s, "menubar %u %s", w->id, w->menubar);
 }
 
 static void on_new_popup(struct wl_listener *l, void *data) {
@@ -2780,6 +2799,8 @@ static void greet(struct server *s) {
 			}
 			emit_text(s, "title", w->id, w->xs->toplevel->title);
 			emit_text(s, "app", w->id, w->xs->toplevel->app_id);
+			if (w->menubar[0])
+				emit(s, "menubar %u %s", w->id, w->menubar);
 		}
 		if (w->announced)
 			emit(s, "size %u %d %d %d %d %s", w->id, w->geo.width,
@@ -3145,6 +3166,8 @@ int main(int argc, char **argv) {
 	wl_signal_add(&s.xdg->events.new_toplevel, &s.new_toplevel);
 	s.new_popup.notify = on_new_popup;
 	wl_signal_add(&s.xdg->events.new_popup, &s.new_popup);
+
+	gtkshell_create(s.display, on_menubar, &s);
 
 	s.deco = wlr_xdg_decoration_manager_v1_create(s.display);
 	s.new_deco.notify = on_new_deco;

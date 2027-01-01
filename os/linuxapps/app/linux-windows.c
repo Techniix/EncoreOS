@@ -58,6 +58,7 @@ pascal OSErr GetFrontProcess(ProcessSerialNumber *psn);
 #endif
 #include "../core/lacore.h"
 #include "getapps.h"
+#include "appmenus.h"
 
 #define kMaxWins     64
 /* room for a Bridge message carrying the whole clipboard (64 KB of
@@ -107,7 +108,7 @@ enum { kOwnPointer = 100, kPictureA = 200, kPictureB = 201 };
 static la_pointer gPointer;
 static CCrsrHandle gPicture;
 static short gStagger;
-static MenuHandle gApps;
+static MenuHandle gApps, gFile, gEdit;
 static char gAppIds[kMaxApps][96];
 static int gAppCount;
 /* the clipboard (see Clipboard below) */
@@ -1966,6 +1967,9 @@ static void Event(void *user, const char *line)
     case LA_DOCUMENT:
         snprintf(gDocument, sizeof gDocument, "%s", e.image);
         break;
+    case LA_MENUS:
+        am_changed(e.text);             /* fetched after the poll (AppMenus) */
+        break;
     case LA_TRASH:
         if (gTrashed < kTrash) snprintf(gTrash[gTrashed++], sizeof gTrash[0], "%s", e.image);
         break;
@@ -2871,6 +2875,24 @@ static void About(void)
     StandardAlert(kAlertNoteAlert, a, b, &p, &hit);
 }
 
+/* The app's own menus while its window is in front, else File and Edit */
+static void AppMenus(void)
+{
+    Win *x = gInFront ? ForWindow(FrontDoc()) : NULL;
+    const char *app = x ? x->app : "";
+    Boolean was = am_shown(), is;
+    if (!am_wanted(app)) return;
+    is = am_show(app, kAppsMenu);
+    if (is && !was) {
+        DeleteMenu(kFileMenu);
+        DeleteMenu(kEditMenu);
+    } else if (!is && was) {
+        InsertMenu(gFile, kAppsMenu);
+        InsertMenu(gEdit, kAppsMenu);
+    }
+    if (is || was) DrawMenuBar();
+}
+
 static void CloseFront(void)
 {
     Win *x = ForWindow(FrontDoc());
@@ -2887,6 +2909,7 @@ static void Menu(long m)
             GetMenuItemText(gApple, item, name);
             OpenDeskAcc(name);
         }
+    } else if (am_choose(menu, item)) {
     } else if (menu == kAppsMenu) {
         /* started directly: opening its icon from here (OpenStub, through
            the Finder or LaunchApplication) starts the app, but the icon's
@@ -3066,6 +3089,13 @@ static void MouseDown(EventRecord *ev)
     switch (part) {
     case inMenuBar:
         LoadApps();          /* apps installed or removed since */
+        if (am_refresh(kAppsMenu)) {
+            if (!am_shown()) {          /* it has none any more */
+                InsertMenu(gFile, kAppsMenu);
+                InsertMenu(gEdit, kAppsMenu);
+            }
+            DrawMenuBar();
+        }
         Menu(MenuSelect(ev->where));
         break;
     case inSysWindow:
@@ -3417,6 +3447,9 @@ int main(void)
     edit = NewMenu(kEditMenu, "\pEdit");
     AppendMenu(edit, "\pUndo/Z;(-;Cut/X;Copy/C;Paste/V;Clear;(-;Select All/A");
     gApps = NewMenu(kAppsMenu, "\pApplications");
+    gFile = file;
+    gEdit = edit;
+    am_init(&gBridge);
     InsertMenu(gApple, 0);
     InsertMenu(file, 0);
     InsertMenu(edit, 0);
@@ -3471,6 +3504,7 @@ int main(void)
         }
         if (gDocument[0]) OpenInMac();
         if (gTrashed) ThrowAway();
+        AppMenus();
         if (gAlert[0]) {
             char msg[sizeof gAlert];
             strcpy(msg, gAlert);
@@ -3530,7 +3564,9 @@ int main(void)
                 char ch = (char)(ev.message & charCodeMask);
                 /* Command-W and Command-Q are the Mac's; other Command
                    keys go to the app as Control (Command-C copies) */
-                if (ch == 'w' || ch == 'W' || ch == 'q' || ch == 'Q') {
+                if (am_shown()) {       /* an app with menus knows Quit itself */
+                    if (ch == 'w' || ch == 'W') { CloseFront(); break; }
+                } else if (ch == 'w' || ch == 'W' || ch == 'q' || ch == 'Q') {
                     Menu(MenuKey(ch));
                     break;
                 }

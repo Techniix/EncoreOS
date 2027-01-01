@@ -46,6 +46,7 @@ mod sound;
 mod style;
 mod term;
 mod trash;
+mod appmenu;
 mod wifi;
 mod within;
 
@@ -128,6 +129,7 @@ fn main() {
     // read once, and Mac OS stands still for an answer: before it asks
     std::thread::spawn(|| programs::all().len());
     linuxroot::start(state.lock().unwrap().linux.asks.clone());
+    appmenu::start(state.lock().unwrap().linux.menus.clone());
     filedialog::start(state.lock().unwrap().linux.choices.clone());
     lpd::start(&state.lock().unwrap().run);
     macshare::start();

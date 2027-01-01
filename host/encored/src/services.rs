@@ -28,7 +28,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
-    ("linux", 1, &["poll", "send", "open", "drop", "drag_get", "allow", "choice", "chosen", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
+    ("linux", 1, &["poll", "send", "open", "drop", "drag_get", "allow", "choice", "chosen", "menus", "menu_choose", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
     ("hardware", 1, &["list", "choose"]),
@@ -702,6 +702,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             }
             if lines.iter().any(|l| l == "hello") {
                 st.linux.choices.tell_again();      // Linux Windows started anew
+                st.linux.menus.tell_again();
             }
             match st.linux.send(&lines) {
                 Ok(n) => reply_ok(&id, map(vec![("sent", Value::Integer(n.into()))])),
@@ -724,6 +725,19 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             }
             _ => reply_err(&id, "bad-args", "id and yes must be numbers"),
         },
+        "linux.menus" => {
+            let (serial, count, lines) = st.linux.menus.lines(get(args, "app").and_then(|v| v.as_text()).unwrap_or(""), uint_arg(args, "from") as usize);
+            reply_ok(&id, map(vec![("serial", Value::Integer(serial.into())), ("count", Value::Integer((count as u64).into())),
+                                   ("lines", Value::Array(lines.iter().map(|l| text(l)).collect()))]))
+        }
+        "linux.menu_choose" => {
+            let app = get(args, "app").and_then(|v| v.as_text()).unwrap_or("");
+            if st.linux.menus.choose(app, uint_arg(args, "serial"), uint_arg(args, "item")) {
+                reply_ok(&id, map(vec![]))
+            } else {
+                reply_err(&id, "gone", "the application has no menus any more")
+            }
+        }
         "linux.choice" => match st.linux.choices.question(uint_arg(args, "id")) {
             Some(q) => {
                 let home = crate::linuxwin::home_dir();

@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Linux apps' own menus (rootfs usr/lib/encoreos/linux/appmenu.py): what
+GTK exports becomes lines for the Mac menu bar."""
+import importlib.util
+import os
+import sys
+
+import pytest
+
+LINUX = os.path.join(os.path.dirname(__file__), "../../os/buildroot/board/encoreos/rootfs-overlay/usr/lib/encoreos/linux")
+
+
+@pytest.fixture(scope="module")
+def am():
+    old, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        spec = importlib.util.spec_from_file_location("appmenu", os.path.join(LINUX, "appmenu.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+    finally:
+        sys.dont_write_bytecode = old
+    return m
+
+
+# as appmenu-gtk-module exports: groups of sections, actions "unity.NAME"
+MENUS = {
+    (0, 0): [{":section": [0, 1]}],
+    (0, 1): [{"label": "_File", "action": "unity.-File", ":submenu": [1, 0]},
+             {"label": "_View", "action": "unity.-View", ":submenu": [2, 0]}, {"label": "_Empty", ":submenu": [3, 0]}],
+    (1, 0): [{":section": [1, 1]}, {":section": [1, 2]}, {":section": [1, 3]}],
+    (1, 1): [{"label": "_Save\tas", "action": "unity.-Save", "accel": "<Primary><Shift>s"}],
+    (1, 2): [],
+    (1, 3): [{"label": "Re_cent", ":submenu": [4, 0]}, {"label": "_Quit__", "action": "unity.-Quit"}],
+    (2, 0): [{"label": "Small", "action": "unity.-Size", "target": "s"}, {"label": "Large", "action": "unity.-Size", "target": "l"},
+             {"label": "Bar", "action": "unity.-Bar", "accel": "<Super>x"}, {"label": "Lost", "action": "unity.-Lost"}],
+    (4, 0): [{"label": "a.txt", "action": "unity.-Save"}],
+}
+ACTIONS = {"-Save": [True, "", []], "-Quit": [False, "", []], "-Size": [True, "s", ["l"]], "-Bar": [True, "", [True]]}
+
+
+def test_lines(am):
+    lines, chosen = am.menu_bar(MENUS, ACTIONS)
+    assert lines == [
+        "menu\t0\t\t\t\tFile",
+        "item\t1\t\tcs:s\t0\tSave as",
+        "line\t1\t\t\t\t",
+        "menu\t1\t\t\t\tRecent",
+        "item\t2\t\t\t1\ta.txt",
+        "item\t1\td\t\t2\tQuit_",
+        "menu\t0\t\t\t\tView",
+        "item\t1\tr\t\t3\tSmall",
+        "item\t1\tcr\t\t4\tLarge",
+        "item\t1\tc\t\t5\tBar",
+        "item\t1\td\t\t6\tLost",
+        "menu\t0\td\t\t\tEmpty",
+    ]
+    assert chosen[4] == ("-Size", "l") and chosen[6] == (None, None)
+    assert am.titles(lines) == 3
+
+
+def test_a_bar_that_is_there_twice(am):
+    lines, _ = am.menu_bar({**MENUS, (0, 0): [{":section": [0, 1]}, {":section": [0, 1]}]}, ACTIONS)
+    assert am.titles(lines) == 3
+
+
+def test_menus_in_a_circle_end(am):
+    lines, _ = am.menu_bar({(0, 0): [{"label": "A", ":submenu": [0, 0]}, {":section": [0, 0]}]}, {})
+    assert lines == ["menu\t0\td\t\t\tA"]
+
+
+def test_keys(am):
+    assert am.key("<Primary>Page_Up") == "c:Page_Up"
+    assert am.key("F5") == ":F5"
+    assert am.key("<Super>x") == am.key("") == am.key("<Primary>") == ""
+
+
+def test_changes_are_followed(am):
+    w = am.Window({k: list(v) for k, v in MENUS.items()}, {k: list(v) for k, v in ACTIONS.items()}, "/w")
+    w.actions_changed(["-Bar"], {"-Quit": True}, {"-Size": "s"}, {"-New": [True, "", []]})
+    assert not w.menus_changed([(2, 0, 1, 1, [{"label": "New", "action": "unity.-New"}])])
+    lines, _ = am.menu_bar(w.menus, w.actions)
+    assert "item\t1\t\t\t2\tQuit_" in lines and "item\t1\tcr\t\t3\tSmall" in lines
+    assert "item\t1\t\t\t4\tNew" in lines and "item\t1\td\t\t5\tBar" in lines
+    # a submenu of a group that was not read
+    assert w.menus_changed([(1, 3, 0, 0, [{"label": "More", ":submenu": [9, 0]}])])
+
+
+def test_only_when_the_window_is_certain(am):
+    w = am.Window(MENUS, ACTIONS, "/a")
+    one = am.the_one({(":1", "/org/appmenu/gtk/window/0"): w, (":1", "/x"): am.Window({}, {}, "/x")})
+    assert one[3][0] == (":1", "/a", "-Save", None)
+    assert am.the_one({(":1", "/org/appmenu/gtk/window/0"): w, (":1", "/org/appmenu/gtk/window/1"): w}) is None
+    two = {(":1", "/org/appmenu/gtk/window/0"): w, (":1", "/org/appmenu/gtk/window/1"): w}
+    assert am.the_one(two, (":1", "/org/appmenu/gtk/window/1"))[1] == "/org/appmenu/gtk/window/1"
+    assert am.the_one(two, (":1", "/other")) is None
+    lo = "/org/libreoffice/window/1/menus/menubar"
+    assert am.the_one({(":1", "/org/appmenu/gtk/window/0"): w, (":1", lo): w})[1] == lo
