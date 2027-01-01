@@ -242,7 +242,7 @@ fn write_with_file(s: &UnixStream, data: &[u8], file: &OwnedFd) -> std::io::Resu
 }
 
 /// The user at the other end.
-fn peer_uid(s: &UnixStream) -> Option<u32> {
+pub fn peer_uid(s: &UnixStream) -> Option<u32> {
     let mut c = libc::ucred { pid: 0, uid: u32::MAX, gid: 0 };
     let mut len = size_of::<libc::ucred>() as libc::socklen_t;
     // SAFETY: c is as long as len says.
@@ -260,7 +260,7 @@ fn terminal_of(f: &OwnedFd) -> Option<u64> {
 }
 
 /// Whether the client has hung up.
-fn hung_up(s: &UnixStream) -> bool {
+pub fn hung_up(s: &UnixStream) -> bool {
     let mut b = 0u8;
     // SAFETY: one byte is read into b at most, and not taken.
     let n = unsafe { libc::recv(s.as_raw_fd(), (&raw mut b).cast(), 1, libc::MSG_PEEK | libc::MSG_DONTWAIT) };
@@ -386,7 +386,7 @@ pub fn start(asks: Asks) {
     });
 }
 
-fn linux_user() -> Option<(u32, u32)> {
+pub fn linux_user() -> Option<(u32, u32)> {
     let users = std::fs::read_to_string("/etc/passwd").ok()?;
     let f: Vec<&str> = users.lines().find(|l| l.starts_with("linux:"))?.split(':').collect();
     Some((f.get(2)?.parse().ok()?, f.get(3)?.parse().ok()?))

@@ -65,6 +65,15 @@ pub fn find(vols: &[Volume], mac: &str) -> Result<PathBuf, &'static str> {
     if at == v.mountpoint { Err("bad-args") } else { Ok(at) }
 }
 
+/// The same for a folder; a volume's name alone is its top.
+pub fn find_folder(vols: &[Volume], mac: &str) -> Result<PathBuf, &'static str> {
+    let at = match vols.iter().find(|v| v.name == mac) {
+        Some(v) => v.mountpoint.clone(),
+        None => find(vols, mac)?,
+    };
+    if at.is_dir() { Ok(at) } else { Err("not-found") }
+}
+
 /// The other way: "VOLUME:FOLDER:NAME" for a file on the PC, names in full;
 /// None when no volume of Mac OS's has it.
 pub fn mac_path(vols: &[Volume], file: &Path) -> Option<String> {

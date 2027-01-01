@@ -294,6 +294,12 @@ int eb_linux_clip_set(eb_conn *c, const char *text);
 /* The person's answer to an "ask ID COMMAND" event (a Linux command that wants to run as the Linux system's root): yes 1 or 0. open 0: nobody waits for it any more */
 int eb_linux_allow(eb_conn *c, uint32_t id, uint32_t yes, uint32_t *open);
 
+/* What the event "choose ID" asks (a Linux app's Open or Save, for Navigation Services): kind (open, save, folder, folder-for: a folder to save several files in), the app's desktop ID, the title and button it wants (may be empty), name to save as, folder to start in (VOLUME:FOLDER), multiple 1 or 0, types: the file name extensions it takes, none for every file. Error gone: nobody waits for an answer any more */
+int eb_linux_choice(eb_conn *c, uint32_t id, char *kind, size_t kind_size, char *app, size_t app_size, char *title, size_t title_size, char *button, size_t button_size, char *name, size_t name_size, char *folder, size_t folder_size, uint32_t *multiple, void (*types_each)(void *user, const char *item), void *types_user);
+
+/* The answer: chosen 1 and the files (VOLUME:FOLDER:NAME; a file to save need not be there), or 0 for Cancel. shown: the name the dialog suggested, which stands for the app's own if left so. Errors, and the question stays: not-on-pc (a disk Linux apps cannot see), not-found; gone: nobody waits any more */
+int eb_linux_chosen(eb_conn *c, uint32_t id, uint32_t chosen, const char *const *files, int files_count, const char *shown);
+
 /* Start a Linux app with documents, named as Mac OS has them (VOLUME:FOLDER:NAME, at most 32). Errors: not-on-pc (a disk Linux apps cannot see), not-found; nothing is started then */
 int eb_linux_open(eb_conn *c, const char *app, const char *const *files, int files_count, uint32_t *opened);
 

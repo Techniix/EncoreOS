@@ -1,0 +1,218 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Open and Save in Linux apps through Mac OS's own dialogs (rule 9: Linux
+apps behave like Mac apps; docs/design/seamless-linux-apps.md).
+
+A backend for xdg-desktop-portal's file chooser
+(org.freedesktop.impl.portal.FileChooser, version 3). Apps reach it through
+the portal: GTK's and Qt's native dialogs, Firefox, Chromium, every Flatpak
+app. D-Bus starts it when the first dialog is wanted, in the session
+linux-run makes for each app (links/dbus-1/services), and it ends after a
+minute without one.
+
+The question goes to encored (host/encored/src/filedialog.rs has the
+protocol), which has Linux Windows show Navigation Services. Where encored
+does not answer, GTK's dialog is shown, by xdg-desktop-portal-gtk.
+
+Needs python3-dbus and python3-gi, as notifyd.py does.
+"""
+import mimetypes
+import os
+import re
+import socket
+import sys
+import urllib.parse
+
+import dbus
+import dbus.service
+from dbus.mainloop.glib import DBusGMainLoop
+from gi.repository import GLib
+
+NAME = "org.freedesktop.impl.portal.desktop.encoreos"
+PATH = "/org/freedesktop/portal/desktop"
+CHOOSER = "org.freedesktop.impl.portal.FileChooser"
+REQUEST = "org.freedesktop.impl.portal.Request"
+GTK = "org.freedesktop.impl.portal.desktop.gtk"
+SOCKET = os.environ.get("ENCOREOS_FILES_SOCKET", "/run/encoreos/files")
+IDLE = 60
+OK, CANCELLED, OTHER = 0, 1, 2
+
+
+def text(b) -> str:
+    """A path in an option: bytes with a zero at the end."""
+    return bytes(b).split(b"\0")[0].decode("utf-8", "surrogateescape")
+
+
+def extensions(filters) -> list:
+    """The file name extensions of a filter list, a(sa(us)); none if any
+    filter takes files these cannot tell (*, README*, inode/...)."""
+    out = []
+    for _name, rules in filters or []:
+        for kind, rule in rules:
+            rule = str(rule)
+            if int(kind) == 0:
+                # [jJ][pP][gG], as GTK writes "jpg" in either case
+                plain = re.sub(r"\[(.)(.)\]", lambda m: m[1] if m[1].lower() == m[2].lower() else m[0], rule)
+                m = re.fullmatch(r"\*((?:\.[A-Za-z0-9+_-]+)+)", plain)
+                found = [m[1].split(".")[-1]] if m else []
+            elif rule.endswith("/*"):
+                found = [e[1:] for e, t in mimetypes.types_map.items() if t.startswith(rule[:-1])]
+            else:
+                found = [e[1:] for e in mimetypes.guess_all_extensions(rule, strict=False)]
+            if not found:
+                return []
+            out += [e.lower() for e in found if e.lower() not in out]
+    return out
+
+
+def label(s: str) -> str:
+    """A button's text without the mnemonic's underscore."""
+    return re.sub(r"_(.)", r"\1", str(s))
+
+
+def request(kind: str, app: str, title: str, options) -> bytes:
+    filters = options.get("filters", [])
+    if not filters and "current_filter" in options:
+        filters = [options["current_filter"]]
+    folder, name = text(options.get("current_folder", b"")), str(options.get("current_name", ""))
+    if "current_file" in options:
+        folder, _, name = text(options["current_file"]).rpartition("/")
+    fields = [("kind", kind), ("app", app or os.environ.get("ENCOREOS_APP", "")), ("title", title),
+              ("button", label(options.get("accept_label", ""))), ("name", name), ("folder", folder),
+              ("multiple", "1" if options.get("multiple", False) else "0")]
+    fields += [("type", e) for e in extensions(filters)]
+    quote = lambda v: urllib.parse.quote(str(v)[:1000], safe="/:,()'!*+=@&;$-._~", errors="surrogateescape")
+    return "".join(f"{k} {quote(v)}\n" for k, v in fields).encode() + b"\n"
+
+
+class Dialog(dbus.service.Object):
+    """One question, from asking until the answer; Close takes it back."""
+
+    def __init__(self, chooser, handle, data, answer, otherwise):
+        super().__init__(chooser.bus, handle)
+        self.chooser, self.answer, self.got = chooser, answer, b""
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.watch = None
+        chooser.open += 1
+        try:
+            self.sock.connect(SOCKET)
+            self.sock.sendall(data)
+        except OSError:
+            self.end()
+            otherwise()
+            return
+        self.otherwise = otherwise
+        self.watch = GLib.io_add_watch(self.sock.fileno(), GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.read)
+
+    def end(self):
+        if self.watch:
+            GLib.source_remove(self.watch)
+            self.watch = None
+        self.sock.close()
+        self.remove_from_connection()
+        self.chooser.closed()
+
+    def read(self, _fd, _what):
+        try:
+            more = self.sock.recv(65536)
+        except OSError:
+            more = b""
+        self.got += more
+        if more and not self.got.endswith((b"done\n", b"cancelled\n")) and not self.got.startswith(b"failed"):
+            return True
+        self.watch = None
+        lines = self.got.decode("utf-8", "replace").splitlines()
+        self.end()
+        if lines and lines[-1] == "done":
+            files = [urllib.parse.unquote(ln[5:], errors="surrogateescape") for ln in lines if ln.startswith("file ")]
+            self.answer(OK, files)
+        elif lines and lines[-1] == "cancelled":
+            self.answer(CANCELLED, [])
+        else:
+            self.otherwise()
+        return False
+
+    @dbus.service.method(REQUEST, in_signature="", out_signature="")
+    def Close(self):
+        self.end()
+        self.answer(CANCELLED, [])
+
+
+class Chooser(dbus.service.Object):
+    def __init__(self, bus, loop):
+        super().__init__(bus, PATH)
+        self.bus, self.loop, self.open, self.timer = bus, loop, 0, None
+        self.closed(0)
+
+    def closed(self, n=1):
+        """Ends the program a while after the last dialog."""
+        self.open -= n
+        if self.timer:
+            GLib.source_remove(self.timer)
+        self.timer = GLib.timeout_add_seconds(IDLE, self.idle)
+
+    def idle(self):
+        self.timer = None
+        if not self.open:
+            self.loop.quit()
+        return False
+
+    def ask(self, method, kind, handle, app, parent, title, options, reply, error):
+        def answer(response, files):
+            r = dbus.Dictionary({}, signature="sv")
+            if response == OK:
+                if kind == "folder-for":
+                    files = [os.path.join(files[0], os.path.basename(text(f))) for f in options.get("files", [])]
+                r["uris"] = dbus.Array(["file://" + urllib.parse.quote(os.fsencode(f)) for f in files], signature="s")
+                if method == "OpenFile":
+                    r["writable"] = dbus.Boolean(True, variant_level=1)
+                # the app's extra choices: as it set them
+                if "choices" in options:
+                    r["choices"] = dbus.Array([(c[0], c[3]) for c in options["choices"]], signature="(ss)")
+                if "current_filter" in options:
+                    r["current_filter"] = options["current_filter"]
+            reply(dbus.UInt32(response), r)
+
+        def gtk():
+            try:
+                self.bus.call_async(GTK, PATH, CHOOSER, method, "osssa{sv}", (handle, app, parent, title, options), reply, error, timeout=86400)
+            except dbus.DBusException as e:
+                error(e)
+
+        Dialog(self, handle, request(kind, str(app), str(title), options), answer, gtk)
+
+    @dbus.service.method(CHOOSER, in_signature="osssa{sv}", out_signature="ua{sv}", async_callbacks=("reply", "error"))
+    def OpenFile(self, handle, app, parent, title, options, reply, error):
+        kind = "folder" if options.get("directory", False) else "open"
+        self.ask("OpenFile", kind, handle, app, parent, title, options, reply, error)
+
+    @dbus.service.method(CHOOSER, in_signature="osssa{sv}", out_signature="ua{sv}", async_callbacks=("reply", "error"))
+    def SaveFile(self, handle, app, parent, title, options, reply, error):
+        self.ask("SaveFile", "save", handle, app, parent, title, options, reply, error)
+
+    @dbus.service.method(CHOOSER, in_signature="osssa{sv}", out_signature="ua{sv}", async_callbacks=("reply", "error"))
+    def SaveFiles(self, handle, app, parent, title, options, reply, error):
+        self.ask("SaveFiles", "folder-for", handle, app, parent, title, options, reply, error)
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="ss", out_signature="v")
+    def Get(self, interface, name):
+        return self.GetAll(interface)[name]
+
+    @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="s", out_signature="a{sv}")
+    def GetAll(self, _interface):
+        return {"version": dbus.UInt32(3)}
+
+
+def main() -> int:
+    DBusGMainLoop(set_as_default=True)
+    bus, loop = dbus.SessionBus(), GLib.MainLoop()
+    if bus.request_name(NAME, dbus.bus.NAME_FLAG_DO_NOT_QUEUE) != dbus.bus.REQUEST_NAME_REPLY_PRIMARY_OWNER:
+        return 0
+    chooser = Chooser(bus, loop)
+    loop.run()
+    del chooser
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -263,6 +263,15 @@ def add_qt_style() -> None:
             _run(["apt-get", "install", "-y", "--no-install-recommends", "qt-style-kvantum"])
         except RuntimeError as e:
             sys.stderr.write(f"linuxsystem: Kvantum: {e}\n")
+    # Mac OS's Open and Save dialogs for Debian's Qt apps (linux-run names
+    # this platform theme; Flathub's runtimes have it)
+    for qt in ("5", "6"):
+        portal = f"qt{qt}-xdgdesktopportal-platformtheme"
+        if any(re.match(rf"libqt{qt}widgets", f) for f in have) and f"{portal}.list" not in have:
+            try:
+                _run(["apt-get", "install", "-y", "--no-install-recommends", portal])
+            except RuntimeError as e:
+                sys.stderr.write(f"linuxsystem: {portal}: {e}\n")
     lines: list[str] = []
     _run(["flatpak", "list", "--system", "--columns=runtime"], progress=lambda ln: lines.append(ln.strip()))
     for version in sorted({m.group(1) for m in map(KDE_RUNTIME.match, lines) if m}):

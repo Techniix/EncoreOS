@@ -84,6 +84,9 @@ pascal Boolean wm_password_filter(DialogPtr d, EventRecord *e, short *item);
  * panel (Internet Config). Returns noErr or Internet Config's error.
  * In core/wifiurl.c: add it and link InternetConfigLib to use this. */
 OSStatus wm_open_url(const char *url);
+/* The type and creator Internet Config has for a file name's ending; false for
+ * none. */
+Boolean wm_kind_for(ConstStr255Param name, OSType *type, OSType *creator);
 
 /* A C string as a Pascal string (cut at 255). */
 void wm_pstr(Str255 out, const char *s);

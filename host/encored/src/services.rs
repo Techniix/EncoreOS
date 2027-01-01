@@ -28,7 +28,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
-    ("linux", 1, &["poll", "send", "open", "drop", "drag_get", "allow", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
+    ("linux", 1, &["poll", "send", "open", "drop", "drag_get", "allow", "choice", "chosen", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
     ("hardware", 1, &["list", "choose"]),
@@ -658,6 +658,9 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                     _ => return reply_err(&id, "bad-args", "lines must be text"),
                 }
             }
+            if lines.iter().any(|l| l == "hello") {
+                st.linux.choices.tell_again();      // Linux Windows started anew
+            }
             match st.linux.send(&lines) {
                 Ok(n) => reply_ok(&id, map(vec![("sent", Value::Integer(n.into()))])),
                 Err((code, message)) => reply_err(&id, &code, &message),
@@ -679,6 +682,37 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             }
             _ => reply_err(&id, "bad-args", "id and yes must be numbers"),
         },
+        "linux.choice" => match st.linux.choices.question(uint_arg(args, "id")) {
+            Some(q) => {
+                let home = crate::linuxwin::home_dir();
+                let folder = crate::filedialog::start_folder(&pc_volumes(st), &home, &q);
+                reply_ok(&id, map(vec![("kind", text(&q.kind)), ("app", text(&q.app)), ("title", text(&q.title)), ("button", text(&q.button)),
+                                       ("name", text(&q.name)), ("folder", text(&folder)), ("multiple", Value::Integer(u64::from(q.multiple).into())),
+                                       ("types", Value::Array(q.types.iter().map(|t| text(t)).collect()))]))
+            }
+            None => reply_err(&id, "gone", "nobody waits for this answer"),
+        },
+        "linux.chosen" => {
+            let n = uint_arg(args, "id");
+            let Some(q) = st.linux.choices.question(n) else { return reply_err(&id, "gone", "nobody waits for this answer") };
+            let mut files = None;
+            if uint_arg(args, "chosen") == 1 {
+                let (vols, home) = (pc_volumes(st), crate::linuxwin::home_dir());
+                let shown = get(args, "shown").and_then(|v| v.as_text()).unwrap_or("");
+                let mut l = Vec::new();
+                for f in get(args, "files").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_text()) {
+                    match crate::filedialog::result(&vols, &home, &q, f, shown) {
+                        Ok(p) => l.push(p),
+                        Err(code) => return reply_err(&id, code, f),
+                    }
+                }
+                if l.is_empty() {
+                    return reply_err(&id, "bad-args", "no files");
+                }
+                files = Some(l);
+            }
+            if st.linux.choices.answer(n, files) { reply_ok(&id, map(vec![])) } else { reply_err(&id, "gone", "nobody waits for this answer") }
+        }
         "linux.clip_get" => {
             let (t, serial) = st.linux.clip();
             reply_ok(&id, map(vec![("text", text(&t)), ("serial", Value::Integer(serial.into()))]))
@@ -864,6 +898,12 @@ fn str_arg<'a>(args: &'a Value, key: &str) -> &'a str {
         Some(Value::Text(t)) => t,
         _ => "",
     }
+}
+
+/// The volumes Mac OS has from the PC, brought up to date.
+fn pc_volumes(st: &State) -> Vec<crate::pcdisks::Volume> {
+    let on = |key: &str| st.settings.get(key).map(String::as_str) != Some("0");
+    crate::pcdisks::refresh(&st.sysfs, on("disks-pc"), on("disks-home"), &st.dir)
 }
 
 fn uint_arg(args: &Value, key: &str) -> u64 {

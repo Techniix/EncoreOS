@@ -47,6 +47,14 @@ SUDO=/usr/lib/encoreos/linux/sudo.py
 root=
 [ -S "$ROOTDIR/sock" ] && [ -f "$SUDO" ] && [ -e "$ROOT/usr/bin/sudo" ] && \
     root="--bind $ROOTDIR /run/encoreos/root --ro-bind $SUDO /usr/bin/sudo"
+# Open and Save dialogs are Mac OS's (host/encored/src/filedialog.rs): the
+# apps ask the file-chooser portal, whose backend in here is filechooser.py
+# (D-Bus starts it at the first dialog). Without encored they stay as they are.
+CHOOSER=/usr/lib/encoreos/linux/filechooser.py
+files=
+[ -S "$ROOTDIR/files" ] && [ -f "$CHOOSER" ] && [ -x "$ROOT/usr/libexec/xdg-desktop-portal" ] && \
+    files="--bind $ROOTDIR/files /run/encoreos/files --ro-bind $CHOOSER /run/encoreos/filechooser.py
+           --setenv GTK_USE_PORTAL 1 --setenv GDK_DEBUG portals --setenv QT_QPA_PLATFORMTHEME xdgdesktopportal"
 # The app's session: a file it holds a shared lock on while it runs, with
 # its environment in it (written below, inside the sandbox).
 app=$(printf %s "${ENCOREOS_APP:-}" | tr -c 'A-Za-z0-9._-' _)
@@ -77,7 +85,7 @@ set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bin
     $( [ -d "$NOTIFY" ] && echo "--bind $NOTIFY /run/encoreos/notify" ) \
     --ro-bind /usr/lib/encoreos/linux/links /run/encoreos/links $session \
     --ro-bind /usr/lib/encoreos/linux/dbus-quiet /run/encoreos/dbus-quiet \
-    --ro-bind /usr/lib/encoreos/linux/notifyd.py /run/encoreos/notifyd.py $mappings \
+    --ro-bind /usr/lib/encoreos/linux/notifyd.py /run/encoreos/notifyd.py $mappings $files \
     --setenv HOME /home/linux --setenv USER linux --setenv XDG_RUNTIME_DIR "/run/user/$uid" \
     --setenv WAYLAND_DISPLAY wayland-0 --setenv LANG "$lang" \
     --unsetenv PIPEWIRE_RUNTIME_DIR --setenv PULSE_SINK encoreos_linux --setenv PIPEWIRE_NODE encoreos_linux \

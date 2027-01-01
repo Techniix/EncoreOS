@@ -29,6 +29,11 @@ const RETRY: Duration = Duration::from_secs(2);
 /// host/windowserver/wsproto.h).
 pub const CLIP_MAX: usize = 65536;
 
+/// The Linux user's home folder on the PC; apps see it as /home/linux.
+pub fn home_dir() -> PathBuf {
+    std::env::var_os("ENCORED_LINUX_HOME").map(PathBuf::from).unwrap_or_else(|| "/var/lib/encoreos/linux-home".into())
+}
+
 /// encore-ws's text encoding (ws_encode): '%', spaces, control
 /// characters and DEL as %XX.
 pub fn encode(text: &str) -> String {
@@ -90,6 +95,7 @@ pub struct LinuxWin {
     inner: Arc<Mutex<Inner>>,
     /// Linux commands that want to run as root and wait for the person
     pub asks: crate::linuxroot::Asks,
+    pub choices: crate::filedialog::Choices,
 }
 
 /// The HTML the window server left beside a copied text.
@@ -122,7 +128,7 @@ impl LinuxWin {
         let path = std::env::var_os("ENCORED_WS")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/run/encoreos/encore-ws.sock"));
-        LinuxWin { path, asks: Default::default(), inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) }
+        LinuxWin { path, asks: Default::default(), choices: Default::default(), inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) }
     }
 
     /// Connects when not connected (at most every 2 s); a reader thread
@@ -231,6 +237,7 @@ impl LinuxWin {
             }
         }
         out.extend(self.asks.events());
+        out.extend(self.choices.events());
         if out.is_empty() && !up {
             out.push("down".into());
         }
@@ -784,7 +791,7 @@ mod tests {
             }
             String::from_utf8_lossy(&got).to_string()
         });
-        let lw = LinuxWin { path: sock.clone(), asks: Default::default(), inner: Arc::new(Mutex::new(Inner {
+        let lw = LinuxWin { path: sock.clone(), asks: Default::default(), choices: Default::default(), inner: Arc::new(Mutex::new(Inner {
             events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
         let mut events = Vec::new();
         for _ in 0..50 {
@@ -855,7 +862,7 @@ mod tests {
 
     #[test]
     fn no_server_is_down() {
-        let lw = LinuxWin { path: PathBuf::from("/nonexistent/ws.sock"), asks: Default::default(), inner: Arc::new(Mutex::new(Inner {
+        let lw = LinuxWin { path: PathBuf::from("/nonexistent/ws.sock"), asks: Default::default(), choices: Default::default(), inner: Arc::new(Mutex::new(Inner {
             events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
         assert_eq!(lw.poll(), ["down"]);
         assert_eq!(lw.send(&["focus 0".into()]).unwrap_err().0, "down");

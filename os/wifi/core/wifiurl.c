@@ -17,6 +17,31 @@ extern pascal OSStatus ICFindConfigFile(ICInstance inst, short count, void *fold
 extern pascal OSStatus ICLaunchURL(ICInstance inst, ConstStr255Param hint, const void *data, long len,
                                    long *selStart, long *selEnd);
 
+/* The start of an ICMapEntry, a line of File Mapping in the Internet
+   control panel; names of up to 255 characters follow. */
+typedef struct __attribute__((packed)) {
+    short totalLength, fixedLength, version;
+    OSType fileType, fileCreator, postCreator;
+    long flags;
+    char names[5 * 256];
+} MapEntry;
+extern pascal OSStatus ICMapFilename(ICInstance inst, ConstStr255Param name, MapEntry *entry);
+
+Boolean wm_kind_for(ConstStr255Param name, OSType *type, OSType *creator)
+{
+    static MapEntry m;
+    ICInstance ic;
+    OSStatus err = ICStart(&ic, 'EnWF');
+    if (err != noErr) return false;
+    err = ICFindConfigFile(ic, 0, NULL);
+    if (err == noErr) err = ICMapFilename(ic, name, &m);
+    ICStop(ic);
+    if (err != noErr) return false;
+    *type = m.fileType;
+    *creator = m.fileCreator;
+    return true;
+}
+
 OSStatus wm_open_url(const char *url)
 {
     ICInstance ic;

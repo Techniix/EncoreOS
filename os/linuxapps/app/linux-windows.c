@@ -25,6 +25,7 @@
 #include <strings.h>
 #include <stdio.h>
 #include <stdarg.h>
+#include <stddef.h>
 
 #include "../../installer/appearance_compat.h"
 #include "../../wifi/core/wifimac.h"
@@ -122,6 +123,11 @@ static char gCrash[320];   /* a crash, likewise */
 enum { kAsks = 4 };
 static struct { unsigned long id, when; char command[256]; Boolean told; } gAsk[kAsks];
 static short gAsked;
+
+/* Open and Save in Linux apps: questions to answer after the poll (Choose) */
+enum { kChooses = 8 };
+static unsigned long gChoose[kChooses];
+static short gChooses;
 static unsigned long gGiveAt; /* not before this tick */
 static short gGiveTries;
 static char gClipU[kClipMax + 1], gClipM[kClipMax + 1];
@@ -1931,6 +1937,12 @@ static void Event(void *user, const char *line)
             gAsked++;
         }
         break;
+    case LA_CHOOSE: {
+        short i;
+        for (i = 0; i < gChooses && gChoose[i] != e.id; i++) {}
+        if (i == gChooses && i < kChooses) gChoose[gChooses++] = e.id;
+        break;
+    }
     case LA_NOTIFY:
         Notify(e.text);
         break;
@@ -2961,6 +2973,245 @@ static void FollowKeyboard(void)
 
 #define kMoreStack (192L * 1024)
 
+
+/* --- Open and Save in Linux apps --------------------------------------------- */
+
+/* A Linux app's Open or Save dialog is Navigation Services' (host/encored/
+   src/filedialog.rs). The person may choose files anywhere: what is on a
+   disk Linux apps cannot see is opened as a copy on Linux Home, and what is
+   saved there is brought to its place by WatchCopies, as for documents
+   opened from the Finder. */
+
+/* Navigation.h's records end in reserved bytes that Multiversal leaves out,
+   and Navigation Services writes to them. */
+pascal OSErr NavGetDefaultDialogOptions(NavDialogOptions *options);      /* missing there, too */
+typedef union { NavReplyRecord r; char room[512]; } Reply;
+typedef union { NavDialogOptions o; char room[2560]; } Options;
+_Static_assert(offsetof(NavDialogOptions, dialogOptionFlags) == 2 && offsetof(NavDialogOptions, clientName) == 10 &&
+               offsetof(NavReplyRecord, selection) == 6 && offsetof(NavCBRec, eventData) == 26, "Mac alignment");
+
+enum { kOptNoTypePopup = 0x1, kOptDontTranslate = 0x2 | 0x4, kOptMultiple = 0x80 };
+enum { kMaxTypes = 200 };
+
+static struct {
+    char kind[16], app[128], title[256], button[128], name[1024], folder[1024], shown[128];
+    uint32_t multiple;
+    char types[kMaxTypes][12];          /* extensions, in Mac OS Roman */
+    short count;
+} gQ;
+
+static void AddType(void *user, const char *item)
+{
+    (void)user;
+    if (gQ.count < kMaxTypes && strlen(item) < sizeof gQ.types[0]) strcpy(gQ.types[gQ.count++], item);
+}
+
+static Boolean Takes(const char *ext)
+{
+    short i;
+    for (i = 0; i < gQ.count; i++) if (!strcasecmp(gQ.types[i], ext)) return true;
+    return false;
+}
+
+/* Files the app opens: by the ending of their names, and a Mac file without
+   one by its type. Folders always. */
+static pascal Boolean ShowFile(AEDesc *item, void *info, void *user, short mode)
+{
+    static const struct { OSType type; const char *ext; } known[] = {
+        { 'TEXT', "txt" }, { 'JPEG', "jpg" }, { 'GIFf', "gif" }, { 'PNGf', "png" }, { 'TIFF', "tif" }, { 'PDF ', "pdf" },
+        { 'RTF ', "rtf" }, { 'W8BN', "doc" }, { 'WDBN', "doc" }, { 'XLS8', "xls" }, { 'SLD8', "ppt" }, { 'AIFF', "aif" },
+        { 'AIFC', "aif" }, { 'WAVE', "wav" }, { 'MPG3', "mp3" }, { 'Mp3 ', "mp3" }, { 'MooV', "mov" }, { 'Midi', "mid" },
+        { 'ZIP ', "zip" }, { 'BMPf', "bmp" }, { 'PICT', "pict" }, { 'SVG ', "svg" } };
+    const NavFileOrFolderInfo *f = info;
+    FSSpec *spec;
+    char name[65], *dot;
+    size_t i;
+    (void)user; (void)mode;
+    if (!item || item->descriptorType != typeFSS || !f || f->isFolder || !gQ.count) return true;
+    spec = (FSSpec *)*item->dataHandle;
+    memcpy(name, spec->name + 1, spec->name[0]);
+    name[spec->name[0]] = 0;
+    dot = strrchr(name, '.');
+    if (dot && dot != name && Takes(dot + 1)) return true;
+    for (i = 0; i < sizeof known / sizeof known[0]; i++)
+        if (f->fileAndFolder.fileInfo.finderInfo.fdType == known[i].type && Takes(known[i].ext)) return true;
+    return false;
+}
+
+/* Linux windows go on behind the dialog. */
+static pascal void Behind(NavEventCallbackMessage what, NavCBRecPtr parms, void *user)
+{
+    static unsigned long next;
+    EventRecord *e;
+    (void)user;
+    if (what != kNavCBEvent || !(e = parms->eventData.eventDataParms.event)) return;
+    if (e->what == updateEvt && ForWindow((WindowPtr)e->message)) {
+        WindowPtr w = (WindowPtr)e->message;
+        BeginUpdate(w);
+        PaintKey(w);
+        EndUpdate(w);
+    } else if (e->what == nullEvent && TickCount() >= next) {
+        PollEvents();
+        Send();
+        next = TickCount() + 6;
+    }
+}
+
+/* The name an app suggests, as Mac OS can have it: 31 characters, with its
+   ending. */
+static void SavedName(Str255 out)
+{
+    char mac[256];
+    size_t n, i, end;
+    char *dot;
+    wc_utf8_to_mac(gQ.name, mac, sizeof mac);
+    for (i = 0; mac[i]; i++) if (mac[i] == ':') mac[i] = '-';
+    n = strlen(mac);
+    dot = strrchr(mac, '.');
+    end = dot && dot != mac && strlen(dot) < 12 ? strlen(dot) : 0;
+    if (n > 31) {
+        memmove(mac + 31 - end, mac + n - end, end);
+        mac[31] = 0;
+    }
+    wm_pstr(out, mac);
+    wc_mac_to_utf8(mac, strlen(mac), gQ.shown, sizeof gQ.shown);
+}
+
+/* The folder to start in, or the nearest above it that Mac OS finds. */
+static Boolean StartFolder(AEDesc *where)
+{
+    char mac[1024];
+    FSSpec f;
+    wc_utf8_to_mac(gQ.folder, mac, sizeof mac);
+    while (mac[0]) {
+        size_t n = strlen(mac);
+        if (n < 255) {
+            Str255 p;
+            p[0] = (unsigned char)(n + 1);
+            memcpy(p + 1, mac, n);
+            p[n + 1] = ':';
+            if (FSMakeFSSpec(0, 0, p, &f) == noErr) return AECreateDesc(typeFSS, &f, sizeof f, where) == noErr;
+        }
+        { char *up = strrchr(mac, ':'); if (up) *up = 0; else mac[0] = 0; }
+    }
+    return false;
+}
+
+/* The files for the app; true when the question is settled. */
+static Boolean Give(unsigned long id, FSSpec *files, short count)
+{
+    static char paths[kMaxDocs][768];
+    const char *list[kMaxDocs];
+    const char *shown = gQ.shown;
+    Boolean copied = false, save = !strcmp(gQ.kind, "save"), folder = !strncmp(gQ.kind, "folder", 6);
+    short i;
+    eb_conn *c;
+    for (;;) {
+        for (i = 0; i < count; i++) {
+            if (!MacPath(&files[i], paths[i], sizeof paths[i])) return false;
+            list[i] = paths[i];
+        }
+        if (!(c = wm_conn(&gBridge))) return true;
+        if (wm_done(&gBridge, eb_linux_chosen(c, id, 1, list, count, shown)) != EB_ERR_HOST) return true;
+        if (!strcmp(c->error, "gone")) return true;
+        if (strcmp(c->error, "not-on-pc") || copied) {
+            LaunchAlert(save ? "The document cannot be saved there." : "The document could not be opened.",
+                        save ? "The folder was not found on the PC. Choose another place." : "It was not found on the PC.");
+            return false;
+        }
+        if (folder) {
+            LaunchAlert("Linux applications cannot see this disk.",
+                        "Choose a folder on Linux Home or on one of the PC\325s disks.");
+            return false;
+        }
+        for (i = 0; i < count; i++) {
+            FInfo fi;
+            OSErr e = noErr;
+            Boolean made = false;
+            if (save && FSpGetFInfo(&files[i], &fi) == fnfErr) {
+                OSType type = 'TEXT', creator = '\077\077\077\077';
+                wm_kind_for(files[i].name, &type, &creator);    /* as the Internet control panel has it */
+                e = FSpCreate(&files[i], creator, type, smSystemScript);
+                made = e == noErr;
+            }
+            if (e == noErr) {
+                FSSpec there = files[i];
+                e = CopyOver(&files[i]);
+                if (e != noErr && made) FSpDelete(&there);
+            }
+            if (e != noErr) {
+                char msg[160];
+                snprintf(msg, sizeof msg, "%s (error %d).", save ? "The document cannot be saved there" : "The document could not be opened", e);
+                LaunchAlert(msg, e == nsvErr ? "Linux Home is not on the desktop." : "Choose another place.");
+                return false;
+            }
+        }
+        copied = true;
+        shown = "";                     /* the copy may have another name */
+    }
+}
+
+static void Choose(void)
+{
+    static NavEventUPP behind;
+    static NavObjectFilterUPP show;
+    static FSSpec files[kMaxDocs];
+    unsigned long id;
+    Boolean settled = false;
+    eb_conn *c;
+    if (!gChooses) return;
+    id = gChoose[0];
+    memmove(gChoose, gChoose + 1, (size_t)--gChooses * sizeof gChoose[0]);
+    memset(&gQ, 0, sizeof gQ);
+    if (!(c = wm_conn(&gBridge)) ||
+        wm_done(&gBridge, eb_linux_choice(c, id, gQ.kind, sizeof gQ.kind, gQ.app, sizeof gQ.app, gQ.title, sizeof gQ.title,
+                                          gQ.button, sizeof gQ.button, gQ.name, sizeof gQ.name, gQ.folder, sizeof gQ.folder,
+                                          &gQ.multiple, AddType, NULL)) != EB_OK) return;
+    if (!behind) behind = NewNavEventUPP(Behind);
+    if (!show) show = (NavObjectFilterUPP)NewRoutineDescriptor((ProcPtr)ShowFile, 0x00002FD0, GetCurrentArchitecture());
+    SelfToFront();
+    while (!settled) {
+        static Options o;
+        static Reply reply;
+        AEDesc where = { typeNull, NULL };
+        Boolean at = StartFolder(&where), save = !strcmp(gQ.kind, "save");
+        char mac[256];
+        int32_t n = 0;
+        short i, got = 0;
+        OSErr e;
+        memset(&o, 0, sizeof o);
+        memset(&reply, 0, sizeof reply);
+        if (NavGetDefaultDialogOptions(&o.o) != noErr) break;
+        o.o.dialogOptionFlags &= ~(NavDialogOptionFlags)kOptMultiple;
+        o.o.dialogOptionFlags |= kOptNoTypePopup | kOptDontTranslate | (gQ.multiple ? kOptMultiple : 0);
+        for (i = 0; i < gAppCount; i++)
+            if (!strcmp(gAppIds[i], gQ.app)) GetMenuItemText(gApps, (short)(i + 1), o.o.clientName);
+        if (gQ.title[0]) { wc_utf8_to_mac(gQ.title, mac, sizeof mac); wm_pstr(o.o.windowTitle, mac); }
+        if (gQ.button[0]) { wc_utf8_to_mac(gQ.button, mac, 32); wm_pstr(o.o.actionButtonLabel, mac); }
+        if (save) {
+            SavedName(o.o.savedFileName);
+            e = NavPutFile(at ? &where : NULL, &reply.r, &o.o, behind, 'TEXT', '\077\077\077\077', NULL);
+        } else if (!strcmp(gQ.kind, "open")) {
+            e = NavGetFile(at ? &where : NULL, &reply.r, &o.o, behind, NULL, show, NULL, NULL);
+        } else {
+            e = NavChooseFolder(at ? &where : NULL, &reply.r, &o.o, behind, NULL, NULL);
+        }
+        if (at) AEDisposeDesc(&where);
+        if (e == noErr && reply.r.validRecord && AECountItems(&reply.r.selection, &n) == noErr)
+            for (i = 1; i <= n && got < kMaxDocs; i++) {
+                AEKeyword k;
+                DescType t;
+                int32_t size;
+                if (AEGetNthPtr(&reply.r.selection, i, typeFSS, &k, &t, &files[got], sizeof files[0], &size) == noErr) got++;
+            }
+        if (e == noErr) NavDisposeReply(&reply.r);
+        if (!got) break;                        /* Cancel, or it could not be shown */
+        settled = Give(id, files, got);
+    }
+    if (!settled && (c = wm_conn(&gBridge))) wm_done(&gBridge, eb_linux_chosen(c, id, 0, NULL, 0, ""));
+    gScrapSeen = -1;
+}
+
 int main(void)
 {
     EventRecord ev;
@@ -3059,6 +3310,7 @@ int main(void)
         WatchCopies();
         if (gForced && gFocused) AskForced();
         AskRoot();
+        Choose();
         TakeLinuxClip();
         FollowKeyboard();
         if (gGiveClip && gInFront && TickCount() >= gGiveAt) GiveMacClip();

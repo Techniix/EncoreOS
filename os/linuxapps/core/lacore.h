@@ -19,6 +19,7 @@ typedef enum {
     LA_OPENED,           /* an app was given a link: text = its desktop ID; its windows come forward */
     LA_CRASHED,          /* a launched app crashed: text = desktop ID, x = its fatal signal */
     LA_ASK,              /* a Linux command wants root: id = the question (linux.allow), text = the command */
+    LA_CHOOSE,           /* an app wants a file opened or saved: id = the question (linux.choice) */
     LA_APPS,             /* apps may have been installed or removed: list them again */
     LA_DIALOG,           /* toplevel id is a dialog of window parent */
     LA_DRAGGING,         /* an app drags something: id = its serial (linux.drag_get) */

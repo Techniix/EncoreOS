@@ -450,6 +450,14 @@ returns = {}
 doc = "The person's answer to an \"ask ID COMMAND\" event (a Linux command that wants to run as the Linux system's root): yes 1 or 0. open 0: nobody waits for it any more"
 args = { id = "uint", yes = "uint" }
 returns = { open = "uint" }
+[services.linux.methods.choice]
+doc = "What the event \"choose ID\" asks (a Linux app's Open or Save, for Navigation Services): kind (open, save, folder, folder-for: a folder to save several files in), the app's desktop ID, the title and button it wants (may be empty), name to save as, folder to start in (VOLUME:FOLDER), multiple 1 or 0, types: the file name extensions it takes, none for every file. Error gone: nobody waits for an answer any more"
+args = { id = "uint" }
+returns = { kind = "text", app = "text", title = "text", button = "text", name = "text", folder = "text", multiple = "uint", types = "array<text>" }
+[services.linux.methods.chosen]
+doc = "The answer: chosen 1 and the files (VOLUME:FOLDER:NAME; a file to save need not be there), or 0 for Cancel. shown: the name the dialog suggested, which stands for the app's own if left so. Errors, and the question stays: not-on-pc (a disk Linux apps cannot see), not-found; gone: nobody waits any more"
+args = { id = "uint", chosen = "uint", files = "array<text>", shown = "text" }
+returns = {}
 [services.linux.methods.open]
 doc = "Start a Linux app with documents, named as Mac OS has them (VOLUME:FOLDER:NAME, at most 32). Errors: not-on-pc (a disk Linux apps cannot see), not-found; nothing is started then"
 args = { app = "text", files = "array<text>" }

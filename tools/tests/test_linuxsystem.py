@@ -105,8 +105,9 @@ def test_qt_style_for_the_runtimes_in_use(tmp_path, monkeypatch):
     info.mkdir(parents=True)
     (info / "libqt6widgets6.list").write_text("")
     ls.add_qt_style()
-    assert calls[0][-1] == "qt-style-kvantum"
-    (info / "qt-style-kvantum.list").write_text("")
+    assert [c[-1] for c in calls[:2]] == ["qt-style-kvantum", "qt6-xdgdesktopportal-platformtheme"]
+    for done in ("qt-style-kvantum", "qt6-xdgdesktopportal-platformtheme"):
+        (info / f"{done}.list").write_text("")
     calls.clear()
     ls.add_qt_style()
     assert calls[0][:2] == ["flatpak", "list"]

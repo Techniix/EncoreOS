@@ -17,6 +17,7 @@ mod brightkeys;
 mod bridge;
 mod disks;
 mod documents;
+mod filedialog;
 mod hardware;
 mod hotplug;
 mod infinitehd;
@@ -125,6 +126,7 @@ fn main() {
     // read once, and Mac OS stands still for an answer: before it asks
     std::thread::spawn(|| programs::all().len());
     linuxroot::start(state.lock().unwrap().linux.asks.clone());
+    filedialog::start(state.lock().unwrap().linux.choices.clone());
     lpd::start(&state.lock().unwrap().run);
     macshare::start();
     // airplane mode stays on over a restart
