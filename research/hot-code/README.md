@@ -66,6 +66,20 @@ With classicvirtio patch 0010 (the driver reads its slot) none of eight slots
 waits. A measuring machine has to have the devices of the real one, in their
 order.
 
+### Ten seconds of AppleTalk (2027-01-01)
+
+With that gone and encored running, a start is finished after 29 seconds, and
+in two places the processor has nothing to do. What goes over the network
+then: ten address probes 0.2 s apart and six requests for a router 0.5 s
+apart while the extensions load, and four rounds of registering the
+computer's name 0.8 s apart before the Finder comes. Nobody can answer, as
+the network of a session carries TCP/IP only. With AppleTalk inactive the
+desktop is finished after 19 seconds, with one core busy from beginning to
+end. New installations are set to that (`os/pcdisks/appletalk.c`).
+
+Without encored a start takes ten seconds longer, waiting for the Bridge: one
+more thing a measuring machine has to have.
+
 ## A wait that looked like work
 
 An idle desktop ran 110 million instructions in a burst every three

@@ -107,7 +107,8 @@ part of the work.
   (Backstage, and the keyboard light and microphone keys of laptops) passed as
   well. The next has those and a start that is 24 seconds shorter: Mac OS no
   longer looks for its startup disk with a blinking question mark (65 to 41 s
-  to the finished desktop here). The image does it by the order of its
+  to the finished desktop here), and another ten on new installations, where
+  AppleTalk is off until something needs it. The image does the first by the order of its
   devices; driver patch 0010 does it for any order and waits for the owner to
   upload the new guest drivers.
 
@@ -654,6 +655,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2027-01-01 | Accents in Linux text files wait | Mac OS Roman and UTF-8 differ in length, so the file server would have to keep a converted copy and write it back: a mistake there costs somebody a file. The size-keeping line ends stay |
 | 2027-01-01 | Backstage only looks | A switch for each device is the part that can take somebody's keyboard or disk away; what people need switched has its own place (Real Hardware, the Control Strip) |
 | 2027-01-01 | The startup disk is named by its PCI slot, in the driver, and the session keeps an order that suits the old drivers as well | Found from the outside: the driver's own log shows Mac OS asking the same questions in a quick and in a slow start, a grid of slots shows which wait, and five arrangements were predicted rightly from it before anything was changed. The ROM's waiting loop was looked at in a debugger to find out that it waits at all; nothing from there went into the driver, the session or these notes (`docs/clean-room.md`) |
+| 2027-01-01 | AppleTalk starts inactive on new installations, and is left alone on existing ones | EncoreOS's network carries TCP/IP only, so AppleTalk reaches nobody and costs ten seconds at every start; programs that need it offer to turn it on. An existing setting may be somebody's choice |
 
 ## Milestones and checklist
 
@@ -1446,7 +1448,9 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [ ] Long 68k-emulator/CFM soak with icbi mode (many apps launched and quit)
 - [x] CPU: cheaper PowerPC time base (host clock reads ~5%): not worth it any more (measured 2027-01-01): clock reads are 0.4 % of the idle desktop's 12 % of a core
 - [x] Starting: 25 seconds at a blinking question mark at every start, in the image too (found and fixed 2027-01-01). The disk drivers named the startup disk by their own driver number, Mac OS expects its PCI slot (classicvirtio patch 0010). Until the new drivers are uploaded, the session's device order puts the disk where both numbers agree, and a test keeps that order. To the finished desktop, in turn, three times each: 65.5, 63.7, 65.4 s before, 40.0, 42.0, 39.9 s after
-- [ ] Starting: where the remaining 40 s to the finished desktop go (profile by second: extensions, Finder, Startup Items)
+- [x] Starting: where the remaining time goes (2027-01-01, filmed every 2 s with load and disk reads; `research/hot-code`). Ten seconds of waiting for a Bridge nobody answered were the test set-up's own; with encored the desktop is finished after 29 s. Ten of those were AppleTalk looking for a network that cannot answer. The other 19 s are work, one core busy throughout
+- [x] AppleTalk off on a newly installed Mac OS (2027-01-01, `os/pcdisks/appletalk.c`): 29 to 19 s to the finished desktop. Once, at EncoreOS's first start from a disk, through Apple's documented Network Setup library; disks that know EncoreOS keep their setting, and what the person chooses stays (File Sharing turns it on with one click and runs; still on after a restart). The PC's disks connect without it
+- [ ] AppleTalk: an existing installation keeps those ten seconds until somebody sets AppleTalk to Inactive in the Chooser; say so in the release notes, and turn it on for new ones again when the network carries it (M3: layer 2 network)
 - [ ] CPU: Toolbox call cost (Mixed Mode / 68k emulator; `TickCount` barely improved)
 - [ ] MP Services probe suite, run with 1 and N CPUs (`docs/design/multicore.md`)
 - [x] PPC32 MTTCG investigation: gate is the binary's TARGET_LONG_BITS, not host or guest; real blocker is 32-bit `tlbie` never broadcast (shared by both binaries); keep the 32-bit target (2026-12-17, `docs/design/multicore.md`)

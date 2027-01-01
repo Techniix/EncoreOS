@@ -28,6 +28,7 @@
 
 #include "../wifi/core/wifimac.h"
 #include "../installer/appearance_compat.h"
+#include "appletalk.h"
 #include "programs.h"
 
 enum { kMaxPrograms = 96, kStartAfter = 30 * 60, kPiecesAtOnce = 6, kPiece = 4096, kRecordMax = 16384 };
@@ -53,6 +54,7 @@ static FSSpec gTarget, gTemp;
 static Boolean gExists;
 static short gChanged, gAdded;
 static Boolean gRestart;        /* something that is loaded at start changed */
+static Boolean gNewDisk;        /* no record yet: EncoreOS's first start from this disk */
 static Boolean gIconsRead;      /* the icons of all of them were put in the desktop database once (recorded) */
 static char gPiece[kPiece];
 
@@ -196,7 +198,9 @@ static void LoadRecord(void)
     short ref, i;
     long n = kRecordMax - 1;
     char *t, *l, *next, *tab;
-    if (RecordSpec(&spec) != noErr || FSpOpenDF(&spec, fsRdPerm, &ref) != noErr) return;
+    OSErr e = RecordSpec(&spec);
+    gNewDisk = e == fnfErr;
+    if (e != noErr || FSpOpenDF(&spec, fsRdPerm, &ref) != noErr) return;
     if ((t = NewPtr(kRecordMax)) != NULL) {
         OSErr e = FSRead(ref, &n, t);
         if (e == noErr || e == eofErr) {
@@ -561,6 +565,7 @@ Boolean ProgramsStep(wm_bridge *b, void (*notify)(const char *))
     case kNext:
         if (gAt < gCount) { Look(); break; }
         gIconsRead = true;
+        if (gNewDisk) AppleTalkOff();    /* no harm if it fails: Mac OS starts slower, as before */
         SaveRecord();
         if (gProg) DisposePtr((Ptr)gProg);
         gProg = NULL;
