@@ -91,7 +91,8 @@ part of the work.
 
 - **2027-01-01, afternoon**: image d0b59d4 passed its self-test: an idle
   desktop with Linux apps takes half the processor time (Linux Windows asks
-  only when something happens; macrt 0052). For the image after it:
+  only when something happens; macrt 0052). Image 042c8bd
+  passed, too, and its preview was started at 13:50; it adds the
   brightness of external monitors, menus of GTK programs that showed or hid
   their own bar, and no more waiting for what was chosen in them. What only
   real PCs can show is in `docs/real-pc-checklist.md`.

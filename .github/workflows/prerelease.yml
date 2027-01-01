@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=53139160736
+          tried=53171942738
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -145,13 +145,13 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20270101-1240-7903f05**
-          - **Fixed: all Linux apps closed** when more than 64 Linux windows were open, hidden ones included.
-          - **Linux App Settings** (*Linux Windows*, Applications menu): what each Linux app may use: the network, your documents, sound and microphone, cameras, notifications. An app that may not open every document has a folder of its own in Private on Linux Home.
-          - **Command keys reach Linux apps once.** With the Mac busy, Command-O could open several dialogs.
-          - Linux windows stay drawn behind alerts and dialogs.
+          **New since preview-20270101-1424-e281a87**
+          - **Half the processor time when idle,** with Linux apps set up: Mac OS asks for news of them only when something happens, and the USB timer rests while no game controller is connected.
+          - **Menus of Linux apps:** programs that showed their menu bar in their window, or hid it without it appearing anywhere, now have it in the Mac's menu bar. Commands chosen there are carried out at once; in GTK 3 programs they could take up to 9 seconds.
+          - **Brightness of external monitors** (Control Strip, brightness keys), for monitors that understand DDC/CI.
+          - `docs/real-pc-checklist.md` in the repository lists what is best tried on a real PC.
 
-          How far this was tested: with Mac OS 9.2.2 and Firefox, Geany and XTerm from Debian, not on a real PC. Not tested: apps from Flathub, the sound and camera settings with real devices. Known: a Qt program with several windows has only general File and Edit menus.
+          How far this was tested: menus and idle time with Mac OS 9.2.2 and programs from Debian, not on a real PC. Not tested: the brightness of a real monitor, apps from Flathub. Known: a Qt program with several windows has only general File and Edit menus.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 
