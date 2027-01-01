@@ -56,7 +56,7 @@ part of the work.
 
 ## Current state
 
-*Updated 2026-12-24.*
+*Updated 2027-01-01.*
 
 - **2026-12-25, night** (next image): PCI cards lent to Mac OS, tried in the
   image with an emulated card; Intel's IOMMU turned on when a card needs it;
@@ -72,6 +72,11 @@ part of the work.
   restart also for the PC's disks, long names kept when files move, and Mac
   OS's dialogs in LibreOffice and other GTK 3 programs. The image after it:
   GTK 3 programs' and LibreOffice's own menus in the Mac menu bar.
+  2027-01-01, for the image after that: menus of Qt programs and Firefox, the
+  app's Help and About in their Mac places, kinds and an app's own check
+  boxes in the Open and Save dialogs, Linux apps in PC Monitor, the
+  hypercall test in CI. To do with it: everything about Linux apps marked
+  "in the image" in M9.
   Preview preview-20270101-0413-5ee2ed6 has all but those menus.
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
@@ -599,6 +604,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2026-12-31 | The Trash of the PC's disks is kept over a restart in the Linux trash of each disk | The Finder deletes it on file servers, which the PC's disks are to it; the Linux trash is a place any Linux system knows, so nothing is lost if EncoreOS does not start again |
 | 2026-12-31 | GTK 3's older file dialog is answered by a preloaded library (`host/windowserver/gtkfiles.c`), not by patching programs or GTK | It covers every such program, also ones installed later with apt; no existing project does it; GTK's own GtkFileChooserNative does the work, so the library stays small |
 | 2026-12-31 | encore-ws offers version 1 of GTK's private `gtk_shell1`, for the place of a window's menus only | It is the one way GTK tells which window a menu belongs to; without that a command could act on another document. Its capabilities are 0, so GTK expects nothing of it |
+| 2027-01-01 | encore-ws offers KDE's `org_kde_kwin_appmenu` as well (protocol file from plasma-wayland-protocols, MIT), and names X11 windows by their number | Firefox and KDE programs say where a window's menus are only that way; X11 programs register them under the window's number |
+| 2027-01-01 | Firefox's menus are turned on with a policy file in the Linux system (`/etc/firefox/policies`), as a start value | Firefox has them ready but off; a policy needs no profile to be changed, and about:config still wins |
 
 ## Milestones and checklist
 
@@ -971,7 +978,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 
 ### M8 Native Toolbox overlay
 - [x] Hypercall: Mac OS 9 code calls native x86-64 code in macrt through one reserved instruction (macrt patch 0015, `docs/design/hypercall.md`): 32 ns per call; built-in CRC-32/memmove/memset/lookup; native modules (`host/native`, ABI 1) loaded from /usr/lib/encoreos/native; firmware advertises it in the device tree; Mac library `guest/hypercall`. Proof in Mac OS 9.2.2 with every answer checked against PowerPC code: CRC-32 of 8 MB 61x faster, copies 2.8x, demo.hostinfo writes the PC's uname into a Mac buffer (2026-12-19)
-- [ ] Hypercall test in CI (oracle run of guest/hypercall/test on macrt)
+- [x] Hypercall test in CI (2027-01-01): `macrt/tests/hypercall.py` calls every built-in service from a few instructions in place of the firmware, so no Mac OS is needed. The one with Mac OS, virtual memory and native modules stays `guest/hypercall/test`, run locally
 - [ ] Bridge doorbell over the hypercall for small synchronous Bridge calls; measure against the virtio round trip
 - [x] ~~First Toolbox overlay through the hypercall: BlockMove/BlockMoveData~~ measured and not made (2026-12-31, `research/hot-code/README.md`): up to six times as fast from 512 bytes on, but copying is under 0.1 % of what Mac OS runs, starting or in the Finder, and PowerPC programs do not come by the trap
 - [ ] Choose the first overlay from what is hot in real use (`research/hot-code/pages.c`). While Mac OS starts, half of what it ran was our disk driver waiting (next item); of the rest nothing stands out but the 68K emulator, a third
@@ -1029,9 +1036,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Linux apps' Open and Save are Mac OS's (2026-12-31): an app asks the file-chooser portal as it would on any Linux desktop, EncoreOS's backend for it (`filechooser.py`) passes the question to encored, and Linux Windows shows Navigation Services with the app's title, button, folder and kinds of files. Files on disks Linux cannot see work, too: opened as a copy on Linux Home, or saved there and brought to their place, with the type and creator the Internet control panel has for the name. Names over 31 characters stay whole. Checked on 9.2.2 with GTK 3, GTK 4 and Qt 6 programs of Debian 13: open, several files, save, folder, Cancel, an app that ends while its dialog is open; GTK's fonts and theme the same with and without. Without encored the old dialogs are shown
   - [ ] In the image, with real apps: a Flathub one (its files reach it through the document portal, which needs FUSE in the sandbox), Firefox's Save and Upload, a Debian Qt app
   - [x] GTK 3 programs with the older dialog get Mac OS's, too (2026-12-31): `gtkfiles.so` (`host/windowserver/gtkfiles.c`), loaded into Linux apps, runs GTK's portal dialog in its place and translates filters that are functions. Tried with real programs of Debian 13 against encored, answers given by a script in Mac OS's place: LibreOffice Writer 26.8 (save, save as Word by the name's ending, a name without one, Cancel, open), Geany, Evince, Firefox ESR (open, save page) and GNOME Text Editor (GTK 4). Python programs (GObject introspection) keep GTK's dialog
-  - [ ] What a program adds to its dialog is not shown: LibreOffice's "Save with password" and GPG, previews. Navigation Services can show added controls
+  - [x] What a program adds to its dialog (2027-01-01): check boxes and menus stand in Navigation Services' own place for them, and the kinds of documents in its Format menu; the name gets the ending of the kind chosen. Checked from end to end with LibreOffice 26.8: saved as ODF with "Save with password", LibreOffice asked for the password and the file is encrypted. Of GTK 3 programs the check boxes are shown that some kind of document can use (LibreOffice turns them on and off by kind)
+  - [ ] Dialogs: a program's own preview (the Mac's preview is there); GTK 3 programs' own menus and text fields in a dialog stay away
   - [x] Linux apps that were running when encored is started again find it for their dialogs and sudo (2026-12-31): they have the sockets' folder, which stays (`/run/encoreos-linux-root`), instead of a socket that is gone. To check in the image
-  - [ ] A way to see every file when the app names kinds (Navigation Services' Show menu)
+  - [x] A way to see every file (2027-01-01): the Show menu has the app's kinds and, if it has none of its own, "All Files" (9.2.2)
   - [x] Plain text both ways (2026-12-20, see Linux apps above)
   - [x] Pictures both ways (2026-12-22): a picture copied in a Linux app (image/png, when it offers no text) becomes a PICT on the Mac clipboard, a Mac picture becomes image/png for Linux apps. encore-ws passes PNG files, encored (picture.rs) converts: PNG to a packed 24-bit PICT; Mac to Linux, Linux Windows draws whatever PICT it is and sends the pixels. Above 2 million pixels made smaller, and halved again when the Mac has no memory for it. Checked on 9.2.2 through the Finder's Show Clipboard and a screen copy (Command-Control-Shift-3), with a stand-in window server: no pixel differs either way; 3000 x 2000 of noise arrives at half size; `tests/clip-smoke.sh` moves 3 MB both ways through the real encore-ws with wl-clipboard. The whole chain in the image of 452b0b0 with Debian's wl-clipboard (Linux to Mac, Mac to Linux and back: the same PICT). Not yet with Firefox or GIMP
   - [x] Styled text (2026-12-23): fonts, sizes, bold, italic, underline and colours between Mac OS's 'styl' and the HTML that Linux apps offer (host/encored/src/style.rs, `linux.clip_style`, `clip_style_put`; "styled" in encore-ws; Linux Windows). The plain text crosses as before and is never changed: the HTML's characters are lined up with it and lend it their style, or it stays plain. Checked with SimpleText on 9.2.2 both ways, Wayland clients at the other end (clip-smoke.sh). With Firefox ESR in the image both ways (2026-12-22): heading, bold, italic, a monospaced font in red and a link arrive; Mac text pastes as HTML into a page. Not tried with LibreOffice
@@ -1054,8 +1062,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
     - [x] GTK 3 programs and LibreOffice have their real menus in the Mac menu bar (2026-12-31): `appmenu.py` in each app's session, `host/encored/src/appmenu.rs`, `os/linuxapps/app/appmenus.c`; which window's they are comes from encore-ws (GTK's `gtk_shell1`). Submenus, check marks, dimmed items and Command keys; the menu bar in the app's window goes. Checked in parts: on 9.2.2 with Geany's and LibreOffice's menus as they export them, choosing items and check marks that change; real Geany and LibreOffice 26.8 with the real agent, encored and encore-ws, chosen items done, two documents each with their own menus. Not yet all of it together
     - [ ] The menus in the image with real programs, all parts together
     - [ ] LibreOffice's look in the image: Mac OS's title bar and borders around it, no title bar of its own, and the Platinum theme in its toolbars, menus and dialogs
-    - [ ] The app's Help menu in Mac OS's Help menu (two stand side by side now); Preferences and About where a Mac program has them
-    - [ ] Qt programs (`com.canonical.dbusmenu`), Firefox; GtkApplication programs that show their menu bar themselves
+    - [x] The app's Help in Mac OS's Help menu and its About as the first item of the Apple menu (2027-01-01, 9.2.2 with Geany's menus). Preferences stay where the app has them: Mac OS 9 has no one place for them, most have them in Edit as GTK programs do
+    - [x] Menus of Qt and KDE programs and of Firefox (`com.canonical.dbusmenu`) (2027-01-01): a Qt 6 program with one and with two windows, on X11 and Wayland, and Firefox ESR 153 with two windows in encore-ws, whose menus come from a policy file set at Linux set-up. The registrar has a process of its own: Qt waits for its answer while the agent may be waiting for Qt
+    - [ ] A Qt program with several windows on Wayland: Qt does not tell which window a menu is of, so the made-up File and Edit stay (on X11 it does; one window is fine)
+    - [ ] GtkApplication programs that show their menu bar themselves
   - [x] Accents and Option's characters in Linux apps (2026-12-23): Mac OS composes them itself (Option-e sends nothing, the "e" after it comes as "é"), so Linux Windows sends the finished character ("char CODE") when it is not simply its key's, and encore-ws types it with a spare key (F13 to F24) of the layout. Option by itself is no longer passed on, since Linux apps open their menus on an Alt tap; with arrows and other keys without a character it is still Alt. Checked: 9.2.2 with the U.S. layout sends é, Ö, © and ° against a stand-in window server; `keymap-smoke.sh` types 14 different characters under the U.S. layout into xterm (Xwayland) and a GTK 3 field (Wayland)
   - [x] Accents on a layout with dead keys of its own (2026-12-23): Swiss French on 9.2.2 sends ê, ö and a lone ^; è, which has a key, goes as its key
   - [ ] Accents: the two halves together in the image
@@ -1063,7 +1073,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] "Unexpectedly quit" alert when a Linux app crashes (2026-12-20): encore-ws remembers the apps it launched and reports "crashed ID SIGNAL" for a fatal signal (segmentation fault, bus error, illegal instruction, arithmetic error, abort; through the Linux system's wrapper they arrive as exit status 128 + signal); Linux Windows shows Mac OS's own wording, "The application “NAME” has unexpectedly quit, because an error of type N occurred." (SIGSEGV 1, SIGBUS 2, SIGILL 3, SIGFPE 4, else 10). Checked: tests/crash-smoke.sh; on 9.2.2 a launched app killed by SIGSEGV brought up the alert
   - [x] Force Quit for Linux apps (2026-12-23): while a Linux window is in front, Command-Option-Escape names Linux Windows, and doing it took every Linux app's windows away until the next start. EncoreOS Disks starts it again within seconds, and it asks whether the app that was in front is to go, too ("kill" in encore-ws ends it with everything it started). Quit leaves it closed. Checked on 9.2.2; the window server's part with a stubborn app (`tests/kill-smoke.sh`)
   - [ ] Force Quit of an app's own process in the Application menu ends the app, too (built, not tried: Linux Windows comes to the front as soon as it is chosen)
-  - [ ] About This Computer: what Linux apps use
+  - [x] What Linux apps use (2027-01-01): PC Monitor shows each as one line, "Firefox (9 processes)", with the processor and memory of all (what they share counted once). About This Computer is the Finder's and shows Mac programs only
   - [x] Links in Linux apps (2026-12-24): a web or mail address clicked in one (xdg-open, GTK, Qt, `$BROWSER`; Flatpak apps through the OpenURI portal) opens in a browser of the Linux system if there is one, which also comes forward, otherwise in the browser or mail program chosen in Mac OS 9's Internet control panel. Checked: `xdg-open` and `gio open` in Debian 13; on 9.2.2 a web address in Internet Explorer and a mail address in Outlook Express
   - [x] A Linux app opened again while it runs (2026-12-24): it joins its first session, so a document or link opens in the running app. Before, each start had a D-Bus session of its own, and Firefox answered the second with "already running" (its "Close Firefox" dialog). Checked with Debian's Firefox under encore-ws: the second page is a tab in the first window; exit and crash statuses arrive as before, and the first session waits for those who joined
   - [ ] In the image: a link in a Flatpak app reaching Mac OS and Firefox, and Firefox from Flathub given a second document

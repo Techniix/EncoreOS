@@ -2433,7 +2433,7 @@ static CborError eb_linux_choice_encode(CborEncoder *m, const void *user)
     e |= cbor_encode_uint(m, a->id);
     return e;
 }
-int eb_linux_choice(eb_conn *c, uint32_t id, char *kind, size_t kind_size, char *app, size_t app_size, char *title, size_t title_size, char *button, size_t button_size, char *name, size_t name_size, char *folder, size_t folder_size, uint32_t *multiple, void (*types_each)(void *user, const char *item), void *types_user)
+int eb_linux_choice(eb_conn *c, uint32_t id, char *kind, size_t kind_size, char *app, size_t app_size, char *title, size_t title_size, char *button, size_t button_size, char *name, size_t name_size, char *folder, size_t folder_size, uint32_t *multiple, void (*filters_each)(void *user, const char *item), void *filters_user, uint32_t *first, void (*choices_each)(void *user, const char *item), void *choices_user)
 {
     CborParser p;
     CborValue ok, v;
@@ -2482,6 +2482,56 @@ int eb_linux_choice(eb_conn *c, uint32_t id, char *kind, size_t kind_size, char 
         if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
         if (multiple) *multiple = (uint32_t)x;
     }
+    if (eb_map_find(&ok, "filters", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (filters_each) filters_each(filters_user, k);
+        }
+    }
+    if (eb_map_find(&ok, "first", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (first) *first = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "choices", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (choices_each) choices_each(choices_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+struct eb_linux_choice_types_args {
+    uint32_t id;
+    uint32_t filter;
+};
+static CborError eb_linux_choice_types_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_choice_types_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "id");
+    e |= cbor_encode_uint(m, a->id);
+    e |= cbor_encode_text_stringz(m, "filter");
+    e |= cbor_encode_uint(m, a->filter);
+    return e;
+}
+int eb_linux_choice_types(eb_conn *c, uint32_t id, uint32_t filter, void (*types_each)(void *user, const char *item), void *types_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_choice_types_args a = { id, filter };
+    int r = eb_call(c, "linux.choice_types", eb_linux_choice_types_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
     if (eb_map_find(&ok, "types", &v) == CborNoError) {
         CborValue it;
         if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
@@ -2501,6 +2551,9 @@ struct eb_linux_chosen_args {
     const char *const *files;
     int files_count;
     const char *shown;
+    uint32_t filter;
+    const char *const *choices;
+    int choices_count;
 };
 static CborError eb_linux_chosen_encode(CborEncoder *m, const void *user)
 {
@@ -2519,13 +2572,22 @@ static CborError eb_linux_chosen_encode(CborEncoder *m, const void *user)
     }
     e |= cbor_encode_text_stringz(m, "shown");
     e |= cbor_encode_text_stringz(m, a->shown);
+    e |= cbor_encode_text_stringz(m, "filter");
+    e |= cbor_encode_uint(m, a->filter);
+    e |= cbor_encode_text_stringz(m, "choices");
+    {
+        CborEncoder s;
+        e |= cbor_encoder_create_array(m, &s, (size_t)a->choices_count);
+        for (int i = 0; i < a->choices_count; i++) e |= cbor_encode_text_stringz(&s, a->choices[i]);
+        e |= cbor_encoder_close_container(m, &s);
+    }
     return e;
 }
-int eb_linux_chosen(eb_conn *c, uint32_t id, uint32_t chosen, const char *const *files, int files_count, const char *shown)
+int eb_linux_chosen(eb_conn *c, uint32_t id, uint32_t chosen, const char *const *files, int files_count, const char *shown, uint32_t filter, const char *const *choices, int choices_count)
 {
     CborParser p;
     CborValue ok, v;
-    struct eb_linux_chosen_args a = { id, chosen, files, files_count, shown };
+    struct eb_linux_chosen_args a = { id, chosen, files, files_count, shown, filter, choices, choices_count };
     int r = eb_call(c, "linux.chosen", eb_linux_chosen_encode, &a, &ok, &p);
     if (r != EB_OK) return r;
     (void)v;

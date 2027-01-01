@@ -21,6 +21,7 @@
  * this one application.
  */
 #include <Multiverse.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <stdio.h>
@@ -2881,7 +2882,12 @@ static void AppMenus(void)
     Win *x = gInFront ? ForWindow(FrontDoc()) : NULL;
     const char *app = x ? x->app : "";
     Boolean was = am_shown(), is;
+    Str255 name;
+    short i;
     if (!am_wanted(app)) return;
+    name[0] = 0;
+    for (i = 0; i < gAppCount; i++) if (!strcmp(gAppIds[i], app)) GetMenuItemText(gApps, (short)(i + 1), name);
+    am_name(name);
     is = am_show(app, kAppsMenu);
     if (is && !was) {
         DeleteMenu(kFileMenu);
@@ -2903,7 +2909,7 @@ static void Menu(long m)
 {
     short menu = (short)(m >> 16), item = (short)(m & 0xFFFF);
     if (menu == kAppleMenu) {
-        if (item == 1) About();
+        if (item == 1) { if (!am_about()) About(); }
         else {
             Str255 name;
             GetMenuItemText(gApple, item, name);
@@ -3191,20 +3197,85 @@ typedef union { NavDialogOptions o; char room[2560]; } Options;
 _Static_assert(offsetof(NavDialogOptions, dialogOptionFlags) == 2 && offsetof(NavDialogOptions, clientName) == 10 &&
                offsetof(NavReplyRecord, selection) == 6 && offsetof(NavCBRec, eventData) == 26, "Mac alignment");
 
-enum { kOptNoTypePopup = 0x1, kOptDontTranslate = 0x2 | 0x4, kOptMultiple = 0x80 };
-enum { kMaxTypes = 200 };
+enum { kOptNoTypePopup = 0x1, kOptDontTranslate = 0x2 | 0x4, kOptMultiple = 0x80, kOptStationery = 0x20 };
+enum { kAskMenu = 260 };                /* menus of the app's questions */
+enum { kMaxTypes = 300, kMaxFilters = 120, kMaxAsks = 8, kMaxAnswers = 16 };
+/* Appearance Manager's controls; NavCustomControl's messages: missing from Multiverse.h */
+enum { kCtlAddControl = 18, kCtlSelectCustomType = 21, kCtlGetEditFileName = 23, kCtlSetEditFileName = 24 };
+enum { kCheckBox = 369, kPopupButton = 400, kFixedWidth = 1 };
+extern pascal short HandleControlClick(ControlHandle c, Point where, short modifiers, ControlActionUPP action);
+/* an item of the Show (Open) or Format (Save) menu, with Apple's reserved end */
+typedef struct __attribute__((packed)) { UInt16 version; OSType creator, type; Str255 name; char reserved[246]; } ShowItem;
+_Static_assert(sizeof(ShowItem) == 512, "as Navigation Services has it");
 
 static struct {
     char kind[16], app[128], title[256], button[128], name[1024], folder[1024], shown[128];
     uint32_t multiple;
-    char types[kMaxTypes][12];          /* extensions, in Mac OS Roman */
+    char types[kMaxTypes][12];          /* extensions, in Mac OS Roman, of the filter that is on */
     short count;
+    short filters, filter;              /* the app's, and which is on; filters itself: all files */
+    uint32_t first;
+    short asks;                         /* the app's own questions, below the files */
+    struct { char text[80]; short now, answers; ControlHandle c; } ask[kMaxAsks];
+    Handle show;                        /* of ShowItem */
+    MenuHandle menu[kMaxAsks];
 } gQ;
 
 static void AddType(void *user, const char *item)
 {
     (void)user;
     if (gQ.count < kMaxTypes && strlen(item) < sizeof gQ.types[0]) strcpy(gQ.types[gQ.count++], item);
+}
+
+static void AddFilter(void *user, const char *name)
+{
+    ShowItem i;
+    char mac[256];
+    (void)user;
+    if (gQ.filters >= kMaxFilters) return;
+    memset(&i, 0, sizeof i);
+    i.creator = 'EnLW';
+    i.type = 'F000' + gQ.filters;
+    wc_utf8_to_mac(name, mac, sizeof mac);
+    wm_pstr(i.name, mac[0] ? mac : "Documents");
+    if (PtrAndHand(&i, gQ.show, sizeof i) == noErr) gQ.filters++;
+}
+
+/* TEXT TAB NUMBER TAB ANSWER... */
+static void AddAsk(void *user, const char *line)
+{
+    char copy[600], *at, *next;
+    short n = gQ.asks;
+    (void)user;
+    if (n >= kMaxAsks) return;
+    snprintf(copy, sizeof copy, "%s", line);
+    if (!(at = strchr(copy, '\t'))) return;
+    *at++ = 0;
+    wc_utf8_to_mac(copy, gQ.ask[n].text, sizeof gQ.ask[n].text);
+    gQ.ask[n].now = (short)atoi(at);
+    if ((next = strchr(at, '\t')) && (gQ.menu[n] = NewMenu((short)(kAskMenu + n), "\p"))) {
+        while (next && gQ.ask[n].answers < kMaxAnswers) {
+            char mac[80];
+            Str255 p;
+            at = next + 1;
+            if ((next = strchr(at, '\t'))) *next = 0;
+            wc_utf8_to_mac(at, mac, sizeof mac);
+            AppendMenu(gQ.menu[n], "\px");
+            wm_pstr(p, mac[0] ? mac : " ");
+            SetMenuItemText(gQ.menu[n], ++gQ.ask[n].answers, p);
+        }
+        InsertMenu(gQ.menu[n], -1);
+    }
+    gQ.asks++;
+}
+
+/* The kind of documents the person wants to see, or to save as */
+static void UseFilter(unsigned long id, short n)
+{
+    eb_conn *c;
+    gQ.count = 0;
+    gQ.filter = n;
+    if (n < gQ.filters && (c = wm_conn(&gBridge))) wm_done(&gBridge, eb_linux_choice_types(c, id, (uint32_t)n, AddType, NULL));
 }
 
 static Boolean Takes(const char *ext)
@@ -3239,12 +3310,98 @@ static pascal Boolean ShowFile(AEDesc *item, void *info, void *user, short mode)
     return false;
 }
 
+/* Where the app's questions are in room, the dialog's part for them. Navigation
+   Services wants to be given them as if that part began at 0, 0. */
+static void AskRect(short n, const Rect *room, Rect *r)
+{
+    SetRect(r, (short)(room->left + 12), (short)(room->top + 6 + n * 24), (short)(room->left + 372), (short)(room->top + 24 + n * 24));
+}
+
+static void AddAsks(NavCBRecPtr parms)
+{
+    static const Rect none;
+    short i;
+    for (i = 0; i < gQ.asks; i++) {
+        Rect r;
+        Str255 p;
+        AskRect(i, &none, &r);
+        wm_pstr(p, gQ.ask[i].text);
+        if (gQ.menu[i])
+            gQ.ask[i].c = NewControl(parms->window, &r, p, false, 0, (short)(kAskMenu + i), (short)(StringWidth(p) + 8), kPopupButton + kFixedWidth, 0);
+        else gQ.ask[i].c = NewControl(parms->window, &r, p, false, gQ.ask[i].now ? 1 : 0, 0, 1, kCheckBox, 0);
+        if (!gQ.ask[i].c) continue;
+        if (gQ.menu[i]) SetControlValue(gQ.ask[i].c, (short)(gQ.ask[i].now + 1));
+        ShowControl(gQ.ask[i].c);
+        NavCustomControl(parms->context, kCtlAddControl, gQ.ask[i].c);
+    }
+}
+
+/* A click on one of them: Navigation Services hands it over untracked */
+static void ClickAsk(WindowPtr w, Point where)
+{
+    GrafPtr was;
+    short i;
+    GetPort(&was);
+    SetPort(w);
+    GlobalToLocal(&where);
+    for (i = 0; i < gQ.asks; i++) {
+        ControlHandle c = gQ.ask[i].c;
+        if (!c || !PtInRect(where, &(*c)->contrlRect)) continue;
+        if (HandleControlClick(c, where, 0, (ControlActionUPP)-1) && !gQ.menu[i]) SetControlValue(c, !GetControlValue(c));
+        gQ.ask[i].now = (short)(GetControlValue(c) - (gQ.menu[i] ? 1 : 0));
+    }
+    SetPort(was);
+}
+
+/* The name to save as gets the ending of the kind just chosen, if it had one
+   and the app makes the kind with that ending. */
+static void NewEnding(NavCBRecPtr parms)
+{
+    Str255 name;
+    short i, dot = 0;
+    size_t n;
+    if (!gQ.count || NavCustomControl(parms->context, kCtlGetEditFileName, name) != noErr) return;
+    for (i = name[0]; i > 1 && !dot; i--) if (name[i] == '.') dot = i;
+    if (!dot || name[0] - dot > 8) return;
+    name[name[0] + 1] = 0;
+    if (Takes((char *)name + dot + 1)) return;
+    n = strlen(gQ.types[0]);
+    if (dot + n > 31) return;
+    memcpy(name + dot + 1, gQ.types[0], n);
+    name[0] = (unsigned char)(dot + n);
+    NavCustomControl(parms->context, kCtlSetEditFileName, name);
+}
+
+static unsigned long gQuestion;         /* the question the dialog is for */
+
 /* Linux windows go on behind the dialog. */
 static pascal void Behind(NavEventCallbackMessage what, NavCBRecPtr parms, void *user)
 {
     static unsigned long next;
     EventRecord *e;
     (void)user;
+    if (what == kNavCBCustomize && gQ.asks) {
+        /* asked again with what it can give, until both agree */
+        Rect *r = &parms->customRect;
+        if (r->right < r->left + 384) r->right = (short)(r->left + 384);
+        if (r->bottom < r->top + 10 + 24 * gQ.asks) r->bottom = (short)(r->top + 10 + 24 * gQ.asks);
+    } else if (what == kNavCBStart) {
+        AddAsks(parms);
+        if (gQ.filters) NavCustomControl(parms->context, kCtlSelectCustomType, *gQ.show + (long)gQ.filter * sizeof(ShowItem));
+    } else if (what == kNavCBTerminate) {
+        short i;
+        for (i = 0; i < gQ.asks; i++) gQ.ask[i].c = NULL;       /* they go with the window */
+    } else if (what == kNavCBPopupMenuSelect) {
+        const ShowItem *i = parms->eventData.eventDataParms.param;
+        if (i && i->creator == 'EnLW' && i->type >= 'F000' && i->type <= 'F000' + gQ.filters) {
+            short n = (short)(i->type - 'F000');
+            if (n != gQ.filter) {
+                UseFilter(gQuestion, n);
+                if (!strcmp(gQ.kind, "save")) NewEnding(parms);
+            }
+        }
+    }
+    if (what == kNavCBEvent && (e = parms->eventData.eventDataParms.event) && e->what == mouseDown && gQ.asks) ClickAsk(parms->window, e->where);
     if (what != kNavCBEvent || !(e = parms->eventData.eventDataParms.event)) return;
     if (e->what == updateEvt && ForWindow((WindowPtr)e->message)) {
         WindowPtr w = (WindowPtr)e->message;
@@ -3313,7 +3470,15 @@ static Boolean Give(unsigned long id, FSSpec *files, short count)
             list[i] = paths[i];
         }
         if (!(c = wm_conn(&gBridge))) return true;
-        if (wm_done(&gBridge, eb_linux_chosen(c, id, 1, list, count, shown)) != EB_ERR_HOST) return true;
+        {
+            static char now[kMaxAsks][8];
+            const char *asks[kMaxAsks];
+            for (i = 0; i < gQ.asks; i++) {
+                snprintf(now[i], sizeof now[i], "%d", gQ.ask[i].now);
+                asks[i] = now[i];
+            }
+            if (wm_done(&gBridge, eb_linux_chosen(c, id, 1, list, count, shown, (uint32_t)gQ.filter, asks, gQ.asks)) != EB_ERR_HOST) return true;
+        }
         if (!strcmp(c->error, "gone")) return true;
         if (strcmp(c->error, "not-on-pc") || copied) {
             LaunchAlert(save ? "The document cannot be saved there." : "The document could not be opened.",
@@ -3352,6 +3517,19 @@ static Boolean Give(unsigned long id, FSSpec *files, short count)
     }
 }
 
+static void EndChoose(void)
+{
+    short i;
+    for (i = 0; i < gQ.asks; i++)
+        if (gQ.menu[i]) {
+            DeleteMenu((short)(kAskMenu + i));
+            DisposeMenu(gQ.menu[i]);
+            gQ.menu[i] = NULL;
+        }
+    DisposeHandle(gQ.show);
+    gQ.show = NULL;
+}
+
 static void Choose(void)
 {
     static NavEventUPP behind;
@@ -3364,10 +3542,26 @@ static void Choose(void)
     id = gChoose[0];
     memmove(gChoose, gChoose + 1, (size_t)--gChooses * sizeof gChoose[0]);
     memset(&gQ, 0, sizeof gQ);
+    gQuestion = id;
+    if (!(gQ.show = NewHandle(0))) return;
     if (!(c = wm_conn(&gBridge)) ||
         wm_done(&gBridge, eb_linux_choice(c, id, gQ.kind, sizeof gQ.kind, gQ.app, sizeof gQ.app, gQ.title, sizeof gQ.title,
                                           gQ.button, sizeof gQ.button, gQ.name, sizeof gQ.name, gQ.folder, sizeof gQ.folder,
-                                          &gQ.multiple, AddType, NULL)) != EB_OK) return;
+                                          &gQ.multiple, AddFilter, NULL, &gQ.first, AddAsk, NULL)) != EB_OK) {
+        EndChoose();
+        return;
+    }
+    UseFilter(id, gQ.first < (uint32_t)gQ.filters ? (short)gQ.first : 0);
+    if (!strcmp(gQ.kind, "open") && gQ.filters) {
+        /* every file, if the app does not offer that itself */
+        short i, count = gQ.count, filters = gQ.filters;
+        Boolean all = count == 0;
+        for (i = 0; i < filters && !all; i++) all = EqualString(((ShowItem *)*gQ.show)[i].name, "\pAll files", false, false);
+        if (!all) {
+            AddFilter(NULL, "All Files");
+            gQ.filters = filters;       /* its number means none of the app's */
+        }
+    }
     if (!behind) behind = NewNavEventUPP(Behind);
     if (!show) show = (NavObjectFilterUPP)NewRoutineDescriptor((ProcPtr)ShowFile, 0x00002FD0, GetCurrentArchitecture());
     SelfToFront();
@@ -3383,15 +3577,16 @@ static void Choose(void)
         memset(&o, 0, sizeof o);
         memset(&reply, 0, sizeof reply);
         if (NavGetDefaultDialogOptions(&o.o) != noErr) break;
-        o.o.dialogOptionFlags &= ~(NavDialogOptionFlags)kOptMultiple;
-        o.o.dialogOptionFlags |= kOptNoTypePopup | kOptDontTranslate | (gQ.multiple ? kOptMultiple : 0);
+        o.o.dialogOptionFlags &= ~(NavDialogOptionFlags)(kOptMultiple | kOptStationery);
+        o.o.dialogOptionFlags |= kOptDontTranslate | (gQ.filters ? 0 : kOptNoTypePopup) | (gQ.multiple ? kOptMultiple : 0);
+        if (gQ.filters) o.o.popupExtension = gQ.show;
         for (i = 0; i < gAppCount; i++)
             if (!strcmp(gAppIds[i], gQ.app)) GetMenuItemText(gApps, (short)(i + 1), o.o.clientName);
         if (gQ.title[0]) { wc_utf8_to_mac(gQ.title, mac, sizeof mac); wm_pstr(o.o.windowTitle, mac); }
         if (gQ.button[0]) { wc_utf8_to_mac(gQ.button, mac, 32); wm_pstr(o.o.actionButtonLabel, mac); }
         if (save) {
             SavedName(o.o.savedFileName);
-            e = NavPutFile(at ? &where : NULL, &reply.r, &o.o, behind, 'TEXT', '\077\077\077\077', NULL);
+            e = NavPutFile(at ? &where : NULL, &reply.r, &o.o, behind, 'TEXT', gQ.filters ? '****' : '\077\077\077\077', NULL);
         } else if (!strcmp(gQ.kind, "open")) {
             e = NavGetFile(at ? &where : NULL, &reply.r, &o.o, behind, NULL, show, NULL, NULL);
         } else {
@@ -3406,10 +3601,16 @@ static void Choose(void)
                 if (AEGetNthPtr(&reply.r.selection, i, typeFSS, &k, &t, &files[got], sizeof files[0], &size) == noErr) got++;
             }
         if (e == noErr) NavDisposeReply(&reply.r);
+        if (e != noErr && e != userCanceledErr) {
+            char msg[80];
+            snprintf(msg, sizeof msg, "The dialog could not be shown (error %d).", e);
+            LaunchAlert(msg, "Nothing was opened or saved.");
+        }
         if (!got) break;                        /* Cancel, or it could not be shown */
         settled = Give(id, files, got);
     }
-    if (!settled && (c = wm_conn(&gBridge))) wm_done(&gBridge, eb_linux_chosen(c, id, 0, NULL, 0, ""));
+    if (!settled && (c = wm_conn(&gBridge))) wm_done(&gBridge, eb_linux_chosen(c, id, 0, NULL, 0, "", 0, NULL, 0));
+    EndChoose();
     gScrapSeen = -1;
 }
 
@@ -3449,7 +3650,7 @@ int main(void)
     gApps = NewMenu(kAppsMenu, "\pApplications");
     gFile = file;
     gEdit = edit;
-    am_init(&gBridge);
+    am_init(&gBridge, gApple);
     InsertMenu(gApple, 0);
     InsertMenu(file, 0);
     InsertMenu(edit, 0);

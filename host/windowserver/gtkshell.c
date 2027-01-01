@@ -9,6 +9,7 @@
 
 #include "gtk-shell1-protocol.h"
 #include "gtkshell.h"
+#include "kwin-appmenu-protocol.h"
 
 static struct { gtkshell_menubar cb; void *data; } shell;
 
@@ -50,10 +51,11 @@ static const struct gtk_surface1_interface surface_impl = {
 	.present = present,
 };
 
-static void get_gtk_surface(struct wl_client *c, struct wl_resource *r,
-		uint32_t id, struct wl_resource *surface) {
+/* An object of the client that belongs to a surface */
+static void surface_object(struct wl_client *c, struct wl_resource *r, uint32_t id,
+		struct wl_resource *surface, const struct wl_interface *what, const void *impl) {
 	struct gsurf *g = calloc(1, sizeof *g);
-	struct wl_resource *n = g ? wl_resource_create(c, &gtk_surface1_interface,
+	struct wl_resource *n = g ? wl_resource_create(c, what,
 		wl_resource_get_version(r), id) : NULL;
 	if (!n) {
 		free(g);
@@ -63,7 +65,12 @@ static void get_gtk_surface(struct wl_client *c, struct wl_resource *r,
 	g->surface = surface;
 	g->gone.notify = on_surface_gone;
 	wl_resource_add_destroy_listener(surface, &g->gone);
-	wl_resource_set_implementation(n, &surface_impl, g, surf_free);
+	wl_resource_set_implementation(n, impl, g, surf_free);
+}
+
+static void get_gtk_surface(struct wl_client *c, struct wl_resource *r,
+		uint32_t id, struct wl_resource *surface) {
+	surface_object(c, r, id, surface, &gtk_surface1_interface, &surface_impl);
 }
 
 static void set_startup_id(struct wl_client *c, struct wl_resource *r, const char *id) { (void)c; (void)r; (void)id; }
@@ -85,8 +92,48 @@ static void bind(struct wl_client *c, void *data, uint32_t version, uint32_t id)
 	gtk_shell1_send_capabilities(r, 0);
 }
 
+/* --- org_kde_kwin_appmenu ------------------------------------------------- */
+
+static void set_address(struct wl_client *c, struct wl_resource *r,
+		const char *bus, const char *path) {
+	struct gsurf *g = wl_resource_get_user_data(r);
+	(void)c;
+	if (g->surface && *bus && *path)
+		shell.cb(shell.data, g->surface, bus, path);
+}
+
+static void release(struct wl_client *c, struct wl_resource *r) {
+	(void)c;
+	wl_resource_destroy(r);
+}
+
+static const struct org_kde_kwin_appmenu_interface appmenu_impl = {
+	.set_address = set_address,
+	.release = release,
+};
+
+static void create_appmenu(struct wl_client *c, struct wl_resource *r,
+		uint32_t id, struct wl_resource *surface) {
+	surface_object(c, r, id, surface, &org_kde_kwin_appmenu_interface, &appmenu_impl);
+}
+
+static const struct org_kde_kwin_appmenu_manager_interface manager_impl = {
+	.create = create_appmenu,
+	.release = release,
+};
+
+static void bind_manager(struct wl_client *c, void *data, uint32_t version, uint32_t id) {
+	struct wl_resource *r = wl_resource_create(c, &org_kde_kwin_appmenu_manager_interface, version, id);
+	if (!r) {
+		wl_client_post_no_memory(c);
+		return;
+	}
+	wl_resource_set_implementation(r, &manager_impl, data, NULL);
+}
+
 void gtkshell_create(struct wl_display *display, gtkshell_menubar cb, void *data) {
 	shell.cb = cb;
 	shell.data = data;
 	wl_global_create(display, &gtk_shell1_interface, 1, NULL, bind);
+	wl_global_create(display, &org_kde_kwin_appmenu_manager_interface, 2, NULL, bind_manager);
 }

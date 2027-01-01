@@ -27,6 +27,10 @@ if wlroots.found()
     custom_target('gtk-shell1-c', input : 'gtk-shell1.xml', output : 'gtk-shell1-protocol.c',
       command : [scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
     custom_target('gtk-shell1-h', input : 'gtk-shell1.xml', output : 'gtk-shell1-protocol.h',
+      command : [scanner, 'server-header', '@INPUT@', '@OUTPUT@']),
+    custom_target('kwin-appmenu-c', input : 'kwin-appmenu.xml', output : 'kwin-appmenu-protocol.c',
+      command : [scanner, 'private-code', '@INPUT@', '@OUTPUT@']),
+    custom_target('kwin-appmenu-h', input : 'kwin-appmenu.xml', output : 'kwin-appmenu-protocol.h',
       command : [scanner, 'server-header', '@INPUT@', '@OUTPUT@'])]
   executable('encore-ws', 'encore-ws.c', 'gtkshell.c', gtk_shell,
     link_with : proto,

@@ -64,9 +64,23 @@ def test_request(fc, monkeypatch):
     f = fields(fc.request("save", "", "Save 100%\nnow", {"accept_label": "_Save", "current_name": "a b.txt", "current_folder": b"/home/linux/x y\0",
                                                        "filters": [("T", [(0, "*.txt")])]}))
     assert f == [("kind", "save"), ("app", "org.test.App"), ("title", "Save 100%\nnow"), ("button", "Save"), ("name", "a b.txt"),
-                 ("folder", "/home/linux/x y"), ("multiple", "0"), ("type", "txt")]
+                 ("folder", "/home/linux/x y"), ("multiple", "0"), ("filter", "T\ttxt"), ("first", "0")]
     f = dict(fields(fc.request("save", "other.App", "", {"current_file": b"/home/linux/Documents/old.txt\0", "multiple": True})))
     assert (f["app"], f["folder"], f["name"], f["multiple"]) == ("other.App", "/home/linux/Documents", "old.txt", "1")
+
+
+def test_kinds_and_questions(fc):
+    odt, docx = ("ODF Text", [(0, "*.odt")]), ("Word", [(0, "*.docx"), (0, "*.doc")])
+    ask = [("pw", "Save with pass_word", [], "true"), ("enc", "En_coding", [("u", "UTF-8"), ("m", "Mac\tRoman")], "m"), ("x", "X", [("a", "A")], "gone")]
+    f = fields(fc.request("save", "", "", {"filters": [odt, docx, ("All", [(0, "*")])], "current_filter": docx, "choices": ask}))
+    assert [v for k, v in f if k == "filter"] == ["ODF Text\todt", "Word\tdocx\tdoc", "All"]
+    assert dict(f)["first"] == "1"
+    assert [v for k, v in f if k == "choice"] == ["Save with password\t1", "Encoding\t1\tUTF-8\tMac Roman", "X\t0\tA"]
+    assert [fc.choice_value(c, n) for c, n in zip(ask, (0, 0, -1))] == ["false", "u", "gone"]
+    # the same kind written anew, and one that is not in the list
+    assert fc.filters_of({"filters": [odt, docx], "current_filter": ("Word", [(0, "*.[dD]ocx")])}) == ([odt, docx], 1)
+    assert fc.filters_of({"filters": [odt], "current_filter": docx}) == ([docx, odt], 0)
+    assert fc.filters_of({}) == ([], 0)
 
 
 def test_the_portal_finds_it(fc):

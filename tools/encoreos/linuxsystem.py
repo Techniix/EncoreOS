@@ -286,17 +286,33 @@ def add_qt_style() -> None:
 # /usr/lib/encoreos/linux/notifyd.py, started by linux-run)
 # and xdg-open, which programs call to open a link (links/open-link there);
 # GTK 3 programs' own menus for the Mac menu bar (appmenu.py there), with
-# gdbus, which waits for it
-NOTIFY_PACKAGES = ("python3-dbus", "python3-gi", "xdg-utils", "appmenu-gtk3-module", "libglib2.0-bin")
+# gdbus, which waits for it, and the library with which Firefox gives its own
+NOTIFY_PACKAGES = ("python3-dbus", "python3-gi", "xdg-utils", "appmenu-gtk3-module", "libglib2.0-bin", "libdbusmenu-gtk3-4")
+# Firefox has its menus ready for other menu bars but turned off. As the
+# start value only, so about:config still has the last word.
+FIREFOX_POLICY = {"policies": {"Preferences": {name: {"Value": True, "Status": "default"} for name in (
+    "widget.gtk.global-menu.enabled", "widget.gtk.global-menu.wayland.enabled")}}}
+
+
+def set_firefox_menus() -> None:
+    """Somebody's own policies are left alone."""
+    path = os.path.join(ROOT, "etc/firefox/policies/policies.json")
+    if not os.path.exists(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(FIREFOX_POLICY, f, indent=2)
+            f.write("\n")
 
 
 def add_notifications() -> None:
-    """Linux systems set up before notifications and links came get what
-    these need."""
+    """Linux systems set up before notifications, links and menus came get
+    what these need."""
+    set_firefox_menus()
     if os.path.exists(os.path.join(ROOT, "usr/lib/python3/dist-packages/dbus/__init__.py")) and \
             os.path.isdir(os.path.join(ROOT, "usr/lib/python3/dist-packages/gi")) and \
             os.path.exists(os.path.join(ROOT, "usr/bin/xdg-open")) and \
-            os.path.exists(os.path.join(ROOT, "var/lib/dpkg/info/appmenu-gtk3-module.list")):
+            os.path.exists(os.path.join(ROOT, "var/lib/dpkg/info/appmenu-gtk3-module.list")) and \
+            any(f.startswith("libdbusmenu-gtk3-4") for f in os.listdir(os.path.join(ROOT, "var/lib/dpkg/info"))):
         return
     _run(["apt-get", "install", "-y", "--no-install-recommends", *NOTIFY_PACKAGES], progress=lambda ln: None)
 

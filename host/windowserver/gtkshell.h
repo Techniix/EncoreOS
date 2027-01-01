@@ -1,5 +1,6 @@
-/* gtk_shell1, GTK's private protocol, as far as it says where a window's
- * menus are on D-Bus (docs/design/linux-app-menus.md).
+/* Where a window's menus are on D-Bus (docs/design/linux-app-menus.md):
+ * gtk_shell1, GTK's private protocol, as far as it says that, and KDE's
+ * org_kde_kwin_appmenu, which Firefox and KDE programs use.
  * Copyright (c) 2026 Techniix. MIT licence (see LICENSE). */
 #ifndef ENCORE_WS_GTKSHELL_H
 #define ENCORE_WS_GTKSHELL_H

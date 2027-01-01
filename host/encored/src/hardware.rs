@@ -332,7 +332,7 @@ struct Snapshot {
     cpu: Vec<(u64, u64)>,           // (busy, total) jiffies: overall, then per core
     net: (u64, u64),                // rx, tx bytes (all real interfaces)
     disk: (u64, u64),               // read, written sectors (whole disks)
-    procs: HashMap<u32, (String, u64)>, // pid -> (name, utime+stime)
+    procs: HashMap<u32, (String, u64, u32)>, // pid -> (name, utime+stime, parent)
 }
 
 pub struct Sample {
@@ -393,7 +393,7 @@ fn snapshot(sys: &Path) -> Snapshot {
             let f: Vec<&str> = s[b + 1..].split_whitespace().collect();
             if f.len() < 13 { continue; }
             let t = f[11].parse::<u64>().unwrap_or(0) + f[12].parse::<u64>().unwrap_or(0);
-            procs.insert(pid, (name, t));
+            procs.insert(pid, (name, t, f[1].parse().unwrap_or(0)));
         }
     }
     Snapshot { at: Instant::now(), cpu, net, disk, procs }
@@ -425,7 +425,8 @@ impl Monitor {
         Monitor { last: Mutex::new(None) }
     }
 
-    pub fn sample(&self, sys: &Path) -> Sample {
+    /// `app_name`: what a Linux app is called, from its desktop ID.
+    pub fn sample(&self, sys: &Path, app_name: &dyn Fn(&str) -> String) -> Sample {
         let now = snapshot(sys);
         let mut g = self.last.lock().unwrap();
         let prev = g.clone().unwrap_or_else(|| now.clone());
@@ -442,23 +443,34 @@ impl Monitor {
         // processes: share of one whole PC (all cores) since the last reading
         let total_jiffies = now.cpu.first().map(|c| c.1).unwrap_or(0)
             .saturating_sub(prev.cpu.first().map(|c| c.1).unwrap_or(0)).max(1);
-        let mut procs: Vec<(u32, String, u64)> = now.procs.iter()
-            .map(|(pid, (name, t))| {
-                let before = prev.procs.get(pid).map(|p| p.1).unwrap_or(*t);
-                (*pid, name.clone(), t.saturating_sub(before))
-            })
-            .collect();
-        procs.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)));
         let proc_ = proc_dir();
-        // programs only: kernel threads have no memory of their own
-        let lines = procs.into_iter().filter_map(|(pid, name, dt)| {
-            let rss_pages: u64 = read(proc_.join(pid.to_string()).join("statm"))
-                .split_whitespace().nth(1).and_then(|v| v.parse().ok()).unwrap_or(0);
-            if rss_pages == 0 { return None; }
-            let mb = rss_pages * 4096 / (1024 * 1024);
-            let per_mille = (1000 * dt / total_jiffies).min(1000);
-            Some(format!("{}\t{}\t{}\t{}", pretty_name(&name), per_mille, mb, pid))
-        }).take(40).collect();
+        let apps = linux_apps(&proc_, &now.procs);
+        // a Linux app's processes are one line: "Firefox (9 processes)"
+        struct Line { pid: u32, name: String, jiffies: u64, own: u64, shared: u64, n: u32, app: bool }
+        let mut lines: HashMap<String, Line> = HashMap::new();
+        for (pid, (name, t, _)) in &now.procs {
+            // programs only: kernel threads have no memory of their own
+            let pages: Vec<u64> = read(proc_.join(pid.to_string()).join("statm"))
+                .split_whitespace().skip(1).take(2).filter_map(|v| v.parse().ok()).collect();
+            let (rss, shared) = (pages.first().copied().unwrap_or(0), pages.get(1).copied().unwrap_or(0));
+            if rss == 0 { continue; }
+            let dt = t.saturating_sub(prev.procs.get(pid).map(|p| p.1).unwrap_or(*t));
+            let app = apps.get(pid);
+            let l = lines.entry(app.cloned().unwrap_or_else(|| format!("/{pid}"))).or_insert_with(|| Line {
+                pid: *pid, name: app.map_or_else(|| pretty_name(name), |a| app_name(a)), jiffies: 0, own: 0, shared: 0, n: 0, app: app.is_some() });
+            l.pid = l.pid.min(*pid);
+            l.jiffies += dt;
+            l.n += 1;
+            // what they share (the program itself, its libraries) counts once
+            l.own += rss.saturating_sub(shared);
+            l.shared = l.shared.max(shared);
+        }
+        let mut lines: Vec<Line> = lines.into_values().collect();
+        lines.sort_by(|a, b| b.jiffies.cmp(&a.jiffies).then(b.app.cmp(&a.app)).then(a.pid.cmp(&b.pid)));
+        let lines = lines.into_iter().take(40).map(|l| {
+            let name = if l.app && l.n > 1 { format!("{} ({} processes)", l.name, l.n) } else { l.name };
+            format!("{name}\t{}\t{}\t{}", (1000 * l.jiffies / total_jiffies).min(1000), (l.own + l.shared) * 4096 / (1024 * 1024), l.pid)
+        }).collect();
         let meminfo = read(proc_.join("meminfo"));
         let kb = |key: &str| -> u64 {
             meminfo.lines().find(|l| l.starts_with(key))
@@ -480,6 +492,30 @@ impl Monitor {
         *g = Some(now);
         s
     }
+}
+
+/// Which processes belong to which Linux app: linux-run has its desktop ID in
+/// the environment, and what the app starts without that belongs to the app
+/// of its parent.
+fn linux_apps(proc_: &Path, procs: &HashMap<u32, (String, u64, u32)>) -> HashMap<u32, String> {
+    let named: HashMap<u32, String> = procs.keys().filter_map(|pid| {
+        let env = fs::read(proc_.join(pid.to_string()).join("environ")).ok()?;
+        let id = env.split(|b| *b == 0).find_map(|v| v.strip_prefix(b"ENCOREOS_APP="))?;
+        (!id.is_empty()).then(|| (*pid, String::from_utf8_lossy(id).into_owned()))
+    }).collect();
+    if named.is_empty() {
+        return named;
+    }
+    procs.keys().filter_map(|pid| {
+        let mut at = *pid;
+        for _ in 0..32 {
+            if let Some(a) = named.get(&at) {
+                return Some((*pid, a.clone()));
+            }
+            at = procs.get(&at)?.2;
+        }
+        None
+    }).collect()
 }
 
 /// What people would call the processes they recognise.
@@ -554,11 +590,22 @@ mod tests {
         assert!(a.iter().any(|l| l == "Memory\t16 GB"), "{a:?}");
         assert!(a.iter().any(|l| l.starts_with("Graphics\tNVIDIA")), "{a:?}");
         let m = Monitor::new();
-        let s0 = m.sample(&sys);
+        let s0 = m.sample(&sys, &|a| a.into());
         assert_eq!(s0.cpu, 0);
+        // Firefox: linux-run's first process, a child without the name, and
+        // one of another program
+        for (pid, parent, t, env, mem) in [(10, 1, 0, "A=b\0ENCOREOS_APP=firefox\0", "9 5120 2560"), (11, 10, 50, "", "9 5120 2560"), (12, 1, 10, "X=1\0", "9 256 0")] {
+            let d = pr.join(pid.to_string());
+            w(d.join("stat"), &format!("{pid} (a) S {parent} 0 0 0 0 0 0 0 0 0 0 {t} 0 0\n"));
+            w(d.join("environ"), env);
+            w(d.join("statm"), mem);
+        }
+        m.sample(&sys, &|a| a.into());
+        w(pr.join("11/stat"), "11 (a) S 10 0 0 0 0 0 0 0 0 0 0 90 0 0\n");
         w(pr.join("stat"), "cpu  300 0 100 1000 0 0 0 0\ncpu0 150 0 50 500 0 0 0 0\ncpu1 150 0 50 500 0 0 0 0\n");
         w(pr.join("net/dev"), "h\nh\n  lo: 5 0 0 0 0 0 0 0 5 0\n wlan0: 3000 0 0 0 0 0 0 0 500 0\n");
-        let s1 = m.sample(&sys);
+        let s1 = m.sample(&sys, &|a| if a == "firefox" { "Firefox".into() } else { a.into() });
+        assert_eq!(s1.procs, ["Firefox (2 processes)\t100\t30\t10", "a\t0\t1\t12"]);
         assert_eq!(s1.cpu, 500);           // 200 busy of 400 jiffies
         assert_eq!(s1.cores, vec![500, 500]);
         assert!(s1.net_rx > 0);

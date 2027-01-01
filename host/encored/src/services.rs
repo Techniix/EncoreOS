@@ -28,7 +28,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
-    ("linux", 1, &["poll", "send", "open", "drop", "drag_get", "allow", "choice", "chosen", "menus", "menu_choose", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
+    ("linux", 1, &["poll", "send", "open", "drop", "drag_get", "allow", "choice", "choice_types", "chosen", "menus", "menu_choose", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
     ("hardware", 1, &["list", "choose"]),
@@ -567,7 +567,10 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             reply_ok(&id, map(vec![("lines", Value::Array(lines.iter().map(|l| text(l)).collect()))]))
         }
         "system.monitor" => {
-            let s = st.monitor.sample(&st.sysfs);
+            let s = st.monitor.sample(&st.sysfs, &|app| {
+                crate::linuxwin::apps(&crate::linuxwin::app_dirs()).iter().filter_map(|l| l.split_once('\t'))
+                    .find(|(id, _)| *id == app).map_or(app, |(_, name)| name).into()
+            });
             let u = |n: u64| Value::Integer(n.into());
             reply_ok(&id, map(vec![
                 ("cpu", u(s.cpu as u64)),
@@ -744,14 +747,23 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 let folder = crate::filedialog::start_folder(&pc_volumes(st), &home, &q);
                 reply_ok(&id, map(vec![("kind", text(&q.kind)), ("app", text(&q.app)), ("title", text(&q.title)), ("button", text(&q.button)),
                                        ("name", text(&q.name)), ("folder", text(&folder)), ("multiple", Value::Integer(u64::from(q.multiple).into())),
-                                       ("types", Value::Array(q.types.iter().map(|t| text(t)).collect()))]))
+                                       ("filters", Value::Array(q.filters.iter().map(|f| text(&f.name)).collect())),
+                                       ("first", Value::Integer((q.first as u64).into())),
+                                       ("choices", Value::Array(q.choices.iter().map(|c| text(c)).collect()))]))
+            }
+            None => reply_err(&id, "gone", "nobody waits for this answer"),
+        },
+        "linux.choice_types" => match st.linux.choices.question(uint_arg(args, "id")) {
+            Some(q) => {
+                let f = q.filters.get(uint_arg(args, "filter") as usize);
+                reply_ok(&id, map(vec![("types", Value::Array(f.into_iter().flat_map(|f| &f.types).map(|t| text(t)).collect()))]))
             }
             None => reply_err(&id, "gone", "nobody waits for this answer"),
         },
         "linux.chosen" => {
             let n = uint_arg(args, "id");
             let Some(q) = st.linux.choices.question(n) else { return reply_err(&id, "gone", "nobody waits for this answer") };
-            let mut files = None;
+            let mut answer = None;
             if uint_arg(args, "chosen") == 1 {
                 let (vols, home) = (pc_volumes(st), crate::linuxwin::home_dir());
                 let shown = get(args, "shown").and_then(|v| v.as_text()).unwrap_or("");
@@ -765,9 +777,12 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                 if l.is_empty() {
                     return reply_err(&id, "bad-args", "no files");
                 }
-                files = Some(l);
+                let choices = get(args, "choices").and_then(|v| v.as_array()).into_iter().flatten()
+                    .filter_map(|v| v.as_text()?.parse().ok()).collect();
+                let filter = uint_arg(args, "filter");
+                answer = Some(crate::filedialog::Answer { files: l, filter: ((filter as usize) < q.filters.len()).then_some(filter), choices });
             }
-            if st.linux.choices.answer(n, files) { reply_ok(&id, map(vec![])) } else { reply_err(&id, "gone", "nobody waits for this answer") }
+            if st.linux.choices.answer(n, answer) { reply_ok(&id, map(vec![])) } else { reply_err(&id, "gone", "nobody waits for this answer") }
         }
         "linux.clip_get" => {
             let (t, serial) = st.linux.clip();

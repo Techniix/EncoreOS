@@ -1,7 +1,7 @@
 # A Linux app's own menus in the Mac menu bar
 
-Built on 2026-12-31 for GTK 3 programs and LibreOffice, as planned here; the
-open points are in the checklist (`docs/PROJECT.md`, M9).
+Built on 2026-12-31 for GTK 3 programs and LibreOffice, as planned here, and
+on 2027-01-01 for Qt and KDE programs and Firefox; the open points are in the checklist (`docs/PROJECT.md`, M9).
 
 Rule 9: Linux apps behave like Mac apps. Today Linux Windows shows its own
 File and Edit menus for every app and sends the usual keys. The app's real
@@ -14,12 +14,18 @@ menus should be there instead. This is the plan, from what real programs do
 |---|---|---|
 | LibreOffice 26.8 (GTK 3) | a bus name `com.canonical.AppMenu.Registrar`, or a desktop called Unity | `org.gtk.Menus` at `/org/libreoffice/window/N/menus/menubar`, `org.gtk.Actions` at `/org/libreoffice/window/N` |
 | Geany and other GTK 3 programs | Debian's `appmenu-gtk3-module` (`GTK_MODULES=appmenu-gtk-module`) | both interfaces at `/org/appmenu/gtk/window/...` |
-| FeatherPad (Qt 6) | nothing found with the registrar alone | Qt exports `com.canonical.dbusmenu` only with a platform theme that asks for it; open |
+| Qt 6 programs (Qt 5 not tried) | the registrar; any platform theme on the generic one (`xdgdesktopportal`, which linux-run sets) | `com.canonical.dbusmenu` at `/MenuBar/N`, told to the registrar with the window's number (on Wayland a number of Qt's own) |
+| Firefox | `libdbusmenu-gtk3-4` and `widget.gtk.global-menu.enabled` (on Wayland also `.wayland.enabled`), set by policy | `com.canonical.dbusmenu` at `/com/canonical/menu/N`, told to the registrar on X11 and with KDE's `appmenu` protocol on Wayland |
 
 - The menus are exported under Wayland as well as under X11.
 - No support of the compositor is needed for the export itself. It would
   say which window a menu belongs to (`gtk_shell1`, KDE's `appmenu`
   protocol); without it the window has to be guessed.
+- Qt registers a menu with a call that waits for the answer. The registrar
+  therefore is a process of its own: in the agent, which at that moment may
+  be waiting for the program, both would wait.
+- Programs fill some menus only as they open. `AboutToShow` is sent for the
+  titles when Mac OS fetches the menus, and "closed" after it.
 - The menu bar in the window goes when the registrar's name is there before
   the program starts.
 - Sizes: Geany 155 menus and sections with 456 actions; LibreOffice Writer
@@ -43,8 +49,9 @@ menus should be there instead. This is the plan, from what real programs do
 3. **Linux Windows**: while one of the app's windows is in front, its menus
    stand where File and Edit are. Mac limits: hierarchical menus have IDs
    up to 255, names without the
-   underscores. Control becomes Command; Quit, Preferences and About go
-   where a Mac program has them. Get Linux Apps and Applications stay.
+   underscores. Control becomes Command; About is the
+   first item of the Apple menu, and the app's Help follows Mac OS's own items
+   in the Help menu. Get Linux Apps and Applications stay.
 4. An app that exports nothing keeps today's File and Edit.
 
 ## Reuse

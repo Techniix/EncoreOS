@@ -26,10 +26,19 @@ enum {
     kTitles = 24,                       /* a menu bar has room for no more */
     kFirstTitle = 300,                  /* menu IDs of the titles */
     kSubs = 214,                        /* hierarchical menus: see SubID */
-    kLines = 4000
+    kLines = 4000,
+    kHelpMenu = -16490                  /* kHMHelpMenuID */
 };
 
 static wm_bridge *gB;
+static MenuHandle gApple;               /* its first item is the front app's About */
+static Str255 gOurAbout;
+static Boolean gAbout;
+static unsigned gAboutNumber;
+static MenuHandle gHelp;                /* Mac OS's, while items of the app are in it */
+static short gHelpOwn;                  /* how many Mac OS has there */
+static short gHelpLine;                 /* 1: and a line of ours after those */
+static Str255 gName;                    /* what the app is called */
 static char gFor[128];                  /* whose menus these are; empty: none */
 static uint32_t gSerial;
 static Boolean gIn, gStale;             /* in the menu bar; the app has changed them */
@@ -147,17 +156,24 @@ static void KeySign(MenuHandle m, short item, const char *line)
 static void Dispose(void)
 {
     short i;
+    if (gHelp) for (i = CountMItems(gHelp); i > gHelpOwn; i--) DeleteMenuItem(gHelp, i);
+    gHelp = NULL;
+    if (gAbout) {
+        SetMenuItemText(gApple, 1, gOurAbout);
+        EnableMenuItem(gApple, 1);
+    }
+    gAbout = false;
     for (i = 0; i < gTitles; i++) { DeleteMenu((short)(kFirstTitle + i)); DisposeMenu(gTitle[i]); }
     for (i = 1; i <= gSubs; i++) { DeleteMenu(SubID(i)); DisposeMenu(gSub[i]); }
     gTitles = gSubs = 0;
     gChoices = 0;
 }
 
-/* The items of a menu, from line at on, as long as they are this deep.
-   Returns the line after them. */
+/* The items of a menu, from line at on, as long as they are this deep, after
+   those it has. Returns the line after them. */
 static long Fill(MenuHandle m, short id, long at, int depth)
 {
-    short item = 0;
+    short item = CountMItems(m);
     while (at < gCount) {
         const char *line = gText + gAt[at];
         int d = atoi(Field(line, 1));
@@ -200,12 +216,37 @@ static Boolean Make(short before)
     Dispose();
     free(gChoice);
     if (!(gChoice = malloc((size_t)(gCount + 1) * sizeof *gChoice))) return false;
-    while (at < gCount && gTitles < kTitles) {
+    while (at < gCount) {
         const char *line = gText + gAt[at++];
         char mac[256];
         Str255 p;
         MenuHandle m;
-        if (line[0] != 'm') continue;
+        if (line[0] == 'i' && Flag(line, 'a') && !gAbout) {
+            gAbout = true;
+            gAboutNumber = (unsigned)strtoul(Field(line, 4), NULL, 10);
+            GetMenuItemText(gApple, 1, gOurAbout);
+            Label(gApple, 1, line);
+            GetMenuItemText(gApple, 1, p);              /* "About" alone: of what? */
+            if (!memchr(p + 1, ' ', p[0]) && p[0] + gName[0] < 62 && gName[0]) {
+                if (p[p[0]] == 0xC9) p[0]--;
+                p[++p[0]] = ' ';
+                memcpy(p + p[0] + 1, gName + 1, gName[0]);
+                p[0] += gName[0];
+                SetMenuItemText(gApple, 1, p);
+            }
+            State(gApple, 1, line);
+        }
+        if (line[0] != 'm' || gTitles >= kTitles) continue;
+        /* Mac OS has one Help menu, at the right, and in it the program's
+           items come after its own */
+        if (Flag(line, 'h') && !gHelp && HMGetHelpMenuHandle(&gHelp) == noErr && gHelp) {
+            gHelpOwn = CountMItems(gHelp);
+            GetMenuItemText(gHelp, gHelpOwn, p);
+            gHelpLine = p[0] == 1 && p[1] == '-' ? 0 : 1;   /* Mac OS's own may end with one */
+            if (gHelpLine) AppendMenu(gHelp, "\p(-");
+            at = Fill(gHelp, kHelpMenu, at, 1);
+            continue;
+        }
         wc_utf8_to_mac(Field(line, 5), mac, sizeof mac);
         wm_pstr(p, mac);
         if (!(m = NewMenu((short)(kFirstTitle + gTitles), p))) break;
@@ -218,9 +259,8 @@ static Boolean Make(short before)
 }
 
 /* Only states differ: no new menus */
-static long Update(MenuHandle m, long at, int depth, short *sub)
+static long Update(MenuHandle m, short item, long at, int depth, short *sub)
 {
-    short item = 0;
     while (at < gCount) {
         const char *line = gText + gAt[at];
         int d = atoi(Field(line, 1));
@@ -232,7 +272,7 @@ static long Update(MenuHandle m, long at, int depth, short *sub)
         State(m, item, line);
         if (line[0] == 'm' && *sub < gSubs) {
             short s = ++*sub;
-            at = Update(gSub[s], at, depth + 1, sub);
+            at = Update(gSub[s], 0, at, depth + 1, sub);
         }
     }
     return at;
@@ -257,7 +297,11 @@ static unsigned long Shape(void)
 
 /* --- what the program calls --------------------------------------------------- */
 
-void am_init(wm_bridge *b) { gB = b; }
+void am_init(wm_bridge *b, MenuHandle apple)
+{
+    gB = b;
+    gApple = apple;
+}
 
 Boolean am_shown(void) { return gIn; }
 
@@ -270,6 +314,8 @@ Boolean am_wanted(const char *app)
 {
     return strcmp(app, gFor) != 0 || (gStale && !gIn);
 }
+
+void am_name(ConstStringPtr name) { memcpy(gName, name, name[0] + 1); }
 
 /* The menus of this app in front of the menu before; false: it has none */
 Boolean am_show(const char *app, short before)
@@ -286,8 +332,17 @@ Boolean am_show(const char *app, short before)
     now = Shape();
     if (gIn && same && now == shape) {
         long at = 0;
-        short i, sub = 0;
-        for (i = 0; i < gTitles; i++) at = Update(gTitle[i], at + 1, 1, &sub);
+        short title = 0, sub = 0;
+        Boolean help = false;
+        while (at < gCount) {
+            const char *line = gText + gAt[at++];
+            if (line[0] == 'i' && Flag(line, 'a') && gAbout) State(gApple, 1, line);
+            if (line[0] != 'm') continue;
+            if (gHelp && !help && Flag(line, 'h')) {
+                help = true;
+                at = Update(gHelp, (short)(gHelpOwn + gHelpLine), at, 1, &sub);
+            } else if (title < gTitles) at = Update(gTitle[title++], 0, at, 1, &sub);
+        }
         return true;
     }
     shape = now;
@@ -305,14 +360,27 @@ Boolean am_refresh(short before)
     return !gIn || was != gMade;
 }
 
+static void Chosen(unsigned number)
+{
+    eb_conn *c = wm_conn(gB);
+    if (c) wm_done(gB, eb_linux_menu_choose(c, gFor, gSerial, number));
+}
+
+/* The first item of the Apple menu; false: it is not the app's */
+Boolean am_about(void)
+{
+    if (!gIn || !gAbout) return false;
+    Chosen(gAboutNumber);
+    return true;
+}
+
 Boolean am_choose(short menu, short item)
 {
     long i;
-    if (!gIn || !(menu >= kFirstTitle || (menu > 0 && (menu < 120 || menu > 140)))) return false;
+    if (!gIn || !(menu >= kFirstTitle || (menu == kHelpMenu && gHelp) || (menu > 0 && (menu < 120 || menu > 140)))) return false;
     for (i = 0; i < gChoices; i++)
         if (gChoice[i].menu == menu && gChoice[i].item == item) {
-            eb_conn *c = wm_conn(gB);
-            if (c) wm_done(gB, eb_linux_menu_choose(c, gFor, gSerial, gChoice[i].number));
+            Chosen(gChoice[i].number);
             break;
         }
     return true;

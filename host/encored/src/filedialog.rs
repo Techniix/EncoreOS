@@ -12,8 +12,12 @@
 //! On the socket, from the client: lines "NAME VALUE", ended by an empty one,
 //! values percent-encoded: kind (open, save, folder, folder-for: a folder to
 //! save several files in), app, title, button, name (to save as), folder
-//! (where to start), multiple (1), and type (a file name extension, one line
-//! for each; none: every file). Back: "file PATH" lines and "done", or
+//! (where to start), multiple (1), filter (a kind of documents the app offers:
+//! its name and, after tabs, its file name extensions; none: every file),
+//! first (the number of the one to begin with), choice (a question of the
+//! app's own in the dialog: its text, the number of its answer now and the
+//! answers, with tabs; without answers a check box, 0 or 1). Back: "file PATH"
+//! lines, "filter NUMBER", "choice NUMBER" for each question and "done", or
 //! "cancelled", or "failed TEXT". A client that hangs up asks no more.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -26,7 +30,10 @@ use crate::linuxroot::{hung_up, linux_user, peer_uid};
 use crate::linuxwin::{decode, encode};
 use crate::pcdisks::{MOUNT_ROOT, Volume};
 
-const REQUEST_MAX: u64 = 64 * 1024;
+const REQUEST_MAX: u64 = 512 * 1024;
+/// Of kinds of documents (LibreOffice has over 100), and of questions.
+const FILTERS_MAX: usize = 200;
+const CHOICES_MAX: usize = 8;
 /// More at once are turned down: nobody answers that many dialogs.
 const WAITING_MAX: usize = 8;
 
@@ -39,14 +46,33 @@ pub struct Question {
     pub name: String,
     pub folder: String,
     pub multiple: bool,
+    pub filters: Vec<Filter>,
+    pub first: usize,
+    /// "TEXT TAB NUMBER TAB ANSWER..."
+    pub choices: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Filter {
+    pub name: String,
+    /// none: every file
     pub types: Vec<String>,
+}
+
+/// What the person chose: paths as the app sees them, which filter was on,
+/// and the answers to the app's questions.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Answer {
+    pub files: Vec<String>,
+    pub filter: Option<u64>,
+    pub choices: Vec<u64>,
 }
 
 struct Waiting {
     id: u64,
     q: Question,
     shown: bool,
-    answer: mpsc::Sender<Option<Vec<String>>>,
+    answer: mpsc::Sender<Option<Answer>>,
 }
 
 #[derive(Default)]
@@ -78,13 +104,13 @@ impl Choices {
     }
 
     /// The person's answer, None: Cancel. False: nobody waits for it.
-    pub fn answer(&self, id: u64, files: Option<Vec<String>>) -> bool {
+    pub fn answer(&self, id: u64, answer: Option<Answer>) -> bool {
         let mut g = self.inner.lock().unwrap();
         let Some(at) = g.waiting.iter().position(|w| w.id == id) else { return false };
-        g.waiting.remove(at).answer.send(files).is_ok()
+        g.waiting.remove(at).answer.send(answer).is_ok()
     }
 
-    fn ask(&self, q: Question) -> Option<(u64, mpsc::Receiver<Option<Vec<String>>>)> {
+    fn ask(&self, q: Question) -> Option<(u64, mpsc::Receiver<Option<Answer>>)> {
         let mut g = self.inner.lock().unwrap();
         if g.waiting.len() >= WAITING_MAX {
             return None;
@@ -170,7 +196,12 @@ fn read(s: &UnixStream) -> Option<Question> {
             "name" => q.name = value,
             "folder" => q.folder = value,
             "multiple" => q.multiple = value == "1",
-            "type" if q.types.len() < 200 => q.types.push(value.to_lowercase()),
+            "filter" if q.filters.len() < FILTERS_MAX => {
+                let mut f = value.split('\t');
+                q.filters.push(Filter { name: f.next().unwrap_or("").into(), types: f.map(str::to_lowercase).collect() });
+            }
+            "first" => q.first = value.parse().unwrap_or(0),
+            "choice" if q.choices.len() < CHOICES_MAX => q.choices.push(value),
             _ => {}
         }
     }
@@ -184,8 +215,10 @@ fn serve(mut s: UnixStream, choices: &Choices) -> std::io::Result<()> {
     loop {
         match answer.recv_timeout(Duration::from_millis(300)) {
             Ok(None) => return s.write_all(b"cancelled\n"),
-            Ok(Some(files)) => {
-                let lines: String = files.iter().map(|f| format!("file {}\n", encode(f))).collect();
+            Ok(Some(a)) => {
+                let lines: String = a.files.iter().map(|f| format!("file {}\n", encode(f)))
+                    .chain(a.filter.iter().map(|n| format!("filter {n}\n")))
+                    .chain(a.choices.iter().map(|n| format!("choice {n}\n"))).collect();
                 return s.write_all(format!("{lines}done\n").as_bytes());
             }
             Err(mpsc::RecvTimeoutError::Timeout) if hung_up(&s) => {
@@ -246,7 +279,7 @@ mod tests {
         let (mut app, here) = UnixStream::pair().unwrap();
         let c2 = c.clone();
         let t = std::thread::spawn(move || serve(here, &c2).unwrap());
-        app.write_all(b"kind open\napp org.test.App\ntitle Open%20a%20File\nmultiple 1\ntype TXT\ntype md\nnew thing\n\n").unwrap();
+        app.write_all(b"kind open\napp org.test.App\ntitle Open%20a%20File\nmultiple 1\nfilter Text%09TXT%09md\nfilter All\nfirst 1\nchoice Lock%090\nnew thing\n\n").unwrap();
         let mut e = vec![];
         while e.is_empty() {
             e = c.events();
@@ -256,12 +289,13 @@ mod tests {
         c.tell_again();
         assert_eq!(c.events(), ["choose 1"]);
         let q = c.question(1).unwrap();
-        assert_eq!((q.title.as_str(), q.multiple, q.types), ("Open a File", true, vec!["txt".to_string(), "md".into()]));
-        assert!(c.answer(1, Some(vec!["/home/linux/a b".into()])));
+        assert_eq!((q.title.as_str(), q.multiple, q.first, &q.choices[..]), ("Open a File", true, 1, &["Lock\t0".to_string()][..]));
+        assert_eq!(q.filters, [Filter { name: "Text".into(), types: vec!["txt".into(), "md".into()] }, Filter { name: "All".into(), types: vec![] }]);
+        assert!(c.answer(1, Some(Answer { files: vec!["/home/linux/a b".into()], filter: Some(0), choices: vec![1] })));
         assert!(!c.answer(1, None));
         let mut got = String::new();
         app.read_to_string(&mut got).unwrap();
-        assert_eq!(got, "file /home/linux/a%20b\ndone\n");
+        assert_eq!(got, "file /home/linux/a%20b\nfilter 0\nchoice 1\ndone\n");
         t.join().unwrap();
     }
 

@@ -70,18 +70,48 @@ def label(s: str) -> str:
     return re.sub(r"_(.)", r"\1", str(s))
 
 
+def filters_of(options) -> tuple:
+    """The kinds of documents that the app offers, and which comes first."""
+    filters, now = list(options.get("filters", [])), options.get("current_filter")
+    if now is not None and now not in filters:
+        # GTK writes one that it made anew with the same name
+        same = [i for i, f in enumerate(filters) if f[0] == now[0]]
+        if same:
+            return filters, same[0]
+        filters.insert(0, now)
+    return filters, filters.index(now) if now is not None else 0
+
+
+def own(s) -> str:
+    """Text as one field."""
+    return " ".join(str(s).split())[:200]
+
+
+def choice_line(choice) -> str:
+    """One of the app's own questions in the dialog, (id, label, ((id,
+    label)...), first value): a check box, or a menu if it has answers."""
+    _id, text_, answers, first = choice
+    ids = [str(a[0]) for a in answers] or ["false", "true"]
+    at = ids.index(str(first)) if str(first) in ids else 0
+    return "\t".join([own(label(text_)), str(at), *(own(label(a[1])) for a in answers)])
+
+
+def choice_value(choice, at: int) -> str:
+    ids = [str(a[0]) for a in choice[2]] or ["false", "true"]
+    return ids[at] if 0 <= at < len(ids) else str(choice[3])
+
+
 def request(kind: str, app: str, title: str, options) -> bytes:
-    filters = options.get("filters", [])
-    if not filters and "current_filter" in options:
-        filters = [options["current_filter"]]
+    filters, first = filters_of(options)
     folder, name = text(options.get("current_folder", b"")), str(options.get("current_name", ""))
     if "current_file" in options:
         folder, _, name = text(options["current_file"]).rpartition("/")
     fields = [("kind", kind), ("app", app or os.environ.get("ENCOREOS_APP", "")), ("title", title),
               ("button", label(options.get("accept_label", ""))), ("name", name), ("folder", folder),
               ("multiple", "1" if options.get("multiple", False) else "0")]
-    fields += [("type", e) for e in extensions(filters)]
-    quote = lambda v: urllib.parse.quote(str(v)[:1000], safe="/:,()'!*+=@&;$-._~", errors="surrogateescape")
+    fields += [("filter", "\t".join([own(f[0]), *extensions([f])[:300]])) for f in filters] + [("first", first)]
+    fields += [("choice", choice_line(c)) for c in options.get("choices", [])]
+    quote = lambda v: urllib.parse.quote(str(v)[:3000], safe="/:,()'!*+=@&;$-._~", errors="surrogateescape")
     return "".join(f"{k} {quote(v)}\n" for k, v in fields).encode() + b"\n"
 
 
@@ -125,7 +155,8 @@ class Dialog(dbus.service.Object):
         self.end()
         if lines and lines[-1] == "done":
             files = [urllib.parse.unquote(ln[5:], errors="surrogateescape") for ln in lines if ln.startswith("file ")]
-            self.answer(OK, files)
+            number = lambda word: [int(ln.split()[1]) for ln in lines if re.fullmatch(word + r" \d+", ln)]
+            self.answer(OK, files, number("filter"), number("choice"))
         elif lines and lines[-1] == "cancelled":
             self.answer(CANCELLED, [])
         else:
@@ -158,7 +189,9 @@ class Chooser(dbus.service.Object):
         return False
 
     def ask(self, method, kind, handle, app, parent, title, options, reply, error):
-        def answer(response, files):
+        filters, first = filters_of(options)
+
+        def answer(response, files, kind_of=(), choices=()):
             r = dbus.Dictionary({}, signature="sv")
             if response == OK:
                 if kind == "folder-for":
@@ -166,11 +199,13 @@ class Chooser(dbus.service.Object):
                 r["uris"] = dbus.Array(["file://" + urllib.parse.quote(os.fsencode(f)) for f in files], signature="s")
                 if method == "OpenFile":
                     r["writable"] = dbus.Boolean(True, variant_level=1)
-                # the app's extra choices: as it set them
+                # the app's own questions, as they were if not answered
                 if "choices" in options:
-                    r["choices"] = dbus.Array([(c[0], c[3]) for c in options["choices"]], signature="(ss)")
-                if "current_filter" in options:
-                    r["current_filter"] = options["current_filter"]
+                    given = list(choices) if len(choices) == len(options["choices"]) else [-1] * len(options["choices"])
+                    r["choices"] = dbus.Array([(c[0], choice_value(c, n)) for c, n in zip(options["choices"], given)], signature="(ss)")
+                if filters:
+                    n = kind_of[0] if kind_of and kind_of[0] < len(filters) else first
+                    r["current_filter"] = dbus.Struct(filters[n], signature="sa(us)", variant_level=1)
             reply(dbus.UInt32(response), r)
 
         def gtk():

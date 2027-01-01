@@ -95,3 +95,50 @@ def test_only_when_the_window_is_certain(am):
     assert am.the_one(two, (":1", "/other")) is None
     lo = "/org/libreoffice/window/1/menus/menubar"
     assert am.the_one({(":1", "/org/appmenu/gtk/window/0"): w, (":1", lo): w})[1] == lo
+
+
+# as Qt and Firefox export with com.canonical.dbusmenu: (id, properties, children)
+LAYOUT = [0, {"children-display": "submenu"}, [
+    [1, {"label": "_File", "children-display": "submenu"}, [
+        [2, {"type": "separator"}, []],
+        [3, {"label": "_Save", "shortcut": [["Control", "Shift", "S"]]}, []],
+        [4, {"type": "separator"}, []],
+        [5, {"type": "separator"}, []],
+        [6, {"label": "Re_cent", "children-display": "submenu"}, []],
+        [7, {"label": "Secret", "visible": False}, []],
+        [8, {"type": "separator"}, []]]],
+    [9, {"label": "_View", "children-display": "submenu"}, [
+        [10, {"label": "Bar", "toggle-type": "checkmark", "toggle-state": 1}, []],
+        [11, {"label": "Big", "toggle-type": "radio", "toggle-state": 0, "enabled": False, "shortcut": [["Super", "B"]]}, []]]],
+    [12, {"label": "_Help", "children-display": "submenu"}, [
+        [13, {"label": "Manual", "shortcut": [["F1"]]}, []],
+        [14, {"type": "separator"}, []],
+        [15, {"label": "About _Qt"}, []],
+        [16, {"label": "_About App"}, []]]]]]
+
+
+def test_menus_of_qt_programs(am):
+    lines, chosen = am.dbus_menu_bar(LAYOUT)
+    assert lines == [
+        "menu\t0\t\t\t\tFile",
+        "item\t1\t\tcs:s\t0\tSave",
+        "line\t1\t\t\t\t",
+        "menu\t1\td\t\t\tRecent",
+        "menu\t0\t\t\t\tView",
+        "item\t1\tc\t\t1\tBar",
+        "item\t1\tdr\t\t2\tBig",
+        "menu\t0\th\t\t\tHelp",
+        "item\t1\t\t:F1\t3\tManual",
+        "line\t1\t\t\t\t",
+        "item\t1\t\t\t4\tAbout Qt",
+        "item\t0\ta\t\t5\tAbout App",
+    ]
+    assert chosen == [3, 10, 11, 13, 15, 16]
+    w = am.DBusMenu("/MenuBar/1", LAYOUT)
+    assert am.the_one({(":1", "/MenuBar/1"): w})[3][5] == (":1", "/MenuBar/1", 16, am.DBUSMENU)
+
+
+def test_help_with_nothing_but_about(am):
+    bar = ["menu\t0\t\t\t\tFile", "item\t1\t\t\t0\tQuit", "menu\t0\t\t\t\tHilfe", "line\t1\t\t\t\t", "item\t1\td\t\t1\t\u00dcber X"]
+    assert am.placed(bar) == [*bar[:2], "item\t0\tda\t\t1\t\u00dcber X"]
+    assert am.placed(bar[2:]) == bar[2:]

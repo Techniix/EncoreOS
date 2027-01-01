@@ -311,7 +311,7 @@ doc = "The PC's real hardware for About EncoreOS: \"Label TAB Value\" lines (Com
 args = {}
 returns = { lines = "array<text>" }
 [services.system.methods.monitor]
-doc = "One reading for PC Monitor, as the difference from the previous call: CPU use (per mille, overall; cores as decimal text), memory, network and disk bytes per second, temperature (tenths of a degree C, 0 unknown), uptime, and the busiest processes as \"name TAB cpu per mille TAB memory MB TAB pid\""
+doc = "One reading for PC Monitor, as the difference from the previous call: CPU use (per mille, overall; cores as decimal text), memory, network and disk bytes per second, temperature (tenths of a degree C, 0 unknown), uptime, and the busiest processes as \"name TAB cpu per mille TAB memory MB TAB pid\"; a Linux app is one line with all its processes"
 args = {}
 returns = { cpu = "uint", cores = "array<text>", mem_used_mb = "uint", mem_total_mb = "uint", net_rx = "uint", net_tx = "uint", disk_read = "uint", disk_write = "uint", temp = "uint", uptime = "uint", procs = "array<text>" }
 
@@ -455,12 +455,16 @@ doc = "The person's answer to an \"ask ID COMMAND\" event (a Linux command that 
 args = { id = "uint", yes = "uint" }
 returns = { open = "uint" }
 [services.linux.methods.choice]
-doc = "What the event \"choose ID\" asks (a Linux app's Open or Save, for Navigation Services): kind (open, save, folder, folder-for: a folder to save several files in), the app's desktop ID, the title and button it wants (may be empty), name to save as, folder to start in (VOLUME:FOLDER), multiple 1 or 0, types: the file name extensions it takes, none for every file. Error gone: nobody waits for an answer any more"
+doc = "What the event \"choose ID\" asks (a Linux app's Open or Save, for Navigation Services): kind (open, save, folder, folder-for: a folder to save several files in), the app's desktop ID, the title and button it wants (may be empty), name to save as, folder to start in (VOLUME:FOLDER), multiple 1 or 0, filters: the names of the kinds of documents it offers (their endings with choice_types) and first, the number of the one to begin with; choices: its own questions in the dialog, TEXT TAB NUMBER TAB ANSWER..., NUMBER being the answer now; without answers a check box, 0 or 1. Error gone: nobody waits for an answer any more"
 args = { id = "uint" }
-returns = { kind = "text", app = "text", title = "text", button = "text", name = "text", folder = "text", multiple = "uint", types = "array<text>" }
+returns = { kind = "text", app = "text", title = "text", button = "text", name = "text", folder = "text", multiple = "uint", filters = "array<text>", first = "uint", choices = "array<text>" }
+[services.linux.methods.choice_types]
+doc = "The file name extensions of one of these filters; none for every file"
+args = { id = "uint", filter = "uint" }
+returns = { types = "array<text>" }
 [services.linux.methods.chosen]
-doc = "The answer: chosen 1 and the files (VOLUME:FOLDER:NAME; a file to save need not be there), or 0 for Cancel. shown: the name the dialog suggested, which stands for the app's own if left so. Errors, and the question stays: not-on-pc (a disk Linux apps cannot see), not-found; gone: nobody waits any more"
-args = { id = "uint", chosen = "uint", files = "array<text>", shown = "text" }
+doc = "The answer: chosen 1 and the files (VOLUME:FOLDER:NAME; a file to save need not be there), or 0 for Cancel. shown: the name the dialog suggested, which stands for the app's own if left so; filter: the number of the one that was on; choices: the number of each answer, as decimal text. Errors, and the question stays: not-on-pc (a disk Linux apps cannot see), not-found; gone: nobody waits any more"
+args = { id = "uint", chosen = "uint", files = "array<text>", shown = "text", filter = "uint", choices = "array<text>" }
 returns = {}
 [services.linux.methods.menus]
 doc = "A Linux app's own menus, after the event \"menus APP\" in linux.poll (APP: its desktop ID): count lines in all, given in parts beginning at from; serial changes with them, and 0 lines mean it has none. A line: KIND (menu, item, line) TAB DEPTH TAB FLAGS (d disabled, c checked, r one of several) TAB KEY (c Control, s Shift, a Alt, then : and the GDK name) TAB NUMBER TAB LABEL; what follows a menu one deeper is in it"

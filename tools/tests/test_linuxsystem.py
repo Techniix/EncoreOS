@@ -147,7 +147,14 @@ def test_notification_packages_added_once(tmp_path, monkeypatch):
     (tmp_path / "var/lib/dpkg/info/appmenu-gtk3-module.list").write_text("")
     ran.clear()
     ls.add_notifications()
-    assert ran == []
+    assert "libdbusmenu-gtk3-4" in ran[0]       # before Firefox's came
+    (tmp_path / "var/lib/dpkg/info/libdbusmenu-gtk3-4:amd64.list").write_text("")
+    policy = tmp_path / "etc/firefox/policies/policies.json"
+    assert "global-menu" in policy.read_text()
+    policy.write_text("{}")                     # the person's own
+    ran.clear()
+    ls.add_notifications()
+    assert ran == [] and policy.read_text() == "{}"
 
 
 def test_fonts_added_once_and_by_language(tmp_path, monkeypatch):

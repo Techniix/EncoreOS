@@ -201,7 +201,7 @@ int eb_system_set_location(eb_conn *c, uint32_t latitude, uint32_t longitude, ui
 /* The PC's real hardware for About EncoreOS: "Label TAB Value" lines (Computer, Processor, Memory, Graphics, Display, Storage, Network, Battery, Firmware, EncoreOS, Linux kernel) */
 int eb_system_about(eb_conn *c, void (*lines_each)(void *user, const char *item), void *lines_user);
 
-/* One reading for PC Monitor, as the difference from the previous call: CPU use (per mille, overall; cores as decimal text), memory, network and disk bytes per second, temperature (tenths of a degree C, 0 unknown), uptime, and the busiest processes as "name TAB cpu per mille TAB memory MB TAB pid" */
+/* One reading for PC Monitor, as the difference from the previous call: CPU use (per mille, overall; cores as decimal text), memory, network and disk bytes per second, temperature (tenths of a degree C, 0 unknown), uptime, and the busiest processes as "name TAB cpu per mille TAB memory MB TAB pid"; a Linux app is one line with all its processes */
 int eb_system_monitor(eb_conn *c, uint32_t *cpu, void (*cores_each)(void *user, const char *item), void *cores_user, uint32_t *mem_used_mb, uint32_t *mem_total_mb, uint32_t *net_rx, uint32_t *net_tx, uint32_t *disk_read, uint32_t *disk_write, uint32_t *temp, uint32_t *uptime, void (*procs_each)(void *user, const char *item), void *procs_user);
 
 /* Look for a newer EncoreOS: state (not-installed, up-to-date, available, ready-to-restart, undone), the current and available versions, and a line about it */
@@ -297,11 +297,14 @@ int eb_linux_clip_set(eb_conn *c, const char *text);
 /* The person's answer to an "ask ID COMMAND" event (a Linux command that wants to run as the Linux system's root): yes 1 or 0. open 0: nobody waits for it any more */
 int eb_linux_allow(eb_conn *c, uint32_t id, uint32_t yes, uint32_t *open);
 
-/* What the event "choose ID" asks (a Linux app's Open or Save, for Navigation Services): kind (open, save, folder, folder-for: a folder to save several files in), the app's desktop ID, the title and button it wants (may be empty), name to save as, folder to start in (VOLUME:FOLDER), multiple 1 or 0, types: the file name extensions it takes, none for every file. Error gone: nobody waits for an answer any more */
-int eb_linux_choice(eb_conn *c, uint32_t id, char *kind, size_t kind_size, char *app, size_t app_size, char *title, size_t title_size, char *button, size_t button_size, char *name, size_t name_size, char *folder, size_t folder_size, uint32_t *multiple, void (*types_each)(void *user, const char *item), void *types_user);
+/* What the event "choose ID" asks (a Linux app's Open or Save, for Navigation Services): kind (open, save, folder, folder-for: a folder to save several files in), the app's desktop ID, the title and button it wants (may be empty), name to save as, folder to start in (VOLUME:FOLDER), multiple 1 or 0, filters: the names of the kinds of documents it offers (their endings with choice_types) and first, the number of the one to begin with; choices: its own questions in the dialog, TEXT TAB NUMBER TAB ANSWER..., NUMBER being the answer now; without answers a check box, 0 or 1. Error gone: nobody waits for an answer any more */
+int eb_linux_choice(eb_conn *c, uint32_t id, char *kind, size_t kind_size, char *app, size_t app_size, char *title, size_t title_size, char *button, size_t button_size, char *name, size_t name_size, char *folder, size_t folder_size, uint32_t *multiple, void (*filters_each)(void *user, const char *item), void *filters_user, uint32_t *first, void (*choices_each)(void *user, const char *item), void *choices_user);
 
-/* The answer: chosen 1 and the files (VOLUME:FOLDER:NAME; a file to save need not be there), or 0 for Cancel. shown: the name the dialog suggested, which stands for the app's own if left so. Errors, and the question stays: not-on-pc (a disk Linux apps cannot see), not-found; gone: nobody waits any more */
-int eb_linux_chosen(eb_conn *c, uint32_t id, uint32_t chosen, const char *const *files, int files_count, const char *shown);
+/* The file name extensions of one of these filters; none for every file */
+int eb_linux_choice_types(eb_conn *c, uint32_t id, uint32_t filter, void (*types_each)(void *user, const char *item), void *types_user);
+
+/* The answer: chosen 1 and the files (VOLUME:FOLDER:NAME; a file to save need not be there), or 0 for Cancel. shown: the name the dialog suggested, which stands for the app's own if left so; filter: the number of the one that was on; choices: the number of each answer, as decimal text. Errors, and the question stays: not-on-pc (a disk Linux apps cannot see), not-found; gone: nobody waits any more */
+int eb_linux_chosen(eb_conn *c, uint32_t id, uint32_t chosen, const char *const *files, int files_count, const char *shown, uint32_t filter, const char *const *choices, int choices_count);
 
 /* A Linux app's own menus, after the event "menus APP" in linux.poll (APP: its desktop ID): count lines in all, given in parts beginning at from; serial changes with them, and 0 lines mean it has none. A line: KIND (menu, item, line) TAB DEPTH TAB FLAGS (d disabled, c checked, r one of several) TAB KEY (c Control, s Shift, a Alt, then : and the GDK name) TAB NUMBER TAB LABEL; what follows a menu one deeper is in it */
 int eb_linux_menus(eb_conn *c, const char *app, uint32_t from, uint32_t *serial, uint32_t *count, void (*lines_each)(void *user, const char *item), void *lines_user);

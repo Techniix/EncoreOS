@@ -30,3 +30,5 @@ jobs:
           $out/qemu-system-ppc -device help | grep -q virtio-9p-pci
           $out/qemu-system-ppc -device help | grep -q usb-host
           $out/qemu-system-ppc --version
+      - name: Hypercall
+        run: python3 macrt/tests/hypercall.py build/macrt/out/qemu-system-ppc

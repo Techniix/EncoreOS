@@ -944,8 +944,8 @@ static void on_new_toplevel(struct wl_listener *l, void *data) {
 		emit_text(s, "app", w->id, tl->app_id);
 }
 
-/* gtkshell.c: a GTK window says where its menu bar is on D-Bus. It can do
- * so before it is a window here: GTK then says it again. */
+/* gtkshell.c: a window says where its menu bar is on D-Bus. GTK can do so
+ * before it is a window here, and then says it again. */
 static void on_menubar(void *data, struct wl_resource *surface, const char *bus,
 		const char *path) {
 	struct server *s = data;
@@ -1057,6 +1057,9 @@ static void x_announce(struct win *w) {
 		emit_text(s, "title", w->id, w->xw->title);
 	if (w->xw->class)
 		emit_text(s, "app", w->id, w->xw->class);
+	/* an X program gives its menus under the number of its window (the
+	 * registrar in appmenu.py) */
+	emit(s, "menubar %u x11 /%u", w->id, (unsigned)w->xw->window_id);
 }
 
 static void x_surface_unlisten(struct win *w) {

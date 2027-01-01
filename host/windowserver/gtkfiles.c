@@ -153,6 +153,96 @@ static P readable(P filter)
     return NULL;
 }
 
+/* --- what the program adds to its dialog: LibreOffice's "Save with
+   password", for one. Its check boxes are shown in Mac OS's dialog, by their
+   place among them, and get the answers; anything else stays away. */
+
+enum { CHOICES = 8, FOUND = 24 };
+struct choices { int n; P box[FOUND]; };
+
+static void find_boxes(P w, struct choices *c)
+{
+    if (!w || !G(int, gtk_widget_get_visible, P)(w)) return;
+    if (is_a(w, "gtk_check_button_get_type") && !is_a(w, "gtk_radio_button_get_type")) {
+        const char *s = G(const char *, gtk_button_get_label, P)(w);
+        if (s && *s && c->n < FOUND) c->box[c->n++] = w;
+    } else if (is_a(w, "gtk_container_get_type"))
+        G(void, gtk_container_foreach, P, P, P)(w, (P)find_boxes, c);
+}
+
+static void boxes_of(P dlg, struct choices *c)
+{
+    c->n = 0;
+    find_boxes(G(P, gtk_file_chooser_get_extra_widget, P)(dlg), c);
+}
+
+/* Which of them can be used with some kind of document: LibreOffice turns
+   them off and on as another is chosen, so all are tried. */
+static unsigned usable(P dlg, const struct choices *c)
+{
+    unsigned on = 0, all = (1u << c->n) - 1;
+    P was = G(P, gtk_file_chooser_get_filter, P)(dlg), name = DATA(dlg, kName);
+    List *l = NULL, *i;
+    for (int b = 0; b < c->n; b++) if (G(int, gtk_widget_is_sensitive, P)(c->box[b])) on |= 1u << b;
+    if (on == all || !was) return on;
+    if (name) name = G(P, g_strdup, const char *)(name);
+    G(P, g_object_ref, P)(was);
+    for (i = l = G(P, gtk_file_chooser_list_filters, P)(dlg); i && on != all; i = i->next) {
+        G(void, gtk_file_chooser_set_filter, P, P)(dlg, i->data);
+        for (int b = 0; b < c->n; b++) if (G(int, gtk_widget_is_sensitive, P)(c->box[b])) on |= 1u << b;
+    }
+    G(void, g_slist_free, P)(l);
+    G(void, gtk_file_chooser_set_filter, P, P)(dlg, was);
+    G(void, g_object_unref, P)(was);
+    if (name) SET(dlg, kName, name, dlsym(gtk3(), "g_free"));
+    return on;
+}
+
+static void add_choices(P dlg, P n)
+{
+    struct choices c;
+    unsigned on;
+    int given = 0;
+    boxes_of(dlg, &c);
+    on = c.n ? usable(dlg, &c) : 0;
+    for (int i = 0; i < c.n && given < CHOICES; i++) {
+        char id[16];
+        if (!(on & 1u << i)) continue;
+        given++;
+        snprintf(id, sizeof id, "box%d", i);
+        G(void, gtk_file_chooser_add_choice, P, const char *, const char *, const char **, const char **)
+            (n, id, G(const char *, gtk_button_get_label, P)(c.box[i]), NULL, NULL);
+        G(void, gtk_file_chooser_set_choice, P, const char *, const char *)
+            (n, id, G(int, gtk_toggle_button_get_active, P)(c.box[i]) ? "true" : "false");
+    }
+}
+
+/* The answers, and which of the program's filters was on */
+static void take_choices(P dlg, P n)
+{
+    struct choices c;
+    P now = G(P, gtk_file_chooser_get_filter, P)(n);
+    const char *name = now ? G(const char *, gtk_file_filter_get_name, P)(now) : NULL;
+    List *l = G(P, gtk_file_chooser_list_filters, P)(dlg);
+    for (List *i = l; i && name; i = i->next) {
+        const char *s = G(const char *, gtk_file_filter_get_name, P)(i->data);
+        if (i->data == now || (s && !strcmp(s, name))) {
+            if (G(P, gtk_file_chooser_get_filter, P)(dlg) != i->data) G(void, gtk_file_chooser_set_filter, P, P)(dlg, i->data);
+            break;
+        }
+    }
+    G(void, g_slist_free, P)(l);
+    boxes_of(dlg, &c);
+    for (int i = 0; i < c.n; i++) {
+        char id[16];
+        const char *v;
+        snprintf(id, sizeof id, "box%d", i);
+        /* not with the kind that was chosen: as if it had not been asked */
+        if ((v = G(const char *, gtk_file_chooser_get_choice, P, const char *)(n, id)) && G(int, gtk_widget_is_sensitive, P)(c.box[i]))
+            G(void, gtk_toggle_button_set_active, P, int)(c.box[i], !strcmp(v, "true"));
+    }
+}
+
 static P make(P dlg, int modal)
 {
     P button, n, x, l;
@@ -171,6 +261,7 @@ static P make(P dlg, int modal)
     if ((x = DATA(dlg, kFolder))) G(int, gtk_file_chooser_set_current_folder_file, P, P, P)(n, x, NULL);
     if ((x = DATA(dlg, kFile))) G(int, gtk_file_chooser_set_file, P, P, P)(n, x, NULL);
     if (act == SAVE && (x = DATA(dlg, kName))) G(void, gtk_file_chooser_set_current_name, P, const char *)(n, x);
+    add_choices(dlg, n);
     l = G(P, gtk_file_chooser_list_filters, P)(dlg);
     x = G(P, gtk_file_chooser_get_filter, P)(dlg);
     for (List *i = l; i; i = i->next) {
@@ -188,6 +279,7 @@ static int answer(P dlg, P n, int response)
 {
     P b;
     if (response != ACCEPT) return cancels(dlg);
+    take_choices(dlg, n);
     SET(dlg, kFiles, ((P (*)(P))REAL("gtk_file_chooser_get_files"))(n), (P)drop_files);
     return accepts(dlg, &b);
 }
