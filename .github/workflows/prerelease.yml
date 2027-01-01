@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=53187883715
+          tried=53192097313
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -145,14 +145,13 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20270101-1854-042c8bd**
-          - **Microphone for Linux apps:** they record from the one chosen in EncoreOS Sound Device. Its level, and off for every program, is in the same Control Strip menu.
-          - **In-use signs:** a red microphone or camera beside the headphones in the Control Strip while a program uses one; the menu names the program.
-          - **Replies to notifications:** a Linux app's Reply button opens a Mac dialog to type in. Long notifications keep their buttons.
-          - **Linux App Settings:** an app that may not use cameras does not see one plugged in later, and "no sound" now covers direct use of the sound card, too.
-          - EncoreOS's dialogs are grey with white lists and fields, as Mac OS 9's own.
+          **New since preview-20270101-2115-8b56b04**
+          - **Printing mended:** pages to AirPrint printers, from Mac OS and from Linux apps, and PDF documents to PostScript printers could not be printed by any earlier image.
+          - **Linux apps print on the PC's printers,** the same ones as in Mac OS, with the same default.
+          - **Your Mac's fonts in Linux apps:** Arial, Times New Roman, Georgia, Charcoal, Geneva and the others of your Fonts folder. They are read from your own disk; none come with EncoreOS. Web pages that name no font look as on a Mac.
+          - **Charcoal** in the menus, buttons and labels of Linux apps, spaced as Mac OS spaces it. Linux systems set up with an earlier version get this with the next Linux app you install.
 
-          How far this was tested: with Mac OS 9.2.2, a virtual microphone, a stand-in for a camera and programs from Debian, not on a real PC. Not tested: real microphones, cameras and headsets, a real chat program. Known: Linux apps do not offer the PC's printers, and PDF and AirPrint printing does not work in this image; a mend is in the next one.
+          How far this was tested: fonts with Mac OS 9.2.2, Firefox, LibreOffice, Geany and FeatherPad; printing in this image to simulated printers of both kinds. Not tested: a real printer, a real PC, apps from Flathub.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 

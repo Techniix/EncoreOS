@@ -100,9 +100,9 @@ part of the work.
   preview-20270101-2115-8b56b04: the microphone for Linux apps with its level, signs in
   the Control Strip while a program uses it or a camera, replies typed into
   notifications, a `/dev` of their own for restricted apps, and grey dialogs.
-  For the one after it (2c1d6f4): the Mac's fonts in Linux apps, Charcoal in
+  Image 2c1d6f4 passed on 2027-01-01, too, and its preview was started at 17:05: the Mac's fonts in Linux apps, Charcoal in
   their menus and dialogs, and printing that works: from Linux apps, and from
-  either side to AirPrint and PostScript printers. After that: Backstage, and
+  either side to AirPrint and PostScript printers. For the next (e1dac50): Backstage, and
   the keyboard light and microphone keys of laptops.
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
@@ -912,7 +912,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] The printer comes to the desktop by itself (2026-12-23): when the PC has a printer (CUPS's default one, else the first found) and Mac OS has no desktop printer, EncoreOS Disks makes one with the PC's name for it and chooses it (`os/pcdisks/printer.c`; what a desktop printer consists of was read from one Apple's utility had made; its own icon). Once per printer; one thrown away does not return. Checked on a freshly installed 9.2.2: the Finder shows it as a printer at once, and after the restart its notice asks for, a window printed to the right queue. Before that restart LaserWriter 8 fails with -2804
   - [x] More than one printer (2026-12-23): all of the PC's printers come to the desktop, the default one chosen; only that one where there are more than six. One added later appears at the next start, one thrown away stays away. Checked on a fresh 9.2.2 with three printers, then one thrown away and one added
   - [x] Printing to AirPrint and PostScript printers could not work in the image (found and mended 2027-01-01): Buildroot builds Ghostscript without its PDF reader unless jbig2dec and OpenJPEG are chosen, and every job for an AirPrint printer, Mac OS's too, goes through PDF; PDF to PostScript asked for poppler's `pdftops`, which is not there (now Ghostscript). The image's self-test has both conversions ("printing")
-  - [x] Linux apps print on the PC's printers (2027-01-01): CUPS's socket is in their sandbox, so the same printers as in Mac OS, with the same default. Checked with the image's CUPS: the printer in Geany's Print dialog and in `print.printers`, and the document's arrival at CUPS as PDF; what follows is the item above, to be seen in the next image
+  - [x] Linux apps print on the PC's printers (2027-01-01): CUPS's socket is in their sandbox, so the same printers as in Mac OS, with the same default. Checked with the image's CUPS: the printer in Geany's Print dialog and in `print.printers`, and the document's arrival at CUPS as PDF; what follows, in image 2c1d6f4: a PDF and a PostScript page each went through its CUPS to a PostScript queue and to one for AirPrint's raster, and all four pages were right
   - [ ] Printing in the image: USB printers; a real AirPrint printer
 - [ ] NSL plug-in: SMB shares and DNS-SD services in Network Browser (`docs/design/system-apps.md`, Disks, networks and sharing)
 - [x] ~~File Sharing panel and Users & Groups configure netatalk (AFP) and Samba (SMB) on the host for the same folders~~ (audit 2026-12-22: Apple's File Sharing itself serves AppleShare clients since 2026-12-22; SMB is "The same folders over SMB" in M10)
