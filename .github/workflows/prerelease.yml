@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=53046222151
+          tried=53077727811
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -145,14 +145,15 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20261231-2216-42950b4**
-          - **Programs no longer quit at their first sound** after another program that played one had quit.
-          - **Mac OS 9 starts faster:** about a sixth less time in our test machine, because small disk reads no longer wait. Every program that reads its disk gains.
-          - **An Internet modem.** In *Real Hardware*, give *Internet modem* to the modem or printer port. Terminal programs then call bulletin boards by address (\`ATDTbbs.example.com\`), and another EncoreOS PC by its IP address. While a program has the port open, other computers on your network can call this PC (port 6400).
-          - **Unplugging a USB serial adapter** that Mac OS uses can no longer end Mac OS.
-          - Fewer short pauses while EncoreOS starts, and faster AltiVec arithmetic.
+          **New since preview-20270101-0016-394d58c**
+          - **The Trash keeps what you put in it.** Files thrown away from the PC's disks or Linux Home were deleted, without asking, when Mac OS restarted or shut down. They are in the Trash again now after the start, also after a crash. What Linux apps throw away goes into the same Trash.
+          - **Files open in the right program, from both sides.** A double-click opens a file of today (.docx, .odt, .webp, .mkv, ...) in the Linux app for it, and pictures, sounds and archives from Linux apps open in their Mac program. Such files have icons and kinds in the Finder.
+          - **Linux apps open and save with Mac OS's own dialogs:** LibreOffice, Firefox, GNOME and other GTK programs, and Qt programs.
+          - **Long file names stay whole** when you move files on the PC's disks or put them in the Trash.
+          - **Halo (OpenCE) and other 3D programs:** striped surfaces with the Radeon driver are gone.
+          - A disk of the PC comes back to the desktop after the file server was restarted.
 
-          The Internet modem was tested in Mac OS 9 with a small terminal program of our own. Reports with ZTerm, games that play by modem, and Remote Access are welcome.
+          How far this was tested: the Mac side on Mac OS 9.2.2 with small test programs; LibreOffice, Firefox, Evince, Geany and GNOME Text Editor outside of Mac OS, with a script giving the answers in its place. Reports of both together are welcome. LibreOffice's "Save with password" is not in Mac OS's dialog yet.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 
