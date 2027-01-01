@@ -461,6 +461,14 @@ returns = { kind = "text", app = "text", title = "text", button = "text", name =
 [services.linux.methods.notified]
 doc = "The answer to a notification with buttons (event notify APP TAB SUMMARY TAB BODY TAB TAG TAB BUTTON...): the number of the button, 0 for Close"
 args = { tag = "text", choice = "uint" }
+[services.linux.methods.app_settings]
+doc = "What a Linux app (desktop ID) may use, from its next start on: 1 the network, 2 every document (otherwise only Private:ID in the Linux home), 4 sound and microphone, 8 cameras, 16 notifications"
+args = { app = "text" }
+returns = { allowed = "uint" }
+[services.linux.methods.set_app_settings]
+doc = "Change that"
+args = { app = "text", allowed = "uint" }
+returns = {}
 [services.linux.methods.choice_types]
 doc = "The file name extensions of one of these filters; none for every file"
 args = { id = "uint", filter = "uint" }

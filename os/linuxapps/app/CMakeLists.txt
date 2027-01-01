@@ -16,7 +16,7 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/stub.r
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/../tools/bin2rez.py
             ${CMAKE_CURRENT_BINARY_DIR}/LinuxAppStub.pef ${CMAKE_CURRENT_BINARY_DIR}/stub.r STUB 128
     DEPENDS LinuxAppStub ${CMAKE_CURRENT_SOURCE_DIR}/../tools/bin2rez.py)
-add_application(LinuxWindows linux-windows.c linux-windows.r ${CMAKE_CURRENT_BINARY_DIR}/stub.r getapps.c appmenus.c ../core/lacore.c ${W}/wificore.c ${W}/wifimac.c ${W}/wifiurl.c
+add_application(LinuxWindows linux-windows.c linux-windows.r ${CMAKE_CURRENT_BINARY_DIR}/stub.r getapps.c appset.c appmenus.c ../core/lacore.c ${W}/wificore.c ${W}/wifimac.c ${W}/wifiurl.c
     ${B}/eb.c ${B}/eb_methods.c
     ${TC}/cborencoder.c ${TC}/cborencoder_close_container_checked.c
     ${TC}/cborparser.c ${TC}/cborparser_dup_string.c ${TC}/cborerrorstrings.c

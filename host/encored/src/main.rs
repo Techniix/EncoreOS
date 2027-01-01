@@ -50,6 +50,7 @@ mod style;
 mod term;
 mod trash;
 mod appmenu;
+mod appsettings;
 mod changes;
 mod wifi;
 mod within;

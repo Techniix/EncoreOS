@@ -71,6 +71,33 @@ GTKMENUS=$(ls "$ROOT"/usr/lib/*/gtk-3.0/modules/libappmenu-gtk-module.so 2>/dev/
 menus=
 [ -S "$ROOTDIR/menus" ] && [ -f "$APPMENU" ] && menus="--ro-bind $APPMENU /run/encoreos/appmenu.py"
 [ -n "$menus" ] && [ -n "$GTKMENUS" ] && menus="$menus --setenv GTK_MODULES appmenu-gtk-module"
+# What the person lets this app use (Linux App Settings;
+# host/encored/src/appsettings.rs): a line "ID WORD..." has what it may not.
+app=$(printf %s "${ENCOREOS_APP:-}" | tr -c 'A-Za-z0-9._-' _)
+SETTINGS=${ENCOREOS_LINUX_APP_SETTINGS:-/var/lib/encoreos/linux-app-settings} off=
+[ -n "$app" ] && [ -e "$SETTINGS" ] && while read -r id words; do
+    [ "$id" = "$app" ] && off=" $words "
+done < "$SETTINGS"
+may() { case "$off" in *" $1 "*) return 1 ;; esac; }
+home="--bind $HOMEDIR /home/linux" inhome=/home/linux alone=
+if ! may files; then
+    # a home of its own, at the path by which the others know it, too
+    inhome=/home/linux/Private/$app
+    HOMEDIR=$HOMEDIR/Private/$app
+    mkdir -p "$HOMEDIR" || exit 1
+    home="--tmpfs /home/linux --bind $HOMEDIR $inhome"
+    for d in .themes .config/Kvantum .local/share/icons; do     # Platinum
+        [ -d "${HOMEDIR%/Private/*}/$d" ] && home="$home --ro-bind ${HOMEDIR%/Private/*}/$d $inhome/$d"
+    done
+    home="$home --remount-ro /home/linux"
+fi
+# the other apps' processes would be a way to what they may use
+[ -n "$off" ] && alone=--unshare-pid
+may network || alone="$alone --unshare-net"
+# a camera that is plugged in later is seen by an app that runs already
+may cameras || for n in /dev/video[0-9]* /dev/media[0-9]*; do
+    [ -e "$n" ] && hidden="$hidden --dev-bind /dev/null $n"
+done
 # LibreOffice (26.8) takes its icons for dark themes on a desktop it does not
 # know: pale ones on Platinum's grey. A new profile starts with the others;
 # its own options (View, Icon theme) change that as ever.
@@ -89,15 +116,22 @@ X
 esac
 # The app's session: a file it holds a shared lock on while it runs, with
 # its environment in it (written below, inside the sandbox).
-app=$(printf %s "${ENCOREOS_APP:-}" | tr -c 'A-Za-z0-9._-' _)
 session=
 if [ -n "$app" ] && mkdir -p "${SESSIONS:=${ENCOREOS_LINUX_SESSIONS:-/run/encoreos-linux/sessions}}" 2>/dev/null &&
         { exec 9<>"$SESSIONS/$app"; } 2>/dev/null; then
     if ! flock -n -x 9 && flock -n -s 9; then
         # running, and not about to end: it waits for our lock, too
         pid=$(sed -n '1s/^: \([0-9][0-9]*\)$/\1/p' "$SESSIONS/$app")
+        # in a process space of its own it has another number out here
+        its= mine=$(readlink /proc/self/ns/pid)
+        [ -n "$pid" ] && for p in $(grep -lE "^NSpid:([[:space:]][0-9]+)+[[:space:]]$pid\$" /proc/[0-9]*/status 2>/dev/null); do
+            p=${p%/status}
+            [ "$(readlink "$p/ns/pid")" != "$mine" ] && tr '\0' '\n' < "$p/environ" 2>/dev/null | grep -qxF "ENCOREOS_APP=$ENCOREOS_APP" &&
+                pid=${p#/proc/} its=-p && break
+        done
+        [ -n "$pid" ] && [ "$(readlink "/proc/$pid/ns/net")" != "$(readlink /proc/self/ns/net)" ] && its="$its -n"
         if [ -n "$pid" ] && [ -r "/proc/$pid/environ" ]; then
-            exec nsenter -t "$pid" -U -m --preserve-credentials /bin/sh -c '
+            exec nsenter -t "$pid" -U -m $its --preserve-credentials /bin/sh -c '
                 . /run/encoreos/session; cd; exec "$@"' linux-run "$@"
         fi
     fi
@@ -107,18 +141,18 @@ fi
 lang=C.UTF-8
 [ -n "${LANG:-}" ] && [ "$(cat "$ROOT/etc/encoreos-language" 2>/dev/null)" = "$LANG" ] && lang=$LANG
 set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bind /sys /sys \
-    --tmpfs /tmp --ro-bind /etc/resolv.conf /etc/resolv.conf --bind "$HOMEDIR" /home/linux \
+    --tmpfs /tmp --ro-bind /etc/resolv.conf /etc/resolv.conf $home $alone \
     --tmpfs /run --dir /run/lock --dir "/run/user/$uid" $root \
-    $( [ -d /run/encoreos-pc ] && echo "--bind /run/encoreos-pc /media" ) \
+    $( [ -d /run/encoreos-pc ] && may files && echo "--bind /run/encoreos-pc /media" ) \
     $( [ -S /run/encoreos-linux/wayland-0 ] && echo "--bind /run/encoreos-linux/wayland-0 /run/user/$uid/wayland-0" ) \
-    $( [ -S /run/pipewire/pipewire-0 ] && echo "--bind /run/pipewire/pipewire-0 /run/user/$uid/pipewire-0" ) \
-    $( [ -S /run/pulse/native ] && echo "--dir /run/user/$uid/pulse --bind /run/pulse/native /run/user/$uid/pulse/native" ) \
+    $( [ -S /run/pipewire/pipewire-0 ] && may sound && may cameras && echo "--bind /run/pipewire/pipewire-0 /run/user/$uid/pipewire-0" ) \
+    $( [ -S /run/pulse/native ] && may sound && echo "--dir /run/user/$uid/pulse --bind /run/pulse/native /run/user/$uid/pulse/native" ) \
     $( [ -d /tmp/.X11-unix ] && echo "--bind /tmp/.X11-unix /tmp/.X11-unix" ) \
-    $( [ -d "$NOTIFY" ] && echo "--bind $NOTIFY /run/encoreos/notify" ) \
+    $( [ -d "$NOTIFY" ] && may notifications && echo "--bind $NOTIFY /run/encoreos/notify" ) \
     --ro-bind /usr/lib/encoreos/linux/links /run/encoreos/links $session \
     --ro-bind /usr/lib/encoreos/linux/dbus-quiet /run/encoreos/dbus-quiet \
     --ro-bind /usr/lib/encoreos/linux/notifyd.py /run/encoreos/notifyd.py $mappings $files $menus \
-    --setenv HOME /home/linux --setenv USER linux --setenv XDG_RUNTIME_DIR "/run/user/$uid" \
+    --setenv HOME "$inhome" --setenv USER linux --setenv XDG_RUNTIME_DIR "/run/user/$uid" \
     --setenv WAYLAND_DISPLAY wayland-0 --setenv LANG "$lang" \
     --unsetenv PIPEWIRE_RUNTIME_DIR --setenv PULSE_SINK encoreos_linux --setenv PIPEWIRE_NODE encoreos_linux \
     $( [ -n "${GTK_THEME:-}" ] && echo "--setenv GTK_THEME $GTK_THEME" ) \
@@ -128,7 +162,7 @@ set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bin
     --setenv XDG_DATA_DIRS /run/encoreos/links:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share \
     --setenv BROWSER /run/encoreos/links/open-link \
     --setenv PATH /usr/local/bin:/usr/bin:/bin \
-    --chdir /home/linux -- \
+    --chdir "$inhome" -- \
     /usr/bin/dbus-run-session --dbus-daemon=/run/encoreos/dbus-quiet -- /bin/sh -c '
         [ -x /usr/bin/python3 ] && /usr/bin/python3 /run/encoreos/notifyd.py 2>/dev/null &
         # before the app, which looks for it once at its start

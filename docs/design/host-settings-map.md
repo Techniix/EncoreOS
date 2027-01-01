@@ -55,7 +55,7 @@ Mac OS. This table is the completeness checklist; every row is a task in
 | **Disks: PC disks on the desktop, USB sticks, SD cards, eject, health (SMART), partition/format** | Finder volumes (foreign file system), Drive Setup companion for PC disks, health in Apple System Profiler | udisks2, smartctl |
 | **Install EncoreOS to the disk, dual boot with Windows, which system starts** | Install EncoreOS app; Startup Disk (Apple's) lists Windows and EncoreOS and sets the default | boot loader |
 | **Updates: EncoreOS, firmware (UEFI, SSD, docks), Linux apps** | EncoreOS Update panel (and its Control Strip indicator); Repertoire for Linux apps | A/B images, fwupd, Flatpak |
-| **Linux apps: install, permissions (files, camera, mic, network), storage use** | Repertoire | Flatpak |
+| **Linux apps: install, permissions (files, camera, mic, network), storage use** | Get Linux Apps; Linux App Settings (done 2027-01-01) | Flatpak; linux-run's sandbox |
 | **Camera and microphone for Linux apps** | Repertoire permissions; the camera light / privacy indicator as a Control Strip module | PipeWire portals |
 | **Notifications from Linux apps** | Notification Manager alerts (planned) and a "Notifications" panel for which apps may notify | portal |
 | **File Sharing, Remote access** | File Sharing (Apple's) made real (netatalk + Samba); remote login is off and has no UI by design | netatalk, Samba |

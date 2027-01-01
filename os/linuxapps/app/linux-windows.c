@@ -61,6 +61,9 @@ pascal OSErr GetFrontProcess(ProcessSerialNumber *psn);
 #include "getapps.h"
 #include "appmenus.h"
 
+/* StandardAlert, with the windows behind it kept painted */
+static void ShowAlert(AlertType type, ConstStringPtr error, ConstStringPtr more, AlertStdAlertParamRec *p, short *hit);
+
 #define kMaxWins     64
 /* room for a Bridge message carrying the whole clipboard (64 KB of
    UTF-8, linux.clip_get / clip_set) */
@@ -258,7 +261,7 @@ static void AskNotice(void)
     p.otherText = f[5] ? two : NULL;
     p.defaultButton = kAlertStdAlertOKButton;
     p.cancelButton = 0;
-    StandardAlert(kAlertNoteAlert, a, b, &p, &hit);
+    ShowAlert(kAlertNoteAlert, a, b, &p, &hit);
     if ((c = wm_conn(&gBridge)))
         wm_done(&gBridge, eb_linux_notified(c, tag, hit == kAlertStdAlertCancelButton ? 1 : hit == 3 /* kAlertStdAlertOtherButton */ ? 2 : 0));
 }
@@ -1299,6 +1302,11 @@ static void OpenDocs(void)
                     ? eb_linux_drop(c, gDocsWin, (uint32_t)gDocsAt.h, (uint32_t)gDocsAt.v, list, n, "", &opened)
                     : eb_linux_open(c, gDocsFor, list, n, &opened));
         if (r != EB_ERR_HOST) break;
+        if (!strcmp(c->error, "private")) {
+            LaunchAlert("This application may open only what is in its own folder.",
+                        "The folder is in Private on Linux Home. To let it open every document, choose Linux App Settings in the Applications menu of Linux Windows.");
+            break;
+        }
         if (!strcmp(c->error, "not-on-pc") && !copied) {
             Str255 a, b;
             char mac[64], msg[256];
@@ -1322,7 +1330,7 @@ static void OpenDocs(void)
             hit = kAlertStdAlertOKButton;
             if (!AllCopied()) {                 /* asked before, for these */
                 SelfToFront();
-                StandardAlert(kAlertNoteAlert, a, b, &p, &hit);
+                ShowAlert(kAlertNoteAlert, a, b, &p, &hit);
             }
             if (hit != kAlertStdAlertOKButton) break;
             copied = true;
@@ -1509,7 +1517,7 @@ static void AskForced(void)
     p.defaultButton = kAlertStdAlertOKButton;
     p.cancelButton = 0;
     SelfToFront();
-    StandardAlert(kAlertCautionAlert, a, b, &p, &hit);
+    ShowAlert(kAlertCautionAlert, a, b, &p, &hit);
     if (hit == kAlertStdAlertCancelButton) Out("kill %u", x->id);
 }
 
@@ -1882,7 +1890,8 @@ static void LoadApps(void)
         DisableItem(gApps, 1);
     }
     AppendMenu(gApps, "\p(-");
-    AppendMenu(gApps, "\pGet Linux Apps\311");
+    AppendMenu(gApps, "\pGet Linux Apps\311;Linux App Settings\311");
+    if (!gAppCount) DisableItem(gApps, CountMItems(gApps));
 }
 
 static void LaunchAlert(const char *title, const char *text)
@@ -1896,7 +1905,7 @@ static void LaunchAlert(const char *title, const char *text)
     p.movable = true;
     p.defaultText = (ConstStringPtr)-1;
     p.defaultButton = kAlertStdAlertOKButton;
-    StandardAlert(kAlertStopAlert, a, b, &p, &hit);
+    ShowAlert(kAlertStopAlert, a, b, &p, &hit);
 }
 
 /* A Linux command wants to run as root of the Linux system (sudo in the
@@ -1946,7 +1955,7 @@ static void AskRoot(void)
     p.cancelText = "\pAllow";
     p.defaultButton = kAlertStdAlertOKButton;
     p.cancelButton = 0;
-    StandardAlert(kAlertCautionAlert, a, b, &p, &hit);
+    ShowAlert(kAlertCautionAlert, a, b, &p, &hit);
     if (!(c = wm_conn(&gBridge))) return;      /* no answer is a no */
     wm_done(&gBridge, eb_linux_allow(c, id, hit == kAlertStdAlertCancelButton, &open));
 }
@@ -2165,6 +2174,48 @@ static void PaintKey(WindowPtr w)
     PaintRect(&w->portRect);
     RGBForeColor(&black);
     PaintGrow(w);
+}
+
+/* An alert or dialog in front gets the events; without this, the windows it
+   uncovers as it moves or goes stay white until it is answered. */
+Boolean PaintUnder(const EventRecord *e)
+{
+    WindowPtr w = (WindowPtr)e->message;
+    GrafPtr port;
+    if (e->what != updateEvt || !ForWindow(w)) return false;
+    GetPort(&port);
+    BeginUpdate(w);
+    PaintKey(w);
+    EndUpdate(w);
+    SetPort(port);
+    return true;
+}
+
+static const AlertStdAlertParamRec *gAsking;
+
+static pascal Boolean AlertFilter(DialogPtr d, EventRecord *e, short *item)
+{
+    (void)d;
+    PaintUnder(e);
+    /* with a filter given, the alert leaves the keys to it */
+    if (e->what == keyDown) {
+        char ch = (char)(e->message & charCodeMask);
+        short n = ch == 0x0D || ch == 0x03 ? gAsking->defaultButton
+                : ch == 0x1B || (ch == '.' && (e->modifiers & cmdKey)) ? gAsking->cancelButton : 0;
+        if (n) { *item = n; return true; }
+    }
+    return false;
+}
+
+static void ShowAlert(AlertType type, ConstStringPtr error, ConstStringPtr more, AlertStdAlertParamRec *p, short *hit)
+{
+    static ModalFilterUPP filter;
+    const AlertStdAlertParamRec *before = gAsking;
+    if (!filter) filter = NewModalFilterUPP(AlertFilter);
+    p->filterProc = filter;
+    gAsking = p;
+    StandardAlert(type, error, more, p, hit);
+    gAsking = before;
 }
 
 /* --- input --------------------------------------------------------------- */
@@ -2957,6 +3008,15 @@ static void Key(const EventRecord *ev, int down)
         Out("char %ld", c);
         return;
     }
+    if (down && (ev->modifiers & cmdKey) && (ev->message & charCodeMask) > ' ' && (ev->message & charCodeMask) < 0x7F) {
+        /* A shortcut, once: apps repeat a key until they hear that it is up,
+           and with the Mac busy opening a window that can take a while
+           (Command-O opened dialog upon dialog, 2027-01-01). */
+        Modifiers(ev->modifiers);
+        Out("key %d 1", code);
+        Out("key %d 0", code);
+        return;
+    }
     if (down) *held |= bit;
     else if (*held & bit) *held &= (unsigned char)~bit;
     else return;
@@ -2979,7 +3039,7 @@ static void About(void)
     p.movable = true;
     p.defaultText = (ConstStringPtr)-1;
     p.defaultButton = kAlertStdAlertOKButton;
-    StandardAlert(kAlertNoteAlert, a, b, &p, &hit);
+    ShowAlert(kAlertNoteAlert, a, b, &p, &hit);
 }
 
 /* The app's own menus while its window is in front, else File and Edit */
@@ -3028,9 +3088,12 @@ static void Menu(long m)
            process then leaves at once (tests on 9.2.2, 2026-12-20); opened
            from the Finder by the person it stays. To find out why. */
         if (item >= 1 && item <= gAppCount) Out("launch %s", gAppIds[item - 1]);
-        else if (item == CountMItems(gApps)) {
+        else if (item == CountMItems(gApps) - 1) {
             GetLinuxApps(&gBridge);
             LoadApps();
+        } else if (item == CountMItems(gApps)) {
+            Win *x = ForWindow(FrontDoc());
+            LinuxAppSettings(&gBridge, x ? x->app : "");
         }
     } else if (menu == kEditMenu) {
         /* Linux key codes: Z 44, X 45, C 46, V 47, A 30, Delete 111 */
@@ -3586,6 +3649,11 @@ static Boolean Give(unsigned long id, FSSpec *files, short count)
             if (wm_done(&gBridge, eb_linux_chosen(c, id, 1, list, count, shown, (uint32_t)gQ.filter, asks, gQ.asks)) != EB_ERR_HOST) return true;
         }
         if (!strcmp(c->error, "gone")) return true;
+        if (!strcmp(c->error, "private")) {
+            LaunchAlert("This application may use only its own folder.",
+                        "The folder is in Private on Linux Home. To let it use every folder, choose Linux App Settings in the Applications menu of Linux Windows, and open the application again.");
+            return false;
+        }
         if (strcmp(c->error, "not-on-pc") || copied) {
             LaunchAlert(save ? "The document cannot be saved there." : "The document could not be opened.",
                         save ? "The folder was not found on the PC. Choose another place." : "It was not found on the PC.");

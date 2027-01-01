@@ -46,7 +46,7 @@ static wm_bridge *gB;
 
 /* --- the dialog, built in memory (Dialog Manager item list) ------------------ */
 
-static void AddItem(Handle h, short t, short l, short b, short r, unsigned char type, const char *text)
+void DlgAddItem(Handle h, short t, short l, short b, short r, unsigned char type, const char *text)
 {
     long at = GetHandleSize(h);
     size_t n = strlen(text);
@@ -64,7 +64,7 @@ static void AddItem(Handle h, short t, short l, short b, short r, unsigned char 
     (*(short *)*h)++;
 }
 
-static void SetText(DialogPtr d, short item, const char *utf8)
+void DlgSetText(DialogPtr d, short item, const char *utf8)
 {
     short kind;
     Handle h;
@@ -156,18 +156,18 @@ static void Search(DialogPtr d)
     mac[s[0]] = 0;
     wc_mac_to_utf8(mac, s[0], utf8, sizeof utf8);
     Mode(d, false);
-    SetText(d, iStatus, "Searching Flathub\xE2\x80\xA6");
+    DlgSetText(d, iStatus, "Searching Flathub\xE2\x80\xA6");
     LSetDrawingMode(false, gList);
     LDelRow(0, 0, gList);
     gHits = 0;
     if (!(c = wm_conn(gB))) {
-        SetText(d, iStatus, "EncoreOS is not answering.");
+        DlgSetText(d, iStatus, "EncoreOS is not answering.");
     } else if ((res = wm_done(gB, eb_linux_search(c, utf8, AddHit, NULL))) != EB_OK) {
-        SetText(d, iStatus, res == EB_ERR_HOST && c->message[0] ? c->message : "Flathub could not be reached.");
+        DlgSetText(d, iStatus, res == EB_ERR_HOST && c->message[0] ? c->message : "Flathub could not be reached.");
     } else {
         char line[80];
         snprintf(line, sizeof line, gHits ? "%d found. Choose one and click Install." : "Nothing found.", gHits);
-        SetText(d, iStatus, line);
+        DlgSetText(d, iStatus, line);
     }
     Redraw(d);
 }
@@ -181,10 +181,10 @@ static void ShowInstalled(DialogPtr d)
     LDelRow(0, 0, gList);
     gHits = 0;
     if (!(c = wm_conn(gB)) || wm_done(gB, eb_linux_installed(c, AddHit, NULL)) != EB_OK)
-        SetText(d, iStatus, "EncoreOS is not answering.");
+        DlgSetText(d, iStatus, "EncoreOS is not answering.");
     else {
         snprintf(line, sizeof line, gHits ? "%d installed from Flathub." : "Nothing is installed from Flathub yet.", gHits);
-        SetText(d, iStatus, line);
+        DlgSetText(d, iStatus, line);
     }
     Redraw(d);
 }
@@ -205,7 +205,7 @@ static void ShowStorage(DialogPtr d)
                      (unsigned long)(mb / 1000), (unsigned long)(mb % 1000 / 100));
         else
             snprintf(line, sizeof line, "The Linux system and its applications use %lu MB.", (unsigned long)mb);
-        SetText(d, iStatus, line);
+        DlgSetText(d, iStatus, line);
     }
     GetDialogItem(d, iRemoveSys, &kind, &h, &r);
     HiliteControl((ControlHandle)h, set_up ? 0 : 255);
@@ -255,14 +255,14 @@ static void RemoveApp(DialogPtr d)
     p.cancelButton = kAlertStdAlertCancelButton;
     StandardAlert(kAlertCautionAlert, s, "\pYour documents and the application\325s settings are kept. You can get it again later.", &p, &hit);
     if (hit != kAlertStdAlertOKButton) return;
-    if (!(conn = wm_conn(gB))) { SetText(d, iStatus, "EncoreOS is not answering."); return; }
+    if (!(conn = wm_conn(gB))) { DlgSetText(d, iStatus, "EncoreOS is not answering."); return; }
     res = wm_done(gB, eb_linux_remove(conn, gIds[c.v]));
     if (res != EB_OK) {
-        SetText(d, iStatus, res == EB_ERR_HOST && conn->message[0] ? conn->message : "The application could not be removed.");
+        DlgSetText(d, iStatus, res == EB_ERR_HOST && conn->message[0] ? conn->message : "The application could not be removed.");
         return;
     }
     Watch(kJobRemove, c.v);
-    SetText(d, iStatus, "Removing\xE2\x80\xA6");
+    DlgSetText(d, iStatus, "Removing\xE2\x80\xA6");
 }
 
 static void UpdateAll(DialogPtr d)
@@ -270,11 +270,11 @@ static void UpdateAll(DialogPtr d)
     eb_conn *c = wm_conn(gB);
     int res = c ? wm_done(gB, eb_linux_update(c)) : EB_ERR_HOST;
     if (res != EB_OK) {
-        SetText(d, iStatus, c && res == EB_ERR_HOST && c->message[0] ? c->message : "The update could not start.");
+        DlgSetText(d, iStatus, c && res == EB_ERR_HOST && c->message[0] ? c->message : "The update could not start.");
         return;
     }
     Watch(kJobUpdate, -1);
-    SetText(d, iStatus, "Looking for updates\xE2\x80\xA6");
+    DlgSetText(d, iStatus, "Looking for updates\xE2\x80\xA6");
 }
 
 /* Remove the whole Linux system, after the person agrees (Cancel is the
@@ -298,14 +298,14 @@ static void RemoveSystem(DialogPtr d)
                   "\pThis frees their space on the PC. Open Linux applications are closed. Your files in the Linux home folder are kept. You can get applications again later.",
                   &p, &hit);
     if (hit != kAlertStdAlertOKButton) return;          /* the "Remove" button */
-    if (!(c = wm_conn(gB))) { SetText(d, iStatus, "EncoreOS is not answering."); return; }
+    if (!(c = wm_conn(gB))) { DlgSetText(d, iStatus, "EncoreOS is not answering."); return; }
     res = wm_done(gB, eb_linux_remove_system(c));
     if (res != EB_OK) {
-        SetText(d, iStatus, res == EB_ERR_HOST && c->message[0] ? c->message : "The Linux system could not be removed.");
+        DlgSetText(d, iStatus, res == EB_ERR_HOST && c->message[0] ? c->message : "The Linux system could not be removed.");
         return;
     }
     Watch(kJobRemoveSys, -1);
-    SetText(d, iStatus, "Removing the Linux system\xE2\x80\xA6");
+    DlgSetText(d, iStatus, "Removing the Linux system\xE2\x80\xA6");
 }
 
 static void Install(DialogPtr d)
@@ -314,14 +314,14 @@ static void Install(DialogPtr d)
     eb_conn *conn;
     int res;
     if (!LGetSelect(true, &c, gList) || c.v >= gHits) { SysBeep(1); return; }
-    if (!(conn = wm_conn(gB))) { SetText(d, iStatus, "EncoreOS is not answering."); return; }
+    if (!(conn = wm_conn(gB))) { DlgSetText(d, iStatus, "EncoreOS is not answering."); return; }
     res = wm_done(gB, eb_linux_install(conn, gIds[c.v]));
     if (res != EB_OK) {
-        SetText(d, iStatus, res == EB_ERR_HOST && conn->message[0] ? conn->message : "The installation could not start.");
+        DlgSetText(d, iStatus, res == EB_ERR_HOST && conn->message[0] ? conn->message : "The installation could not start.");
         return;
     }
     Watch(kJobInstall, c.v);
-    SetText(d, iStatus, "Starting\xE2\x80\xA6 The first application also sets up the Linux system (a few minutes).");
+    DlgSetText(d, iStatus, "Starting\xE2\x80\xA6 The first application also sets up the Linux system (a few minutes).");
 }
 
 /* The install's progress, in the dialog's status line. True when done. */
@@ -371,6 +371,7 @@ static pascal Boolean Filter(DialogPtr d, EventRecord *e, short *item)
     short kind;
     Handle h;
     Rect r;
+    PaintUnder(e);
     if (e->what == keyDown || e->what == autoKey) {
         char ch = (char)(e->message & charCodeMask);
         if (ch == 0x0D || ch == 0x03) { *item = iSearch; return true; }
@@ -392,7 +393,7 @@ static pascal Boolean Filter(DialogPtr d, EventRecord *e, short *item)
         done = GetAppsPoll(line, sizeof line);
         if (done && gInstalled) ShowInstalled(d);
         if (done) ShowStorage(d);
-        if (line[0]) SetText(d, iStatus, line);
+        if (line[0]) DlgSetText(d, iStatus, line);
     }
     return false;
 }
@@ -410,16 +411,16 @@ void GetLinuxApps(wm_bridge *b)
     gInstalled = false;
     if (!items) return;
     *(short *)*items = -1;
-    AddItem(items, 286, 400, 306, 480, 4, "Install");
-    AddItem(items, 286, 310, 306, 390, 4, "Close");
-    AddItem(items, 12, 16, 30, 350, 8 | 128, "Find Linux applications on Flathub:");
-    AddItem(items, 38, 19, 54, 386, 16, "");
-    AddItem(items, 36, 400, 56, 480, 4, "Search");
-    AddItem(items, 70, 17, 250, 479, 0 | 128, "");          /* the list */
-    AddItem(items, 258, 16, 280, 480, 8 | 128, "Linux applications open in their own Mac windows.");
-    AddItem(items, 286, 16, 306, 186, 4, "Remove Linux System\311");   /* Mac OS Roman ellipsis */
-    AddItem(items, 9, 366, 29, 480, 4, "Show Installed");
-    AddItem(items, 286, 196, 306, 286, 4, "Update All");
+    DlgAddItem(items, 286, 400, 306, 480, 4, "Install");
+    DlgAddItem(items, 286, 310, 306, 390, 4, "Close");
+    DlgAddItem(items, 12, 16, 30, 350, 8 | 128, "Find Linux applications on Flathub:");
+    DlgAddItem(items, 38, 19, 54, 386, 16, "");
+    DlgAddItem(items, 36, 400, 56, 480, 4, "Search");
+    DlgAddItem(items, 70, 17, 250, 479, 0 | 128, "");          /* the list */
+    DlgAddItem(items, 258, 16, 280, 480, 8 | 128, "Linux applications open in their own Mac windows.");
+    DlgAddItem(items, 286, 16, 306, 186, 4, "Remove Linux System\311");   /* Mac OS Roman ellipsis */
+    DlgAddItem(items, 9, 366, 29, 480, 4, "Show Installed");
+    DlgAddItem(items, 286, 196, 306, 286, 4, "Update All");
     SetRect(&r, 0, 0, 496, 318);
     {
         Rect sc = (*GetMainDevice())->gdRect;

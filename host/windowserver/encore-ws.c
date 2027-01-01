@@ -182,6 +182,9 @@ struct win {
 	bool popup;
 	struct wlr_xdg_surface *xs;
 	struct win *parent;              /* popups only */
+	/* of its own: a scene takes no more than 64 outputs (wlroots asserts
+	 * it), and X11 apps make dozens of windows that are never shown */
+	struct wlr_scene *scene;
 	struct wlr_scene_tree *holder;   /* ours: places the window's region */
 	struct wlr_scene_tree *tree;     /* wlroots': origin = window geometry */
 	struct wlr_output *output;
@@ -237,7 +240,6 @@ struct server {
 	struct wlr_backend *backend;
 	struct wlr_renderer *renderer;
 	struct wlr_allocator *allocator;
-	struct wlr_scene *scene;
 	struct wlr_xdg_shell *xdg;
 	struct wlr_seat *seat;
 	struct wlr_keyboard kb;
@@ -869,8 +871,8 @@ static void on_destroy(struct wl_listener *l, void *data) {
 	wl_list_remove(&w->frame_l.link);
 	remove_toplevel_listeners(w);
 	wl_list_remove(&w->link);
-	wlr_scene_node_destroy(&w->holder->node);
 	wlr_scene_output_destroy(w->so);
+	wlr_scene_node_destroy(&w->scene->tree.node);
 	wlr_output_destroy(w->output);
 	unmap_frames(w);
 	unlink(w->path);
@@ -891,12 +893,13 @@ static struct win *new_win(struct server *s, struct wlr_xdg_surface *xs,
 	w->oy = (int)(w->id / 60) * REGION;
 	xs->data = w;
 
-	w->holder = wlr_scene_tree_create(&s->scene->tree);
+	w->scene = wlr_scene_create();
+	w->holder = wlr_scene_tree_create(&w->scene->tree);
 	w->tree = wlr_scene_xdg_surface_create(w->holder, xs);
 	w->output = wlr_headless_add_output(s->backend, 64, 64);
 	wlr_output_init_render(w->output, s->allocator, s->renderer);
 	wlr_output_create_global(w->output, s->display);
-	w->so = wlr_scene_output_create(s->scene, w->output);
+	w->so = wlr_scene_output_create(w->scene, w->output);
 	wlr_scene_output_set_position(w->so, w->ox, w->oy);
 
 	w->map_l.notify = on_map;
@@ -1141,8 +1144,8 @@ static void on_x_destroy(struct wl_listener *l, void *data) {
 	wl_list_remove(&w->frame_l.link);
 	wl_list_remove(&w->link);
 	w->xw->data = NULL;
-	wlr_scene_node_destroy(&w->holder->node);
 	wlr_scene_output_destroy(w->so);
+	wlr_scene_node_destroy(&w->scene->tree.node);
 	wlr_output_destroy(w->output);
 	unmap_frames(w);
 	unlink(w->path);
@@ -1212,11 +1215,12 @@ static void on_new_xsurface(struct wl_listener *l, void *data) {
 	w->ox = (int)(w->id % 60) * REGION;
 	w->oy = (int)(w->id / 60) * REGION;
 	xs->data = w;
-	w->holder = wlr_scene_tree_create(&s->scene->tree);
+	w->scene = wlr_scene_create();
+	w->holder = wlr_scene_tree_create(&w->scene->tree);
 	w->output = wlr_headless_add_output(s->backend, 64, 64);
 	wlr_output_init_render(w->output, s->allocator, s->renderer);
 	wlr_output_create_global(w->output, s->display);
-	w->so = wlr_scene_output_create(s->scene, w->output);
+	w->so = wlr_scene_output_create(w->scene, w->output);
 	wlr_scene_output_set_position(w->so, w->ox, w->oy);
 	w->frame_l.notify = on_frame;
 	wl_signal_add(&w->output->events.frame, &w->frame_l);
@@ -2261,6 +2265,11 @@ static bool set_keymap(struct server *s, const char *spec) {
 }
 
 static void press(struct server *s, uint32_t code, bool down) {
+	bool held = false;
+	for (size_t i = 0; i < s->kb.num_keycodes; i++)
+		held |= s->kb.keycodes[i] == code;
+	if (held == down)
+		return;
 	struct wlr_keyboard_key_event e = {
 		.time_msec = now_ms(), .keycode = code, .update_state = true,
 		.state = down ? WL_KEYBOARD_KEY_STATE_PRESSED
@@ -3167,9 +3176,9 @@ int main(int argc, char **argv) {
 
 	/* Direct scan-out would hand on_frame the client's own buffer, CSD
 	 * shadow and all, ignoring the crop; every frame is composed instead.
-	 * (Zero-copy for windows without CSD is a later speed step.) */
+	 * (Zero-copy for windows without CSD is a later speed step.) Read by
+	 * wlr_scene_create. */
 	setenv("WLR_SCENE_DISABLE_DIRECT_SCANOUT", "1", true);
-	s.scene = wlr_scene_create(); /* reads the variable above */
 	s.xdg = wlr_xdg_shell_create(s.display, 6);
 	s.new_toplevel.notify = on_new_toplevel;
 	wl_signal_add(&s.xdg->events.new_toplevel, &s.new_toplevel);
@@ -3296,7 +3305,6 @@ int main(int argc, char **argv) {
 	wl_display_run(s.display);
 
 	wl_display_destroy_clients(s.display);
-	wlr_scene_node_destroy(&s.scene->tree.node);
 	wlr_keyboard_finish(&s.kb);
 	wl_display_destroy(s.display);
 	unlink(ctl);

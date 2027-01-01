@@ -84,6 +84,9 @@ part of the work.
   Linux notifications, styled text from programs that offer only RTF, Mac
   text size in Linux apps, and the fix that encored in the image knows it is
   the PC's own (the clock, disks and brightness keys; see ENCORED_PC).
+  Image 7903f05 has these and passed its self-test; its preview was started
+  2027-01-01, 07:40. For the image after it: Linux App Settings (what each
+  app may use), no limit of 64 Linux windows, Command keys once.
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
@@ -618,6 +621,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2027-01-01 | Linux text size by font settings (Sans 9), not by telling programs 72 dots per inch | 72 dpi gives the same size in dialogs but makes Firefox show web pages at 75 % |
 | 2027-01-01 | Notifications offer no text field for replies, and at most two buttons | StandardAlert has three buttons, one is Close; a reply opens the app instead |
 | 2027-01-01 | A safety switch for tests must be something the real service says (ENCORED_PC), not something a test sets | The opposite failed without a sign for two weeks |
+| 2027-01-01 | An app's permissions are kept by EncoreOS and built into linux-run's sandbox, not set as Flatpak overrides | The same five boxes work for Debian's apps, which Flatpak does not know; Flatpak's own limits stay on top |
+| 2027-01-01 | An app that may not open every document gets a folder of its own inside Linux Home, at the same path for it and for the others | Hiding folders would lose what it saves there; this way the person finds its files and can hand it some, and paths in Mac OS's dialogs need no second translation |
 
 ## Milestones and checklist
 
@@ -1059,6 +1064,9 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] encore-ws survives a reader that goes away (2026-12-23): it did not ignore SIGPIPE, so an encored that restarted at the wrong moment could have ended it and every Linux app (systemd's default hid it in the image; the clipboard test died of it one run in four)
   - [x] The first copy after a restart of encored is not taken for the one Mac OS already has (2026-12-23)
   - [x] Styled text from programs that offer RTF and no HTML (2027-01-01): encore-ws takes `text/rtf` (also `application/rtf`, `text/richtext`) in the HTML's place, `style.rs` reads fonts, sizes, colours, bold, italic, underline and \u/\' characters from it. Checked on 9.2.2 with a GTK 4 program: the Finder's clipboard shows all of them. A run's strike-through and background colour have no Mac equivalent and are dropped
+  - [x] More than 64 Linux windows ended the window server, and every Linux app with it (found 2027-01-01: wlroots takes 64 outputs a scene, and X11 apps' invisible windows count). Each window now has a scene of its own. Checked with 150 windows opened at once, XTerm, Geany and Firefox
+  - [x] Command keys go to Linux apps once (2027-01-01): an app repeated Command-O until it heard the key was up, dialog upon dialog, when the Mac was busy
+  - [x] Linux windows stay painted behind alerts and dialogs of Linux Windows (2027-01-01; they left white holes)
   - [ ] Seen once (2027-01-01): "There is not enough memory to show the Clipboard" in the Finder after a copy in a Linux app, just after two Linux apps had failed to start; not again in four more tries, one after a fresh start
   - [x] ~~File references~~ (not needed, 2026-12-22: Mac OS 9 has no copying of files with the clipboard, the Finder copies names; files go by dragging, which is its own item)
 - [ ] Seamless Linux apps (rule 9, `docs/design/seamless-linux-apps.md`, owner requirement 2026-12-18):
@@ -1260,8 +1268,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] A warning when one of them says that it is failing (2026-12-24): EncoreOS Disks asks once, a minute and a half after Mac OS starts, and names the disk in a notice (`disks.failing`). Checked on 9.2.2 with a recorded verdict; not yet with a disk that really fails
   - [x] Startup Disk lists Windows and EncoreOS installs and sets the boot default (2026-12-20: "Startup System" in the Control Panels folder, laid out like Startup Disk: each system the firmware can start with a disk icon, its kind and the one running now; selecting one makes it the default at once (front of BootOrder); Restart… restarts into it through the Finder so documents are saved first; BIOS PCs get an explanation pointing to the Option-key chooser. Checked on 9.2.2 with a stand-in UEFI list: EncoreOS, Windows, ubuntu listed; selecting ubuntu gave BootOrder 4,3,0,1; Restart set BootNext 4 and Mac OS shut down)
   - [ ] Firmware updates (fwupd); a sign that an update is waiting (system images: done)
-  - [ ] Linux app permissions (files, camera, mic, network); camera/mic in-use indicator (storage: done 2026-12-20)
-  - [ ] Notifications panel for Linux apps
+  - [x] Linux app permissions and notifications: "Linux App Settings..." in Linux Windows' Applications menu (2027-01-01, `os/linuxapps/app/appset.c`, `host/encored/src/appsettings.rs`): per app the network, every document, sound and microphone, cameras, notifications; from the app's next start on. linux-run builds the sandbox from it, for Debian's and Flathub's apps, and a restricted app no longer sees other apps' processes. One that may not open every document has `Private:APP` on Linux Home as its home; Mac OS's dialogs start there and refuse other places with a reason. Checked with a program that tries everything, each way, and a second start joining the first; on 9.2.2 with Firefox (no network) and Geany (its own folder). Sound, cameras: only that what they need is left out, as there is no device here
+  - [ ] Camera and microphone in-use indicator; a camera plugged in while an app without cameras runs is seen by it until its next start; Linux App Settings with a Flathub app
   - [x] File Sharing made real for AppleShare clients (2026-12-22, `host/encored/src/macshare.rs`): while Apple's File Sharing is on with TCP/IP, port 548 of the PC's private addresses leads to Mac OS's own file server and Bonjour announces it; off closes it. Users and privileges are Mac OS's. Checked on 9.2.2: off, on, off from another address (server status; no full mount, as no AFP client is here)
   - [ ] The same folders over SMB for Windows and current Macs (Samba cannot see inside Mac OS's own disk: needs a shared folder both sides use)
   - [x] Notifications with buttons (2027-01-01): a Linux app's notification that has actions says so, and with Linux Windows in front Mac OS's own alert asks, with up to two of its buttons and Close; the answer goes back to the app. linux-run waits for the notification service, so one sent in an app's first moment is no longer lost. Checked on 9.2.2 with notify-send -A: "Remind me later" came back

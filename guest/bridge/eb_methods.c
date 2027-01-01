@@ -2535,6 +2535,58 @@ int eb_linux_notified(eb_conn *c, const char *tag, uint32_t choice)
     return EB_OK;
 }
 
+struct eb_linux_app_settings_args {
+    const char *app;
+};
+static CborError eb_linux_app_settings_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_app_settings_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "app");
+    e |= cbor_encode_text_stringz(m, a->app);
+    return e;
+}
+int eb_linux_app_settings(eb_conn *c, const char *app, uint32_t *allowed)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_app_settings_args a = { app };
+    int r = eb_call(c, "linux.app_settings", eb_linux_app_settings_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "allowed", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (allowed) *allowed = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
+struct eb_linux_set_app_settings_args {
+    const char *app;
+    uint32_t allowed;
+};
+static CborError eb_linux_set_app_settings_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_set_app_settings_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "app");
+    e |= cbor_encode_text_stringz(m, a->app);
+    e |= cbor_encode_text_stringz(m, "allowed");
+    e |= cbor_encode_uint(m, a->allowed);
+    return e;
+}
+int eb_linux_set_app_settings(eb_conn *c, const char *app, uint32_t allowed)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_set_app_settings_args a = { app, allowed };
+    int r = eb_call(c, "linux.set_app_settings", eb_linux_set_app_settings_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 struct eb_linux_choice_types_args {
     uint32_t id;
     uint32_t filter;

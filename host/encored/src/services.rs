@@ -28,7 +28,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
-    ("linux", 1, &["poll", "send", "open", "drop", "drag_get", "allow", "choice", "choice_types", "notified", "chosen", "menus", "menu_choose", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
+    ("linux", 1, &["poll", "send", "open", "drop", "drag_get", "allow", "choice", "choice_types", "notified", "chosen", "menus", "menu_choose", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system", "app_settings", "set_app_settings"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
     ("hardware", 1, &["list", "choose"]),
@@ -677,12 +677,18 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
                     Ok(g) => g,
                     Err(f) => return reply_err(&id, "no-app", &f.file_name().unwrap_or_default().to_string_lossy()),
                 };
+                if let Some((_, f)) = groups.iter().find(|(a, f)| !crate::appsettings::sees(&st.dir, &crate::linuxwin::home_dir(), a, f.iter().map(|f| f.as_path()))) {
+                    return reply_err(&id, "private", &f[0].file_name().unwrap_or_default().to_string_lossy());
+                }
                 let lines: Option<Vec<String>> = groups.iter().map(|(a, f)| crate::documents::command(a, f)).collect();
                 let Some(lines) = lines else { return reply_err(&id, "bad-args", "nothing to open") };
                 return match st.linux.write(&lines) {
                     Ok(_) => reply_ok(&id, map(vec![("opened", Value::Integer(n.into()))])),
                     Err((code, message)) => reply_err(&id, &code, &message),
                 };
+            }
+            if !crate::appsettings::sees(&st.dir, &crate::linuxwin::home_dir(), app, files.iter().map(|f| f.as_path())) {
+                return reply_err(&id, "private", app);
             }
             let line = if method == "linux.open" {
                 crate::documents::command(app, &files)
@@ -736,6 +742,12 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             Ok(()) => reply_ok(&id, map(vec![])),
             Err((code, message)) => reply_err(&id, &code, &message),
         },
+        "linux.app_settings" => reply_ok(&id, map(vec![
+            ("allowed", Value::Integer(crate::appsettings::allowed(&st.dir, str_arg(args, "app")).into()))])),
+        "linux.set_app_settings" => match crate::appsettings::set(&st.dir, str_arg(args, "app"), uint_arg(args, "allowed")) {
+            Ok(()) => reply_ok(&id, map(vec![])),
+            Err(e) => reply_err(&id, "failed", &e.to_string()),
+        },
         "linux.notified" => match crate::linuxwin::notified(&crate::linuxwin::notify_spool(), str_arg(args, "tag"), uint_arg(args, "choice")) {
             Ok(()) => reply_ok(&id, map(vec![])),
             Err(e) => reply_err(&id, "gone", &e.to_string()),
@@ -761,8 +773,14 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             }
         }
         "linux.choice" => match st.linux.choices.question(uint_arg(args, "id")) {
-            Some(q) => {
+            Some(mut q) => {
                 let home = crate::linuxwin::home_dir();
+                if let Some(own) = crate::appsettings::own_folder(&st.dir, &q.app) {
+                    if !crate::filedialog::outside(&home, &q.folder).is_some_and(
+                        |p| crate::appsettings::sees(&st.dir, &home, &q.app, std::iter::once(p.as_path()))) {
+                        q.folder = own;
+                    }
+                }
                 let folder = crate::filedialog::start_folder(&pc_volumes(st), &home, &q);
                 reply_ok(&id, map(vec![("kind", text(&q.kind)), ("app", text(&q.app)), ("title", text(&q.title)), ("button", text(&q.button)),
                                        ("name", text(&q.name)), ("folder", text(&folder)), ("multiple", Value::Integer(u64::from(q.multiple).into())),
@@ -786,9 +804,13 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             if uint_arg(args, "chosen") == 1 {
                 let (vols, home) = (pc_volumes(st), crate::linuxwin::home_dir());
                 let shown = get(args, "shown").and_then(|v| v.as_text()).unwrap_or("");
+                let private = crate::appsettings::own_folder(&st.dir, &q.app).is_some();
                 let mut l = Vec::new();
                 for f in get(args, "files").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_text()) {
                     match crate::filedialog::result(&vols, &home, &q, f, shown) {
+                        Ok(p) if private && !crate::filedialog::outside(&home, &p).is_some_and(
+                            |p| crate::appsettings::sees(&st.dir, &home, &q.app, std::iter::once(p.as_path()))) =>
+                            return reply_err(&id, "private", f),
                         Ok(p) => l.push(p),
                         Err(code) => return reply_err(&id, code, f),
                     }

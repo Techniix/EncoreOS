@@ -303,6 +303,12 @@ int eb_linux_choice(eb_conn *c, uint32_t id, char *kind, size_t kind_size, char 
 /* The answer to a notification with buttons (event notify APP TAB SUMMARY TAB BODY TAB TAG TAB BUTTON...): the number of the button, 0 for Close */
 int eb_linux_notified(eb_conn *c, const char *tag, uint32_t choice);
 
+/* What a Linux app (desktop ID) may use, from its next start on: 1 the network, 2 every document (otherwise only Private:ID in the Linux home), 4 sound and microphone, 8 cameras, 16 notifications */
+int eb_linux_app_settings(eb_conn *c, const char *app, uint32_t *allowed);
+
+/* Change that */
+int eb_linux_set_app_settings(eb_conn *c, const char *app, uint32_t allowed);
+
 /* The file name extensions of one of these filters; none for every file */
 int eb_linux_choice_types(eb_conn *c, uint32_t id, uint32_t filter, void (*types_each)(void *user, const char *item), void *types_user);
 
