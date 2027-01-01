@@ -17,15 +17,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Instant;
 
-fn read(p: impl AsRef<Path>) -> String {
+pub(crate) fn read(p: impl AsRef<Path>) -> String {
     fs::read_to_string(p).map(|s| s.trim().to_string()).unwrap_or_default()
 }
 
-fn proc_dir() -> PathBuf {
+pub(crate) fn proc_dir() -> PathBuf {
     std::env::var_os("ENCORED_PROC").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/proc"))
 }
 
-fn human_bytes(n: u64) -> String {
+pub(crate) fn human_bytes(n: u64) -> String {
     const G: f64 = 1024.0 * 1024.0 * 1024.0;
     let f = n as f64;
     if f >= 1000.0 * G {
@@ -57,7 +57,7 @@ fn vendor_name(id: &str) -> &'static str {
 }
 
 /// pci.ids lookup ("vendor device" → name), when the file is present
-fn pci_name(sys: &Path, dev: &Path) -> String {
+pub(crate) fn pci_name(dev: &Path) -> String {
     let v = read(dev.join("vendor"));
     let d = read(dev.join("device"));
     let (v, d) = (v.trim_start_matches("0x").to_string(), d.trim_start_matches("0x").to_string());
@@ -77,7 +77,6 @@ fn pci_name(sys: &Path, dev: &Path) -> String {
             }
         }
     }
-    let _ = sys;
     let driver = fs::read_link(dev.join("driver"))
         .ok()
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
@@ -144,6 +143,11 @@ fn disk_health(text: &str) -> Option<String> {
     Some(s)
 }
 
+/// The state of the disk /dev/NAME, asked from it.
+pub(crate) fn health(name: &str) -> Option<String> {
+    disk_health(&smartctl(name)?)
+}
+
 struct Disk {
     model: String,
     sectors: u64,
@@ -183,29 +187,11 @@ pub fn failing(sys: &Path) -> Vec<String> {
     disks(sys).into_iter().filter(|d| d.health.as_deref() == Some(FAILING)).map(|d| d.model).collect()
 }
 
-const FAILING: &str = "FAILING: back it up now";
+pub(crate) const FAILING: &str = "FAILING: back it up now";
 
-pub fn about(sys: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    let proc_ = proc_dir();
-    let dmi = sys.join("class/dmi/id");
-    let vendor = read(dmi.join("sys_vendor"));
-    let product = read(dmi.join("product_name"));
-    let version = read(dmi.join("product_version"));
-    let mut computer = format!("{vendor} {product}").trim().to_string();
-    if !version.is_empty() && !version.eq_ignore_ascii_case("none") && !computer.contains(&version)
-        && version.len() < 24 && !version.to_lowercase().contains("to be filled")
-    {
-        computer = format!("{computer} ({version})");
-    }
-    if computer.is_empty() || computer.to_lowercase().contains("to be filled") {
-        let board = format!("{} {}", read(dmi.join("board_vendor")), read(dmi.join("board_name")));
-        computer = if board.trim().is_empty() { "PC".into() } else { board.trim().into() };
-    }
-    out.push(format!("Computer\t{computer}"));
-
-    // processor: model, cores and threads, top speed
-    let cpuinfo = read(proc_.join("cpuinfo"));
+/// Model, cores and threads, top speed.
+pub(crate) fn about_processor(sys: &Path) -> String {
+    let cpuinfo = read(proc_dir().join("cpuinfo"));
     let model = cpuinfo
         .lines()
         .find(|l| l.starts_with("model name"))
@@ -231,7 +217,29 @@ pub fn about(sys: &Path) -> Vec<String> {
     } else {
         format!("{threads} {}", if threads == 1 { "core" } else { "cores" })
     };
-    out.push(format!("Processor\t{model} ({ct}{speed})"));
+    format!("{model} ({ct}{speed})")
+}
+
+pub fn about(sys: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let proc_ = proc_dir();
+    let dmi = sys.join("class/dmi/id");
+    let vendor = read(dmi.join("sys_vendor"));
+    let product = read(dmi.join("product_name"));
+    let version = read(dmi.join("product_version"));
+    let mut computer = format!("{vendor} {product}").trim().to_string();
+    if !version.is_empty() && !version.eq_ignore_ascii_case("none") && !computer.contains(&version)
+        && version.len() < 24 && !version.to_lowercase().contains("to be filled")
+    {
+        computer = format!("{computer} ({version})");
+    }
+    if computer.is_empty() || computer.to_lowercase().contains("to be filled") {
+        let board = format!("{} {}", read(dmi.join("board_vendor")), read(dmi.join("board_name")));
+        computer = if board.trim().is_empty() { "PC".into() } else { board.trim().into() };
+    }
+    out.push(format!("Computer\t{computer}"));
+
+    out.push(format!("Processor\t{}", about_processor(sys)));
 
     // memory
     let meminfo = read(proc_.join("meminfo"));
@@ -253,11 +261,11 @@ pub fn about(sys: &Path) -> Vec<String> {
         for d in devs {
             let class = read(d.join("class"));
             if class.starts_with("0x0300") || class.starts_with("0x0302") || class.starts_with("0x0380") {
-                gpus.push(pci_name(sys, &d));
+                gpus.push(pci_name(&d));
             } else if class.starts_with("0x0280") {
-                nets.push(format!("{} (Wi-Fi)", pci_name(sys, &d)));
+                nets.push(format!("{} (Wi-Fi)", pci_name(&d)));
             } else if class.starts_with("0x0200") {
-                nets.push(format!("{} (Ethernet)", pci_name(sys, &d)));
+                nets.push(format!("{} (Ethernet)", pci_name(&d)));
             }
         }
     }

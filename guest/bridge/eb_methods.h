@@ -210,6 +210,9 @@ int eb_system_set_location(eb_conn *c, uint32_t latitude, uint32_t longitude, ui
 /* The PC's real hardware for About EncoreOS: "Label TAB Value" lines (Computer, Processor, Memory, Graphics, Display, Storage, Network, Battery, Firmware, EncoreOS, Linux kernel) */
 int eb_system_about(eb_conn *c, void (*lines_each)(void *user, const char *item), void *lines_user);
 
+/* One group of the PC's parts for Backstage, by its number in groups: "*NAME TAB STATE" begins a part (STATE begins with ! for trouble), "LABEL TAB VALUE" lines below it are its details */
+int eb_system_backstage(eb_conn *c, uint32_t group, void (*groups_each)(void *user, const char *item), void *groups_user, void (*lines_each)(void *user, const char *item), void *lines_user);
+
 /* One reading for PC Monitor, as the difference from the previous call: CPU use (per mille, overall; cores as decimal text), memory, network and disk bytes per second, temperature (tenths of a degree C, 0 unknown), uptime, and the busiest processes as "name TAB cpu per mille TAB memory MB TAB pid"; a Linux app is one line with all its processes */
 int eb_system_monitor(eb_conn *c, uint32_t *cpu, void (*cores_each)(void *user, const char *item), void *cores_user, uint32_t *mem_used_mb, uint32_t *mem_total_mb, uint32_t *net_rx, uint32_t *net_tx, uint32_t *disk_read, uint32_t *disk_write, uint32_t *temp, uint32_t *uptime, void (*procs_each)(void *user, const char *item), void *procs_user);
 

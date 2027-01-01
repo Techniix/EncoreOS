@@ -322,6 +322,10 @@ returns = { zone = "text", gmt_delta_now = "uint" }
 doc = "The PC's real hardware for About EncoreOS: \"Label TAB Value\" lines (Computer, Processor, Memory, Graphics, Display, Storage, Network, Battery, Firmware, EncoreOS, Linux kernel)"
 args = {}
 returns = { lines = "array<text>" }
+[services.system.methods.backstage]
+doc = "One group of the PC's parts for Backstage, by its number in groups: \"*NAME TAB STATE\" begins a part (STATE begins with ! for trouble), \"LABEL TAB VALUE\" lines below it are its details"
+args = { group = "uint" }
+returns = { groups = "array<text>", lines = "array<text>" }
 [services.system.methods.monitor]
 doc = "One reading for PC Monitor, as the difference from the previous call: CPU use (per mille, overall; cores as decimal text), memory, network and disk bytes per second, temperature (tenths of a degree C, 0 unknown), uptime, and the busiest processes as \"name TAB cpu per mille TAB memory MB TAB pid\"; a Linux app is one line with all its processes"
 args = {}

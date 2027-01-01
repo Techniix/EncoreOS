@@ -75,7 +75,7 @@ pub struct Device {
 }
 
 /// Manufacturer and product of the USB device above a sysfs directory.
-fn usb_name(dir: &Path) -> Option<String> {
+pub(crate) fn usb_name(dir: &Path) -> Option<String> {
     let real = std::fs::canonicalize(dir).ok()?;
     let d = real.ancestors().find(|a| a.join("idVendor").exists())?;
     let (maker, product) = (read(d.join("manufacturer")), read(d.join("product")));
@@ -228,7 +228,7 @@ const IN_USE: &str = "This PC uses a disk on it.";
 
 /// Maker and model from systemd's hardware database. (udev's own record of
 /// a device loses them when the device changes its driver.)
-fn card_name(modalias: &str) -> Option<String> {
+pub(crate) fn card_name(modalias: &str) -> Option<String> {
     static KNOWN: Mutex<BTreeMap<String, Option<String>>> = Mutex::new(BTreeMap::new());
     if !modalias.starts_with("pci:") {
         return None;

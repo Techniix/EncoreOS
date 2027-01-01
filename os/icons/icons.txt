@@ -7,6 +7,7 @@ EncoreOS/Network Shares.bin	network-shares.png
 EncoreOS/Restore Points.bin	restore-points.png
 EncoreOS/Prompter.bin	prompter.png
 EncoreOS/PC Monitor.bin	pc-monitor.png
+EncoreOS/Backstage.bin	backstage.png
 EncoreOS/Software Library.bin	software-library.png
 EncoreOS/Web Browser.bin	web-browser.png
 System Folder/Control Panels/EncoreOS.bin	encoreos-panel.png

@@ -70,24 +70,22 @@ document fixes how those pieces fit together.
 Apple System Profiler shows the Mac that OS 9 thinks it is on, which is
 the virtual machine. Backstage shows the real PC behind it.
 
-- **Window:** a Platinum window with a category list on the left and a
-  Data Browser on the right. Categories: Overview, Processor, Memory,
-  Graphics & Displays, Audio, Storage, Network, Wireless, Bluetooth, USB,
-  PCI, Input, Power & Battery, Sensors.
-- **Per device:** name, vendor, IDs, bus path, Linux driver and firmware,
-  status (active, idle, error, disabled), and the bridge to the Mac side
-  (for example "presented to Mac OS as: Display 1, EncoreOS Video NDRV").
-- **Actions, only where safe:**
-  - enable or disable a device (USB authorization, rfkill);
-  - eject or unmount storage;
-  - set the default audio device;
-  - change the power profile;
-  - rescan buses;
-  - show a device's kernel log lines;
-  - copy a hardware report to the clipboard.
-- **Never:** unbinding drivers from devices in use, or firmware flashing.
-- **Live updates:** hot-plug events arrive over the bridge, and the list
-  updates in place.
+- **Window:** groups on the left (Overview, Processor, Memory, Graphics &
+  Displays, Sound, Storage, Network, USB, PCI, Input, Power, Sensors), the
+  parts of the chosen group at the top right, the chosen part's details
+  below. Built 2027-01-01: `os/sysapps/backstage.c` with
+  `host/encored/src/backstage.rs`.
+- **Per part:** name, kind, Linux driver, connection and its speed, maker's
+  and device numbers, address, and the last warnings of the kernel about it.
+  "given to Mac OS" for cards lent by Real Hardware.
+- **Trouble** is marked with a bullet and repeated in the Overview: no
+  driver, firmware not found, a disk about to fail.
+- **Copy** takes one part, **Copy Everything** all groups as text.
+- **Live updates:** groups with readings are asked again every four seconds
+  while the window is in front, and drawn only when something changed.
+- **It changes nothing.** Turning devices off, unbinding drivers and
+  flashing firmware are not offered; disks, sound, power and devices for
+  Mac OS have their own places.
 
 ## Repertoire: the Linux app manager
 

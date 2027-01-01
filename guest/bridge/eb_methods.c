@@ -1640,6 +1640,48 @@ int eb_system_about(eb_conn *c, void (*lines_each)(void *user, const char *item)
     return EB_OK;
 }
 
+struct eb_system_backstage_args {
+    uint32_t group;
+};
+static CborError eb_system_backstage_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_system_backstage_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "group");
+    e |= cbor_encode_uint(m, a->group);
+    return e;
+}
+int eb_system_backstage(eb_conn *c, uint32_t group, void (*groups_each)(void *user, const char *item), void *groups_user, void (*lines_each)(void *user, const char *item), void *lines_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_system_backstage_args a = { group };
+    int r = eb_call(c, "system.backstage", eb_system_backstage_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "groups", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (groups_each) groups_each(groups_user, k);
+        }
+    }
+    if (eb_map_find(&ok, "lines", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (lines_each) lines_each(lines_user, k);
+        }
+    }
+    return EB_OK;
+}
+
 int eb_system_monitor(eb_conn *c, uint32_t *cpu, void (*cores_each)(void *user, const char *item), void *cores_user, uint32_t *mem_used_mb, uint32_t *mem_total_mb, uint32_t *net_rx, uint32_t *net_tx, uint32_t *disk_read, uint32_t *disk_write, uint32_t *temp, uint32_t *uptime, void (*procs_each)(void *user, const char *item), void *procs_user)
 {
     CborParser p;

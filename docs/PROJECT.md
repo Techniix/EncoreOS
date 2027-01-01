@@ -96,13 +96,14 @@ part of the work.
   brightness of external monitors, menus of GTK programs that showed or hid
   their own bar, and no more waiting for what was chosen in them. What only
   real PCs can show is in `docs/real-pc-checklist.md`.
-  Image 8b56b04 passed its self-test, and its preview was started on
-  2027-01-01 at 16:12: the microphone for Linux apps with its level, signs in
+  Image 8b56b04 passed its self-test, and its preview is
+  preview-20270101-2115-8b56b04: the microphone for Linux apps with its level, signs in
   the Control Strip while a program uses it or a camera, replies typed into
   notifications, a `/dev` of their own for restricted apps, and grey dialogs.
   For the one after it (2c1d6f4): the Mac's fonts in Linux apps, Charcoal in
   their menus and dialogs, and printing that works: from Linux apps, and from
-  either side to AirPrint and PostScript printers.
+  either side to AirPrint and PostScript printers. After that: Backstage, and
+  the keyboard light and microphone keys of laptops.
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
@@ -428,7 +429,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | Encore Bridge | Guest-host RPC over virtio-vsock (CBOR) | `bridge/` | schema + generated stubs |
 | EncoreBridgeLib | Guest CFM library for the bridge | `guest/bridge/` | C (Retro68) |
 | EncoreUIKit | Shared guest UI helpers for our apps | `guest/uikit/` | C (Retro68, Carbon) |
-| Backstage | Hardware inspector app | `guest/apps/backstage/` | C (Carbon) |
+| Backstage | Hardware inspector app | `os/sysapps/backstage.c` | C |
 | Repertoire | Flathub / Flatpak app manager | `guest/apps/repertoire/` | C (Carbon) |
 | Prompter (working name) | Terminal for the Linux base system (libvterm, Bridge `pty` service) | `guest/apps/prompter/` | C (Carbon) |
 | Control panels | Wireless, Bluetooth, Display Extras, Power, Game Controllers, EncoreOS Update, EncoreOS | `guest/panels/` | C (Carbon) |
@@ -645,6 +646,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2027-01-01 | The Mac's fonts are read from its disk before it starts, not asked for over the Bridge | Nothing to write for Mac OS, they are there before the first Linux app, and the disk is quiet then |
 | 2027-01-01 | A Charcoal of its own for 12 pixels, next to the normal one | Linux spaces letters by ideal widths, which looks uneven at 12 pixels; changing Charcoal itself would spoil it at larger sizes |
 | 2027-01-01 | Accents in Linux text files wait | Mac OS Roman and UTF-8 differ in length, so the file server would have to keep a converted copy and write it back: a mistake there costs somebody a file. The size-keeping line ends stay |
+| 2027-01-01 | Backstage only looks | A switch for each device is the part that can take somebody's keyboard or disk away; what people need switched has its own place (Real Hardware, the Control Strip) |
 
 ## Milestones and checklist
 
@@ -1147,7 +1149,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Linux apps' menus, buttons and labels in Charcoal, as the Mac's own (2027-01-01): "Charcoal UI", the person's Charcoal with the widths its designer gave it for 12 pixels ('hdmx'), drawn pixel for pixel at that size. GTK by its settings, Qt by a rule in front of Debian's fonts.conf. Without the Mac's fonts it stays DejaVu Sans
   - [x] One set of printers: see Printing, M5
   - [ ] Mac programs see the fonts of Linux (only if somebody asks for it: it would fill every Font menu)
-  - [ ] One set of mounted volumes (eject for both)
+  - [x] One set of mounted volumes (2027-01-01): Linux apps see the PC's disks in `/media` from the same mounts. Checked with two mounts and bwrap as linux-run uses it: a disk ejected by the Finder's way is not busy through a running app and is gone from it, one plugged in later appears in it
   - [x] Notifications as Mac notices (2026-12-20): notifyd.py is the freedesktop notification server in each Linux app's D-Bus session (linux-run starts it; Flatpak apps reach it directly or through the portal); each notification is spooled as one file, encored passes it in linux.poll ("notify APP TAB SUMMARY TAB BODY"; three at a time, a flood trimmed to the newest ten), and Linux Windows shows it with the Notification Manager ("Firefox: Download finished" and the body, Mac OS Roman), silently, the Application menu marked. The Linux system gets python3-dbus and python3-gi (also added to systems set up earlier, at the next app install). Checked: notifyd with notify-send (markup and entities removed, transient ones skipped); on 9.2.2 Mac OS 9's floating notice showed "Firefox: Download finished / résumé.pdf was saved in Downloads"
   - [x] Firefox (Debian's, as the Linux user through linux-run) in the image of 452b0b0 (2026-12-22): its window read from encore-ws's buffer shows the page, umlauts, emoji and canvas right; resizing over the Bridge works. Windows that ask to be maximised open large instead of tiny (`tests/large-smoke.sh`)
   - [x] Fonts in the Linux system (2026-12-22): Liberation, Noto Color Emoji and Droid Sans Fallback (16 MB) for everyone, Noto CJK when the Mac is in Chinese, Japanese or Korean; systems set up earlier get them at the next app install. Checked in the image with Firefox (Chinese text and emoji)
@@ -1243,7 +1245,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] The EncoreOS control panel sends each change to encored over the Bridge (prefs.set); checked on 9.2.2: Memory 1 GB and the badge switch reached encored at once (2026-12-18)
 - [ ] Bridge: asynchronous calls, EncoreBridgeLib as a CFM shared library; the installer calling it; encored runs as the EncoreOS user with polkit per method; macrt adds the Bridge device and starts encored
 - [ ] EncoreUIKit
-- [ ] Backstage (hardware inspector)
+- [x] Backstage, the hardware inspector (2027-01-01, `os/sysapps/backstage.c`, `host/encored/src/backstage.rs`, `system.backstage`): the PC's parts in twelve groups (overview, processor, memory modules, graphics and displays, sound, storage, network, USB, PCI, input, power, sensors), each with its Linux driver, its numbers and what the kernel complained about. What has no driver or lacks its firmware is marked and listed in the overview. Readings change while one looks; Copy takes one part, Copy Everything a report. In the folder EncoreOS. Checked on 9.2.2 against a made-up PC (sysfs written by a script); it only looks, the actions of the design (turn a device off, rescan) are left
+  - [ ] Backstage on the owner's PCs: names, sensors and drivers as they are; actions, if somebody misses them
 - [ ] Prompter, a terminal for the Linux system (`os/sysapps/prompter.c`, `host/encored/src/term.rs`)
   - [x] Shells and windows (2026-12-23): `term` service with pseudo-terminals as the linux user, the screen kept on the PC, only changed rows sent; colours, title, 2000 lines to look back, copy and paste, resizing, four text sizes, function keys, Command-period, "Allow Prompter" in the control panel. On 9.2.2 with a bash of the build machine: `ls`, `top`, `nano`, 5000 lines, a second window, accents, encored started again under an open window
   - [x] Debian's shell as linux in the Terminal, and sudo from it, which Mac OS asks about (2027-01-01), in image 545d142's own system with real Debian applications and Mac OS 9.2.2
@@ -1259,7 +1262,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 - [x] Power panel + battery Control Strip module (audit 2026-12-22: Power section and battery module, 2026-12-19/20)
 - [x] Game Controllers (2026-12-20): Mac OS 9 control panel modelled on Renga's Gamepads: Controllers (live picture with the pad's own face buttons, use with Mac OS/Linux apps, dead zone, trigger point, A/B swap, rumble, battery), Keyboard Keys (per program, Mac and Linux apps), Mac OS & Linux (where each pad goes, front-window rule). Checked on 9.2.2 under macrt
 - [x] EncoreOS Update (A/B images) and EncoreOS panel (audit 2026-12-22: both exist; updating an installed system is in the image test)
-- [ ] Drivers control panel (like Linux Mint's Driver Manager): detect, show licence, install; offered by the Setup Assistant
+- [ ] Drivers control panel (like Linux Mint's Driver Manager): show licence, install; offered by the Setup Assistant. Detecting is done: Backstage's overview names what has no driver or firmware (2027-01-01)
 - [ ] ZeroTier control panel and Control Strip module; Setup Assistant offers to join a network
 - [ ] **Gate:** join Wi-Fi, pair a Bluetooth controller and turn on HDR without leaving Mac OS
 - [x] EncoreOS's dialogs are grey with white lists and fields, as Mac OS 9's own (2027-01-01, `os/wifi/core/greydialog.h`): Linux App Settings, Get Linux Apps, PC Network, VPN, Network Shares, Real Hardware, the Wi-Fi password and the Control Strip's alerts were white. Checked on 9.2.2, all but the VPN window and the shares' password
@@ -1291,7 +1294,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] IPv6 address and airplane mode in PC Network (2026-12-22): the PC's own IPv6 address (the Internet's before a private one); one checkbox switches every radio off through the kernel's switches (`network.airplane`), follows the computer's own airplane key and is kept over a restart. Checked on 9.2.2 with stand-in radios: on, off by the key, on again, a restart, off. To see on a laptop: its key, and real radios
   - [x] Linux apps type with the Mac's keyboard layout (2026-12-20): Linux Windows reads the current layout ('KCHR' ID, Script Manager smScriptKeys of the key script) and sends "keymap LAYOUT[:VARIANT]" to encore-ws (Apple's IDs follow the region codes: French fr, British gb, German de, Swiss French ch:fr, Dvorak us:dvorak, ...), which compiles that XKB keymap for the seat, so Wayland and X11 apps both follow; again after a window-server restart. Checked on 9.2.2 with an xterm through Xwayland: U.S. typed "yw", Swiss French from the keyboard menu "zw", back to U.S. "yw"; tests/keymap-smoke.sh
   - [x] The Keyboard control panel's Key Repeat Rate and Delay Until Repeat apply to Linux apps (2026-12-20): Linux Windows reads KeyRepThresh/KeyThresh and sends "repeat RATE DELAY" (encore-ws: wlr_keyboard_set_repeat_info). Checked on 9.2.2 with an xterm: K held 1.5 s gave 12 characters with the default settings (400 ms, 10/s; wlroots' own default would give 23), 1 with Delay Until Repeat Off
-  - [ ] Keyboard Extras: Fn keys, keyboard backlight; layouts of non-Roman scripts
+  - [x] A laptop's keys for the keyboard's light (up, down, on and off) and for the microphone, with the light in that key (2027-01-01, `host/encored/src/brightkeys.rs`); unit tests only, this needs a laptop
+  - [ ] Keyboard Extras: the keyboard's light in the Control Strip; layouts of non-Roman scripts
   - [x] Trackpad panel (PowerBook style): tap to click, scroll direction, speed, two-finger click (2026-12-20: a Trackpad section of the EncoreOS control panel; two-finger click is always on through libinput's clickfinger)
   - [x] Date & Time made real (2026-12-20): Apple's own Date & Time control panel is the place. The PC's zone is given to Mac OS at start (EncoreOS Disks writes a MachineLocation from tzdata's zone1970.tab city and the zone's offset; Date & Time shows "Tokyo is a city in the current time zone"); a city chosen with Set Time Zone becomes the PC's zone (the city's own zone when it is one, else the nearest zone with that offset), Mac OS is told the zone's real offset today, and the Mac clock follows the PC's within 20 s. Kept as the time-zone setting, linked as /etc/localtime by encored and by the initramfs before systemd starts. Image: tzdata, systemd-timesyncd (network time on the PC; time-network=0 turns it off), RTC kept in local time (/etc/adjtime LOCAL). Checked on 9.2.2: PC Tokyo → Date & Time shows Tokyo; Vancouver chosen → America/Vancouver, Mac told UTC−7 (British Columbia's rule since 2026; Mac OS 9's list says −8)
   - [x] Date & Time: a time set by hand goes to the PC (2026-12-20): EncoreOS Disks notices the Mac clock moving apart from its own tick count (more than 10 s since the last look, and no time-zone change), and the PC takes that local time (clock_settime, hwclock) with network time turned off so it stays. Checked on 9.2.2: set two hours ahead in Date & Time, it stayed, and time-network=0 reached the PC
@@ -1313,7 +1317,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Firewall (2027-01-01, `host/encored/src/firewall.rs`, nftables; "Firewall" in the Network section, on by default, at once): the PC answers what it asked for, and Mac OS's File Sharing, a modem waiting for a call, Bonjour, search answers of printers and servers, and ping. Checked between two network namespaces: 548 and 6400 answer, 8080 and 631 refuse, out and local work, off restores all; the box on 9.2.2. The image's self-test looks for it
   - [x] encored in the image took itself for a test run (found and fixed 2027-01-01): the sign was ENCORED_STATE, which its service sets too. So a clock set by hand did not reach the PC, network time could not be turned off, disks were looked for by asking every few seconds instead of on udev's word, and brightness keys were not followed on PCs whose firmware leaves them to the system. Now encored.service says ENCORED_PC=1, with a test and two checks in the image's self-test
   - [ ] Security panel: disk encryption (firewall: done; Secure Boot's state is in About EncoreOS, 2026-12-24)
-  - [ ] Apple System Profiler shows the PC (CPUs, memory, disks, PCI/USB, GPU, battery); Backstage for live details
+  - [x] ~~Apple System Profiler shows the PC~~ Backstage does (2027-01-01): Apple's program reads the virtual Mac's own tables, which must stay those of a Mac for Mac OS to run
   - [ ] Accessibility: CloseView and Easy Access made real; Orca for Linux apps
   - [x] Problem report to a USB stick; restart/shut down the PC from Mac OS (2026-12-19)
 

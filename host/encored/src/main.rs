@@ -14,6 +14,7 @@
 //!                               may set the clock and the firewall
 //!                               (default $XDG_STATE_HOME/encoreos)
 
+mod backstage;
 mod boot;
 mod brightkeys;
 mod bridge;

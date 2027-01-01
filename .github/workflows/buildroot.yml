@@ -101,6 +101,7 @@ jobs:
             # EncoreOS'"'"'s own programs: one folder at the top of the disk
             # (owner request 2026-12-20), not loose in the Apple menu
             cp /tmp/sya/PCMonitor.bin "out/guest/mac/EncoreOS/PC Monitor.bin" &&
+            cp /tmp/sya/Backstage.bin "out/guest/mac/EncoreOS/Backstage.bin" &&
             cp /tmp/sya/NetworkShares.bin "out/guest/mac/EncoreOS/Network Shares.bin" &&
             cp /tmp/sya/SoftwareLibrary.bin "out/guest/mac/EncoreOS/Software Library.bin" &&
             cp /tmp/sya/RestorePoints.bin "out/guest/mac/EncoreOS/Restore Points.bin" &&

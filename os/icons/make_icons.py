@@ -78,6 +78,26 @@ def pc_monitor():
     save(img, "pc-monitor")
 
 
+def backstage():
+    """A half-drawn curtain, and behind it the machine: a gear."""
+    img, d = new()
+    d.rectangle([50, 70, 462, 440], fill=(40, 42, 60), outline=INK, width=W)
+    cx, cy = 318, 262
+    for k in range(8):
+        a = k * math.pi / 4
+        x, y = cx + 92 * math.cos(a), cy + 92 * math.sin(a)
+        d.ellipse([x - 26, y - 26, x + 26, y + 26], fill=(240, 190, 60))
+    d.ellipse([cx - 92, cy - 92, cx + 92, cy + 92], fill=(240, 190, 60))
+    d.ellipse([cx - 38, cy - 38, cx + 38, cy + 38], fill=(40, 42, 60))
+    # the curtain, gathered to the left, and its rail
+    d.polygon([(50, 90), (250, 90), (222, 200), (170, 300), (190, 440), (50, 440)], fill=(200, 50, 60), outline=INK)
+    d.line([(250, 90), (222, 200), (170, 300), (190, 440)], fill=INK, width=W)
+    for x in (100, 148):
+        d.line([(x, 100), (x - 6, 300), (x + 4, 430)], fill=(140, 25, 40), width=14)
+    d.rounded_rectangle([30, 50, 482, 96], radius=20, fill=GREY, outline=INK, width=12)
+    save(img, "backstage")
+
+
 def network_shares():
     img, d = new()
     d.polygon([(70, 150), (200, 150), (230, 120), (440, 120), (440, 390), (70, 390)], fill=(140, 150, 230), outline=INK)
@@ -527,6 +547,7 @@ if __name__ == "__main__":
     volumes_rez()
     about()
     pc_monitor()
+    backstage()
     network_shares()
     pc_network()
     software_library()

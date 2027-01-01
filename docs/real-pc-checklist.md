@@ -66,6 +66,10 @@ has what is needed to look into it.
 - [ ] A network with a sign-in page (a hotel's, a phone's hotspot)
 - [ ] The same printer from a Linux app (File, Print), and a page from Mac
   OS to an AirPrint printer: neither could work before 2027-01-01.
+- [ ] Backstage: every part has its name and driver, the Overview marks
+  nothing that works, temperatures and fans are believable. Copy Everything
+  makes a good report of what is wrong.
+- [ ] A laptop's keys for the keyboard light and for the microphone.
 - [ ] A printer: USB, AirPrint
 - [ ] A disc drive: a data disc, burning, an audio CD (no analogue sound)
 - [ ] A serial adapter with a modem or a Palm cradle

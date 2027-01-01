@@ -25,7 +25,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("sound", 1, &["devices", "choose", "volume", "in_use", "microphone", "set_microphone"]),
     ("print", 1, &["printer", "printers"]),
     ("restore", 1, &["list", "ask", "remove"]),
-    ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
+    ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "backstage", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
     ("linux", 1, &["poll", "send", "open", "drop", "drag_get", "allow", "choice", "choice_types", "notified", "chosen", "menus", "menu_choose", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system", "app_settings", "set_app_settings"]),
@@ -595,6 +595,11 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         "system.about" => {
             let lines = crate::hardware::about(&st.sysfs);
             reply_ok(&id, map(vec![("lines", Value::Array(lines.iter().map(|l| text(l)).collect()))]))
+        }
+        "system.backstage" => {
+            let parts = crate::backstage::group(&st.sysfs, uint_arg(args, "group") as usize);
+            reply_ok(&id, map(vec![("groups", Value::Array(crate::backstage::GROUPS.iter().map(|g| text(g)).collect())),
+                ("lines", Value::Array(crate::backstage::lines(&parts).iter().map(|l| text(l)).collect()))]))
         }
         "system.monitor" => {
             let s = st.monitor.sample(&st.sysfs, &|app| {

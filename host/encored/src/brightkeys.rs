@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Brightness keys, a laptop's or a keyboard's (for an external monitor). Mac OS never sees them as anything it
+//! Keys that Mac OS has no meaning for: the keyboard's light, the
+//! microphone's off key, and brightness keys, a laptop's or a keyboard's (for an external monitor). Mac OS never sees them as anything it
 //! knows, so encored acts on them itself: each press moves the backlight
 //! (power::set_brightness) by a tenth, as a PowerBook's keys did.
 //!
@@ -19,32 +20,51 @@ use std::time::{Duration, Instant};
 const EV_KEY: u16 = 1;
 pub const KEY_BRIGHTNESSDOWN: u16 = 224;
 pub const KEY_BRIGHTNESSUP: u16 = 225;
+/// The keyboard's own light, and a laptop's key that turns the microphone off.
+const KEY_KBDILLUMTOGGLE: u16 = 228;
+const KEY_KBDILLUMDOWN: u16 = 229;
+const KEY_KBDILLUMUP: u16 = 230;
+const KEY_MICMUTE: u16 = 248;
+const KEYS: [u16; 6] = [KEY_BRIGHTNESSDOWN, KEY_BRIGHTNESSUP, KEY_KBDILLUMTOGGLE, KEY_KBDILLUMDOWN, KEY_KBDILLUMUP, KEY_MICMUTE];
+
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum Act {
+    Screen(i32),
+    Keyboard(i32),
+    KeyboardSwitch,
+    MicrophoneSwitch,
+}
+
 /// struct input_event on 64-bit Linux: timeval (16), type, code (2 each), value (4)
 const EVENT_SIZE: usize = 24;
 
-/// A key press (value 1) or auto-repeat (2) of a brightness key in one
-/// input_event: -1 down, +1 up, 0 anything else.
-pub fn step(ev: &[u8]) -> i32 {
+/// What a key press (value 1) in one input_event asks for, or auto-repeat
+/// (2) of a key that goes up or down.
+pub fn act(ev: &[u8]) -> Option<Act> {
     if ev.len() < EVENT_SIZE {
-        return 0;
+        return None;
     }
     let kind = u16::from_ne_bytes([ev[16], ev[17]]);
     let code = u16::from_ne_bytes([ev[18], ev[19]]);
     let value = i32::from_ne_bytes([ev[20], ev[21], ev[22], ev[23]]);
     if kind != EV_KEY || !(value == 1 || value == 2) {
-        return 0;
+        return None;
     }
     match code {
-        KEY_BRIGHTNESSDOWN => -1,
-        KEY_BRIGHTNESSUP => 1,
-        _ => 0,
+        KEY_BRIGHTNESSDOWN => Some(Act::Screen(-1)),
+        KEY_BRIGHTNESSUP => Some(Act::Screen(1)),
+        KEY_KBDILLUMDOWN => Some(Act::Keyboard(-1)),
+        KEY_KBDILLUMUP => Some(Act::Keyboard(1)),
+        KEY_KBDILLUMTOGGLE if value == 1 => Some(Act::KeyboardSwitch),
+        KEY_MICMUTE if value == 1 => Some(Act::MicrophoneSwitch),
+        _ => None,
     }
 }
 
-/// Whether a device's key bitmap (EVIOCGBIT(EV_KEY)) has a brightness key.
-pub fn has_brightness_keys(bits: &[u8]) -> bool {
+/// Whether a device's key bitmap (EVIOCGBIT(EV_KEY)) has one of these keys.
+pub fn has_keys(bits: &[u8]) -> bool {
     let has = |k: u16| bits.get(k as usize / 8).is_some_and(|b| b & (1 << (k % 8)) != 0);
-    has(KEY_BRIGHTNESSDOWN) || has(KEY_BRIGHTNESSUP)
+    KEYS.into_iter().any(has)
 }
 
 /// The next level for a press: the next tenth up or down from where it
@@ -54,6 +74,45 @@ pub fn next_level(percent: u64, dir: i32) -> u64 {
         (percent.saturating_sub(1) / 10 * 10).max(5)
     } else {
         ((percent / 10 + 1) * 10).min(100)
+    }
+}
+
+/// The keyboard's light in /sys/class/leds ("tpacpi::kbd_backlight"), with
+/// its level and how many it has.
+fn keyboard_light(sysfs: &Path) -> Option<(PathBuf, i64, i64)> {
+    let led = std::fs::read_dir(sysfs.join("class/leds")).ok()?.flatten().map(|e| e.path())
+        .find(|p| p.to_string_lossy().ends_with("kbd_backlight"))?;
+    let n = |f: &str| std::fs::read_to_string(led.join(f)).ok()?.trim().parse::<i64>().ok();
+    let (now, max) = (n("brightness")?, n("max_brightness")?);
+    Some((led, now, max))
+}
+
+/// Up and down in four steps or as many as it has; the switch turns it off,
+/// or on as it was. None: the PC has no such light, or its firmware changed
+/// it already.
+fn change_light(sysfs: &Path, act: Act, last: &mut Option<i64>) -> Option<i64> {
+    let (led, now, max) = keyboard_light(sysfs)?;
+    let to = match act {
+        Act::Keyboard(d) => (now + i64::from(d) * (max / 4).max(1)).clamp(0, max),
+        _ if now > 0 => {
+            *last = Some(now);
+            0
+        }
+        _ => last.unwrap_or((max / 2).max(1)),
+    };
+    (to != now).then(|| std::fs::write(led.join("brightness"), to.to_string()).ok().map(|()| to)).flatten()
+}
+
+/// Off or on for every program, and the light in the key where it has one.
+fn switch_microphone(sysfs: &Path, last: &mut Option<u32>) {
+    let Some(now) = crate::sound::microphone() else { return };
+    let to = if now > 0 { *last = Some(now); 0 } else { last.unwrap_or(100) };
+    if crate::sound::set_microphone(to).is_ok() {
+        for led in std::fs::read_dir(sysfs.join("class/leds")).into_iter().flatten().flatten().map(|e| e.path()) {
+            if led.to_string_lossy().ends_with("::micmute") {
+                let _ = std::fs::write(led.join("brightness"), if to == 0 { "1" } else { "0" });
+            }
+        }
     }
 }
 
@@ -71,7 +130,7 @@ fn devices(dir: &Path) -> Vec<(PathBuf, File)> {
     rd.flatten()
         .filter(|e| e.file_name().to_string_lossy().starts_with("event"))
         .filter_map(|e| File::open(e.path()).ok().map(|f| (e.path(), f)))
-        .filter(|(_, f)| key_bits(f).is_some_and(|b| has_brightness_keys(&b)))
+        .filter(|(_, f)| key_bits(f).is_some_and(|b| has_keys(&b)))
         .collect()
 }
 
@@ -84,52 +143,63 @@ fn firmware_backlight(sysfs: &Path) -> bool {
     kinds.iter().any(|k| k == "firmware")
 }
 
-/// Watches the brightness keys for as long as encored runs.
+/// Watches these keys for as long as encored runs.
 pub fn spawn(sysfs: PathBuf) {
     if !crate::is_the_pc() {
         return; // test runs: the PC's own keyboards are not ours
     }
-    std::thread::spawn(move || loop {
-        let devs = if crate::power::brightness(&sysfs).is_some() && !firmware_backlight(&sysfs) {
-            devices(Path::new("/dev/input"))
-        } else {
-            Vec::new()
-        };
-        let until = Instant::now() + Duration::from_secs(30);
-        if devs.is_empty() {
-            std::thread::sleep(Duration::from_secs(30));
-            continue;
-        }
-        let mut fds: Vec<libc::pollfd> = devs.iter()
-            .map(|(_, f)| libc::pollfd { fd: f.as_raw_fd(), events: libc::POLLIN, revents: 0 }).collect();
-        let mut files: Vec<File> = devs.into_iter().map(|(_, f)| f).collect();
-        while Instant::now() < until {
-            // SAFETY: fds is a valid array of pollfd for the call
-            let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, 1000) };
-            if n <= 0 {
-                continue;
-            }
-            for (i, p) in fds.iter_mut().enumerate() {
-                if p.revents & (libc::POLLERR | libc::POLLHUP) != 0 {
-                    p.fd = -1; // gone; found again at the next look
-                    continue;
-                }
-                if p.revents & libc::POLLIN == 0 {
-                    continue;
-                }
-                let mut buf = [0u8; EVENT_SIZE * 16];
-                let Ok(n) = files[i].read(&mut buf) else { p.fd = -1; continue };
-                for ev in buf[..n].chunks(EVENT_SIZE) {
-                    let d = step(ev);
-                    if d != 0 {
-                        if let Some(now) = crate::power::brightness(&sysfs) {
-                            let _ = crate::power::set_brightness(&sysfs, next_level(now, d));
-                        }
-                    }
-                }
-            }
+    std::thread::spawn(move || {
+        let (mut light, mut level) = (None, None);
+        loop {
+            watch(&sysfs, &mut light, &mut level);
         }
     });
+}
+
+/// Half a minute with the keyboards there are now.
+fn watch(sysfs: &Path, light: &mut Option<i64>, level: &mut Option<u32>) {
+    let screen = crate::power::brightness(sysfs).is_some() && !firmware_backlight(sysfs);
+    let devs = devices(Path::new("/dev/input"));
+    let until = Instant::now() + Duration::from_secs(30);
+    if devs.is_empty() {
+        std::thread::sleep(Duration::from_secs(30));
+        return;
+    }
+    let mut fds: Vec<libc::pollfd> = devs.iter()
+        .map(|(_, f)| libc::pollfd { fd: f.as_raw_fd(), events: libc::POLLIN, revents: 0 }).collect();
+    let mut files: Vec<File> = devs.into_iter().map(|(_, f)| f).collect();
+    while Instant::now() < until {
+        // SAFETY: fds is a valid array of pollfd for the call
+        let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, 1000) };
+        if n <= 0 {
+            continue;
+        }
+        for (i, p) in fds.iter_mut().enumerate() {
+            if p.revents & (libc::POLLERR | libc::POLLHUP) != 0 {
+                p.fd = -1; // gone; found again at the next look
+                continue;
+            }
+            if p.revents & libc::POLLIN == 0 {
+                continue;
+            }
+            let mut buf = [0u8; EVENT_SIZE * 16];
+            let Ok(n) = files[i].read(&mut buf) else { p.fd = -1; continue };
+            for ev in buf[..n].chunks(EVENT_SIZE) {
+                match act(ev) {
+                    Some(Act::Screen(d)) if screen => {
+                        if let Some(now) = crate::power::brightness(sysfs) {
+                            let _ = crate::power::set_brightness(sysfs, next_level(now, d));
+                        }
+                    }
+                    Some(Act::MicrophoneSwitch) => switch_microphone(sysfs, level),
+                    Some(a @ (Act::Keyboard(_) | Act::KeyboardSwitch)) => {
+                        change_light(sysfs, a, light);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -146,21 +216,40 @@ mod tests {
 
     #[test]
     fn brightness_key_events() {
-        assert_eq!(step(&ev(EV_KEY, KEY_BRIGHTNESSUP, 1)), 1);
-        assert_eq!(step(&ev(EV_KEY, KEY_BRIGHTNESSDOWN, 2)), -1); // held: repeats
-        assert_eq!(step(&ev(EV_KEY, KEY_BRIGHTNESSUP, 0)), 0);    // release
-        assert_eq!(step(&ev(EV_KEY, 30, 1)), 0);                  // A
-        assert_eq!(step(&ev(4, KEY_BRIGHTNESSUP, 1)), 0);         // EV_MSC
-        assert_eq!(step(&[0u8; 10]), 0);
+        assert_eq!(act(&ev(EV_KEY, KEY_BRIGHTNESSUP, 1)), Some(Act::Screen(1)));
+        assert_eq!(act(&ev(EV_KEY, KEY_BRIGHTNESSDOWN, 2)), Some(Act::Screen(-1))); // held: repeats
+        assert_eq!(act(&ev(EV_KEY, KEY_BRIGHTNESSUP, 0)), None);    // release
+        assert_eq!(act(&ev(EV_KEY, 30, 1)), None);                  // A
+        assert_eq!(act(&ev(4, KEY_BRIGHTNESSUP, 1)), None);         // EV_MSC
+        assert_eq!(act(&[0u8; 10]), None);
+        assert_eq!(act(&ev(EV_KEY, KEY_MICMUTE, 1)), Some(Act::MicrophoneSwitch));
+        assert_eq!(act(&ev(EV_KEY, KEY_MICMUTE, 2)), None);       // held: once is enough
+    }
+
+    #[test]
+    fn keyboard_lights() {
+        let d = std::env::temp_dir().join(format!("kbdlight-{}", std::process::id()));
+        let led = d.join("class/leds/tpacpi::kbd_backlight");
+        let (up, down, switch) = (Act::Keyboard(1), Act::Keyboard(-1), Act::KeyboardSwitch);
+        assert_eq!(change_light(&d, up, &mut None), None);
+        std::fs::create_dir_all(&led).unwrap();
+        for (max, want) in [("2", [1, 2, -1, 0, 2, 1]), ("100", [25, 50, 75, 0, 75, 50])] {
+            std::fs::write(led.join("brightness"), "0\n").unwrap();
+            std::fs::write(led.join("max_brightness"), max).unwrap();
+            let mut last = None;
+            let got: Vec<i64> = [up, up, up, switch, switch, down].into_iter().map(|a| change_light(&d, a, &mut last).unwrap_or(-1)).collect();
+            assert_eq!(got, want);
+        }
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
     fn key_bitmaps_and_levels() {
         let mut bits = vec![0u8; 96];
-        assert!(!has_brightness_keys(&bits));
+        assert!(!has_keys(&bits));
         bits[KEY_BRIGHTNESSUP as usize / 8] |= 1 << (KEY_BRIGHTNESSUP % 8);
-        assert!(has_brightness_keys(&bits));
-        assert!(!has_brightness_keys(&[0u8; 4]));
+        assert!(has_keys(&bits));
+        assert!(!has_keys(&[0u8; 4]));
         assert_eq!(next_level(50, 1), 60);
         assert_eq!(next_level(53, -1), 50);
         assert_eq!(next_level(100, 1), 100);
