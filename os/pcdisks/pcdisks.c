@@ -90,6 +90,8 @@ static Str255 gNmText;
 static Boolean gNmUp;
 static uint8_t gBuf[8192];
 static Disk gDisks[kMax];
+static char gServer[16];        /* which start of the PC's file server this is */
+static unsigned long gServerAt; /* when another one was seen; 0: never */
 
 static Disk *Find(const char *name)
 {
@@ -237,11 +239,15 @@ static void Offered(void *user, const char *line)
     }
     d->seen = true;
     {
-        /* "name TAB read-only TAB removable TAB kind" */
+        /* "name TAB read-only TAB removable TAB kind TAB server's start" */
         const char *t2 = strchr(tab + 1, '\t');
         const char *t3 = t2 ? strchr(t2 + 1, '\t') : NULL;
         d->removable = t2 && t2[1] == '1';
         d->kind = t3 && t3[1] ? t3[1] : d->removable ? 'u' : 'p';
+        if (t3 && t3[1] && t3[2] == '\t' && strcmp(gServer, t3 + 3)) {
+            if (gServer[0]) gServerAt = TickCount();
+            snprintf(gServer, sizeof gServer, "%s", t3 + 3);
+        }
     }
 }
 
@@ -265,9 +271,10 @@ static void Check(void)
     if (!(c = wm_conn(&gBridge))) return;
     for (i = 0; i < kMax; i++) gDisks[i].seen = false;
     if (wm_done(&gBridge, eb_disks_pc(c, Offered, NULL)) != EB_OK) return;
-    /* If every disk we had mounted went at once, the PC's file server
-       restarted (Mac OS has already said so); that is not the user
-       putting them away, so they are mounted again. */
+    /* If disks are gone within half a minute of a new start of the PC's
+       file server, or every one of several went at once, it restarted (Mac
+       OS has already said so); that is not the user putting them away, so
+       they are mounted again. */
     {
         int had = 0, gone = 0;
         for (i = 0; i < kMax; i++)
@@ -275,9 +282,9 @@ static void Check(void)
                 had++;
                 if (!StillMounted(gDisks[i].vRefNum)) gone++;
             }
-        if (had > 1 && gone == had)
+        if ((had > 1 && gone == had) || (gServerAt && TickCount() - gServerAt < 30 * 60))
             for (i = 0; i < kMax; i++)
-                if (gDisks[i].used && gDisks[i].vRefNum) gDisks[i].vRefNum = 0;
+                if (gDisks[i].used && gDisks[i].vRefNum && !StillMounted(gDisks[i].vRefNum)) gDisks[i].vRefNum = 0;
     }
     for (i = 0; i < kMax; i++) {
         Disk *d = &gDisks[i];
@@ -721,6 +728,8 @@ static void KeepLinuxWindows(void)
     static FSSpec app;
     static Boolean ran;
     static short tries;
+    static unsigned long gone;
+    FInfo fi;
     ProcessSerialNumber psn = { 0, kNoProcess };
     ProcessInfoRec info;
     LaunchParamBlockRec lp;
@@ -738,9 +747,20 @@ static void KeepLinuxWindows(void)
         }
     }
     if (!ran) return;
+    if (tries >= 5 || FindFolder(kOnSystemDisk, kPreferencesFolderType, false, &vref, &dir) != noErr ||
+        FSMakeFSSpec(vref, dir, "\pLinux Windows Running", &spec) != noErr) {
+        ran = false;
+        return;
+    }
+    /* Mac OS told it to quit, to restart or shut down: after two minutes
+       nothing came of that (a program had something to save) */
+    if (FSpGetFInfo(&spec, &fi) == noErr && fi.fdType == 'wait') {
+        if (!gone) gone = TickCount();
+        if (TickCount() - gone < 120 * 60) return;
+    }
+    gone = 0;
+    tries++;
     ran = false;
-    if (tries++ >= 5 || FindFolder(kOnSystemDisk, kPreferencesFolderType, false, &vref, &dir) != noErr ||
-        FSMakeFSSpec(vref, dir, "\pLinux Windows Running", &spec) != noErr) return;
     memset(&lp, 0, sizeof lp);
     lp.launchBlockID = extendedBlock;
     lp.launchEPBLength = extendedBlockLen;

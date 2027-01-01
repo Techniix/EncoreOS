@@ -376,7 +376,8 @@ fn tidy(v: &Volume) {
     if v.readonly || !matches!(v.fs.as_str(), "vfat" | "exfat" | "ntfs") {
         return;
     }
-    for n in MAC_FOLDERS {
+    let trash = format!(".Trash-{}", linux_ids().0);        // trash.rs
+    for n in MAC_FOLDERS.iter().copied().chain([trash.as_str()]) {
         let p = v.mountpoint.join(n);
         if p.exists() {
             let _ = hide_from_windows(&p);
@@ -484,10 +485,34 @@ fn linux_home(on: bool, state_dir: &Path, served: &[Volume]) -> Option<Volume> {
 /// Whether a program listens on this TCP port, from /proc/net/tcp. Asking
 /// by connecting would start a session in netatalk every few seconds.
 fn listens(table: &str, port: u16) -> bool {
+    listener(table, port).is_some()
+}
+
+/// The inode of the socket that listens there, another one each time the
+/// program is started.
+fn listener(table: &str, port: u16) -> Option<&str> {
+    table.lines().skip(1).find_map(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        (f.len() > 3 && f[3] == "0A" && f[1].ends_with(&format!(":{port:04X}"))).then(|| f.get(9).copied().unwrap_or("0"))
+    })
+}
+
+/// Whether Mac OS has disks from netatalk.
+pub fn mac_is_connected() -> bool {
+    connected(&fs::read_to_string("/proc/net/tcp").unwrap_or_default(), 548)
+}
+
+fn connected(table: &str, port: u16) -> bool {
     table.lines().skip(1).any(|l| {
         let f: Vec<&str> = l.split_whitespace().collect();
-        f.len() > 3 && f[3] == "0A" && f[1].ends_with(&format!(":{port:04X}"))
+        f.len() > 3 && f[3] == "01" && f[1].ends_with(&format!(":{port:04X}"))
     })
+}
+
+/// Which start of netatalk this is: when it is another and disks are gone
+/// from Mac OS, the person did not put them away.
+pub fn server_start() -> String {
+    listener(&fs::read_to_string("/proc/net/tcp").unwrap_or_default(), 548).unwrap_or("0").to_string()
 }
 
 /// When netatalk was last told of other volumes.
@@ -739,6 +764,9 @@ mod tests {
     #[test]
     fn a_listening_port_is_seen() {
         let t = "  sl  local_address rem_address   st\n   0: 0100007F:0224 00000000:0000 0A 0:0\n   1: 0100007F:0050 0100007F:9C40 01 0:0\n";
+        let u = "  sl  local_address rem_address   st\n   0: 0100007F:0224 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 52071 1 0\n";
+        assert_eq!(listener(u, 548), Some("52071"));
+        assert!(connected(t, 80) && !connected(t, 548));
         assert!(listens(t, 548) && !listens(t, 80) && !listens("", 548));
     }
 

@@ -38,7 +38,7 @@ int eb_disks_list(eb_conn *c, void (*disks_each)(void *user, const char *item), 
 /* One disk: size in MB, model, whether it is removable, the systems found on its partitions (Windows, Linux, EncoreOS, Mac) so the installer can protect them, and the largest unpartitioned space in MB (where EncoreOS can go next to them); read-only */
 int eb_disks_info(eb_conn *c, const char *disk, uint32_t *size_mb, char *model, size_t model_size, uint32_t *removable, void (*systems_each)(void *user, const char *item), void *systems_user, uint32_t *free_mb);
 
-/* The PC's own disks for the Finder: mounts what is new, lets go of what is gone and serves the rest over AFP on 10.0.2.2 (guest); one line per volume: name TAB read-only(0/1) TAB removable(0/1) TAB kind (p in the PC, u USB stick or card, n network share, h Linux Home). Empty when Show the PC's disks (disks-pc) is off */
+/* The PC's own disks for the Finder: mounts what is new, lets go of what is gone and serves the rest over AFP on 10.0.2.2 (guest); one line per volume: name TAB read-only(0/1) TAB removable(0/1) TAB kind (p in the PC, u USB stick or card, n network share, h Linux Home) TAB a number that changes when the file server starts anew. Empty when Show the PC's disks (disks-pc) is off */
 int eb_disks_pc(eb_conn *c, void (*volumes_each)(void *user, const char *item), void *volumes_user);
 
 /* Built-in disks that say themselves that they are about to fail (SMART): their models. EncoreOS Disks asks once after Mac OS starts and warns */
@@ -46,6 +46,9 @@ int eb_disks_failing(eb_conn *c, void (*models_each)(void *user, const char *ite
 
 /* The person put away a removable PC disk's volume (dragged it to the Trash): the PC unmounts the disk and powers it down so it can be pulled out; refused for internal disks and for disks with other volumes still shown. Returns the disk let go */
 int eb_disks_eject(eb_conn *c, const char *name, char *disk, size_t disk_size);
+
+/* Mac OS is about to restart or shut down, and its Finder then deletes what is in the Trash from a file server: a file or folder there (VOLUME:Network Trash Folder:Trash Can #N:NAME) is moved to the Linux trash, and given back to the Finder's Trash after the start. folder is where Put Away would bring it, or empty */
+int eb_disks_keep_trash(eb_conn *c, const char *item, const char *folder);
 
 /* File servers on the network (SMB: Windows shares, NAS boxes; announced over Bonjour, and the ones used before): name TAB host */
 int eb_disks_servers(eb_conn *c, void (*servers_each)(void *user, const char *item), void *servers_user);

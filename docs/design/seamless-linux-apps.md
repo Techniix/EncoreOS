@@ -111,7 +111,7 @@ The user must never see two worlds of files.
 | Drag and drop | Finder → Linux app window opens or inserts the file; Linux app → Finder saves a file (portal "save to" path); text and pictures drag between Mac and Linux apps. **Required, not later.** |
 | Clipboard | Text, styled text (↔ HTML/RTF), pictures (PICT ↔ PNG) and file references in both directions, kept as one clipboard. |
 | Removable disks and network volumes | A USB stick, CD or SMB/AFP share mounts once and is a Finder volume for Mac apps and a normal path for Linux apps; Put Away / Eject unmounts it for both. |
-| Trash | One Trash: files a Linux app deletes through the trash portal appear in it; emptying it empties both. |
+| Trash | One Trash: files a Linux app deletes appear in it; emptying it empties both. Done 2026-12-31 (`host/encored/src/trash.rs`): the Finder itself throws them away, and the Linux trash only holds what Mac OS cannot show. |
 | Aliases | A Mac alias to a Linux app or document works; a Linux symlink appears as an alias. |
 
 ## Working together

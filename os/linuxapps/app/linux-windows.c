@@ -118,6 +118,11 @@ static Boolean gGiveClip;
 static Boolean gLoadApps;
 static char gLink[1024];   /* a link clicked in a Linux app, to open after the poll */
 static char gDocument[1024];    /* a document for its Mac program, likewise: "TYPE PATH" */
+/* files Linux apps threw away, for the Finder (host/encored/src/trash.rs
+   hands over so many at a time) */
+enum { kTrash = 8 };
+static char gTrash[kTrash][1024];
+static short gTrashed;
 static char gAlert[320];   /* a launch failure to report after the poll */
 static char gCrash[320];   /* a crash, likewise */
 /* sudo in the Terminal: questions to ask after the poll (AskRoot) */
@@ -609,8 +614,9 @@ static void RemoveOldStubs(void)
     }
 }
 
-/* The Finder opens a file, exactly as a double-click does */
-static OSErr FinderOpens(FSSpec *spec)
+/* The Finder does this with a file: 'odoc' opens it, exactly as a
+   double-click does; 'delo' moves it to the Trash */
+static OSErr FinderDoes(AEEventClass class, AEEventID what, FSSpec *spec)
 {
     AliasHandle alias = NULL;
     AEAddressDesc finder;
@@ -624,7 +630,7 @@ static OSErr FinderOpens(FSSpec *spec)
             HLock((Handle)alias);
             AEPutPtr(&list, 1, typeAlias, *alias, GetHandleSize((Handle)alias));
             HUnlock((Handle)alias);
-            if ((e = AECreateAppleEvent(kCoreEventClass, kAEOpenDocuments, &finder, kAutoGenerateReturnID,
+            if ((e = AECreateAppleEvent(class, what, &finder, kAutoGenerateReturnID,
                                         kAnyTransactionID, &ev)) == noErr) {
                 AEPutParamDesc(&ev, keyDirectObject, &list);
                 e = AESend(&ev, &reply, kAENoReply, kAENormalPriority, kAEDefaultTimeout, NULL, NULL);
@@ -664,7 +670,7 @@ static Boolean OpenStub(short item)
     /* the Finder opens it, exactly as a double-click does (launching it
        from here with LaunchApplication left its first Apple event to us
        failing with memFullErr) */
-    return FinderOpens(&spec) == noErr;
+    return FinderDoes(kCoreEventClass, kAEOpenDocuments, &spec) == noErr;
 }
 
 static void MakeNextStub(void)
@@ -1351,6 +1357,7 @@ static OSErr RunningMark(FSSpec *f)
 static void MarkRunning(void)
 {
     FSSpec f;
+    FInfo fi;
     short ref;
     long n = 4;
     unsigned long now, started, before = 0;
@@ -1361,10 +1368,26 @@ static void MarkRunning(void)
     if (e != noErr || FSpOpenDF(&f, fsRdWrPerm, &ref) != noErr) return;
     if (FSRead(ref, &n, &before) == noErr && n == 4)
         gForced = before > started - 20 && before < started + 20;
+    if (FSpGetFInfo(&f, &fi) == noErr && fi.fdType != 'pref') {
+        gForced = false;                        /* MarkWaiting */
+        fi.fdType = 'pref';
+        FSpSetFInfo(&f, &fi);
+    }
     n = 4;
     SetFPos(ref, fsFromStart, 0);
     FSWrite(ref, &n, &started);
     FSClose(ref);
+}
+
+/* Told to quit by Mac OS: if it does not shut down after all, EncoreOS Disks
+   starts us again after a while */
+static void MarkWaiting(void)
+{
+    FSSpec f;
+    FInfo fi;
+    if (RunningMark(&f) != noErr || FSpGetFInfo(&f, &fi) != noErr) return;
+    fi.fdType = 'wait';
+    FSpSetFInfo(&f, &fi);
 }
 
 static void UnmarkRunning(void)
@@ -1943,6 +1966,9 @@ static void Event(void *user, const char *line)
     case LA_DOCUMENT:
         snprintf(gDocument, sizeof gDocument, "%s", e.image);
         break;
+    case LA_TRASH:
+        if (gTrashed < kTrash) snprintf(gTrash[gTrashed++], sizeof gTrash[0], "%s", e.image);
+        break;
     case LA_FOCUSED:
         gFocused = e.id;
         break;
@@ -2315,7 +2341,8 @@ static void OpenInMac(void)
         la_decode(gDocument, type, sizeof type);
         la_decode(rest, path, sizeof path);
         if (strlen(type) == 4 && SpecFor(path, &spec) && (e = FSpGetFInfo(&spec, &fi)) == noErr)
-            e = memcmp(&fi.fdType, type, 4) || (fi.fdFlags & 0x8000) ? paramErr : FinderOpens(&spec);
+            e = memcmp(&fi.fdType, type, 4) || (fi.fdFlags & 0x8000) ? paramErr
+                : FinderDoes(kCoreEventClass, kAEOpenDocuments, &spec);
     }
     gDocument[0] = 0;
     if (e == noErr) return;
@@ -2325,6 +2352,20 @@ static void OpenInMac(void)
     SelfToFront();
     LaunchAlert(msg, e == paramErr ? "It is not the kind of document that its name says." :
                      "It was not found on the disks of Mac OS.");
+}
+
+/* The Finder moves what Linux apps threw away to the Trash. What it does
+   not take goes back to the Linux trash by itself. */
+static void ThrowAway(void)
+{
+    char path[1024];
+    FSSpec spec;
+    short i;
+    for (i = 0; i < gTrashed; i++) {
+        la_decode(gTrash[i], path, sizeof path);
+        if (SpecFor(path, &spec)) FinderDoes('core', 'delo', &spec);
+    }
+    gTrashed = 0;
 }
 
 /* An outline to drag: a file's icon and name, or a line of text */
@@ -2901,7 +2942,7 @@ static void Menu(long m)
  * cancelled (AESuspendTheCurrentEvent / AEResumeTheCurrentEvent). */
 #define kQuitWait (30L * 60)
 static AppleEvent gQuitEvt, gQuitReply;
-static Boolean gQuitPending;
+static Boolean gQuitPending, gQuitTold;     /* told by another program, not by the person */
 static unsigned long gQuitGiveUp;
 
 static int OpenToplevels(void)
@@ -2912,13 +2953,81 @@ static int OpenToplevels(void)
     return n;
 }
 
+/* To Mac OS the PC's disks and Linux Home are file servers, and when it
+   restarts or shuts down the Finder deletes what is in the Trash from a file
+   server. Nobody expects that of a disk in the PC, so the PC keeps those
+   files meanwhile and has the Finder put them into the Trash again after the
+   start (host/encored/src/trash.rs). Mac OS tells programs to quit before
+   the Finder does this, and waits for them; here and not in EncoreOS Disks,
+   as background programs are not told. */
+static void KeepTrash(void)
+{
+    short vol;
+    for (vol = 1; vol < 64; vol++) {
+        HParamBlockRec v;
+        Str255 name;
+        CInfoPBRec pb;
+        short vRefNum, idx, went = 0;
+        Boolean some = false;
+        long dir;
+        memset(&v, 0, sizeof v);
+        name[0] = 0;
+        v.volumeParam.ioNamePtr = name;
+        v.volumeParam.ioVolIndex = vol;
+        if (PBHGetVInfoSync(&v) != noErr) break;
+        if (FindFolder(v.volumeParam.ioVRefNum, kTrashFolderType, false, &vRefNum, &dir) != noErr ||
+            vRefNum != v.volumeParam.ioVRefNum) continue;
+        /* "Trash Can #N" on a file server, "Trash" on a disk of Mac OS's */
+        memset(&pb, 0, sizeof pb);
+        pb.dirInfo.ioNamePtr = name;
+        pb.dirInfo.ioVRefNum = vRefNum;
+        pb.dirInfo.ioFDirIndex = -1;
+        pb.dirInfo.ioDrDirID = dir;
+        if (PBGetCatInfoSync(&pb) != noErr || name[0] < 11 || memcmp(name + 1, "Trash Can #", 11)) continue;
+        for (idx = 1; idx < 2000 && went < 5000; ) {
+            static char item[3072], folder[3072];
+            FSSpec f;
+            long from;
+            eb_conn *c;
+            int r;
+            memset(&pb, 0, sizeof pb);
+            f.name[0] = 0;
+            pb.hFileInfo.ioNamePtr = f.name;
+            pb.hFileInfo.ioVRefNum = f.vRefNum = vRefNum;
+            pb.hFileInfo.ioDirID = f.parID = dir;
+            pb.hFileInfo.ioFDirIndex = idx;
+            if (PBGetCatInfoSync(&pb) != noErr) {
+                /* once more if some went: the list may have been an old one,
+                   and one may have moved up past us */
+                if (!some) break;
+                some = false;
+                idx = 1;
+                continue;
+            }
+            /* where Put Away would bring it */
+            from = pb.hFileInfo.ioFlAttrib & 0x10 ? pb.dirInfo.ioDrFndrInfo.frPutAway : pb.hFileInfo.ioFlXFndrInfo.fdPutAway;
+            if (!MacPath(&f, item, sizeof item)) { idx++; continue; }
+            folder[0] = 0;
+            f.parID = from;
+            f.name[0] = 0;
+            /* "VOLUME:FOLDER:" */
+            if (from >= 2 && MacPath(&f, folder, sizeof folder) && folder[0]) folder[strlen(folder) - 1] = 0;
+            if (!(c = wm_conn(&gBridge))) return;
+            r = wm_done(&gBridge, eb_disks_keep_trash(c, item, folder));
+            if (r == EB_ERR_HOST && !strcmp(c->error, "not-on-pc")) break;     /* another server's */
+            if (r != EB_OK) idx++;
+            else some = true, went++;           /* and the next one moves up */
+        }
+    }
+}
+
 static pascal OSErr QuitEvent(const AppleEvent *e, AppleEvent *r, long refcon)
 {
     int i;
     (void)refcon;
     if (gQuitPending) return noErr;
     if (!gUp || !OpenToplevels() || AESuspendTheCurrentEvent((AppleEvent *)e) != noErr) {
-        gQuit = true;
+        gQuit = gQuitTold = true;
         return noErr;
     }
     for (i = 0; i < kMaxWins; i++)
@@ -2940,7 +3049,7 @@ static void FinishQuit(void)
         short err = userCanceledErr;
         AEPutParamPtr(&gQuitReply, keyErrorNumber, 'shor', &err, sizeof err);   /* typeShortInteger */
     } else {
-        gQuit = true;
+        gQuit = gQuitTold = true;
     }
     AEResumeTheCurrentEvent(&gQuitEvt, &gQuitReply, (AEEventHandlerUPP)0, 0);   /* kAENoDispatch */
     gQuitPending = false;
@@ -3361,6 +3470,7 @@ int main(void)
                          "Choose a browser in the Internet control panel.", (long)err);
         }
         if (gDocument[0]) OpenInMac();
+        if (gTrashed) ThrowAway();
         if (gAlert[0]) {
             char msg[sizeof gAlert];
             strcpy(msg, gAlert);
@@ -3468,6 +3578,11 @@ int main(void)
             if (gWins[i].used && !gWins[i].popup) Out("close %u", gWins[i].id);
         Send();
     }
-    UnmarkRunning();
+    if (gQuitTold) {
+        KeepTrash();
+        MarkWaiting();
+    } else {
+        UnmarkRunning();
+    }
     return 0;
 }

@@ -1,0 +1,34 @@
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 20:45:00 -0500
+Subject: [PATCH] afpd: a moved file keeps the name it has
+
+FPMoveAndRename gets the new name from the client. Mac OS 9 gives the one
+it knows, which for a long name is the shortened one ("A name that is much
+too #48.txt"). That stands for the whole name in the old folder only, so a
+file moved to another folder, or to the Trash, really had the shortened
+name from then on. When old and new name are the same, take the name on
+the disk.
+
+Upstream: not sent yet
+---
+diff --git a/etc/afpd/filedir.c b/etc/afpd/filedir.c
+index c8e2896..c4ab57f 100644
+--- a/etc/afpd/filedir.c
++++ b/etc/afpd/filedir.c
+@@ -387,8 +387,14 @@ static int moveandrename(const AFPObj *obj,
+         }
+     }
+ 
+-    if (NULL == (upath = mtoupath(vol, newname, curdir->d_did,
+-                                  utf8_encoding(vol->v_obj)))) {
++    /* Moved with the name it has: that may be a shortened one ("Long na#1A.txt"),
++     * which stands for the whole name in the old folder only. */
++    if (strcmp(oldname, newname) == 0) {
++        /* of a folder that is its path */
++        upath = isdir ? strrchr(oldunixname, '/') : NULL;
++        upath = upath ? upath + 1 : oldunixname;
++    } else if (NULL == (upath = mtoupath(vol, newname, curdir->d_did,
++                                         utf8_encoding(vol->v_obj)))) {
+         rc = AFPERR_PARAM;
+         goto exit;
+     }

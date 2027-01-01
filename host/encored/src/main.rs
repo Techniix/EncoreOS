@@ -45,6 +45,7 @@ mod macshare;
 mod sound;
 mod style;
 mod term;
+mod trash;
 mod wifi;
 mod within;
 

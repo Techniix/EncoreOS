@@ -106,6 +106,9 @@ la_kind la_parse(const char *line, la_event *ev)
     } else if (!strcmp(word, "document") && strlen(line) > 9) {
         ev->kind = LA_DOCUMENT;
         ev->image = line + 9;
+    } else if (!strcmp(word, "trash") && strlen(line) > 6) {
+        ev->kind = LA_TRASH;
+        ev->image = line + 6;
     }
     return ev->kind;
 }

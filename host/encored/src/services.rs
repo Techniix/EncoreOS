@@ -18,7 +18,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("prefs", 1, &["get", "set"]),
     ("icons", 1, &["for_app"]),
     ("programs", 1, &["list", "read"]),
-    ("disks", 1, &["failing", "eject", "list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
+    ("disks", 1, &["failing", "eject", "keep_trash", "list", "info", "pc", "infinite_hd", "servers", "shares", "connect", "disconnect", "connected"]),
     ("network", 1, &["list", "set", "change", "vpns", "vpn_add", "vpn_switch", "vpn_remove", "airplane", "set_airplane"]),
     ("wifi", 1, &["status", "scan", "join", "join_enterprise", "forget", "power", "saved", "prefer", "portal"]),
     ("bluetooth", 1, &["status", "devices", "scan", "power", "pair", "answer", "connect", "forget"]),
@@ -292,8 +292,30 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             if !vols.is_empty() && !crate::pcdisks::server_answers() {
                 return reply_err(&id, "starting", "the file server is not ready");
             }
+            if !crate::pcdisks::mac_is_connected() {
+                st.linux.trash.lock().unwrap_or_else(std::sync::PoisonError::into_inner).rescue(&vols, crate::pcdisks::linux_ids());
+            }
+            let start = crate::pcdisks::server_start();
             reply_ok(&id, map(vec![("volumes", Value::Array(vols.iter().map(|v| text(&format!(
-                "{}\t{}\t{}\t{}", v.name, u8::from(v.readonly), u8::from(v.removable), v.kind()))).collect()))]))
+                "{}\t{}\t{}\t{}\t{start}", v.name, u8::from(v.readonly), u8::from(v.removable), v.kind()))).collect()))]))
+        }
+        // Mac OS is about to restart or shut down: a file in its Trash that
+        // is on a disk of ours, and the folder it was in (trash.rs)
+        "disks.keep_trash" => {
+            let on = |k: &str| st.settings.get(k).map(String::as_str) != Some("0");
+            let vols = crate::pcdisks::refresh(&st.sysfs, on("disks-pc"), on("disks-home"), &st.dir);
+            let arg = |k: &str| get(args, k).and_then(|v| v.as_text()).unwrap_or("");
+            let item = match crate::documents::find(&vols, arg("item")) {
+                Ok(p) => p,
+                Err(code) => return reply_err(&id, code, arg("item")),
+            };
+            let folder = crate::documents::find_folder(&vols, arg("folder")).ok();
+            let mut trash = st.linux.trash.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if trash.keep(&vols, &item, folder.as_deref(), crate::pcdisks::linux_ids(), std::time::Instant::now()) {
+                reply_ok(&id, map(vec![]))
+            } else {
+                reply_err(&id, "failed", "it could not be moved to the Linux trash")
+            }
         }
         "disks.eject" => match get(args, "name") {
             Some(Value::Text(n)) => {

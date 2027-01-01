@@ -347,6 +347,31 @@ int eb_disks_eject(eb_conn *c, const char *name, char *disk, size_t disk_size)
     return EB_OK;
 }
 
+struct eb_disks_keep_trash_args {
+    const char *item;
+    const char *folder;
+};
+static CborError eb_disks_keep_trash_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_disks_keep_trash_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "item");
+    e |= cbor_encode_text_stringz(m, a->item);
+    e |= cbor_encode_text_stringz(m, "folder");
+    e |= cbor_encode_text_stringz(m, a->folder);
+    return e;
+}
+int eb_disks_keep_trash(eb_conn *c, const char *item, const char *folder)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_disks_keep_trash_args a = { item, folder };
+    int r = eb_call(c, "disks.keep_trash", eb_disks_keep_trash_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 int eb_disks_servers(eb_conn *c, void (*servers_each)(void *user, const char *item), void *servers_user)
 {
     CborParser p;
