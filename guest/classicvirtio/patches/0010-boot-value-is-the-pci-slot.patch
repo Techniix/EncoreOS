@@ -1,0 +1,116 @@
+Name the startup disk by its PCI slot, so Mac OS finds it at once
+
+Mac OS asks each disk driver for its 'boot' value (Driver Gestalt) and
+compares the upper five bits with the startup device. classicvirtio
+answered with the driver's unit number less 32, which equals the slot only
+when nothing else is loaded before it and the disk sits in slot 16. In
+every other arrangement Mac OS showed the blinking question mark for
+about 25 seconds at each start. Found and confirmed from the outside: the
+questions Mac OS asks (the driver's own log) are the same in both cases,
+and which arrangements wait follows from the two numbers above.
+
+Techniix, for EncoreOS. MIT, as the rest.
+
+--- a/device-9p.c
++++ b/device-9p.c
+@@ -1646,10 +1646,16 @@
+ 
+ // Essential to boot from 9P
+ // Follows a four-byte structure ?inherited from a Slot Manager PRAM field
+-// The upper 5 bits must equal a fake SCSI ID, which is (unit number - 32)
++// The upper 5 bits must equal the unit address in /chosen "bootpath": for a
++// PCI device its device number, scsi@10 -> 16.
++// EncoreOS: this used to be (unit number - 32), which is the same number only
++// when the first driver Mac OS loads belongs to device 16, the second to
++// device 17 and so on. Anywhere else Mac OS did not recognise the startup
++// disk and showed the blinking question mark until it gave up (25 s) and
++// took the first disk it could start from.
+ static OSErr dgBoot(struct DriverGestaltParam *pb) {
+ 	long unitNum = ~drvrRefNum;
+-	long scsiNum = unitNum - 32;
++	long scsiNum = (VSlot() >= 0) ? VSlot() : unitNum - 32;
+ 	pb->driverGestaltResponse = scsiNum << 27;
+ 	return noErr;
+ }
+--- a/device-block.c
++++ b/device-block.c
+@@ -532,10 +532,16 @@
+ 
+ // Essential to boot from 9P
+ // Follows a four-byte structure ?inherited from a Slot Manager PRAM field
+-// The upper 5 bits must equal a fake SCSI ID, which is (unit number - 32)
++// The upper 5 bits must equal the unit address in /chosen "bootpath": for a
++// PCI device its device number, scsi@10 -> 16.
++// EncoreOS: this used to be (unit number - 32), which is the same number only
++// when the first driver Mac OS loads belongs to device 16, the second to
++// device 17 and so on. Anywhere else Mac OS did not recognise the startup
++// disk and showed the blinking question mark until it gave up (25 s) and
++// took the first disk it could start from.
+ static OSErr dgBoot(struct DriverGestaltParam *pb) {
+ 	long unitNum = ~drvrRefNum;
+-	long scsiNum = unitNum - 32;
++	long scsiNum = (VSlot() >= 0) ? VSlot() : unitNum - 32;
+ 	pb->driverGestaltResponse = scsiNum << 27;
+ 	return noErr;
+ }
+--- a/transport-classic.c
++++ b/transport-classic.c
+@@ -53,5 +53,10 @@
+ };
+ 
++// EncoreOS: not a PCI device
++int VSlot(void) {
++	return -1;
++}
++
+ // returns true for OK
+ bool VInit(short refNum) {
+ 	whoami(refNum);
+ 	VConfig = (void *)&device->config;
+--- a/transport-ndrv.c
++++ b/transport-ndrv.c
+@@ -56,6 +56,22 @@
+ 	return VInitEntry(&dev);
+ }
+ 
++// EncoreOS: first cell of "reg" (PCI bus binding to IEEE 1275): bus in bits
++// 23-16, device in bits 15-11, function in bits 10-8
++static int slot = -1;
++
++int VSlot(void) {
++	return slot;
++}
++
++static void findSlot(void) {
++	uint32_t reg[5*8] = {0}; // one entry for configuration space, then the BARs
++	RegPropertyValueSize size = sizeof reg;
++	if (RegistryPropertyGet(&dev, "reg", (void *)reg, &size) == noErr && size >= 4) {
++		slot = (reg[0] >> 11) & 31;
++	}
++}
++
+ // EncoreOS: the same, for drivers that are given their Name Registry entry
+ // directly instead of a Device Manager reference number (Open Transport
+ // network drivers get it in InitStreamModule).
+@@ -75,6 +91,8 @@
+ 		RegisterCleanup(clearActiveMark);
+ 	}
+ 
++	findSlot();
++
+ 	void *bars[6];
+ 	findLogicalBARs(&dev, bars);
+ 
+--- a/transport.h
++++ b/transport.h
+@@ -17,6 +17,10 @@
+ #include <NameRegistry.h>
+ bool VInitEntry(const RegEntryID *entry);
+ 
++// EncoreOS: the device's number on its PCI bus (0-31), or -1 if unknown.
++// Read once by VInit, so it may be asked for at any time afterwards.
++int VSlot(void);
++
+ // Sets these globals
+ extern void *VConfig;
+ 

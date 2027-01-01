@@ -100,10 +100,16 @@ part of the work.
   preview-20270101-2115-8b56b04: the microphone for Linux apps with its level, signs in
   the Control Strip while a program uses it or a camera, replies typed into
   notifications, a `/dev` of their own for restricted apps, and grey dialogs.
-  Image 2c1d6f4 passed on 2027-01-01, too, and its preview was started at 17:05: the Mac's fonts in Linux apps, Charcoal in
+  Image 2c1d6f4 passed on 2027-01-01, too, and its preview is
+  preview-20270101-2207-2c1d6f4: the Mac's fonts in Linux apps, Charcoal in
   their menus and dialogs, and printing that works: from Linux apps, and from
-  either side to AirPrint and PostScript printers. For the next (e1dac50): Backstage, and
-  the keyboard light and microphone keys of laptops.
+  either side to AirPrint and PostScript printers. Image e1dac50
+  (Backstage, and the keyboard light and microphone keys of laptops) passed as
+  well. The next has those and a start that is 24 seconds shorter: Mac OS no
+  longer looks for its startup disk with a blinking question mark (65 to 41 s
+  to the finished desktop here). The image does it by the order of its
+  devices; driver patch 0010 does it for any order and waits for the owner to
+  upload the new guest drivers.
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
@@ -647,6 +653,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2027-01-01 | A Charcoal of its own for 12 pixels, next to the normal one | Linux spaces letters by ideal widths, which looks uneven at 12 pixels; changing Charcoal itself would spoil it at larger sizes |
 | 2027-01-01 | Accents in Linux text files wait | Mac OS Roman and UTF-8 differ in length, so the file server would have to keep a converted copy and write it back: a mistake there costs somebody a file. The size-keeping line ends stay |
 | 2027-01-01 | Backstage only looks | A switch for each device is the part that can take somebody's keyboard or disk away; what people need switched has its own place (Real Hardware, the Control Strip) |
+| 2027-01-01 | The startup disk is named by its PCI slot, in the driver, and the session keeps an order that suits the old drivers as well | Found from the outside: the driver's own log shows Mac OS asking the same questions in a quick and in a slow start, a grid of slots shows which wait, and five arrangements were predicted rightly from it before anything was changed. The ROM's waiting loop was looked at in a debugger to find out that it waits at all; nothing from there went into the driver, the session or these notes (`docs/clean-room.md`) |
 
 ## Milestones and checklist
 
@@ -1431,13 +1438,15 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [x] CPU: BAT invalidation full-flush above 16 pages (~20% less host CPU per OS 9 session) (2026-12-17)
 - [x] CPU: return-address prediction for `blr` and CFM glue (`bctr`): by a slot per site instead (2026-12-24, patch 0040)
 - [x] CPU: BAT-configuration address spaces — built, verified, measured: no idle gain, reverted; patch kept in research/ppc-cpu (2026-12-17)
-- [ ] CPU: idle cost (~15% of a host core): jump-cache misses and TB hash lookups after timer interrupts
+- [x] CPU: idle cost (~15% of a host core): jump-cache misses and TB hash lookups after timer interrupts: nothing left to gain (measured 2027-01-01). The idle desktop takes 12 % of one core; 66 % of that is translated Mac code, 14 % the kernel, and all TB lookups together 3.9 % of it, half a percent of a core
 - [ ] Upstream fixes to offer: BAT old-range flush uses the new size mask; range flush clears the jump cache page by page past the 64-page break-even
 - [x] CPU: skip the SMC slow path for writes outside a page's code range (CFM data next to code; ~8×) (2026-12-17)
 - [x] CPU: per-page icbi mode for pages shared by code and data (macrt 0007): Launcher-launched cpubench xfrag 4.8→59, toolbox 2.0→25, recurse 86→140 M/s; 467/467 probes (2026-12-17)
 - [x] `codemod` probe suite (12 cases): run-time code with dcbst/sync/icbi/isync next to heavily written data; matches the oracle on macrt with icbi mode on and off (pages verified to enter icbi mode and icbi to invalidate) (2026-12-17)
 - [ ] Long 68k-emulator/CFM soak with icbi mode (many apps launched and quit)
-- [ ] CPU: cheaper PowerPC time base (host clock reads ~5%)
+- [x] CPU: cheaper PowerPC time base (host clock reads ~5%): not worth it any more (measured 2027-01-01): clock reads are 0.4 % of the idle desktop's 12 % of a core
+- [x] Starting: 25 seconds at a blinking question mark at every start, in the image too (found and fixed 2027-01-01). The disk drivers named the startup disk by their own driver number, Mac OS expects its PCI slot (classicvirtio patch 0010). Until the new drivers are uploaded, the session's device order puts the disk where both numbers agree, and a test keeps that order. To the finished desktop, in turn, three times each: 65.5, 63.7, 65.4 s before, 40.0, 42.0, 39.9 s after
+- [ ] Starting: where the remaining 40 s to the finished desktop go (profile by second: extensions, Finder, Startup Items)
 - [ ] CPU: Toolbox call cost (Mixed Mode / 68k emulator; `TickCount` barely improved)
 - [ ] MP Services probe suite, run with 1 and N CPUs (`docs/design/multicore.md`)
 - [x] PPC32 MTTCG investigation: gate is the binary's TARGET_LONG_BITS, not host or guest; real blocker is 32-bit `tlbie` never broadcast (shared by both binaries); keep the 32-bit target (2026-12-17, `docs/design/multicore.md`)

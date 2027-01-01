@@ -563,11 +563,16 @@ run_macrt() {
     # EncoreOS's shortcuts in macrt and runs everything as QEMU does
     ENCOREOS_COMPATIBLE=0; [ "$(setting mac-translation)" = compatible ] && ENCOREOS_COMPATIBLE=1
     export ENCOREOS_COMPATIBLE
+    # Keep this order: network card, graphics card, startup disk ("$@"),
+    # everything else. It puts the startup disk in PCI slot 0x10, where
+    # disk drivers from before 2027-01-01 name it correctly to Mac OS; in
+    # any other slot they leave it blinking a question mark for 25 s at
+    # every start (guest/classicvirtio/patches/0010)
     SDL_VIDEODRIVER=${SDL_VIDEODRIVER:-kmsdrm} "$qemu" \
         -M "$machine" -cpu "$cpu" -m "$mem" -g "${res}x32" \
-        "$@" $gpu \
-        -device virtio-tablet-pci -device virtio-keyboard-pci \
         -netdev user,id=net0,hostfwd=tcp:127.0.0.1:5548-:548 -device virtio-net-pci,netdev=net0 \
+        $gpu "$@" \
+        -device virtio-tablet-pci -device virtio-keyboard-pci \
         $bridge \
         $ihd \
         $cards \

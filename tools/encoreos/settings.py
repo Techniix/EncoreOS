@@ -289,8 +289,9 @@ def launch_args(disk: Path, qemu: str, macos_rom: str, ndrvloader: str,
     if display_ndrv:
         machine += f",display-ndrv={display_ndrv}"
     args = [qemu, "-M", machine, *m.qemu_args(), "-g", "1024x768x32",
-            "-device", "virtio-tablet-pci", "-device", "virtio-keyboard-pci",
+            # the startup disk before the input devices, as in the session
             "-drive", f"file={disk},format=raw,if=none,id=hd0",
             "-device", "virtio-blk-pci,drive=hd0",
+            "-device", "virtio-tablet-pci", "-device", "virtio-keyboard-pci",
             "-rtc", "base=localtime", "-name", "encoreos,debug-threads=on"]
     return args + (extra or []), m

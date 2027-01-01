@@ -44,6 +44,28 @@ EncoreOS's own block driver, waiting for a read to finish. 9,900 reads of
 2 KB on average, each handed from thread to thread in macrt: patch 0049 does
 them at once and takes a sixth off the whole start.
 
+### 25 seconds that were no work at all (2027-01-01)
+
+Those figures came from a machine whose disk happened to sit in PCI slot 16.
+In the real session it sat in slot 15, and Mac OS spent 25 seconds at a
+blinking question mark at every start, with two reads of the disk in all
+that time. The driver answers the startup question (Driver Gestalt `boot`)
+with a number that has to be the disk's slot, and it gave its unit number
+less 32. With the input devices, the disk and a network card moved about:
+
+| Disk in slot | Loaded before it | Driver's answer | Waits |
+|---|---|---|---|
+| 16 | nothing | 16 | no |
+| 18 | tablet, keyboard | 18 | no |
+| 17 | tablet | 17 | no |
+| 18 | tablet | 17 | yes |
+| 16 | tablet | 17 | yes |
+| 15 | nothing | 16 | yes |
+
+With classicvirtio patch 0010 (the driver reads its slot) none of eight slots
+waits. A measuring machine has to have the devices of the real one, in their
+order.
+
 ## A wait that looked like work
 
 An idle desktop ran 110 million instructions in a burst every three
