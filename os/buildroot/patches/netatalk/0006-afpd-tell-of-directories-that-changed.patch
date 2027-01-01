@@ -1,0 +1,151 @@
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:30:00 -0500
+Subject: [PATCH] afpd: tell of directories that changed without the client
+
+Mac OS 9's Finder asks for the date of a server volume's top directory
+every three seconds and looks at that one again when it changes, but never
+at open windows of directories further down. A file that another program
+made or removed there stayed unseen until the window was opened again.
+
+afpd now remembers the last 24 directories the client listed and, at that
+question, sends the path of each that changed since to the datagram socket
+named in the environment variable AFPD_CHANGES. Changes that the client
+made itself are not told. Without the variable nothing is different.
+
+Upstream: not meant for it as it is (needs somebody who tells the Finder)
+---
+diff --git a/etc/afpd/directory.c b/etc/afpd/directory.c
+index 22d4b80..7abbd0f 100644
+--- a/etc/afpd/directory.c
++++ b/etc/afpd/directory.c
+@@ -1832,6 +1832,10 @@ int getdirparams(const AFPObj *obj,
+             break;
+ 
+         case DIRPBIT_MDATE :
++            if (dir->d_did == DIRDID_ROOT) {
++                watch_look(vol, true);
++            }
++
+             aint = AD_DATE_FROM_UNIX(st->st_mtime);
+             memcpy(data, &aint, sizeof(aint));
+             data += sizeof(aint);
+diff --git a/etc/afpd/enumerate.c b/etc/afpd/enumerate.c
+index daaca53..94a5207 100644
+--- a/etc/afpd/enumerate.c
++++ b/etc/afpd/enumerate.c
+@@ -315,6 +315,7 @@ static int enumerate(AFPObj *obj _U_, char *ibuf, size_t ibuflen _U_,
+         }
+ 
+         setdiroffcnt(curdir, &o_path->st,  ret);
++        watch_dir(vol, cfrombstr(curdir->d_fullpath), &o_path->st);
+         *sd.sd_last = 0;
+         sd.sd_last = sd.sd_buf;
+         sd.sd_sindex = 1;
+diff --git a/etc/afpd/volume.c b/etc/afpd/volume.c
+index 9a07fe4..3b08b25 100644
+--- a/etc/afpd/volume.c
++++ b/etc/afpd/volume.c
+@@ -19,6 +19,7 @@
+ #include <string.h>
+ #include <sys/param.h>
+ #include <sys/socket.h>
++#include <sys/un.h>
+ #include <time.h>
+ #include <utime.h>
+ 
+@@ -326,6 +327,73 @@ static void vol_setdate(uint16_t id, struct adouble *adp, time_t date)
+     ad_setdate(adp, AD_DATE_CREATE | AD_DATE_UNIX, date);
+ }
+ 
++/*
++ * The directories this client listed last, with the time each had then. Mac
++ * OS 9's Finder asks for the date of a server volume's top directory every
++ * three seconds and looks at that one again when it has changed, but never
++ * at windows of directories further down: files that somebody else made or
++ * removed there stay unseen. So, at that question, the ones that changed are
++ * told, each as a datagram with its path, to the socket named in
++ * AFPD_CHANGES, whose owner can have the Finder update them.
++ */
++#define WATCHED 24
++static struct {
++    uint16_t vid;
++    struct timespec mtime;
++    char path[MAXPATHLEN + 1];
++} watched[WATCHED];
++static int watched_next;
++
++void watch_dir(const struct vol *vol, const char *path, const struct stat *st)
++{
++    int i;
++
++    for (i = 0; i < WATCHED; i++) {
++        if (watched[i].vid == vol->v_vid && strcmp(watched[i].path, path) == 0) {
++            watched[i].mtime = st->st_mtim;
++            return;
++        }
++    }
++
++    i = watched_next;
++    watched_next = (watched_next + 1) % WATCHED;
++    watched[i].vid = vol->v_vid;
++    watched[i].mtime = st->st_mtim;
++    strlcpy(watched[i].path, path, sizeof(watched[i].path));
++}
++
++/* tell: false after a change of the client's own, which it knows about */
++void watch_look(const struct vol *vol, bool tell)
++{
++    static int fd = -1;
++    const char *to = getenv("AFPD_CHANGES");
++    struct sockaddr_un sa = { .sun_family = AF_UNIX };
++    struct stat st;
++    int i;
++
++    if (!to || strlen(to) >= sizeof(sa.sun_path)) {
++        return;
++    }
++
++    for (i = 0; i < WATCHED; i++) {
++        if (!watched[i].path[0] || watched[i].vid != vol->v_vid
++                || stat(watched[i].path, &st) < 0
++                || (st.st_mtim.tv_sec == watched[i].mtime.tv_sec
++                    && st.st_mtim.tv_nsec == watched[i].mtime.tv_nsec)) {
++            continue;
++        }
++
++        watched[i].mtime = st.st_mtim;
++
++        if (tell && (fd >= 0
++                     || (fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0)) >= 0)) {
++            strlcpy(sa.sun_path, to, sizeof(sa.sun_path));
++            (void)sendto(fd, watched[i].path, strlen(watched[i].path), 0,
++                         (struct sockaddr *)&sa, sizeof(sa));
++        }
++    }
++}
++
+ /* ----------------------- */
+ static int getvolparams(const AFPObj *obj, uint16_t bitmap, struct vol *vol,
+                         struct stat *st, char *buf, size_t *buflen)
+@@ -1119,6 +1187,8 @@ void setvoltime(AFPObj *obj, struct vol *vol)
+         return;
+     }
+ 
++    watch_look(vol, false);
++
+     if (utime(vol->v_path, NULL) < 0) {
+         /* write of time failed ... probably a read only filesys,
+          * where no other users can interfere, so there's no issue here
+diff --git a/etc/afpd/volume.h b/etc/afpd/volume.h
+index 2b6c747..067e7aa 100644
+--- a/etc/afpd/volume.h
++++ b/etc/afpd/volume.h
+@@ -18,6 +18,8 @@ extern int              ustatfs_getvolspace(const struct vol *,
+         VolSpace *, VolSpace *,
+         uint32_t *);
+ extern void             setvoltime(AFPObj *, struct vol *);
++extern void watch_look(const struct vol *vol, bool tell);
++extern void watch_dir(const struct vol *vol, const char *path, const struct stat *st);
+ extern int              pollvoltime(AFPObj *);
+ 
+ /* FP functions */

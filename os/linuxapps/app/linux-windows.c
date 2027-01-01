@@ -125,6 +125,10 @@ static char gDocument[1024];    /* a document for its Mac program, likewise: "TY
 enum { kTrash = 8 };
 static char gTrash[kTrash][1024];
 static short gTrashed;
+/* folders that changed without the Finder, likewise; more than these come with the next poll */
+enum { kChanged = 8 };
+static char gChanged[kChanged][1024];
+static short gChangedCount;
 static char gAlert[320];   /* a launch failure to report after the poll */
 static char gCrash[320];   /* a crash, likewise */
 /* sudo in the Terminal: questions to ask after the poll (AskRoot) */
@@ -617,7 +621,8 @@ static void RemoveOldStubs(void)
 }
 
 /* The Finder does this with a file: 'odoc' opens it, exactly as a
-   double-click does; 'delo' moves it to the Trash */
+   double-click does; 'delo' moves it to the Trash; 'fupd' looks at a
+   folder again */
 static OSErr FinderDoes(AEEventClass class, AEEventID what, FSSpec *spec)
 {
     AliasHandle alias = NULL;
@@ -1971,6 +1976,9 @@ static void Event(void *user, const char *line)
     case LA_MENUS:
         am_changed(e.text);             /* fetched after the poll (AppMenus) */
         break;
+    case LA_CHANGED:
+        if (gChangedCount < kChanged) snprintf(gChanged[gChangedCount++], sizeof gChanged[0], "%s", e.image);
+        break;
     case LA_TRASH:
         if (gTrashed < kTrash) snprintf(gTrash[gTrashed++], sizeof gTrash[0], "%s", e.image);
         break;
@@ -2371,6 +2379,20 @@ static void ThrowAway(void)
         if (SpecFor(path, &spec)) FinderDoes('core', 'delo', &spec);
     }
     gTrashed = 0;
+}
+
+/* The Finder looks again at folders of the PC's disks that changed without
+   it, in which it may have a window open. */
+static void UpdateFolders(void)
+{
+    char path[1024];
+    FSSpec spec;
+    short i;
+    for (i = 0; i < gChangedCount; i++) {
+        la_decode(gChanged[i], path, sizeof path);
+        if (SpecFor(path, &spec)) FinderDoes('fndr', 'fupd', &spec);
+    }
+    gChangedCount = 0;
 }
 
 /* An outline to drag: a file's icon and name, or a line of text */
@@ -3705,6 +3727,7 @@ int main(void)
         }
         if (gDocument[0]) OpenInMac();
         if (gTrashed) ThrowAway();
+        if (gChangedCount) UpdateFolders();
         AppMenus();
         if (gAlert[0]) {
             char msg[sizeof gAlert];

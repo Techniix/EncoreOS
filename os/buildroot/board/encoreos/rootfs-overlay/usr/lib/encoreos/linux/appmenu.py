@@ -37,6 +37,8 @@ SUBMENUS_MAX, ITEMS_MAX, DEPTH_MAX = 200, 2000, 5
 # the Help menu and "About App" by their words: programs give no other sign
 HELP = {"help", "hilfe", "aide", "ayuda", "aiuto", "ajuda", "hj\u00e4lp", "hj\u00e6lp", "hjelp", "ohje", "pomoc", "n\u00e1pov\u011bda", "?"}
 ABOUT = re.compile("(about|\u00fcber|info zu|\u00e0 propos|acerca de|informazioni su|sobre|over|om|tietoja|o programie|o programu)\\b", re.I)
+# keys by the names that X gives them
+SIGNS = {"plus": "+", "minus": "-", "equal": "=", "comma": ",", "period": ".", "slash": "/", "bracketleft": "[", "bracketright": "]"}
 NOT_ABOUT = re.compile(r"\b(qt|kde|plug-?ins?)\W*$", re.I)     # what the program is made of
 
 
@@ -100,7 +102,7 @@ def dbus_menu_bar(layout):
         mods = [{"Control": "c", "Shift": "s", "Alt": "a"}.get(m, "-") for m in mods]
         if "-" in mods or not re.fullmatch(r"[A-Za-z0-9_]+", name):
             return ""
-        return "".join(c for c in "csa" if c in mods) + ":" + (name.lower() if len(name) == 1 else name)
+        return "".join(c for c in "csa" if c in mods) + ":" + SIGNS.get(name, name.lower() if len(name) == 1 else name)
 
     def walk(node, depth):
         for number, p, below in node[2]:

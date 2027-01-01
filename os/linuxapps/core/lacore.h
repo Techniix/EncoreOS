@@ -18,6 +18,7 @@ typedef enum {
     LA_LINK,             /* a link clicked in a Linux app: image = the address, in the line given */
     LA_DOCUMENT,         /* a document to open with its Mac program: image = "TYPE PATH", encoded, in the line given */
     LA_TRASH,            /* a file a Linux app threw away, for the Finder: image = its path, encoded */
+    LA_CHANGED,          /* a folder changed without Mac OS doing it: image = its path, encoded */
     LA_MENUS,            /* an app's own menus changed: text = its desktop ID */
     LA_OPENED,           /* an app was given a link: text = its desktop ID; its windows come forward */
     LA_CRASHED,          /* a launched app crashed: text = desktop ID, x = its fatal signal */

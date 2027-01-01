@@ -288,10 +288,12 @@ def add_qt_style() -> None:
 # GTK 3 programs' own menus for the Mac menu bar (appmenu.py there), with
 # gdbus, which waits for it, and the library with which Firefox gives its own
 NOTIFY_PACKAGES = ("python3-dbus", "python3-gi", "xdg-utils", "appmenu-gtk3-module", "libglib2.0-bin", "libdbusmenu-gtk3-4")
-# Firefox has its menus ready for other menu bars but turned off. As the
-# start value only, so about:config still has the last word.
-FIREFOX_POLICY = {"policies": {"Preferences": {name: {"Value": True, "Status": "default"} for name in (
-    "widget.gtk.global-menu.enabled", "widget.gtk.global-menu.wayland.enabled")}}}
+# Firefox has its menus ready for other menu bars but turned off, and puts its
+# tabs and a close button where the title bar would be: the window has Mac
+# OS's. As start values only, so about:config still has the last word.
+FIREFOX_POLICY = {"policies": {"Preferences": {name: {"Value": value, "Status": "default"} for name, value in (
+    ("widget.gtk.global-menu.enabled", True), ("widget.gtk.global-menu.wayland.enabled", True),
+    ("browser.tabs.inTitlebar", 0))}}}
 
 
 def set_firefox_menus() -> None:

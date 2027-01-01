@@ -109,6 +109,9 @@ la_kind la_parse(const char *line, la_event *ev)
     } else if (!strcmp(word, "trash") && strlen(line) > 6) {
         ev->kind = LA_TRASH;
         ev->image = line + 6;
+    } else if (!strcmp(word, "changed") && strlen(line) > 8) {
+        ev->kind = LA_CHANGED;
+        ev->image = line + 8;
     } else if (!strcmp(word, "menus") && sscanf(line, "menus %200s", ev->text) == 1) {
         ev->kind = LA_MENUS;
     }

@@ -1,0 +1,100 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 03:18:32 -0500
+Subject: [PATCH] ui/sdl2: Linux windows also on a screen in the other byte
+ order
+
+The standard display (VGA with Mac OS's big-endian frame buffer) hands its
+32-bit screen over as it is, b8g8r8x8 on this PC, and SDL converts it.
+The compositor of Linux windows took only x8r8g8b8, which the Radeon gives,
+so on the standard display their contents stayed the key's green. Take that
+format too: the key is compared in its order and the alpha goes to the
+lowest byte, for which the texture is made with one.
+
+Checked with LibreOffice, Geany, FeatherPad and Firefox under encore-ws on
+Mac OS 9.2.2, started at thousands of colours (Linux Windows switches to
+millions), with the standard display.
+---
+ ui/sdl2-2d.c |  4 +++-
+ ui/sdl2-ws.c | 25 +++++++++++++++++++++----
+ 2 files changed, 24 insertions(+), 5 deletions(-)
+
+diff --git a/ui/sdl2-2d.c b/ui/sdl2-2d.c
+index 84905d9..d0a7b97 100644
+--- a/ui/sdl2-2d.c
++++ b/ui/sdl2-2d.c
+@@ -234,7 +234,9 @@ void sdl2_2d_switch(DisplayChangeListener *dcl,
+         format = SDL_PIXELFORMAT_RGBA8888;
+         break;
+     case PIXMAN_b8g8r8x8:
+-        format = SDL_PIXELFORMAT_BGRX8888;
++        /* with alpha: Linux windows show through the key (sdl2-ws.c);
++         * without them it is not looked at */
++        format = SDL_PIXELFORMAT_BGRA8888;
+         break;
+     case PIXMAN_b8g8r8a8:
+         format = SDL_PIXELFORMAT_BGRA8888;
+diff --git a/ui/sdl2-ws.c b/ui/sdl2-ws.c
+index 5355e60..f90deb0 100644
+--- a/ui/sdl2-ws.c
++++ b/ui/sdl2-ws.c
+@@ -49,6 +49,21 @@
+  * Platinum element uses. */
+ #define WS_KEY 0x02fd03u
+ 
++/*
++ * The Mac screen is in this PC's byte order or, as the standard display
++ * gives it to us for a big-endian guest, in the other one. Then the colour
++ * is in the upper 24 bits, blue first, and the lowest byte is unused.
++ */
++static inline bool ws_swapped(DisplaySurface *surf)
++{
++    return surface_format(surf) == PIXMAN_b8g8r8x8;
++}
++
++static inline bool ws_is_key(uint32_t pixel, bool swapped)
++{
++    return ((swapped ? bswap32(pixel) : pixel) & 0xffffff) == WS_KEY;
++}
++
+ #define WS_HEADER 32
+ #define WS_MAX 64
+ 
+@@ -277,7 +292,8 @@ bool sdl2_ws_active(struct sdl2_console *scon)
+         return false;
+     }
+     f = surface_format(scon->surface);
+-    return f == PIXMAN_x8r8g8b8 || f == PIXMAN_a8r8g8b8;
++    return f == PIXMAN_x8r8g8b8 || f == PIXMAN_a8r8g8b8 ||
++           f == PIXMAN_b8g8r8x8;
+ }
+ 
+ /*
+@@ -303,7 +319,7 @@ bool sdl2_ws_wheel(struct sdl2_console *scon, int x, int y, float dx, float dy)
+                  x < w->x + w->w && y < w->y + w->h;
+     }
+     px = surface_data(scon->surface) + (size_t)y * surface_stride(scon->surface) + x * 4;
+-    if (!inside || (*(const uint32_t *)px & 0xffffff) != WS_KEY) {
++    if (!inside || !ws_is_key(*(const uint32_t *)px, ws_swapped(scon->surface))) {
+         return false;
+     }
+     n = snprintf(line, sizeof line, "axis %.3f %.3f\n", dx, dy);
+@@ -331,6 +347,8 @@ const void *sdl2_ws_key_rows(DisplaySurface *surf, int x, int y, int w, int h, i
+     size_t need = (size_t)w * h * 4;
+     const uint8_t *src = surface_data(surf);
+     int sstride = surface_stride(surf);
++    bool swapped = ws_swapped(surf);
++    uint32_t opaque = swapped ? 0x000000ffu : 0xff000000u;
+     if (ws.stage_len < need) {
+         g_free(ws.stage);
+         ws.stage = g_malloc(need);
+@@ -340,8 +358,7 @@ const void *sdl2_ws_key_rows(DisplaySurface *surf, int x, int y, int w, int h, i
+         const uint32_t *s = (const uint32_t *)(src + (size_t)(y + r) * sstride) + x;
+         uint32_t *d = ws.stage + (size_t)r * w;
+         for (int c = 0; c < w; c++) {
+-            uint32_t p = s[c] & 0xffffff;
+-            d[c] = p == WS_KEY ? 0 : p | 0xff000000u;
++            d[c] = ws_is_key(s[c], swapped) ? 0 : s[c] | opaque;
+         }
+     }
+     *stride = w * 4;

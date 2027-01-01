@@ -5,6 +5,9 @@ Description=EncoreOS: the PC's disks for Mac OS (netatalk, loopback only)
 ConditionPathExists=/run/encoreos-pc/afp.conf
 
 [Service]
+# folders that changed without Mac OS go to encored (changes.rs), which has
+# the Finder look at them again
+Environment=AFPD_CHANGES=/run/encoreos-linux-root/changed
 ExecStart=/usr/sbin/netatalk -d -F /run/encoreos-pc/afp.conf
 # new or removed disks: netatalk re-reads its volumes; Mac OS keeps its
 # connections (a restart would tell Mac OS "the file server has closed down")

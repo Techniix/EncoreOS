@@ -108,7 +108,7 @@ LAYOUT = [0, {"children-display": "submenu"}, [
         [7, {"label": "Secret", "visible": False}, []],
         [8, {"type": "separator"}, []]]],
     [9, {"label": "_View", "children-display": "submenu"}, [
-        [10, {"label": "Bar", "toggle-type": "checkmark", "toggle-state": 1}, []],
+        [10, {"label": "Bar", "shortcut": [["Control", "plus"]], "toggle-type": "checkmark", "toggle-state": 1}, []],
         [11, {"label": "Big", "toggle-type": "radio", "toggle-state": 0, "enabled": False, "shortcut": [["Super", "B"]]}, []]]],
     [12, {"label": "_Help", "children-display": "submenu"}, [
         [13, {"label": "Manual", "shortcut": [["F1"]]}, []],
@@ -125,7 +125,7 @@ def test_menus_of_qt_programs(am):
         "line\t1\t\t\t\t",
         "menu\t1\td\t\t\tRecent",
         "menu\t0\t\t\t\tView",
-        "item\t1\tc\t\t1\tBar",
+        "item\t1\tc\tc:+\t1\tBar",
         "item\t1\tdr\t\t2\tBig",
         "menu\t0\th\t\t\tHelp",
         "item\t1\t\t:F1\t3\tManual",

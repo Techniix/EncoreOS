@@ -71,6 +71,22 @@ GTKMENUS=$(ls "$ROOT"/usr/lib/*/gtk-3.0/modules/libappmenu-gtk-module.so 2>/dev/
 menus=
 [ -S "$ROOTDIR/menus" ] && [ -f "$APPMENU" ] && menus="--ro-bind $APPMENU /run/encoreos/appmenu.py"
 [ -n "$menus" ] && [ -n "$GTKMENUS" ] && menus="$menus --setenv GTK_MODULES appmenu-gtk-module"
+# LibreOffice (26.8) takes its icons for dark themes on a desktop it does not
+# know: pale ones on Platinum's grey. A new profile starts with the others;
+# its own options (View, Icon theme) change that as ever.
+case "${ENCOREOS_APP:-}" in *[Ll]ibre[Oo]ffice*)
+    for d in "$HOMEDIR/.config" "$HOMEDIR/.var/app/org.libreoffice.LibreOffice/config"; do
+        u=$d/libreoffice/4/user
+        [ "${d#*.var}" = "$d" ] || [ -d "$ROOT/var/lib/flatpak/app/org.libreoffice.LibreOffice" ] || continue
+        [ -e "$u/registrymodifications.xcu" ] || { mkdir -p "$u" && cat > "$u/registrymodifications.xcu" <<'X'
+<?xml version="1.0" encoding="UTF-8"?>
+<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<item oor:path="/org.openoffice.Office.Common/Misc"><prop oor:name="SymbolStyle" oor:op="fuse"><value>colibre</value></prop></item>
+</oor:items>
+X
+        } 2>/dev/null
+    done ;;
+esac
 # The app's session: a file it holds a shared lock on while it runs, with
 # its environment in it (written below, inside the sandbox).
 app=$(printf %s "${ENCOREOS_APP:-}" | tr -c 'A-Za-z0-9._-' _)

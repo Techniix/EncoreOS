@@ -124,6 +124,7 @@ int main(void)
         CHECK(la_parse("link ", &ev) == LA_NONE);
         CHECK(la_parse("document PDF%20 Linux%20Home%3Aa.pdf", &ev) == LA_DOCUMENT && !strcmp(ev.image, "PDF%20 Linux%20Home%3Aa.pdf"));
         CHECK(la_parse("document ", &ev) == LA_NONE);
+        CHECK(la_parse("changed Linux%20Home%3Aa", &ev) == LA_CHANGED && !strcmp(ev.image, "Linux%20Home%3Aa") && la_parse("changed", &ev) == LA_NONE);
         CHECK(la_parse("trash Linux%20Home%3Aa", &ev) == LA_TRASH && !strcmp(ev.image, "Linux%20Home%3Aa") && la_parse("trash ", &ev) == LA_NONE);
         la_notice("\tJust a title\t", mac, sizeof mac);
         CHECK(!strcmp(mac, "Just a title"));
