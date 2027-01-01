@@ -22,7 +22,7 @@ pub fn about_disks(msg: &[u8]) -> bool {
 /// Listens to udev for as long as encored runs. Without it (no udev, a
 /// test) every look is a fresh one, as before.
 pub fn spawn() {
-    if std::env::var_os("ENCORED_STATE").is_some() {
+    if !crate::is_the_pc() {
         return; // test runs: the PC's own disks are not ours
     }
     // SAFETY: plain socket calls; addr is a valid sockaddr_nl of its size

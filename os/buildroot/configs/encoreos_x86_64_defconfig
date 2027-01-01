@@ -94,6 +94,8 @@ BR2_PACKAGE_LUA=y
 BR2_PACKAGE_LUA_5_4=y
 BR2_PACKAGE_WIREPLUMBER=y
 BR2_PACKAGE_NETWORK_MANAGER=y
+# the firewall (encored firewall.rs)
+BR2_PACKAGE_NFTABLES=y
 # nmcli: encored's wifi Bridge service drives NetworkManager through it
 BR2_PACKAGE_NETWORK_MANAGER_CLI=y
 # libcurl turns on NetworkManager's connectivity check (-Dconcheck),

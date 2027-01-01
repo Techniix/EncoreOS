@@ -179,6 +179,90 @@ static void Notify(const char *fields)
     gNoteNext = (short)((gNoteNext + 1) % kNotes);
 }
 
+/* One with buttons: APP TAB SUMMARY TAB BODY TAB TAG TAB BUTTON [TAB BUTTON].
+   Kept until the person is here to answer; told: Mac OS has said so. */
+enum { kQuestions = 4 };
+static struct { char text[700]; Boolean told; } gQuestions[kQuestions];
+static short gQuestionCount;
+
+static char *Field3(char *line, short n)
+{
+    while (n-- && line) if ((line = strchr(line, '\t')) != NULL) line++;
+    return line;
+}
+
+static void NewNotice(const char *fields)
+{
+    char *tag;
+    if (gQuestionCount == kQuestions) {         /* the oldest counts as closed unseen */
+        gQuestionCount--;
+        memmove(gQuestions, gQuestions + 1, gQuestionCount * sizeof gQuestions[0]);
+    }
+    snprintf(gQuestions[gQuestionCount].text, sizeof gQuestions[0].text, "%s", fields);
+    gQuestions[gQuestionCount].told = false;
+    tag = Field3(gQuestions[gQuestionCount].text, 3);
+    if (!tag || !strchr(tag, '\t')) Notify(fields);
+    else gQuestionCount++;
+}
+
+static void Button3(unsigned char *out, const char *utf8)
+{
+    char mac[64];
+    wc_utf8_to_mac(utf8, mac, sizeof mac);
+    wm_pstr(out, mac);
+}
+
+static void AskNotice(void)
+{
+    static char line[700];
+    static Str255 a, b;
+    Str255 one, two;
+    char mac[256], tag[48];
+    char *f[6];
+    short i, hit = 0;
+    eb_conn *c;
+    AlertStdAlertParamRec p;
+    if (!gQuestionCount) return;
+    if (!gInFront) {
+        for (i = 0; i < gQuestionCount; i++) {
+            if (gQuestions[i].told) continue;
+            gQuestions[i].told = true;
+            /* as any other, and where to answer it */
+            snprintf(line, sizeof line, "%s", gQuestions[i].text);
+            f[3] = Field3(line, 3);
+            f[3][-1] = 0;
+            {
+                size_t n = strlen(line);
+                snprintf(line + n, sizeof line - n, " (To answer, choose Linux Windows from the Application menu.)");
+            }
+            Notify(line);
+        }
+        return;
+    }
+    snprintf(line, sizeof line, "%s", gQuestions[0].text);
+    gQuestionCount--;
+    memmove(gQuestions, gQuestions + 1, gQuestionCount * sizeof gQuestions[0]);
+    for (i = 0; i < 6; i++) f[i] = Field3(line, i);
+    for (i = 1; i < 6; i++) if (f[i]) f[i][-1] = 0;
+    snprintf(tag, sizeof tag, "%s", f[3]);
+    wc_utf8_to_mac(f[1][0] ? f[1] : f[0], mac, sizeof mac);
+    wm_pstr(a, mac);
+    wc_utf8_to_mac(f[2], mac, sizeof mac);
+    wm_pstr(b, mac);
+    Button3(one, f[4]);
+    if (f[5]) Button3(two, f[5]);
+    memset(&p, 0, sizeof p);
+    p.movable = true;
+    p.defaultText = "\pClose";                  /* Return does nothing but close */
+    p.cancelText = one;
+    p.otherText = f[5] ? two : NULL;
+    p.defaultButton = kAlertStdAlertOKButton;
+    p.cancelButton = 0;
+    StandardAlert(kAlertNoteAlert, a, b, &p, &hit);
+    if ((c = wm_conn(&gBridge)))
+        wm_done(&gBridge, eb_linux_notified(c, tag, hit == kAlertStdAlertCancelButton ? 1 : hit == 3 /* kAlertStdAlertOtherButton */ ? 2 : 0));
+}
+
 /* --- Finder icons for Linux apps --------------------------------------------- */
 
 /* Each installed Linux app gets an application icon in "Applications
@@ -2016,7 +2100,7 @@ static void Event(void *user, const char *line)
         break;
     }
     case LA_NOTIFY:
-        Notify(e.text);
+        NewNotice(e.text);
         break;
     case LA_GONE:
         if ((x = Find(e.id))) Forget(x);
@@ -3742,6 +3826,7 @@ int main(void)
         WatchCopies();
         if (gForced && gFocused) AskForced();
         AskRoot();
+        AskNotice();
         Choose();
         TakeLinuxClip();
         FollowKeyboard();

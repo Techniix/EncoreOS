@@ -28,7 +28,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
     ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
-    ("linux", 1, &["poll", "send", "open", "drop", "drag_get", "allow", "choice", "choice_types", "chosen", "menus", "menu_choose", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
+    ("linux", 1, &["poll", "send", "open", "drop", "drag_get", "allow", "choice", "choice_types", "notified", "chosen", "menus", "menu_choose", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
     ("hardware", 1, &["list", "choose"]),
@@ -41,7 +41,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
 const APPLY_NOW: &[&str] = &["classic-linux-icons", "linux-badge", "disks-pc", "disks-home", "display-double",
     "net-protoweb", "net-protoweb-server",
     "power-start-at", "power-lid", "power-button", "power-profile", "power-charge-limit", "disks-infinite-hd",
-    "trackpad-tap", "trackpad-natural", "trackpad-speed", "time-zone", "time-network", "sound-volume", "sound-mute", "allow-prompter"];
+    "trackpad-tap", "trackpad-natural", "trackpad-speed", "time-zone", "time-network", "sound-volume", "sound-mute", "allow-prompter", crate::firewall::KEY];
 
 /// Keys the guest may set: the EncoreOS control panel's settings. A key
 /// outside this list is refused rather than stored.
@@ -58,7 +58,7 @@ const KNOWN_KEYS: &[&str] = &[
     "time-zone", "time-network", "restore-auto",
     // Mac OS's volume, left and right, 0 to 256 ("180 180"), and mute (EncoreOS Disks keeps them)
     "sound-volume", "sound-mute",
-    "mac-disk-grow", "allow-prompter",
+    "mac-disk-grow", "allow-prompter", crate::firewall::KEY,
 ];
 
 pub struct State {
@@ -124,7 +124,9 @@ impl State {
     /// The time zone (/etc/localtime) and network time (systemd-timesyncd)
     /// as the settings say; at start and when they change. The root file
     /// system is rebuilt at every start, so nothing here is "enabled".
-    pub fn apply_time(&self) {
+    /// `wait` for network time to have stopped: it would put back a clock
+    /// that is set at the same moment.
+    pub fn apply_time(&self, wait: bool) {
         let (zi, lt) = crate::timezone::paths();
         if let Some(z) = self.settings.get("time-zone") {
             if crate::timezone::current(&lt) != *z {
@@ -133,11 +135,24 @@ impl State {
                 }
             }
         }
-        if std::env::var_os("ENCORED_STATE").is_none() {
+        if crate::is_the_pc() {
             let on = self.settings.get("time-network").map(String::as_str) != Some("0");
-            let _ = std::process::Command::new("systemctl")
-                .args([if on { "start" } else { "stop" }, "systemd-timesyncd.service"])
-                .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+            let mut c = std::process::Command::new("systemctl");
+            c.args([if on { "start" } else { "stop" }, "systemd-timesyncd.service"])
+                .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            if wait {
+                let _ = c.status();
+            } else {
+                std::thread::spawn(move || c.status());
+            }
+        }
+    }
+
+    pub fn apply_firewall(&self) {
+        if crate::is_the_pc() {
+            if let Err(e) = crate::firewall::apply(&self.settings) {
+                eprintln!("encored: firewall: {e}");
+            }
         }
     }
 
@@ -509,8 +524,8 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             if let Err(e) = st.save() {
                 return reply_err(&id, "io", &e.to_string());
             }
-            st.apply_time();
-            if std::env::var_os("ENCORED_STATE").is_none() {
+            st.apply_time(true);
+            if crate::is_the_pc() {
                 let ts = libc::timespec { tv_sec: unix as libc::time_t, tv_nsec: 0 };
                 // SAFETY: clock_settime reads the timespec we pass
                 if unsafe { libc::clock_settime(libc::CLOCK_REALTIME, &ts) } != 0 {
@@ -556,7 +571,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             if let Err(e) = st.save() {
                 return reply_err(&id, "io", &e.to_string());
             }
-            st.apply_time();
+            st.apply_time(false);
             let off = crate::timezone::offset_now(&zi, &zone).unwrap_or(gmt);
             let std_off = crate::timezone::std_offset(&zi, &zone).unwrap_or(off);
             reply_ok(&id, map(vec![("zone", text(&zone)),
@@ -720,6 +735,10 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
         "linux.remove_system" => match st.jobs.remove_system() {
             Ok(()) => reply_ok(&id, map(vec![])),
             Err((code, message)) => reply_err(&id, &code, &message),
+        },
+        "linux.notified" => match crate::linuxwin::notified(&crate::linuxwin::notify_spool(), str_arg(args, "tag"), uint_arg(args, "choice")) {
+            Ok(()) => reply_ok(&id, map(vec![])),
+            Err(e) => reply_err(&id, "gone", &e.to_string()),
         },
         "linux.allow" => match (get(args, "id"), get(args, "yes")) {
             (Some(Value::Integer(n)), Some(Value::Integer(y))) => {
@@ -1110,7 +1129,7 @@ fn prefs_set(st: &mut State, id: &Value, args: &Value) -> Value {
         st.apply_power(true);
     }
     if now.iter().any(|k| matches!(k, Value::Text(k) if k.starts_with("time-"))) {
-        st.apply_time();
+        st.apply_time(false);
     }
     if now.iter().any(|k| matches!(k, Value::Text(k) if k.starts_with("trackpad-"))) {
         // the touchpad helpers read the settings when they start

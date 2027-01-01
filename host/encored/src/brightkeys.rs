@@ -86,7 +86,7 @@ fn firmware_backlight(sysfs: &Path) -> bool {
 
 /// Watches the brightness keys for as long as encored runs.
 pub fn spawn(sysfs: PathBuf) {
-    if std::env::var_os("ENCORED_STATE").is_some() {
+    if !crate::is_the_pc() {
         return; // test runs: the PC's own keyboards are not ours
     }
     std::thread::spawn(move || loop {

@@ -458,6 +458,9 @@ returns = { open = "uint" }
 doc = "What the event \"choose ID\" asks (a Linux app's Open or Save, for Navigation Services): kind (open, save, folder, folder-for: a folder to save several files in), the app's desktop ID, the title and button it wants (may be empty), name to save as, folder to start in (VOLUME:FOLDER), multiple 1 or 0, filters: the names of the kinds of documents it offers (their endings with choice_types) and first, the number of the one to begin with; choices: its own questions in the dialog, TEXT TAB NUMBER TAB ANSWER..., NUMBER being the answer now; without answers a check box, 0 or 1. Error gone: nobody waits for an answer any more"
 args = { id = "uint" }
 returns = { kind = "text", app = "text", title = "text", button = "text", name = "text", folder = "text", multiple = "uint", filters = "array<text>", first = "uint", choices = "array<text>" }
+[services.linux.methods.notified]
+doc = "The answer to a notification with buttons (event notify APP TAB SUMMARY TAB BODY TAB TAG TAB BUTTON...): the number of the button, 0 for Close"
+args = { tag = "text", choice = "uint" }
 [services.linux.methods.choice_types]
 doc = "The file name extensions of one of these filters; none for every file"
 args = { id = "uint", filter = "uint" }

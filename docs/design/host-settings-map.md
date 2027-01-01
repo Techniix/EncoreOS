@@ -59,7 +59,7 @@ Mac OS. This table is the completeness checklist; every row is a task in
 | **Camera and microphone for Linux apps** | Repertoire permissions; the camera light / privacy indicator as a Control Strip module | PipeWire portals |
 | **Notifications from Linux apps** | Notification Manager alerts (planned) and a "Notifications" panel for which apps may notify | portal |
 | **File Sharing, Remote access** | File Sharing (Apple's) made real (netatalk + Samba); remote login is off and has no UI by design | netatalk, Samba |
-| **Security: disk encryption, firewall, secure boot status** | EncoreOS "Security" panel | LUKS, nftables, mokutil |
+| **Security: disk encryption, firewall, secure boot status** | EncoreOS "Security" panel | LUKS, nftables (done: encored firewall.rs, in the Network section), mokutil |
 | **Hardware and system information** | Apple System Profiler shows the PC (processors, memory, disks, PCI/USB devices, GPU, battery); Backstage for live details | sysfs, /proc |
 | **Logs and problem reports** | EncoreOS panel, Startup: "Save a Report to a USB Stick" — done | journald |
 | **Restart / shut down the PC** | Special menu (Shut Down powers off) and EncoreOS panel buttons — done | systemd |

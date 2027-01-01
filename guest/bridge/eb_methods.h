@@ -300,6 +300,9 @@ int eb_linux_allow(eb_conn *c, uint32_t id, uint32_t yes, uint32_t *open);
 /* What the event "choose ID" asks (a Linux app's Open or Save, for Navigation Services): kind (open, save, folder, folder-for: a folder to save several files in), the app's desktop ID, the title and button it wants (may be empty), name to save as, folder to start in (VOLUME:FOLDER), multiple 1 or 0, filters: the names of the kinds of documents it offers (their endings with choice_types) and first, the number of the one to begin with; choices: its own questions in the dialog, TEXT TAB NUMBER TAB ANSWER..., NUMBER being the answer now; without answers a check box, 0 or 1. Error gone: nobody waits for an answer any more */
 int eb_linux_choice(eb_conn *c, uint32_t id, char *kind, size_t kind_size, char *app, size_t app_size, char *title, size_t title_size, char *button, size_t button_size, char *name, size_t name_size, char *folder, size_t folder_size, uint32_t *multiple, void (*filters_each)(void *user, const char *item), void *filters_user, uint32_t *first, void (*choices_each)(void *user, const char *item), void *choices_user);
 
+/* The answer to a notification with buttons (event notify APP TAB SUMMARY TAB BODY TAB TAG TAB BUTTON...): the number of the button, 0 for Close */
+int eb_linux_notified(eb_conn *c, const char *tag, uint32_t choice);
+
 /* The file name extensions of one of these filters; none for every file */
 int eb_linux_choice_types(eb_conn *c, uint32_t id, uint32_t filter, void (*types_each)(void *user, const char *item), void *types_user);
 

@@ -376,7 +376,7 @@ pub fn valid(key: &str, v: &str) -> bool {
         "power-profile" => matches!(v, "quiet" | "balanced" | "performance"),
         // what the battery Control Strip module shows beside the battery
         "power-strip-show" => matches!(v, "percent" | "time" | "nothing"),
-        "disks-infinite-hd" => matches!(v, "0" | "1"),
+        "disks-infinite-hd" | crate::firewall::KEY => matches!(v, "0" | "1"),
         "trackpad-tap" | "trackpad-natural" => matches!(v, "0" | "1"),
         "trackpad-speed" => matches!(v, "slow" | "medium" | "fast"),
         "power-charge-limit" => v == "0" || v.parse::<u64>().is_ok_and(|n| (50..=100).contains(&n)),

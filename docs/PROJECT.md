@@ -79,8 +79,11 @@ part of the work.
   together that night; found and mended for the image after it: green Linux
   windows on the standard display (macrt 0051), LibreOffice's pale icons,
   Firefox's own close button, and the Finder now shows what Linux apps save.
-  Image 08a0743 has all of it and passed its self-test; its preview was
-  started 2027-01-01, 05:05.
+  Image 08a0743 has all of it and passed its self-test; its preview is
+  preview-20270101-1008-08a0743. For the next image: a firewall, buttons of
+  Linux notifications, styled text from programs that offer only RTF, Mac
+  text size in Linux apps, and the fix that encored in the image knows it is
+  the PC's own (the clock, disks and brightness keys; see ENCORED_PC).
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
@@ -611,6 +614,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
 | 2027-01-01 | Linux apps are checked with the image's own files as root in a mount namespace on the development machine (image's encored, encore-ws, netatalk and linux-run, a Debian with real applications, macrt with SDL's offscreen driver and `ENCOREOS_WS_DUMP`) | At full speed and with everything together; an emulated PC running macrt is some 50 times slower. Only systemd and the kernel's hardware are not the image's |
 | 2027-01-01 | encore-ws offers KDE's `org_kde_kwin_appmenu` as well (protocol file from plasma-wayland-protocols, MIT), and names X11 windows by their number | Firefox and KDE programs say where a window's menus are only that way; X11 programs register them under the window's number |
 | 2027-01-01 | Firefox's menus are turned on with a policy file in the Linux system (`/etc/firefox/policies`), as a start value | Firefox has them ready but off; a policy needs no profile to be changed, and about:config still wins |
+| 2027-01-01 | The firewall is one checkbox, on by default, without a list of exceptions | Mac OS 9 has no idea of ports, and what EncoreOS offers is known; a Linux program others connect to (a game server) needs it off. Own nftables table, so VPNs and containers keep theirs |
+| 2027-01-01 | Linux text size by font settings (Sans 9), not by telling programs 72 dots per inch | 72 dpi gives the same size in dialogs but makes Firefox show web pages at 75 % |
+| 2027-01-01 | Notifications offer no text field for replies, and at most two buttons | StandardAlert has three buttons, one is Close; a reply opens the app instead |
+| 2027-01-01 | A safety switch for tests must be something the real service says (ENCORED_PC), not something a test sets | The opposite failed without a sign for two weeks |
 
 ## Milestones and checklist
 
@@ -1051,7 +1058,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Styled text (2026-12-23): fonts, sizes, bold, italic, underline and colours between Mac OS's 'styl' and the HTML that Linux apps offer (host/encored/src/style.rs, `linux.clip_style`, `clip_style_put`; "styled" in encore-ws; Linux Windows). The plain text crosses as before and is never changed: the HTML's characters are lined up with it and lend it their style, or it stays plain. Checked with SimpleText on 9.2.2 both ways, Wayland clients at the other end (clip-smoke.sh). With Firefox ESR in the image both ways (2026-12-22): heading, bold, italic, a monospaced font in red and a link arrive; Mac text pastes as HTML into a page. Not tried with LibreOffice
   - [x] encore-ws survives a reader that goes away (2026-12-23): it did not ignore SIGPIPE, so an encored that restarted at the wrong moment could have ended it and every Linux app (systemd's default hid it in the image; the clipboard test died of it one run in four)
   - [x] The first copy after a restart of encored is not taken for the one Mac OS already has (2026-12-23)
-  - [ ] Styled text: RTF for programs that offer only that; a run's strike-through and background colour have no Mac equivalent and are dropped
+  - [x] Styled text from programs that offer RTF and no HTML (2027-01-01): encore-ws takes `text/rtf` (also `application/rtf`, `text/richtext`) in the HTML's place, `style.rs` reads fonts, sizes, colours, bold, italic, underline and \u/\' characters from it. Checked on 9.2.2 with a GTK 4 program: the Finder's clipboard shows all of them. A run's strike-through and background colour have no Mac equivalent and are dropped
+  - [ ] Seen once (2027-01-01): "There is not enough memory to show the Clipboard" in the Finder after a copy in a Linux app, just after two Linux apps had failed to start; not again in four more tries, one after a fresh start
   - [x] ~~File references~~ (not needed, 2026-12-22: Mac OS 9 has no copying of files with the clipboard, the Finder copies names; files go by dragging, which is its own item)
 - [ ] Seamless Linux apps (rule 9, `docs/design/seamless-linux-apps.md`, owner requirement 2026-12-18):
   - [x] **Bug:** on the standard display the contents of Linux windows stayed green (2027-01-01, macrt patch 0051): its screen comes in the other byte order, which the compositor did not take; with the Radeon it was right. Most likely in every preview before this (the code is as old as the feature)
@@ -1072,7 +1080,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
     - [x] The menus with real programs, all parts together (2027-01-01), in image 545d142's own system with real Debian applications and Mac OS 9.2.2: LibreOffice, Geany, FeatherPad (Qt 6) and Firefox ESR
     - [x] LibreOffice's look (2027-01-01): a Mac window with Mac OS's title bar and nothing of its own, its dialogs movable modal Mac dialogs, Platinum toolbars, tabs, scroll bars and buttons. It had taken its icons for dark themes, pale on grey (26.8 on a desktop it does not know): linux-run gives a new profile the others
     - [x] Firefox drew a close button of its own in the Mac window: the policy file turns its own title bar off (2027-01-01)
-    - [ ] Linux apps' text is larger than Mac OS's and in DejaVu Sans: Mac sizes, and a free font with Charcoal's or Geneva's widths ("Looking native")
+    - [x] Linux apps' text in the Mac's size (2027-01-01): Sans 9 and Monospace 8 at 96 dpi, which are 12 and 11 pixels as Charcoal 12 is, as a start value of the Linux system (gschema override, also for systems set up before). DejaVu Sans stays: its widths are within 2 % of Charcoal's. Looked at on 9.2.2 in Geany, LibreOffice and Firefox, whose web pages keep their size
     - [x] The app's Help in Mac OS's Help menu and its About as the first item of the Apple menu (2027-01-01, 9.2.2 with Geany's menus). Preferences stay where the app has them: Mac OS 9 has no one place for them, most have them in Edit as GTK programs do
     - [x] Menus of Qt and KDE programs and of Firefox (`com.canonical.dbusmenu`) (2027-01-01): a Qt 6 program with one and with two windows, on X11 and Wayland, and Firefox ESR 153 with two windows in encore-ws, whose menus come from a policy file set at Linux set-up. The registrar has a process of its own: Qt waits for its answer while the agent may be waiting for Qt
     - [ ] A Qt program with several windows on Wayland: Qt does not tell which window a menu is of, so the made-up File and Edit stay (on X11 it does; one window is fine)
@@ -1106,7 +1114,7 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Sound for Linux and native applications (2026-12-22). They had none in the image: the sound sockets belong to the group pipewire, which neither user was in, and PulseAudio programs (Firefox, most games) got no socket at all. Now both sockets reach the sandboxes, and the applications play into a channel of their own (PipeWire loopback "encoreos_linux", a WirePlumber filter, so not in the list of devices) whose volume follows Mac OS's main volume and mute (`sound.volume`, EncoreOS Disks; the same loudness as the Mac's own sound). The PC's device starts at full volume instead of WirePlumber's 40 %, which nothing in Mac OS could raise. Checked in the image with a recording virtual card (paplay and pw-play from Debian: full level at 100 %, 1/8 at half on PipeWire's scale) and on 9.2.2 with the volume and mute keys
   - [x] Native applications without the Linux system (Debian) set up did not start in the image: bwrap mounts on no link, and /etc/resolv.conf is one there (2026-12-22, checked in the image; in the smoke test, as is sound)
   - [x] The Sound control panel's Mute box and the Mute key are one (2026-12-24): the box silences Linux apps, too; the key ticks it, the volume keys untick it, and a Mac shut down muted starts with the box ticked and its slider where it was. Before, the keys could not end a mute set in the panel. Every combination and a restart checked on 9.2.2
-  - [ ] Linux sound: the microphone for Linux apps; a Bluetooth headset; Firefox and a game on a real PC; notification actions (buttons) and replies
+  - [ ] Linux sound: the microphone for Linux apps; a Bluetooth headset; Firefox and a game on a real PC; replies typed into a notification
   - [ ] Fluidity budgets measured on the release PCs (window 0.3 s, drag at refresh rate, clipboard < 100 ms)
 - [x] Removing and updating Linux apps from Get Linux Apps (2026-12-22): "Show Installed" lists the Flathub applications, Install becomes Remove (there was no way to remove a single one), and "Update All" updates Debian's packages (security fixes among them, and what apt installed) and every Flathub application (`linux.installed`, `linux.update`). Checked on 9.2.2 with stand-in applications (remove, update, progress, messages) and the real update in the image's Debian system; no Flathub application was at hand there
 - [x] Platinum theme for Qt apps (2026-12-23): a theme for the style engine Kvantum, drawn by `os/buildroot/package/encoreos-qt-theme/make-theme.py` in whole pixels, no Apple artwork; the session copies it into the Linux user's ~/.config/Kvantum, Get Linux Apps adds the engine (Debian's qt-style-kvantum next to Debian's Qt, Flathub's add-on for each KDE runtime in use). Checked with Debian 13's Kvantum 1.1.4: a window with every common control looks the same in Qt 6 and Qt 5. Qt Quick apps still start with QT_STYLE_OVERRIDE set (Qt 6.4 and 5.15); given as "-style kvantum" they would not
@@ -1256,7 +1264,10 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [ ] Notifications panel for Linux apps
   - [x] File Sharing made real for AppleShare clients (2026-12-22, `host/encored/src/macshare.rs`): while Apple's File Sharing is on with TCP/IP, port 548 of the PC's private addresses leads to Mac OS's own file server and Bonjour announces it; off closes it. Users and privileges are Mac OS's. Checked on 9.2.2: off, on, off from another address (server status; no full mount, as no AFP client is here)
   - [ ] The same folders over SMB for Windows and current Macs (Samba cannot see inside Mac OS's own disk: needs a shared folder both sides use)
-  - [ ] Security panel: disk encryption, firewall (Secure Boot's state is in About EncoreOS, 2026-12-24)
+  - [x] Notifications with buttons (2027-01-01): a Linux app's notification that has actions says so, and with Linux Windows in front Mac OS's own alert asks, with up to two of its buttons and Close; the answer goes back to the app. linux-run waits for the notification service, so one sent in an app's first moment is no longer lost. Checked on 9.2.2 with notify-send -A: "Remind me later" came back
+  - [x] Firewall (2027-01-01, `host/encored/src/firewall.rs`, nftables; "Firewall" in the Network section, on by default, at once): the PC answers what it asked for, and Mac OS's File Sharing, a modem waiting for a call, Bonjour, search answers of printers and servers, and ping. Checked between two network namespaces: 548 and 6400 answer, 8080 and 631 refuse, out and local work, off restores all; the box on 9.2.2. The image's self-test looks for it
+  - [x] encored in the image took itself for a test run (found and fixed 2027-01-01): the sign was ENCORED_STATE, which its service sets too. So a clock set by hand did not reach the PC, network time could not be turned off, disks were looked for by asking every few seconds instead of on udev's word, and brightness keys were not followed on PCs whose firmware leaves them to the system. Now encored.service says ENCORED_PC=1, with a test and two checks in the image's self-test
+  - [ ] Security panel: disk encryption (firewall: done; Secure Boot's state is in About EncoreOS, 2026-12-24)
   - [ ] Apple System Profiler shows the PC (CPUs, memory, disks, PCI/USB, GPU, battery); Backstage for live details
   - [ ] Accessibility: CloseView and Easy Access made real; Orca for Linux apps
   - [x] Problem report to a USB stick; restart/shut down the PC from Mac OS (2026-12-19)

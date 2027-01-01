@@ -610,7 +610,7 @@ fn tool(args: &[&str]) -> std::process::Command {
 
 /// Where Linux apps' notifications wait (notifyd.py in each app's D-Bus
 /// session writes one file each; linux-run shares the directory).
-fn notify_spool() -> PathBuf {
+pub fn notify_spool() -> PathBuf {
     std::env::var_os("ENCORED_NOTIFY_SPOOL").map(PathBuf::from).unwrap_or_else(|| "/run/encoreos-linux/notify".into())
 }
 
@@ -652,11 +652,44 @@ pub fn notifications(dir: &std::path::Path) -> Vec<String> {
             continue;
         }
         let line: String = text.lines().next().unwrap_or("").chars().filter(|c| *c == '\t' || !c.is_control()).collect();
-        if line.split('\t').count() == 3 {
+        // with buttons: the question's tag and up to two texts
+        let f: Vec<&str> = line.split('\t').collect();
+        if f.len() == 3 || ((5..=6).contains(&f.len()) && is_tag(f[3])) {
             out.push(format!("notify {line}"));
         }
     }
     out
+}
+
+/// "HEX-NUMBER", which names a question of notifyd.py's.
+fn is_tag(t: &str) -> bool {
+    t.len() <= 40 && t.split_once('-').is_some_and(|(a, n)| !a.is_empty() && !n.is_empty()
+        && a.bytes().all(|b| b.is_ascii_hexdigit()) && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Which button of a notification was clicked (0: none), for notifyd.py.
+/// The directory belongs to the Linux apps: no link in it is followed, and
+/// nothing that exists is written to.
+pub fn notified(dir: &std::path::Path, tag: &str, choice: u64) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    if !is_tag(tag) {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    let d = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(dir)?;
+    let base = std::path::PathBuf::from(format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&d)));
+    // answers to programs that had ended are never picked up
+    for e in std::fs::read_dir(&base)?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".a")) {
+        if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a.as_secs() > 60)) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    let tmp = base.join(format!(".a{tag}"));
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o644).open(&tmp)?;
+    write!(f, "{choice}")?;
+    let (uid, gid) = crate::pcdisks::linux_ids();
+    let _ = std::os::unix::fs::fchown(&f, Some(uid), Some(gid));
+    std::fs::rename(&tmp, base.join(format!(".answer-{tag}")))
 }
 
 /// One of EncoreOS's Python tools (tools/encoreos), as `python3 -m MODULE ARGS`.
@@ -808,6 +841,19 @@ mod notify_tests {
         }
         std::fs::write(d.join(".2000-1"), "App\tunfinished\t\n").unwrap();
         std::fs::write(d.join("1999-1"), "not three fields\n").unwrap();
+        // buttons: a question with its tag, and one with a wrong tag
+        let q = d.join(".q");
+        std::fs::create_dir_all(&q).unwrap();
+        std::fs::write(q.join("1-1"), "Chat\tAnn\tHello\tab12-7\tOpen Chat\tMark as Read\n").unwrap();
+        std::fs::write(q.join("2-1"), "Chat\tAnn\tHello\t../x-7\tOpen\n").unwrap();
+        assert_eq!(super::notifications(&q), ["notify Chat\tAnn\tHello\tab12-7\tOpen Chat\tMark as Read"]);
+        super::notified(&q, "ab12-7", 2).unwrap();
+        assert_eq!(std::fs::read_to_string(q.join(".answer-ab12-7")).unwrap(), "2");
+        assert!(super::notified(&q, "../x-7", 1).is_err());
+        std::os::unix::fs::symlink("/tmp/elsewhere", q.join(".aab-1")).unwrap();
+        assert!(super::notified(&q, "ab-1", 1).is_err());
+        std::os::unix::fs::symlink(&q, d.join(".link")).unwrap();
+        assert!(super::notified(&d.join(".link"), "ab-2", 1).is_err());
         // 15 finished: the 5 oldest dropped, then three at a time
         let a = super::notifications(&d);
         assert_eq!(a, vec!["notify App\tTitle 5\tBody", "notify App\tTitle 6\tBody", "notify App\tTitle 7\tBody"]);

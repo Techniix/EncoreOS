@@ -27,7 +27,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Where other modems of this kind answer.
-const PORT: u16 = 6400;
+pub const PORT: u16 = 6400;
 const TELNET: u16 = 23;
 const ID: &str = "EncoreOS Internet Modem";
 /// What waits for one side while the other is slower.

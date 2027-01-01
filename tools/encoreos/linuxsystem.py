@@ -200,6 +200,7 @@ def setup() -> None:
     _run(["flatpak", "remote-add", "--if-not-exists", "flathub", FLATHUB_REPO])
     set_language()
     add_fonts()
+    set_font_size()
     set_theme()
     with open(os.path.join(ROOT, "etc/encoreos-linux-system"), "w") as f:
         f.write("Set up by EncoreOS: Debian 13 with Flatpak and Flathub.\n")
@@ -306,6 +307,33 @@ def set_firefox_menus() -> None:
             f.write("\n")
 
 
+# The Mac's system text is 12 pixels high, which is 9 points for Linux
+# programs (96 dots per inch); DejaVu Sans, their usual font, is within 2 %
+# of Charcoal's widths. An override of the desktop's start values: GTK 3 and
+# 4 read it themselves, Flatpak apps through the portal; Qt's own is 9 too.
+FONT_OVERRIDE = """[org.gnome.desktop.interface]
+font-name='Sans 9'
+document-font-name='Sans 9'
+monospace-font-name='Monospace 8'
+"""
+
+
+def set_font_size() -> None:
+    d = os.path.join(ROOT, "usr/share/glib-2.0/schemas")
+    path = os.path.join(d, "90_encoreos.gschema.override")
+    if not os.path.exists(os.path.join(d, "org.gnome.desktop.interface.gschema.xml")):
+        return
+    try:
+        with open(path, encoding="utf-8") as f:
+            if f.read() == FONT_OVERRIDE:
+                return
+    except OSError:
+        pass
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(FONT_OVERRIDE)
+    _run(["glib-compile-schemas", "/usr/share/glib-2.0/schemas"])
+
+
 def add_notifications() -> None:
     """Linux systems set up before notifications, links and menus came get
     what these need."""
@@ -349,6 +377,7 @@ def install(app: str) -> None:
     set_theme()
     add_notifications()
     add_fonts()
+    set_font_size()
     status("installing", 40, f"Installing {app}", app)
 
     def progress(line: str) -> None:

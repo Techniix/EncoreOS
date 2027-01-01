@@ -2510,6 +2510,31 @@ int eb_linux_choice(eb_conn *c, uint32_t id, char *kind, size_t kind_size, char 
     return EB_OK;
 }
 
+struct eb_linux_notified_args {
+    const char *tag;
+    uint32_t choice;
+};
+static CborError eb_linux_notified_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_linux_notified_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "tag");
+    e |= cbor_encode_text_stringz(m, a->tag);
+    e |= cbor_encode_text_stringz(m, "choice");
+    e |= cbor_encode_uint(m, a->choice);
+    return e;
+}
+int eb_linux_notified(eb_conn *c, const char *tag, uint32_t choice)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_linux_notified_args a = { tag, choice };
+    int r = eb_call(c, "linux.notified", eb_linux_notified_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 struct eb_linux_choice_types_args {
     uint32_t id;
     uint32_t filter;

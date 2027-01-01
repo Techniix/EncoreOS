@@ -10,6 +10,8 @@
 //!   encored --vsock PORT        listen for the guest on virtio-vsock
 //!   encored --unix PATH         listen on a Unix socket (development)
 //!   ENCORED_STATE=DIR           where host-side settings are kept
+//!   ENCORED_PC=1                this is the PC's own encored (encored.service): it
+//!                               may set the clock and the firewall
 //!                               (default $XDG_STATE_HOME/encoreos)
 
 mod boot;
@@ -18,6 +20,7 @@ mod bridge;
 mod disks;
 mod documents;
 mod filedialog;
+mod firewall;
 mod hardware;
 mod hotplug;
 mod infinitehd;
@@ -87,6 +90,15 @@ fn serve<S: Read + Write>(mut stream: S, state: Arc<Mutex<services::State>>) {
     }
 }
 
+/// Whether encored runs as the PC's own service, and not in a test or for
+/// development: only then may it set the clock and the firewall and listen
+/// to the PC's keyboards and disks. encored.service says so. (Until
+/// 2027-01-01 this was told from ENCORED_STATE being unset, which the
+/// service sets too, so the image did none of it.)
+pub fn is_the_pc() -> bool {
+    std::env::var_os("ENCORED_PC").is_some()
+}
+
 fn state_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("ENCORED_STATE") {
         return PathBuf::from(d);
@@ -110,7 +122,8 @@ fn main() {
     let state = Arc::new(Mutex::new(services::State::load(state_dir())));
     // Lid, power button, profile and charge limit as last saved.
     state.lock().unwrap().apply_power(true);
-    state.lock().unwrap().apply_time();
+    state.lock().unwrap().apply_time(false);
+    state.lock().unwrap().apply_firewall();
     // the daily start time: its alarm is good for once, so it is looked at
     // again every quarter of an hour
     {

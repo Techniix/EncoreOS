@@ -125,3 +125,12 @@ def test_texture_quality():
     assert "x-tex-filter" not in " ".join(dev) and "x-anisotropy" not in " ".join(dev)
     m = machine_from({"display-tex-filter": "9", "display-anisotropy": "3"}, host_mb=8192)
     assert m.tex_filter == 0 and m.anisotropy == 0 and len(m.notes) == 2
+
+
+def test_the_images_encored_knows_it_is_the_pc():
+    """Without ENCORED_PC it takes itself for a test run, and sets neither
+    clock nor firewall and hears of no disk (true of every image until
+    2027-01-01)."""
+    from pathlib import Path
+    unit = Path(__file__).resolve().parents[2] / "os/buildroot/board/encoreos/rootfs-overlay/etc/systemd/system/encored.service"
+    assert "\nEnvironment=ENCORED_PC=1\n" in unit.read_text()

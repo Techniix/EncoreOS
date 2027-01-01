@@ -87,6 +87,10 @@ CHECKS = [
                 "python3 -m encoreos.setup apply plan.json | tail -1", "done /dev/nvme0n1p3\n"),
     ("startup entry", "[ -d /sys/firmware/efi ] || echo EncoreOS; "
                       "[ -d /sys/firmware/efi ] && n=$(efibootmgr 2>/dev/null | grep ^BootOrder | cut -c12-15); efibootmgr 2>/dev/null | grep ^Boot$n | cut -c11-18", "EncoreOS\n"),
+    # what encored does only as the PC's own (ENCORED_PC): the firewall, and
+    # listening to udev (protocol 15) for disks that come and go
+    ("firewall", "nft list chain inet encoreos input | grep -c 'policy drop\\|dport 548 accept'", "2\n"),
+    ("disks noticed", "awk -v p=$(pidof encored) '$2 == 15 && $3 == p' /proc/net/netlink | wc -l", "1\n"),
     ("sudo for Linux apps", "test -S /run/encoreos-linux-root/sock && echo done", "done\n"),
 ]
 

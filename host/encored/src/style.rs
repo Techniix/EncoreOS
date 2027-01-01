@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Styled text on the clipboard: Mac OS's style runs ('styl', Inside
-//! Macintosh: Text, TextEdit) and the HTML that Linux applications copy.
+//! Macintosh: Text, TextEdit) and the HTML, or from those that have none the
+//! RTF, that Linux applications copy.
 //!
 //! The text itself always crosses as plain text, exactly as it was copied.
 //! Styling is found for that text or it is left out: it can never change,
@@ -312,10 +313,155 @@ fn characters(html: &str) -> (Vec<(char, u32)>, Vec<Style>) {
     (out, styles)
 }
 
-/// The styling an HTML text gives this plain text; None when it gives none,
-/// or when the two are not the same text.
+/// What the bytes 0x80 to 0x9F are in Windows' character set; the others
+/// above are Latin-1's.
+const CP1252: [char; 32] = ['€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}',
+    '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ'];
+
+/// The same of an RTF text (Rich Text Format Specification 1.9), as far as
+/// characters and their looks go: fonts, colours, size, bold, italic and
+/// underline.
+fn rtf_characters(rtf: &str) -> (Vec<(char, u32)>, Vec<Style>) {
+    #[derive(Clone, Copy, PartialEq)]
+    enum In { Text, Fonts, Colours, Skip }
+    #[derive(Clone)]
+    struct Group { st: Style, place: In, skip: usize }
+    let (mut names, mut colours) = (std::collections::HashMap::<i32, String>::new(), Vec::new());
+    let (mut font, mut rgb) = (0, [0u8; 3]);
+    let mut styles = vec![Style::plain()];
+    let mut g = Group { st: Style::plain(), place: In::Text, skip: 1 };
+    let mut stack: Vec<Group> = Vec::new();
+    let mut out: Vec<(char, u32)> = Vec::new();
+    let mut pass = 0;                       // characters after \u for older programs
+    let mut high = None;                    // the first half of a pair
+    let b = rtf.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let mut ch = None;
+        match b[i] {
+            b'{' => {
+                if stack.len() < 512 { stack.push(g.clone()) } else { return (out, styles) }
+                pass = 0;
+                i += 1;
+            }
+            b'}' => {
+                let Some(before) = stack.pop() else { break };
+                g = before;
+                pass = 0;
+                i += 1;
+            }
+            b'\r' | b'\n' => i += 1,
+            b'\\' if b.get(i + 1).is_some_and(u8::is_ascii_alphabetic) => {
+                let from = i + 1;
+                i = from;
+                while b.get(i).is_some_and(u8::is_ascii_alphabetic) { i += 1 }
+                let word = &rtf[from..i];
+                let num = i;
+                if b.get(i) == Some(&b'-') { i += 1 }
+                while b.get(i).is_some_and(u8::is_ascii_digit) { i += 1 }
+                let n: Option<i32> = rtf[num..i].parse().ok();
+                if b.get(i) == Some(&b' ') { i += 1 }
+                let on = n != Some(0);
+                let face = |st: &mut Style, bit: u8, on: bool| if on { st.face |= bit } else { st.face &= !bit };
+                match word {
+                    "fonttbl" => g.place = In::Fonts,
+                    "colortbl" => g.place = In::Colours,
+                    "stylesheet" | "info" | "pict" | "object" | "header" | "headerl" | "headerr" | "headerf" | "footer" | "footerl"
+                        | "footerr" | "footerf" | "footnote" | "fldinst" | "listtable" | "listoverridetable" | "generator" => g.place = In::Skip,
+                    "f" if g.place == In::Fonts => font = n.unwrap_or(0),
+                    "f" => g.st.font = names.get(&n.unwrap_or(0)).cloned().unwrap_or_default(),
+                    "red" => rgb[0] = n.unwrap_or(0) as u8,
+                    "green" => rgb[1] = n.unwrap_or(0) as u8,
+                    "blue" => rgb[2] = n.unwrap_or(0) as u8,
+                    "cf" => g.st.rgb = colours.get(n.unwrap_or(0).max(0) as usize).copied().unwrap_or([0; 3]),
+                    "fs" => g.st.size = (n.unwrap_or(24) as f32 / 2.0).clamp(4.0, 400.0),
+                    "b" => face(&mut g.st, BOLD, on),
+                    "i" => face(&mut g.st, ITALIC, on),
+                    "ul" | "uld" | "uldb" | "ulw" | "ulth" | "uldash" | "ulwave" => face(&mut g.st, UNDERLINE, on),
+                    "ulnone" => face(&mut g.st, UNDERLINE, false),
+                    "plain" => g.st = Style::plain(),
+                    "uc" => g.skip = n.unwrap_or(1).clamp(0, 16) as usize,
+                    "u" => {
+                        let v = n.unwrap_or(0) as u16;
+                        pass = g.skip;
+                        let c = match (high.take(), v) {
+                            (_, 0xD800..=0xDBFF) => { high = Some(v); None }
+                            (Some(h), 0xDC00..=0xDFFF) => char::from_u32(0x10000 + ((u32::from(h) & 0x3FF) << 10) + (u32::from(v) & 0x3FF)),
+                            _ => char::from_u32(v.into()),
+                        };
+                        if let (Some(c), In::Text) = (c, g.place) {
+                            add(&mut out, &mut styles, &g.st, c);
+                        }
+                    }
+                    "emdash" => ch = Some('—'),
+                    "endash" => ch = Some('–'),
+                    "lquote" => ch = Some('‘'),
+                    "rquote" => ch = Some('’'),
+                    "ldblquote" => ch = Some('“'),
+                    "rdblquote" => ch = Some('”'),
+                    "bullet" => ch = Some('•'),
+                    _ => {}
+                }
+            }
+            b'\\' => {
+                match b.get(i + 1) {
+                    Some(b'\'') => {
+                        let v = rtf.get(i + 2..i + 4).and_then(|h| u8::from_str_radix(h, 16).ok());
+                        ch = v.map(|v| if (0x80..0xA0).contains(&v) { CP1252[usize::from(v) - 0x80] } else { v.into() });
+                        i += if v.is_some() { 4 } else { 2 };
+                    }
+                    Some(b'*') => {
+                        g.place = In::Skip;
+                        i += 2;
+                    }
+                    Some(c @ (b'\\' | b'{' | b'}')) => {
+                        ch = Some(char::from(*c));
+                        i += 2;
+                    }
+                    Some(c) if c.is_ascii() => i += 2,      // \~ \- \_: no text, or blank
+                    _ => i += 1,
+                }
+            }
+            _ => {
+                ch = rtf[i..].chars().next();
+                i += ch.map_or(1, char::len_utf8);
+            }
+        }
+        let Some(c) = ch else { continue };
+        if pass > 0 {
+            pass -= 1;
+            continue;
+        }
+        match g.place {
+            In::Text => add(&mut out, &mut styles, &g.st, c),
+            In::Fonts if c == ';' => {
+                let n = names.entry(font).or_default();
+                *n = fonts(n);
+            }
+            In::Fonts if names.len() < 512 => names.entry(font).or_default().push(c),
+            In::Colours if c == ';' && colours.len() < 1024 => colours.push(std::mem::take(&mut rgb)),
+            _ => {}
+        }
+    }
+    return (out, styles);
+
+    fn add(out: &mut Vec<(char, u32)>, styles: &mut Vec<Style>, st: &Style, c: char) {
+        if blank(c) {
+            return;
+        }
+        let last = out.last().map_or(0, |o| o.1);
+        let id = if styles[last as usize] == *st { last } else {
+            styles.push(st.clone());
+            (styles.len() - 1) as u32
+        };
+        out.push((c, id));
+    }
+}
+
+/// The styling an HTML or RTF text gives this plain text; None when it gives
+/// none, or when the two are not the same text.
 pub fn from_html(html: &str, text: &str) -> Option<Styled> {
-    let (chars, styles) = characters(html);
+    let (chars, styles) = if html.starts_with("{\\rtf") { rtf_characters(html) } else { characters(html) };
     let plain: Vec<(usize, char)> = text.char_indices().filter(|c| !blank(c.1)).collect();
     if plain.is_empty() {
         return None;
@@ -490,6 +636,26 @@ mod tests {
                     <span style='font-family:\"Courier New\", monospace; color:#C00; font-size:16px; font-weight:700'>mono</span></p></body></html>";
         let s = from_html(html, "Largemono").unwrap();
         assert_eq!(show(&s), ["0 Liberation Serif|Times 14 0 000000", "5 Courier New|Courier 12 1 cc0000"]);
+    }
+
+    #[test]
+    fn rtf_of_a_program_without_html() {
+        let rtf = r"{\rtf1\ansi\uc1{\fonttbl{\f0\fswiss\fcharset0 Arial;}{\f1\froman Times New Roman;}}{\colortbl;\red255\green0\blue0;\red0\green0\blue255;}
+{\*\generator Some Program;}{\info{\title Not this}}\f0\fs24 Caf\'e9 {\b bold \cf1 red\b0  thin}\par
+\f1\fs48\i Gr\u252?\u223?e\i0  \'93\{x\}\'94 \u-10179?\u-8704?\ul u\ulnone .}";
+        let text = "Café bold red thin\nGrüße “{x}” 😀u.";
+        let s = from_html(rtf, text).unwrap();
+        let run = |n: usize| { let r = &s.runs[n * RUN..][..RUN]; (text[u32::from_be_bytes(r[..4].try_into().unwrap()) as usize..].chars().next().unwrap(), r[5], r[7], r[8], [r[10], r[12], r[14]]) };
+        assert_eq!(s.fonts, "Arial\tHelvetica\nTimes New Roman\tTimes");
+        assert_eq!((0..s.runs.len() / RUN).map(run).collect::<Vec<_>>(), [
+            ('C', 0, 12, 0, [0; 3]), ('b', 0, 12, BOLD, [0; 3]), ('r', 0, 12, BOLD, [255, 0, 0]), ('t', 0, 12, 0, [255, 0, 0]),
+            ('G', 1, 24, ITALIC, [0; 3]), ('“', 1, 24, 0, [0; 3]), ('u', 1, 24, UNDERLINE, [0; 3]), ('.', 1, 24, 0, [0; 3])]);
+        // broken ones do no harm
+        for end in (0..rtf.len()).filter(|n| rtf.is_char_boundary(*n)) {
+            let _ = from_html(&rtf[..end], text);
+            let _ = from_html(&format!("{{\\rtf{}", &rtf[end..]), text);
+        }
+        assert!(from_html(&format!("{{\\rtf{}", "{".repeat(9000)), text).is_none());
     }
 
     #[test]

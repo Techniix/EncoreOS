@@ -66,7 +66,7 @@ static const char *const kNotes[kSectionCount] = {
     "Changes here take effect when Mac OS restarts.",
     "Mac OS starts at this size; Monitors can change it until it restarts.",
     "The Radeon needs 32 MB or more for 3D, and shows at most 2048 wide.",
-    "The clock follows at once; the rest when Mac OS restarts.",
+    "The clock and firewall follow at once; the rest at a restart.",
     "Infinite HD comes from infinitemac.org by Mihai Parparita (1.3 GB).",
     "When classic icons are off, Linux applications show their own icons.",
     "For laptop touchpads; changes take effect at once.",
@@ -127,6 +127,9 @@ static struct Setting gSettings[] = {
       "Automatic;Simple (fastest);Full (modern sites)", "auto;simple;full", 1, true, NULL },
     /* a time set by hand in Date & Time turns this off (EncoreOS Disks) */
     { kSecNetwork, kKindCheck, "time-network", "Set the clock over the Internet",
+      NULL, NULL, 1, false, NULL },
+    /* encored firewall.rs: only what EncoreOS shares can be reached */
+    { kSecNetwork, kKindCheck, "firewall", "Firewall: others reach only what Mac OS shares",
       NULL, NULL, 1, false, NULL },
     { kSecDisks, kKindCheck, "disks-pc", "Show the PC's disks in the Finder",
       NULL, NULL, 1, false, NULL },

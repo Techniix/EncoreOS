@@ -218,3 +218,18 @@ def test_installed_and_update(tmp_path, monkeypatch):
                    ["flatpak", "uninstall"]]
     assert said[-1] == ("updated", 100)
     assert [p for _, p in said] == sorted(p for _, p in said)
+
+
+def test_text_of_the_mac_s_size(tmp_path, monkeypatch):
+    monkeypatch.setattr(ls, "ROOT", str(tmp_path))
+    ran = []
+    monkeypatch.setattr(ls, "_run", lambda args, **k: ran.append(args))
+    ls.set_font_size()                          # no desktop schemas: nothing to change
+    assert ran == []
+    d = tmp_path / "usr/share/glib-2.0/schemas"
+    d.mkdir(parents=True)
+    (d / "org.gnome.desktop.interface.gschema.xml").write_text("")
+    ls.set_font_size()
+    ls.set_font_size()
+    assert ran == [["glib-compile-schemas", "/usr/share/glib-2.0/schemas"]]
+    assert "'Sans 9'" in (d / "90_encoreos.gschema.override").read_text()

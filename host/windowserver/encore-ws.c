@@ -282,7 +282,7 @@ struct server {
 	size_t clip_len, clip_cap;
 	bool clip_picture;      /* a PNG file, not text */
 	bool clip_html;         /* the text's HTML, read after it */
-	bool clip_has_html;     /* the app offers it */
+	const char *clip_rich;  /* how the app offers it: as HTML, or RTF */
 	char *clip_text;        /* the text, encoded, while its HTML is read */
 	struct wl_event_source *clip_timer;
 	struct wl_listener set_sel, clip_reading_destroy;
@@ -1636,9 +1636,9 @@ static void clip_read_done(struct server *s, bool ok) {
 	s->clip_len = 0;
 	if (s->clip_text && !s->clip_html) {
 		/* the text is here: its HTML next, unless the app is gone */
-		if (s->clip_has_html && src) {
+		if (s->clip_rich && src) {
 			s->clip_html = true;
-			if (clip_read(s, src, "text/html"))
+			if (clip_read(s, src, s->clip_rich))
 				return;
 		}
 		send_clip(s, "clip", s->clip_text);
@@ -1655,7 +1655,7 @@ static void clip_forget(struct server *s) {
 	free(s->clip_text);
 	s->clip_text = NULL;
 	s->clip_html = false;
-	s->clip_has_html = false;
+	s->clip_rich = NULL;
 	if (s->clip_fd >= 0)
 		clip_read_done(s, false);
 }
@@ -1769,7 +1769,13 @@ static void on_set_sel(struct wl_listener *l, void *data) {
 	char **t;
 	wl_array_for_each(t, &src->mime_types)
 		if (!picture && !strcmp(*t, "text/html"))
-			s->clip_has_html = true;
+			s->clip_rich = "text/html";
+	/* programs without HTML may have RTF; encored tells them apart */
+	static const char *const rtf[] = { "text/rtf", "application/rtf", "text/richtext" };
+	for (size_t i = 0; i < 3 && !picture && !s->clip_rich; i++)
+		wl_array_for_each(t, &src->mime_types)
+			if (!strcmp(*t, rtf[i]))
+				s->clip_rich = rtf[i];
 	clip_read(s, src, mime);
 }
 
