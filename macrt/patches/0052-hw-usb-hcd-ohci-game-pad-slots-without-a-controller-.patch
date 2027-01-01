@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 10:09:16 -0500
+Subject: [PATCH] hw/usb/hcd-ohci: game pad slots without a controller do not
+ stop idle batching
+
+Frames are batched 16 at a time while nothing is attached to the root hub,
+but a port with a device that is not plugged in counted as in use. The
+window code makes four usb-encore-pad devices that attach when a controller
+is connected, so with EncoreOS's own display the batching never took place:
+the main loop was woken 1,000 times a second by the frame timer.
+
+Look at the device's "attached". Idle EncoreOS desktop: main loop 1,280
+wake-ups a second and 5.2 % of a host core before, 780 and 3.6 % after. A
+controller that is connected brings the 1 ms frames back (1,106 boundaries a
+second counted, 70 before and after).
+---
+ hw/usb/hcd-ohci.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/hw/usb/hcd-ohci.c b/hw/usb/hcd-ohci.c
+index ca0f89b..dd0e4f9 100644
+--- a/hw/usb/hcd-ohci.c
++++ b/hw/usb/hcd-ohci.c
+@@ -1221,7 +1221,8 @@ static void ohci_process_lists(OHCIState *ohci)
+ /*
+  * EncoreOS: idle frame batching.
+  *
+- * With nothing attached to the root hub, each 1 ms frame does no bus work,
++ * With nothing attached to the root hub (a device that is there but not
++ * plugged in, as EncoreOS's game pads are, does not count), each 1 ms frame does no bus work,
+  * yet the timer still wakes QEMU's main loop 1,000 times a second (Mac OS 9
+  * needs the controller present to boot even when input is virtio). When no
+  * port has a device and the guest has not enabled start-of-frame
+@@ -1245,7 +1246,8 @@ static bool ohci_idle_batching(OHCIState *ohci)
+         return false;
+     }
+     for (i = 0; i < ohci->num_ports; i++) {
+-        if (ohci->rhport[i].port.dev) {
++        /* a pad slot without a controller is a device that is not attached */
++        if (ohci->rhport[i].port.dev && ohci->rhport[i].port.dev->attached) {
+             return false;
+         }
+     }

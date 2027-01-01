@@ -97,6 +97,9 @@ pub struct LinuxWin {
     pub asks: crate::linuxroot::Asks,
     pub choices: crate::filedialog::Choices,
     pub trash: Mutex<crate::trash::Trash>,
+    /// When the files below were last looked at: Linux Windows asks up to
+    /// 60 times a second, and they are a matter of whole moments.
+    looked: Mutex<Option<std::time::Instant>>,
     pub changes: crate::changes::Changes,
     pub menus: crate::appmenu::Menus,
 }
@@ -131,7 +134,7 @@ impl LinuxWin {
         let path = std::env::var_os("ENCORED_WS")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from("/run/encoreos/encore-ws.sock"));
-        LinuxWin { path, asks: Default::default(), choices: Default::default(), trash: Default::default(), menus: Default::default(), changes: Default::default(), inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) }
+        LinuxWin { path, asks: Default::default(), choices: Default::default(), trash: Default::default(), looked: Default::default(), menus: Default::default(), changes: Default::default(), inner: Arc::new(Mutex::new(Inner { events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) }
     }
 
     /// Connects when not connected (at most every 2 s); a reader thread
@@ -253,7 +256,14 @@ impl LinuxWin {
         out.extend(self.asks.events());
         out.extend(self.choices.events());
         out.extend(self.menus.events());
-        if crate::pcdisks::mac_is_connected() {
+        let now = std::time::Instant::now();
+        let mut looked = self.looked.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let due = looked.is_none_or(|t| now.duration_since(t).as_millis() >= 300);
+        if due {
+            *looked = Some(now);
+        }
+        drop(looked);
+        if due && crate::pcdisks::mac_is_connected() {
             out.extend(self.changes.events(&volumes, std::time::Instant::now()));
             let mut trash = self.trash.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             out.extend(trash.look(&home_dir(), &volumes, crate::pcdisks::linux_ids(), std::time::Instant::now()).iter().map(|p| format!("trash {}", encode(p))));
@@ -899,7 +909,7 @@ mod tests {
             }
             String::from_utf8_lossy(&got).to_string()
         });
-        let lw = LinuxWin { path: sock.clone(), asks: Default::default(), choices: Default::default(), trash: Default::default(), menus: Default::default(), changes: Default::default(), inner: Arc::new(Mutex::new(Inner {
+        let lw = LinuxWin { path: sock.clone(), asks: Default::default(), choices: Default::default(), trash: Default::default(), looked: Default::default(), menus: Default::default(), changes: Default::default(), inner: Arc::new(Mutex::new(Inner {
             events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
         let mut events = Vec::new();
         for _ in 0..50 {
@@ -970,7 +980,7 @@ mod tests {
 
     #[test]
     fn no_server_is_down() {
-        let lw = LinuxWin { path: PathBuf::from("/nonexistent/ws.sock"), asks: Default::default(), choices: Default::default(), trash: Default::default(), menus: Default::default(), changes: Default::default(), inner: Arc::new(Mutex::new(Inner {
+        let lw = LinuxWin { path: PathBuf::from("/nonexistent/ws.sock"), asks: Default::default(), choices: Default::default(), trash: Default::default(), looked: Default::default(), menus: Default::default(), changes: Default::default(), inner: Arc::new(Mutex::new(Inner {
             events: VecDeque::new(), clip: String::new(), clip_serial: 0, drag: (0, Vec::new(), String::new()), style: None, next_style: None, picture: None, pict: None, incoming: None, writer: None, last_try: None })) };
         assert_eq!(lw.poll(Vec::new), ["down"]);
         assert_eq!(lw.send(&["focus 0".into()]).unwrap_err().0, "down");

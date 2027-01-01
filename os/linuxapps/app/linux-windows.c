@@ -2128,6 +2128,22 @@ static void CountEvent(void *user, const char *line)
     Event(user, line);
 }
 
+/* Every question to encored stops all of Mac OS for a moment, so it is asked
+   every tick only for a while after something happened (an event from either
+   side); after that 15 times a second with Linux windows open, for what
+   they do by themselves, and for half a minute without, as an app may be
+   on its way; otherwise 4 times. (Every tick, always, took a
+   sixth of a processor core with no Linux app open; 2027-01-01.) */
+static unsigned long gBusyUntil;
+static void Busy(void) { gBusyUntil = TickCount() + 90; }
+
+static int OpenToplevels(void);
+static short Pace(void)
+{
+    return !gUp ? 30 : TickCount() < gBusyUntil ? 1
+         : TickCount() < gBusyUntil + 1800 || OpenToplevels() ? 4 : 15;
+}
+
 static void PollEvents(void)
 {
     eb_conn *c;
@@ -2138,6 +2154,7 @@ static void PollEvents(void)
         if (!(c = wm_conn(&gBridge))) return;
         gPollCount = 0;
         if (wm_done(&gBridge, eb_linux_poll(c, CountEvent, NULL)) != EB_OK) return;
+        if (gPollCount) Busy();
         if (gPollCount < 64) break;
     }
 }
@@ -3854,11 +3871,9 @@ int main(void)
 
     while (!gQuit) {
         Boolean got;
-        /* events every tick while Linux windows are up; every half second
-           while waiting for the window server */
-        if (TickCount() >= nextPoll) {
+        if (TickCount() >= nextPoll || (TickCount() < gBusyUntil && nextPoll > TickCount() + 1)) {
             PollEvents();
-            nextPoll = TickCount() + (gUp ? 1 : 30);
+            nextPoll = TickCount() + Pace();
         }
         if (gLoadApps && TickCount() >= gLoadAt) { gLoadApps = false; LoadApps(); gStubNext = 0; }
         MakeNextStub();
@@ -3907,7 +3922,8 @@ int main(void)
             LocalToGlobal(&p);
             SetRectRgn(mouseRgn, p.h, p.v, (short)(p.h + 1), (short)(p.v + 1));
         }
-        got = WaitNextEvent(everyEvent, &ev, gUp ? 1 : 15, mouseRgn);
+        got = WaitNextEvent(everyEvent, &ev, Pace() > 15 ? 15 : Pace(), mouseRgn);
+        if (got) Busy();
         if (!got) {
             if (ev.what == nullEvent && (ev.modifiers & 0xFF00) != gMods && ForWindow(FrontDoc()))
                 /* Option by itself is not passed on: to a Linux app that
