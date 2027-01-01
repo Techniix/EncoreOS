@@ -1,4 +1,5 @@
-# Kinds of documents: file name endings, and what they are to Mac OS and to
+# Kinds of documents: file name endings (and whole names without one, as
+# README), and what they are to Mac OS and to
 # Linux. One line for each, fields separated by tabs:
 #   endings   type   creator   MIME types   icon   kind in the Finder
 # The creator is the program a double-click starts: one of Mac OS 9's or its
@@ -9,7 +10,7 @@
 # Linux Windows' (tools/encoreos/addicon.py); a "-" says there is none.
 # Used by host/encored/src/kinds.rs: netatalk's extension map for files that
 # Mac OS has not given a type yet, and Linux applications for documents.
-txt text log nfo readme	TEXT	ttxt	text/plain	-	-
+txt text log nfo readme license licence copying copyright authors contributors credits changelog changes news todo install makefile dockerfile notice	TEXT	ttxt	text/plain	-	-
 md markdown csv ini cfg conf diff patch tex	TEXT	ttxt	text/plain	-	-
 c h cpp hpp cc py js css sh pl rb rs go java json xml yaml yml toml	TEXT	ttxt	text/plain	-	-
 htm html	TEXT	MSIE	text/html	-	-

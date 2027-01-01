@@ -1,0 +1,30 @@
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 21:30:00 -0500
+Subject: [PATCH] extension map: whole names for files without an ending
+
+A file without an ending (README, LICENSE, Makefile) always got the
+default type. Look its whole name up like an ending, so ".readme" in the
+map is for "README" as well.
+
+Upstream: not sent yet
+---
+diff --git a/libatalk/util/netatalk_conf.c b/libatalk/util/netatalk_conf.c
+index 28a9052..6a24686 100644
+--- a/libatalk/util/netatalk_conf.c
++++ b/libatalk/util/netatalk_conf.c
+@@ -1838,11 +1838,13 @@ struct extmap *getextmap(const char *path)
+     char      *p;
+     struct extmap *em;
+ 
+-    if (!Extmap_cnt || NULL == (p = strrchr(path, '.'))) {
++    if (!Extmap_cnt) {
+         return Defextmap;
+     }
+ 
+-    p++;
++    /* without an ending the whole name counts: "README" is as "x.readme" */
++    p = strrchr(path, '.');
++    p = p ? p + 1 : (char *)path;
+ 
+     if (!*p) {
+         return Defextmap;

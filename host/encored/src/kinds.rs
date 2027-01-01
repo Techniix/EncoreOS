@@ -26,7 +26,7 @@ pub fn all() -> Vec<Kind> {
 }
 
 fn ending(name: &Path) -> Option<String> {
-    Some(name.extension()?.to_str()?.to_lowercase())
+    Some(name.extension().or(name.file_name())?.to_str()?.to_lowercase())
 }
 
 /// Whether an app says it opens one of these.
@@ -210,7 +210,8 @@ mod tests {
         assert_eq!(f("a.son").as_deref(), Some("sonic"));
         assert_eq!(f("a.nim").as_deref(), Some("ed"));
         assert_eq!(f("a.odt"), None);
-        assert_eq!(f("README"), None);
+        assert_eq!(f("/x/README").as_deref(), Some("ed"));
+        assert_eq!(f("program"), None);
         let o = |n: &str| opener(Path::new(n), &apps, &home, &sys);
         assert_eq!(o("a.png"), Opener::Mac("PNGf"));                    // as in the Finder
         assert_eq!(o("a.txt"), Opener::Linux("ed".into()));
