@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=53113739114
+          tried=53126979345
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -145,15 +145,14 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20270101-0413-5ee2ed6**
-          - **Fixed: Linux windows that stayed green.** With the standard display, the inside of Linux apps' windows was not shown. If you tried Linux apps in an earlier preview, please try them again.
-          - **Linux apps' own menus are in the Mac menu bar:** LibreOffice, Firefox, Geany and other GTK 3 programs, and Qt programs, with their Command keys, check marks and submenus. Their Help is in the Help menu and their About in the Apple menu.
-          - **The Mac's Open and Save dialogs have the app's choices:** its formats in the Format and Show menus, "All Files", and its check boxes, such as LibreOffice's "Save with password".
-          - **Finder windows show what Linux apps save or remove** in a folder that is open, at once or after about 12 seconds.
-          - **Looks:** LibreOffice has icons that can be seen on Platinum's grey (in a new LibreOffice profile), and Firefox no longer draws a close button of its own.
-          - *PC Monitor* shows a Linux app as one line with all its processes.
+          **New since preview-20270101-1008-08a0743**
+          - **Fixed: settings that did nothing in earlier previews.** Setting the clock in Mac OS now sets the PC's clock, and "Set the clock over the Internet" can be turned off. Disks are noticed as they are plugged in, and brightness keys work on PCs that leave them to the system.
+          - **A firewall,** on by default (*EncoreOS* control panel, Network): others on the network reach only what Mac OS shares. Turn it off to run a server, such as a game's, in a Linux app.
+          - **Linux apps' notifications can be answered:** Mac OS's alert has the app's own buttons.
+          - **Linux apps' text has the Mac's size.**
+          - **Copying from Linux apps** that offer styled text only as RTF keeps fonts, sizes, colors and styles.
 
-          How far this was tested: LibreOffice, Geany, FeatherPad and Firefox from Debian together with Mac OS 9.2.2, with this system's own programs but not on a real PC. Not tested: apps from Flathub, files on USB sticks. Known: text in Linux apps is larger than in Mac programs, and a Qt program with several windows has only general File and Edit menus.
+          How far this was tested: notifications, text size and copying with Mac OS 9.2.2 and Linux apps from Debian; the firewall between two simulated networks and in this image's self-test; not on a real PC. Not tested: apps from Flathub, brightness keys, files on USB sticks. Known: with more than 64 Linux windows open, including hidden ones, all Linux apps close (fixed in the next preview), and a Qt program with several windows has only general File and Edit menus.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 
