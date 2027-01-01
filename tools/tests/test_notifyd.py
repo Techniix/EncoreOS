@@ -35,7 +35,8 @@ def test_which_buttons(nd):
     assert nd.buttons(["default", ""], "Chat") == [("default", "Open Chat")]
     assert nd.buttons(["default", "Activate"], "An application with a long name") == [("default", "Open")]
     assert nd.buttons(["reply", "Reply", "default", "x", "read", "Mark as <b>Read</b>"], "Chat") == [("reply", "Reply"), ("read", "Mark as Read")]
-    assert nd.buttons(["inline-reply", "Reply", "a", ""], "Chat") == []
+    assert nd.buttons(["inline-reply", "", "a", ""], "Chat") == [("inline-reply", ">Reply")]
+    assert nd.buttons(["a", "> Mute", "b", "B", "inline-reply", "Answer"], "Chat") == [("inline-reply", ">Answer"), ("a", "Mute")]
 
 
 def test_question_and_answer(nd, tmp_path):
@@ -50,5 +51,26 @@ def test_question_and_answer(nd, tmp_path):
     for name, text in ((f".answer-{s.me}-1", "2"), (".answer-0123-1", "1"), (f".answer-{s.me}-9", "1")):
         (tmp_path / name).write_text(text)
         s.answered(name)
+    s.NotificationReplied = lambda *a: said.append(("replied", *a))
     assert said == [("action", 1, "read"), ("closed", 1, 2), ("closed", 9, 2)]
     assert sorted(n for n in os.listdir(tmp_path) if n.startswith(".")) == [".answer-0123-1"]     # another app's
+
+
+def test_long_ones_keep_their_buttons(nd):
+    for summary, body in (("Ann", "\u5b57" * 400), ("\u5b57" * 400, "Hello"), ("", "x" * 400)):
+        text = nd.line("Chat", summary, body, "ab-1", ["Open"])
+        assert len(text.encode()) < 900 and text.endswith("\tab-1\tOpen\n") and "\u2026" in text
+
+
+def test_reply(nd, tmp_path):
+    s = nd.Server(None)
+    said = []
+    s.ActionInvoked = lambda *a: said.append(("action", *a))
+    s.NotificationReplied = lambda *a: said.append(("replied", *a))
+    s.NotificationClosed = lambda *a: said.append(("closed", a[0]))
+    for text in ("1\n Gr\u00fc\u00dfe ", "1", "0"):
+        nid = s.Notify("Chat", 0, "", "Ann", "Hello", ["inline-reply", "Reply"], {}, -1)
+        name = f".answer-{s.me}-{nid}"
+        (tmp_path / name).write_text(text, encoding="utf-8")
+        s.answered(name)
+    assert said == [("replied", 1, "Gr\u00fc\u00dfe"), ("closed", 1), ("closed", 2), ("closed", 3)]

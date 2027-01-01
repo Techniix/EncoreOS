@@ -14,11 +14,12 @@ typedef enum {
     LA_FAILED,           /* a launch did not start: text = desktop ID, reason in text after a NUL */
     LA_PICTURE,          /* a Linux app copied a picture: id = its serial (linux.picture_get) */
     LA_CLIP,             /* a Linux app copied text: id = its serial (fetch with linux.clip_get) */
-    LA_NOTIFY,           /* a Linux app's notification: text = "APP TAB SUMMARY TAB BODY" (UTF-8) */
+    LA_NOTIFY,           /* a Linux app's notification: image = "APP TAB SUMMARY TAB BODY" (UTF-8), in the line given */
     LA_LINK,             /* a link clicked in a Linux app: image = the address, in the line given */
     LA_DOCUMENT,         /* a document to open with its Mac program: image = "TYPE PATH", encoded, in the line given */
     LA_TRASH,            /* a file a Linux app threw away, for the Finder: image = its path, encoded */
     LA_CHANGED,          /* a folder changed without Mac OS doing it: image = its path, encoded */
+    LA_INUSE,            /* id: 1 a microphone, 2 a camera is in use (bits; 0: neither any more) */
     LA_MENUS,            /* an app's own menus changed: text = its desktop ID */
     LA_OPENED,           /* an app was given a link: text = its desktop ID; its windows come forward */
     LA_CRASHED,          /* a launched app crashed: text = desktop ID, x = its fatal signal */

@@ -18,7 +18,10 @@ Notification Manager.
 
 One with actions has more fields: TAG and the texts of up to two buttons.
 Linux Windows then asks, with these and Close. The answer comes back as
-".answer-TAG" in the same directory: the number of the button, or 0.
+".answer-TAG" in the same directory: the number of the button, or 0. A
+button whose text begins with ">" asks for a reply to be typed
+("inline-reply", KDE's addition, which chat programs use where it is
+offered); the answer then has the person's words after the number.
 
 Needs python3-dbus and python3-gi (GLib's main loop) in the Linux
 system (tools/encoreos/linuxsystem.py installs them).
@@ -54,7 +57,9 @@ def buttons(actions, app: str) -> list:
     text... "default" is what a click on the notification itself does, often
     without a text worth reading."""
     pairs = [(str(k), clean(t)[:24]) for k, t in zip(actions[::2], actions[1::2])]
-    out = [(k, t) for k, t in pairs if k != "default" and t and k != "inline-reply"][:2]
+    out = [(k, t.lstrip("> ")) for k, t in pairs if k not in ("default", "inline-reply") and t.strip("> ")]
+    reply = [(k, ">" + (t.lstrip("> ") or "Reply")) for k, t in pairs if k == "inline-reply"][:1]
+    out = (reply + out)[:2]
     if len(out) < 2 and any(k == "default" for k, _ in pairs):
         text = "Open " + clean(app)
         out.insert(0, ("default", text if len(text) > 5 and len(text) <= 24 else "Open"))
@@ -65,6 +70,12 @@ def line(app: str, summary: str, body: str, tag: str = "", texts=()) -> str:
     app, summary, body = clean(app)[:64], clean(summary), clean(body)
     if len(summary) + len(body) > MAX:
         body = body[: max(0, MAX - len(summary) - 1)].rstrip() + "\u2026"
+    # a Mac event holds about 1000 bytes, and the buttons come last
+    while len((summary + body).encode()) > 700:
+        if len(body) > 1:
+            body = body[:-9].rstrip() + "\u2026"
+        else:
+            summary = summary[:-9].rstrip() + "\u2026"
     return "\t".join([app, summary, body, *([tag, *texts] if texts else [])]) + "\n"
 
 
@@ -89,7 +100,7 @@ class Server(dbus.service.Object):
 
     @dbus.service.method(NAME, in_signature="", out_signature="as")
     def GetCapabilities(self):
-        return ["body", "actions"]
+        return ["body", "actions", "inline-reply"]
 
     def watch(self):
         """Answers come as files; only watched for once there is a question."""
@@ -103,14 +114,18 @@ class Server(dbus.service.Object):
             return
         nid, path = int(name.rsplit("-", 1)[1]), os.path.join(SPOOL, name)
         try:
-            with open(path, encoding="ascii") as f:
-                n = int(f.read(8) or 0)
+            with open(path, encoding="utf-8") as f:
+                n, _, reply = f.read(4096).partition("\n")
+                n = int(n or 0)
             os.unlink(path)
         except (OSError, ValueError):
             return
         keys = self.asked.pop(nid, [])
         if 0 < n <= len(keys):
-            self.ActionInvoked(nid, keys[n - 1])
+            if keys[n - 1] != "inline-reply":
+                self.ActionInvoked(nid, keys[n - 1])
+            elif reply.strip():
+                self.NotificationReplied(nid, reply.strip())
         self.NotificationClosed(nid, 2)
 
     @dbus.service.method(NAME, in_signature="susssasa{sv}i", out_signature="u")
@@ -146,6 +161,10 @@ class Server(dbus.service.Object):
 
     @dbus.service.signal(NAME, signature="us")
     def ActionInvoked(self, nid, key):
+        pass
+
+    @dbus.service.signal(NAME, signature="us")
+    def NotificationReplied(self, nid, text):
         pass
 
 

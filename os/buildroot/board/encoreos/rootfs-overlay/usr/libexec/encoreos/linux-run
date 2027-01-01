@@ -94,10 +94,23 @@ fi
 # the other apps' processes would be a way to what they may use
 [ -n "$off" ] && alone=--unshare-pid
 may network || alone="$alone --unshare-net"
-# a camera that is plugged in later is seen by an app that runs already
-may cameras || for n in /dev/video[0-9]* /dev/media[0-9]*; do
-    [ -e "$n" ] && hidden="$hidden --dev-bind /dev/null $n"
-done
+# An app that may not use sound or cameras gets a /dev of its own with what
+# there is but those, so that a camera plugged in later does not show up
+# either. (Folders like /dev/input and /dev/dri stay live.) Sound cards are
+# left out, too: the linux user is in the group audio, and ALSA would play
+# and record past PipeWire. /dev/bus has every USB device's raw side.
+dev="--dev-bind /dev /dev"
+if ! may cameras || ! may sound; then
+    dev="--dev /dev"
+    for n in /dev/*; do
+        case "${n#/dev/}" in
+            null|zero|full|random|urandom|tty|console|ptmx|pts|shm|fd|stdin|stdout|stderr|core|mqueue) continue ;;
+            video[0-9]*|media[0-9]*|v4l*|bus) may cameras || continue ;;
+            snd) may sound || continue ;;
+        esac
+        [ -L "$n" ] || { [ -r "$n" ] && { [ -c "$n" ] || [ -d "$n" ]; } && dev="$dev --dev-bind $n $n"; }
+    done
+fi
 # LibreOffice (26.8) takes its icons for dark themes on a desktop it does not
 # know: pale ones on Platinum's grey. A new profile starts with the others;
 # its own options (View, Icon theme) change that as ever.
@@ -140,7 +153,7 @@ if [ -n "$app" ] && mkdir -p "${SESSIONS:=${ENCOREOS_LINUX_SESSIONS:-/run/encore
 fi
 lang=C.UTF-8
 [ -n "${LANG:-}" ] && [ "$(cat "$ROOT/etc/encoreos-language" 2>/dev/null)" = "$LANG" ] && lang=$LANG
-set -- bwrap --bind "$ROOT" / --dev-bind /dev /dev $hidden --proc /proc --ro-bind /sys /sys \
+set -- bwrap --bind "$ROOT" / $dev $hidden --proc /proc --ro-bind /sys /sys \
     --tmpfs /tmp --ro-bind /etc/resolv.conf /etc/resolv.conf $home $alone \
     --tmpfs /run --dir /run/lock --dir "/run/user/$uid" $root \
     $( [ -d /run/encoreos-pc ] && may files && echo "--bind /run/encoreos-pc /media" ) \

@@ -51,6 +51,10 @@ has what is needed to look into it.
 
 - [ ] Setting up from nothing in the image: how long the first set-up takes
 - [ ] An app from Flathub: opens, Open and Save dialogs, a file on a USB stick
+- [ ] Microphone: record something in a Linux app; a red microphone appears
+  beside the headphones in the Control Strip, its menu names the app, and
+  "Off" under Microphone Level silences it. The same with a webcam, and with
+  a Bluetooth headset.
 - [ ] Linux App Settings: an app without "Play sound" is silent, one without
       "Use cameras" sees none
 - [ ] Video and sound in Firefox

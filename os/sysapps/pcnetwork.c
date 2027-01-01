@@ -11,6 +11,7 @@
  * file, switch it on and off, remove it. The whole PC uses it, Mac OS too.
  */
 #include "sysapp.h"
+#include "../wifi/core/greydialog.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -415,7 +416,7 @@ static void VPNs(void)
     wm_add_item(items, 146, 16, 194, 400, kStat, "");
     SetRect(&r, 0, 0, 416, 232);
     OffsetRect(&r, (short)((sc.right - sc.left - 416) / 2), (short)(40 + (sc.bottom - sc.top - 40 - 232) / 3));
-    if (!(d = NewDialog(NULL, &r, "\pVPN", false, 5, (WindowPtr)-1, false, 0, items))) return;
+    if (!(d = GreyDialog(&r, "\pVPN", items))) return;
     SetPort(d);
     Item(d, vList, &view);
     view.right -= 15;
@@ -534,7 +535,7 @@ int main(void)
         Rect sc = (*GetMainDevice())->gdRect;
         OffsetRect(&r, (short)((sc.right - sc.left - 416) / 2), (short)(40 + (sc.bottom - sc.top - 40 - 376) / 3));
     }
-    d = NewDialog(NULL, &r, "\pPC Network", false, 5, (WindowPtr)-1, false, 0, items);
+    d = GreyDialog(&r, "\pPC Network", items);
     if (!d) return 1;
     SetPort(d);
     Item(d, iList, &view);

@@ -26,6 +26,7 @@ mod hardware;
 mod hotplug;
 mod infinitehd;
 mod install;
+mod inuse;
 mod library;
 mod pcdisks;
 mod realhw;
@@ -167,6 +168,7 @@ fn main() {
     }
     // the PC's disks are looked at when udev says that they changed
     hotplug::spawn();
+    inuse::spawn();
     // a laptop's brightness keys move the backlight
     brightkeys::spawn(state.lock().unwrap().sysfs.clone());
     // Infinite HD: carry on with a download that a restart interrupted

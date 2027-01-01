@@ -203,6 +203,18 @@ returns = { devices = "array<text>" }
 doc = "Use this device (an id from sound.devices) from now on, for Mac OS and Linux programs"
 args = { id = "uint" }
 returns = {}
+[services.sound.methods.in_use]
+doc = "The programs that listen to a microphone or hold a camera open at this moment, one line each: 1 (microphone) or 2 (camera) TAB name. The event \"inuse BITS\" of linux.poll says when that changes"
+args = {}
+returns = { programs = "array<text>" }
+[services.sound.methods.microphone]
+doc = "How loud programs hear the microphone in use: 1 to 100, 0 when it is off, 1000 when there is none"
+args = {}
+returns = { level = "uint" }
+[services.sound.methods.set_microphone]
+doc = "Change that; 0 switches the microphone off for every program"
+args = { level = "uint" }
+returns = {}
 
 [services.sound.methods.volume]
 doc = "Mac OS's main volume (0 to 256; 0 when muted) for Linux and native applications as well"
@@ -459,8 +471,8 @@ doc = "What the event \"choose ID\" asks (a Linux app's Open or Save, for Naviga
 args = { id = "uint" }
 returns = { kind = "text", app = "text", title = "text", button = "text", name = "text", folder = "text", multiple = "uint", filters = "array<text>", first = "uint", choices = "array<text>" }
 [services.linux.methods.notified]
-doc = "The answer to a notification with buttons (event notify APP TAB SUMMARY TAB BODY TAB TAG TAB BUTTON...): the number of the button, 0 for Close"
-args = { tag = "text", choice = "uint" }
+doc = "The answer to a notification with buttons (event notify APP TAB SUMMARY TAB BODY TAB TAG TAB BUTTON...): the number of the button, 0 for Close. A BUTTON that begins with > is for a reply: what the person wrote"
+args = { tag = "text", choice = "uint", reply = "text" }
 [services.linux.methods.app_settings]
 doc = "What a Linux app (desktop ID) may use, from its next start on: 1 the network, 2 every document (otherwise only Private:ID in the Linux home), 4 sound and microphone, 8 cameras, 16 notifications"
 args = { app = "text" }

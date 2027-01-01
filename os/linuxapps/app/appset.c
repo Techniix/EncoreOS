@@ -21,6 +21,7 @@
 #include <string.h>
 
 #include "getapps.h"
+#include "../../wifi/core/greydialog.h"
 
 #define kMaxApps 128
 
@@ -153,7 +154,7 @@ void LinuxAppSettings(wm_bridge *b, const char *app)
         Rect sc = (*GetMainDevice())->gdRect;
         OffsetRect(&r, (short)((sc.right - sc.left - 398) / 2), (short)((sc.bottom - sc.top - 332) / 3));
     }
-    d = NewDialog(NULL, &r, "\pLinux App Settings", false, 5 /* movableDBoxProc */, (WindowPtr)-1, false, 0, items);
+    d = GreyDialog(&r, "\pLinux App Settings", items);
     if (!d) return;
     SetPort(d);
     TextFont(1);

@@ -15,6 +15,7 @@
  * every start. Connected ones can be disconnected here.
  */
 #include "sysapp.h"
+#include "../wifi/core/greydialog.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -181,7 +182,7 @@ static Boolean AskLogin(const char *serverMac, char *user, size_t ucap, char *pw
         Rect sc = (*GetMainDevice())->gdRect;
         OffsetRect(&r, (short)((sc.right - sc.left - 396) / 2), (short)((sc.bottom - sc.top - 192) / 3));
     }
-    d = NewDialog(NULL, &r, "\pNetwork Shares", false, 5, (WindowPtr)-1, false, (long)&typed, items);
+    d = GreyDialogOf(5, &r, "\pNetwork Shares", items, (long)&typed);
     if (!d) return false;
     SetDialogDefaultItem(d, 1);
     SetDialogCancelItem(d, 2);
@@ -297,7 +298,7 @@ static int ChooseShares(const char *serverMac)
         Rect sc = (*GetMainDevice())->gdRect;
         OffsetRect(&r, (short)((sc.right - sc.left - 396) / 2), (short)((sc.bottom - sc.top - 268) / 3));
     }
-    d = NewDialog(NULL, &r, "\pNetwork Shares", false, 5, (WindowPtr)-1, false, 0, items);
+    d = GreyDialog(&r, "\pNetwork Shares", items);
     if (!d) return 0;
     SetPort(d);
     GetDialogItem(d, 4, &kind, &ih, &view);
@@ -439,7 +440,7 @@ int main(void)
         Rect sc = (*GetMainDevice())->gdRect;
         OffsetRect(&r, (short)((sc.right - sc.left - 476) / 2), (short)(40 + (sc.bottom - sc.top - 40 - 376) / 3));
     }
-    d = NewDialog(NULL, &r, "\pNetwork Shares", false, 5, (WindowPtr)-1, false, 0, items);
+    d = GreyDialog(&r, "\pNetwork Shares", items);
     SetPort(d);
     gServers = MakeList(d, iServers);
     gConn = MakeList(d, iConn);

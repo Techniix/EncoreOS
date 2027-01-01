@@ -132,8 +132,40 @@ pub fn follow(volume: u32) {
     }
 }
 
+/// What microphone() is for Mac OS when there is none.
+pub const NO_MICROPHONE: u32 = 1000;
+
+/// From `wpctl get-volume`: "Volume: 0.70 [MUTED]", in hundredths.
+fn level(text: &str) -> Option<u32> {
+    let t = text.trim().strip_prefix("Volume:")?;
+    let v: f64 = t.split_whitespace().next()?.parse().ok()?;
+    Some(if t.contains("MUTED") { 0 } else { (v * 100.0).round() as u32 })
+}
+
+/// How loud programs hear the microphone in use, in hundredths of
+/// WirePlumber's scale; 0 when it is off.
+pub fn microphone() -> Option<u32> {
+    level(&wpctl(&["get-volume", "@DEFAULT_AUDIO_SOURCE@"])?)
+}
+
+/// 0 switches it off for every program.
+pub fn set_microphone(level: u32) -> Result<(), (String, String)> {
+    let gone = || ("failed".to_string(), "There is no microphone.".to_string());
+    if level > 0 {
+        wpctl(&["set-volume", "@DEFAULT_AUDIO_SOURCE@", &format!("{:.2}", f64::from(level.min(100)) / 100.0)]).ok_or_else(gone)?;
+    }
+    wpctl(&["set-mute", "@DEFAULT_AUDIO_SOURCE@", if level == 0 { "1" } else { "0" }]).map(|_| ()).ok_or_else(gone)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn microphone_level() {
+        assert_eq!(super::level("Volume: 0.70\n"), Some(70));
+        assert_eq!(super::level("Volume: 1.00 [MUTED]\n"), Some(0));
+        assert_eq!(super::level("Translate ID error"), None);
+    }
+
     use super::*;
 
     #[test]

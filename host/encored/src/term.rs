@@ -364,8 +364,8 @@ pub fn read(id: u64, seen: u64, back: u64) -> Result<News, String> {
             return Ok(News { changes, ended: s.shared.ended.load(Ordering::SeqCst) != 0, history, back, ..News::default() });
         }
         let n = p.screen().size().0.get();
-        if seen == 0 || s.sent.len() != n.into() {
-            s.sent = vec![Vec::new(); n.into()];
+        if seen == 0 || s.sent.len() != usize::from(n) {
+            s.sent = vec![Vec::new(); usize::from(n)];
         }
         let (mut rows, mut size, mut more) = (Vec::new(), 0, false);
         for r in 0..n {

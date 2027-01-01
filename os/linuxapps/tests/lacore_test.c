@@ -117,7 +117,7 @@ int main(void)
         la_event ev;
         char mac[256], tiny[8];
         CHECK(la_parse("notify Firefox\tDownload finished\tr\xC3\xA9sum\xC3\xA9.pdf", &ev) == LA_NOTIFY);
-        la_notice(ev.text, mac, sizeof mac);
+        la_notice(ev.image, mac, sizeof mac);
         CHECK(!strcmp(mac, "Firefox: Download finished\rr\x8Esum\x8E.pdf"));
         CHECK(la_parse("link https://example.com/?a=b%20c", &ev) == LA_LINK && !strcmp(ev.image, "https://example.com/?a=b%20c"));
         CHECK(la_parse("opened org.mozilla.firefox", &ev) == LA_OPENED && !strcmp(ev.text, "org.mozilla.firefox"));
@@ -132,6 +132,7 @@ int main(void)
         CHECK(la_parse("notify", &ev) == LA_NONE);
         CHECK(la_parse("ask 12 apt%20install%20nano", &ev) == LA_ASK && ev.id == 12 && !strcmp(ev.text, "apt install nano"));
         CHECK(la_parse("ask x", &ev) == LA_NONE);
+        CHECK(la_parse("inuse 3", &ev) == LA_INUSE && ev.id == 3 && la_parse("inuse", &ev) == LA_NONE);
         CHECK(la_parse("choose 7", &ev) == LA_CHOOSE && ev.id == 7);
         CHECK(la_parse("choose", &ev) == LA_NONE);
         CHECK(la_parse("apps", &ev) == LA_APPS);

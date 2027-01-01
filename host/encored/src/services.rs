@@ -22,7 +22,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("network", 1, &["list", "set", "change", "vpns", "vpn_add", "vpn_switch", "vpn_remove", "airplane", "set_airplane"]),
     ("wifi", 1, &["status", "scan", "join", "join_enterprise", "forget", "power", "saved", "prefer", "portal"]),
     ("bluetooth", 1, &["status", "devices", "scan", "power", "pair", "answer", "connect", "forget"]),
-    ("sound", 1, &["devices", "choose", "volume"]),
+    ("sound", 1, &["devices", "choose", "volume", "in_use", "microphone", "set_microphone"]),
     ("print", 1, &["printer", "printers"]),
     ("restore", 1, &["list", "ask", "remove"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
@@ -454,6 +454,15 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             if cfg!(test) { crate::sound::follow(v) } else { std::thread::spawn(move || crate::sound::follow(v)); }
             reply_ok(&id, map(vec![]))
         }
+        "sound.in_use" => reply_ok(&id, map(vec![
+            ("programs", Value::Array(crate::inuse::programs().iter().map(|l| text(l)).collect())),
+        ])),
+        "sound.microphone" => reply_ok(&id, map(vec![
+            ("level", Value::Integer(crate::sound::microphone().unwrap_or(crate::sound::NO_MICROPHONE).into()))])),
+        "sound.set_microphone" => match crate::sound::set_microphone(uint_arg(args, "level") as u32) {
+            Ok(()) => reply_ok(&id, map(vec![])),
+            Err((code, message)) => reply_err(&id, &code, &message),
+        },
         "sound.choose" => match crate::sound::choose(uint_arg(args, "id") as u32) {
             Ok(()) => reply_ok(&id, map(vec![])),
             Err((code, message)) => reply_err(&id, &code, &message),
@@ -754,7 +763,7 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             Ok(()) => reply_ok(&id, map(vec![])),
             Err(e) => reply_err(&id, "failed", &e.to_string()),
         },
-        "linux.notified" => match crate::linuxwin::notified(&crate::linuxwin::notify_spool(), str_arg(args, "tag"), uint_arg(args, "choice")) {
+        "linux.notified" => match crate::linuxwin::notified(&crate::linuxwin::notify_spool(), str_arg(args, "tag"), uint_arg(args, "choice"), str_arg(args, "reply")) {
             Ok(()) => reply_ok(&id, map(vec![])),
             Err(e) => reply_err(&id, "gone", &e.to_string()),
         },

@@ -131,6 +131,15 @@ int eb_sound_devices(eb_conn *c, void (*devices_each)(void *user, const char *it
 /* Use this device (an id from sound.devices) from now on, for Mac OS and Linux programs */
 int eb_sound_choose(eb_conn *c, uint32_t id);
 
+/* The programs that listen to a microphone or hold a camera open at this moment, one line each: 1 (microphone) or 2 (camera) TAB name. The event "inuse BITS" of linux.poll says when that changes */
+int eb_sound_in_use(eb_conn *c, void (*programs_each)(void *user, const char *item), void *programs_user);
+
+/* How loud programs hear the microphone in use: 1 to 100, 0 when it is off, 1000 when there is none */
+int eb_sound_microphone(eb_conn *c, uint32_t *level);
+
+/* Change that; 0 switches the microphone off for every program */
+int eb_sound_set_microphone(eb_conn *c, uint32_t level);
+
 /* Mac OS's main volume (0 to 256; 0 when muted) for Linux and native applications as well */
 int eb_sound_volume(eb_conn *c, uint32_t volume);
 #define EB_RESTORE_VERSION 1
@@ -300,8 +309,8 @@ int eb_linux_allow(eb_conn *c, uint32_t id, uint32_t yes, uint32_t *open);
 /* What the event "choose ID" asks (a Linux app's Open or Save, for Navigation Services): kind (open, save, folder, folder-for: a folder to save several files in), the app's desktop ID, the title and button it wants (may be empty), name to save as, folder to start in (VOLUME:FOLDER), multiple 1 or 0, filters: the names of the kinds of documents it offers (their endings with choice_types) and first, the number of the one to begin with; choices: its own questions in the dialog, TEXT TAB NUMBER TAB ANSWER..., NUMBER being the answer now; without answers a check box, 0 or 1. Error gone: nobody waits for an answer any more */
 int eb_linux_choice(eb_conn *c, uint32_t id, char *kind, size_t kind_size, char *app, size_t app_size, char *title, size_t title_size, char *button, size_t button_size, char *name, size_t name_size, char *folder, size_t folder_size, uint32_t *multiple, void (*filters_each)(void *user, const char *item), void *filters_user, uint32_t *first, void (*choices_each)(void *user, const char *item), void *choices_user);
 
-/* The answer to a notification with buttons (event notify APP TAB SUMMARY TAB BODY TAB TAG TAB BUTTON...): the number of the button, 0 for Close */
-int eb_linux_notified(eb_conn *c, const char *tag, uint32_t choice);
+/* The answer to a notification with buttons (event notify APP TAB SUMMARY TAB BODY TAB TAG TAB BUTTON...): the number of the button, 0 for Close. A BUTTON that begins with > is for a reply: what the person wrote */
+int eb_linux_notified(eb_conn *c, const char *tag, uint32_t choice, const char *reply);
 
 /* What a Linux app (desktop ID) may use, from its next start on: 1 the network, 2 every document (otherwise only Private:ID in the Linux home), 4 sound and microphone, 8 cameras, 16 notifications */
 int eb_linux_app_settings(eb_conn *c, const char *app, uint32_t *allowed);

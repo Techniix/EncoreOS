@@ -254,6 +254,7 @@ impl LinuxWin {
                 },
             }
         }
+        out.extend(crate::inuse::event());
         out.extend(self.asks.events());
         out.extend(self.choices.events());
         out.extend(self.menus.events());
@@ -539,6 +540,11 @@ pub fn apps(dirs: &[PathBuf]) -> Vec<String> {
     out.into_iter().map(|e| format!("{}\t{}", e.id, e.name)).collect()
 }
 
+/// What the Applications menu calls the app with this desktop ID.
+pub fn app_name(id: &str) -> Option<String> {
+    entries(&app_dirs()).into_iter().find(|e| e.id == id).map(|e| e.name)
+}
+
 /// The longest address given to Mac OS (an event is at most 1023 bytes).
 const LINK_MAX: usize = 1000;
 
@@ -681,10 +687,11 @@ fn is_tag(t: &str) -> bool {
         && a.bytes().all(|b| b.is_ascii_hexdigit()) && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Which button of a notification was clicked (0: none), for notifyd.py.
+/// Which button of a notification was clicked (0: none), for notifyd.py, and
+/// what the person wrote when the button is for a reply.
 /// The directory belongs to the Linux apps: no link in it is followed, and
 /// nothing that exists is written to.
-pub fn notified(dir: &std::path::Path, tag: &str, choice: u64) -> std::io::Result<()> {
+pub fn notified(dir: &std::path::Path, tag: &str, choice: u64, reply: &str) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     if !is_tag(tag) {
@@ -701,6 +708,9 @@ pub fn notified(dir: &std::path::Path, tag: &str, choice: u64) -> std::io::Resul
     let tmp = base.join(format!(".a{tag}"));
     let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o644).open(&tmp)?;
     write!(f, "{choice}")?;
+    if !reply.is_empty() {
+        write!(f, "\n{reply}")?;
+    }
     let (uid, gid) = crate::pcdisks::linux_ids();
     let _ = std::os::unix::fs::fchown(&f, Some(uid), Some(gid));
     std::fs::rename(&tmp, base.join(format!(".answer-{tag}")))
@@ -861,13 +871,15 @@ mod notify_tests {
         std::fs::write(q.join("1-1"), "Chat\tAnn\tHello\tab12-7\tOpen Chat\tMark as Read\n").unwrap();
         std::fs::write(q.join("2-1"), "Chat\tAnn\tHello\t../x-7\tOpen\n").unwrap();
         assert_eq!(super::notifications(&q), ["notify Chat\tAnn\tHello\tab12-7\tOpen Chat\tMark as Read"]);
-        super::notified(&q, "ab12-7", 2).unwrap();
+        super::notified(&q, "ab12-7", 2, "").unwrap();
         assert_eq!(std::fs::read_to_string(q.join(".answer-ab12-7")).unwrap(), "2");
-        assert!(super::notified(&q, "../x-7", 1).is_err());
+        super::notified(&q, "ab12-8", 1, "Until then").unwrap();
+        assert_eq!(std::fs::read_to_string(q.join(".answer-ab12-8")).unwrap(), "1\nUntil then");
+        assert!(super::notified(&q, "../x-7", 1, "").is_err());
         std::os::unix::fs::symlink("/tmp/elsewhere", q.join(".aab-1")).unwrap();
-        assert!(super::notified(&q, "ab-1", 1).is_err());
+        assert!(super::notified(&q, "ab-1", 1, "").is_err());
         std::os::unix::fs::symlink(&q, d.join(".link")).unwrap();
-        assert!(super::notified(&d.join(".link"), "ab-2", 1).is_err());
+        assert!(super::notified(&d.join(".link"), "ab-2", 1, "").is_err());
         // 15 finished: the 5 oldest dropped, then three at a time
         let a = super::notifications(&d);
         assert_eq!(a, vec!["notify App\tTitle 5\tBody", "notify App\tTitle 6\tBody", "notify App\tTitle 7\tBody"]);

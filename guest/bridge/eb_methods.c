@@ -1072,6 +1072,63 @@ int eb_sound_choose(eb_conn *c, uint32_t id)
     return EB_OK;
 }
 
+int eb_sound_in_use(eb_conn *c, void (*programs_each)(void *user, const char *item), void *programs_user)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "sound.in_use", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "programs", &v) == CborNoError) {
+        CborValue it;
+        if (!cbor_value_is_array(&v) || cbor_value_enter_container(&v, &it)) return EB_ERR_REPLY;
+        while (!cbor_value_at_end(&it)) {
+            char k[1024];
+            size_t kl = sizeof k;
+            if (!cbor_value_is_text_string(&it) || cbor_value_copy_text_string(&it, k, &kl, &it)) return EB_ERR_REPLY;
+            if (programs_each) programs_each(programs_user, k);
+        }
+    }
+    return EB_OK;
+}
+
+int eb_sound_microphone(eb_conn *c, uint32_t *level)
+{
+    CborParser p;
+    CborValue ok, v;
+    int r = eb_call(c, "sound.microphone", NULL, NULL, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "level", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (level) *level = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
+struct eb_sound_set_microphone_args {
+    uint32_t level;
+};
+static CborError eb_sound_set_microphone_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_sound_set_microphone_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "level");
+    e |= cbor_encode_uint(m, a->level);
+    return e;
+}
+int eb_sound_set_microphone(eb_conn *c, uint32_t level)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_sound_set_microphone_args a = { level };
+    int r = eb_call(c, "sound.set_microphone", eb_sound_set_microphone_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    return EB_OK;
+}
+
 struct eb_sound_volume_args {
     uint32_t volume;
 };
@@ -2513,6 +2570,7 @@ int eb_linux_choice(eb_conn *c, uint32_t id, char *kind, size_t kind_size, char 
 struct eb_linux_notified_args {
     const char *tag;
     uint32_t choice;
+    const char *reply;
 };
 static CborError eb_linux_notified_encode(CborEncoder *m, const void *user)
 {
@@ -2522,13 +2580,15 @@ static CborError eb_linux_notified_encode(CborEncoder *m, const void *user)
     e |= cbor_encode_text_stringz(m, a->tag);
     e |= cbor_encode_text_stringz(m, "choice");
     e |= cbor_encode_uint(m, a->choice);
+    e |= cbor_encode_text_stringz(m, "reply");
+    e |= cbor_encode_text_stringz(m, a->reply);
     return e;
 }
-int eb_linux_notified(eb_conn *c, const char *tag, uint32_t choice)
+int eb_linux_notified(eb_conn *c, const char *tag, uint32_t choice, const char *reply)
 {
     CborParser p;
     CborValue ok, v;
-    struct eb_linux_notified_args a = { tag, choice };
+    struct eb_linux_notified_args a = { tag, choice, reply };
     int r = eb_call(c, "linux.notified", eb_linux_notified_encode, &a, &ok, &p);
     if (r != EB_OK) return r;
     (void)v;

@@ -8,6 +8,7 @@
  * plugged in.
  */
 #include "sysapp.h"
+#include "../wifi/core/greydialog.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -259,7 +260,7 @@ int main(void)
         Rect sc = (*GetMainDevice())->gdRect;
         OffsetRect(&r, (short)((sc.right - sc.left - 416) / 2), (short)(40 + (sc.bottom - sc.top - 40 - 318) / 3));
     }
-    d = NewDialog(NULL, &r, "\pReal Hardware", false, 5, (WindowPtr)-1, false, 0, items);
+    d = GreyDialog(&r, "\pReal Hardware", items);
     if (!d) return 1;
     SetPort(d);
     Item(d, iList, &view);

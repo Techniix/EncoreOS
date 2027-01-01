@@ -59,10 +59,13 @@ pascal OSErr GetFrontProcess(ProcessSerialNumber *psn);
 #endif
 #include "../core/lacore.h"
 #include "getapps.h"
+#include "../../wifi/core/greydialog.h"
 #include "appmenus.h"
 
 /* StandardAlert, with the windows behind it kept painted */
 static void ShowAlert(AlertType type, ConstStringPtr error, ConstStringPtr more, AlertStdAlertParamRec *p, short *hit);
+/* Gestalt Manager, InterfaceLib; not in Multiversal */
+pascal OSErr SetGestaltValue(OSType selector, long value);
 
 #define kMaxWins     64
 /* room for a Bridge message carrying the whole clipboard (64 KB of
@@ -182,10 +185,11 @@ static void Notify(const char *fields)
     gNoteNext = (short)((gNoteNext + 1) % kNotes);
 }
 
-/* One with buttons: APP TAB SUMMARY TAB BODY TAB TAG TAB BUTTON [TAB BUTTON].
+/* One with buttons: APP TAB SUMMARY TAB BODY TAB TAG TAB BUTTON [TAB BUTTON];
+   a BUTTON that begins with > is for a reply, typed in a dialog.
    Kept until the person is here to answer; told: Mac OS has said so. */
 enum { kQuestions = 4 };
-static struct { char text[700]; Boolean told; } gQuestions[kQuestions];
+static struct { char text[1000]; Boolean told; } gQuestions[kQuestions];
 static short gQuestionCount;
 
 static char *Field3(char *line, short n)
@@ -210,20 +214,75 @@ static void NewNotice(const char *fields)
 
 static void Button3(unsigned char *out, const char *utf8)
 {
+    if (*utf8 == '>') utf8++;
     char mac[64];
     wc_utf8_to_mac(utf8, mac, sizeof mac);
     wm_pstr(out, mac);
 }
 
+static pascal Boolean ReplyFilter(DialogPtr d, EventRecord *e, short *item)
+{
+    char ch = (char)(e->message & charCodeMask);
+    PaintUnder(e);
+    if (e->what != keyDown) return false;
+    if (ch == 0x0D || ch == 0x03) *item = 1;
+    else if (ch == 0x1B || (ch == '.' && (e->modifiers & cmdKey))) *item = 2;
+    else if (e->modifiers & cmdKey) {
+        if (ch == 'x') DialogCut(d);
+        else if (ch == 'c') DialogCopy(d);
+        else if (ch == 'v') DialogPaste(d);
+        *item = 4;
+    } else return false;
+    return true;
+}
+
+/* The person's words to answer the message above with; false: not sent. */
+static Boolean AskReply(ConstStringPtr from, ConstStringPtr message, const unsigned char *button, char *utf8, size_t cap)
+{
+    static ModalFilterUPP filter;
+    Handle items = NewHandle(2), h;
+    DialogPtr d;
+    Rect r, sc = (*GetMainDevice())->gdRect;
+    Str255 s;
+    char name[64];
+    short hit, kind;
+    if (!filter) filter = NewModalFilterUPP(ReplyFilter);
+    utf8[0] = 0;
+    if (!items) return false;
+    *(short *)*items = -1;
+    BlockMoveData(button + 1, name, button[0] < 63 ? button[0] : 63);
+    name[button[0] < 63 ? button[0] : 63] = 0;
+    DlgAddItem(items, 150, 302, 170, 382, 4, name);
+    DlgAddItem(items, 150, 210, 170, 290, 4, "Cancel");
+    DlgAddItem(items, 13, 16, 77, 382, 8 | 128, "");
+    DlgAddItem(items, 90, 19, 138, 379, 16, "");
+    SetRect(&r, 0, 0, 398, 182);
+    OffsetRect(&r, (short)((sc.right - 398) / 2), (short)((sc.bottom - 182) / 3));
+    d = GreyDialog(&r, from, items);
+    if (!d) return false;
+    GetDialogItem(d, 3, &kind, &h, &r);
+    SetDialogItemText(h, message);
+    SetDialogDefaultItem(d, 1);
+    SelectDialogItemText(d, 4, 0, 32767);
+    ShowWindow(d);
+    do ModalDialog(filter, &hit); while (hit != 1 && hit != 2);
+    GetDialogItem(d, 4, &kind, &h, &r);
+    GetDialogItemText(h, s);
+    DisposeDialog(d);
+    if (hit == 1) wc_mac_to_utf8((char *)s + 1, s[0], utf8, cap);
+    return utf8[0] != 0;
+}
+
 static void AskNotice(void)
 {
-    static char line[700];
+    static char line[1000], reply[800];
     static Str255 a, b;
     Str255 one, two;
     char mac[256], tag[48];
     char *f[6];
     short i, hit = 0;
     eb_conn *c;
+    uint32_t choice;
     AlertStdAlertParamRec p;
     if (!gQuestionCount) return;
     if (!gInFront) {
@@ -262,8 +321,10 @@ static void AskNotice(void)
     p.defaultButton = kAlertStdAlertOKButton;
     p.cancelButton = 0;
     ShowAlert(kAlertNoteAlert, a, b, &p, &hit);
-    if ((c = wm_conn(&gBridge)))
-        wm_done(&gBridge, eb_linux_notified(c, tag, hit == kAlertStdAlertCancelButton ? 1 : hit == 3 /* kAlertStdAlertOtherButton */ ? 2 : 0));
+    choice = hit == kAlertStdAlertCancelButton ? 1 : hit == 3 /* kAlertStdAlertOtherButton */ ? 2 : 0;
+    reply[0] = 0;
+    if (choice && f[3 + choice][0] == '>' && !AskReply(a, b, choice == 1 ? one : two, reply, sizeof reply)) choice = 0;
+    if ((c = wm_conn(&gBridge))) wm_done(&gBridge, eb_linux_notified(c, tag, choice, reply));
 }
 
 /* --- Finder icons for Linux apps --------------------------------------------- */
@@ -2109,7 +2170,10 @@ static void Event(void *user, const char *line)
         break;
     }
     case LA_NOTIFY:
-        NewNotice(e.text);
+        NewNotice(e.image);
+        break;
+    case LA_INUSE:          /* the sign in the Control Strip (os/sound/strip) reads it there */
+        SetGestaltValue('EnIU', (long)e.id);
         break;
     case LA_GONE:
         if ((x = Find(e.id))) Forget(x);

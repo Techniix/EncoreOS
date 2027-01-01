@@ -28,6 +28,7 @@
 #include "../../installer/appearance_compat.h"
 #include "../../wifi/core/wifimac.h"
 #include "getapps.h"
+#include "../../wifi/core/greydialog.h"
 
 #define kMaxHits 30
 
@@ -426,7 +427,7 @@ void GetLinuxApps(wm_bridge *b)
         Rect sc = (*GetMainDevice())->gdRect;
         OffsetRect(&r, (short)((sc.right - sc.left - 496) / 2), (short)((sc.bottom - sc.top - 318) / 3));
     }
-    gDlg = NewDialog(NULL, &r, "\pGet Linux Apps", false, 5 /* movableDBoxProc */, (WindowPtr)-1, false, 0, items);
+    gDlg = GreyDialog(&r, "\pGet Linux Apps", items);
     if (!gDlg) return;
     SetPort(gDlg);
     TextFont(1);

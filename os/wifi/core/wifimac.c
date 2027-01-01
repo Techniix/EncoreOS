@@ -2,6 +2,7 @@
 /* See wifimac.h. No writable globals: the Control Strip module links this
  * too, and a module must keep its state in memory of its own. */
 #include "wifimac.h"
+#include "greydialog.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -298,7 +299,7 @@ static Boolean AskJoin(wm_modal_fn modal, Handle icon, const char *macName,
         Rect sc = (*GetMainDevice())->gdRect;
         OffsetRect(&r, (short)((sc.right - sc.left - 382) / 2), (short)((sc.bottom - sc.top - 156) / 3));
     }
-    d = NewDialog(NULL, &r, "\pWi-Fi", false, 5 /* movableDBoxProc */, (WindowPtr)-1, false, (long)&typed, items);
+    d = GreyDialogOf(5 /* movableDBoxProc */, &r, "\pWi-Fi", items, (long)&typed);
     if (!d) return false;
     SetDialogDefaultItem(d, 1);
     SetDialogCancelItem(d, 2);
@@ -350,11 +351,15 @@ static Boolean AskJoin(wm_modal_fn modal, Handle icon, const char *macName,
                 GetPort(&save);
                 SetPort(d);
                 if (dp->editField + 1 == typed.item && dp->textH) {
+                    ThemeDrawingState was;
+                    GetThemeDrawingState(&was);         /* the field is white, the dialog grey */
+                    NormalizeThemeDrawingState();
                     TESetText(shown, typed.len, dp->textH);
                     InsetRect(&r, -1, -1);
                     EraseRect(&r);
                     InsetRect(&r, 1, 1);
                     TEUpdate(&r, dp->textH);
+                    SetThemeDrawingState(was, true);
                 }
                 SetPort(save);
             }
@@ -421,7 +426,7 @@ Boolean wm_alert(wm_modal_fn modal, const char *message, const char *explain, co
         Rect sc = (*GetMainDevice())->gdRect;
         OffsetRect(&r, (short)((sc.right - sc.left - 382) / 2), (short)((sc.bottom - sc.top - h) / 3));
     }
-    d = NewDialog(NULL, &r, "\p", false, 1 /* dBoxProc */, (WindowPtr)-1, false, 0, items);
+    d = GreyDialogOf(1 /* dBoxProc */, &r, "\p", items, 0);
     if (!d) return false;
     SetDialogDefaultItem(d, 1);
     if (cancel) SetDialogCancelItem(d, 2);
