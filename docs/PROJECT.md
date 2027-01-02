@@ -111,6 +111,10 @@ part of the work.
   AppleTalk is off until something needs it. The image does the first by the order of its
   devices; driver patch 0010 does it for any order, and is in the guest-drivers
   release since 18:42 (checksum compared with the package built here).
+  Image 261d680, with both and those drivers, passed on 2027-01-01 and its
+  preview was started at 20:50. The next one (9858de1) adds scanners for
+  Linux apps, files opened by Flatpak apps and the keyboard light in the
+  Control Strip.
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a

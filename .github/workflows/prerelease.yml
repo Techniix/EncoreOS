@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=53192097313
+          tried=53217445309
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -145,13 +145,13 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20270101-2115-8b56b04**
-          - **Printing mended:** pages to AirPrint printers, from Mac OS and from Linux apps, and PDF documents to PostScript printers could not be printed by any earlier image.
-          - **Linux apps print on the PC's printers,** the same ones as in Mac OS, with the same default.
-          - **Your Mac's fonts in Linux apps:** Arial, Times New Roman, Georgia, Charcoal, Geneva and the others of your Fonts folder. They are read from your own disk; none come with EncoreOS. Web pages that name no font look as on a Mac.
-          - **Charcoal** in the menus, buttons and labels of Linux apps, spaced as Mac OS spaces it. Linux systems set up with an earlier version get this with the next Linux app you install.
+          **New since preview-20270101-2207-2c1d6f4**
+          - **Mac OS starts about 24 seconds sooner.** It no longer looks for its startup disk with a blinking question mark.
+          - **New installations start another 10 seconds sooner:** AppleTalk is off until something needs it (File Sharing offers to turn it on). If you have EncoreOS installed already, your setting is left alone: to save those seconds, set AppleTalk to *Inactive* in the Chooser.
+          - **Backstage** in the EncoreOS folder: what is in the PC and how it is doing, in one window.
+          - **Laptop keys** for the keyboard's light and for turning the microphone off.
 
-          How far this was tested: fonts with Mac OS 9.2.2, Firefox, LibreOffice, Geany and FeatherPad; printing in this image to simulated printers of both kinds. Not tested: a real printer, a real PC, apps from Flathub.
+          How far this was tested: the times are from a virtual PC, old and new in turn; Backstage and the keys with made-up PCs. Not tested: a real PC.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 
