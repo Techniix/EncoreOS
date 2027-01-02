@@ -53,3 +53,4 @@
 0053-hw-display-ati-QuickDraw-s-copies-from-memory-2.5-to.patch
 0054-target-ppc-exceptions-and-rfi-without-the-BQL-when-n.patch
 0055-target-ppc-one-address-look-up-for-store-multiples-i.patch
+0056-ui-sdl2-Linux-windows-also-on-thousands-and-256-colo.patch

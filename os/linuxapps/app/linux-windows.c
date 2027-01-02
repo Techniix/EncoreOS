@@ -1749,14 +1749,16 @@ static void SetTitleUtf8(WindowPtr w, const char *utf8)
     SetWTitle(w, s);
 }
 
-/* Linux pixels show through one exact colour (the key), which only a
- * screen of millions of colours keeps exact; at thousands or fewer the
- * windows would stay green boxes. Switch the main screen to millions, as
- * a game switches depth, when the first Linux window opens. */
+/* Linux pixels show through one reserved colour (the key). macrt knows it
+ * on screens of millions and of thousands of colours (patch 0056); with a
+ * palette it depends on the one in use, and with 16 colours or fewer there
+ * is nothing like it. Then the main screen is switched to millions, as a
+ * game switches depth, when a Linux window opens. Thousands stays as it is:
+ * it may be a game's, or what somebody chose. */
 static void NeedMillions(void)
 {
     GDHandle dev = GetMainDevice();
-    if (!dev || (*(*dev)->gdPMap)->pixelSize >= 32) return;
+    if (!dev || (*(*dev)->gdPMap)->pixelSize >= 16) return;
     if (HasDepth(dev, 32, 1, 1)) SetDepth(dev, 32, 1, 1);
 }
 

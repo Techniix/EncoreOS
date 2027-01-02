@@ -37,6 +37,7 @@ GPL-3 code may be linked into macrt.
 | `patches/0053-…` | hw/display/ati: QuickDraw's copies from memory 2.5 to 24 times faster (store-multiples into the card in one piece, pictures between depths converted in VRAM; `research/quickdraw`) |
 | `patches/0054-…` | target/ppc: exceptions and rfi without QEMU's big lock when nothing is pending (EventAvail 5.8 to 3.9 us) |
 | `patches/0055-…` | target/ppc: one address look-up for a store-multiple into the card (small QuickDraw copies 12 % faster) |
+| `patches/0056-…` | ui/sdl2: Linux windows and native surfaces also on Mac screens of thousands and 256 colours |
 
 Each patch builds on its own in series order (checked when the series
 was split) and carries a full commit message with the reasoning and

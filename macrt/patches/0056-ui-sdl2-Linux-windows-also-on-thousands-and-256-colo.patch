@@ -1,0 +1,291 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 05:47:27 -0500
+Subject: [PATCH] ui/sdl2: Linux windows also on thousands and 256 colours
+
+The reserved colour that lets Linux windows show through the Mac screen
+exists exactly on a screen of millions of colours only. With fewer, Mac
+OS stores the nearest it has, pure green, and every Linux window was a
+green box as soon as somebody chose Thousands in the Monitors panel.
+
+The nearest colour counts as the key there, but only inside the
+rectangles of Linux windows, as Mac programs may use pure green too; so a
+window that comes, moves or goes has the whole Mac screen uploaded again.
+A Mac window with pure green in it lying over a Linux window shows the
+Linux window in that place. On millions of colours nothing changes.
+
+hw/display/vga marks a surface it has made from 16 bits or fewer: with the
+Radeon every surface is a copy, so that says nothing about the depth.
+
+Tried on Mac OS 9.2.2 with the standard display and the Radeon, a Mac
+program going 32, 16, 8, 16, 32 bits under a window filled with the key,
+another over it with pure green inside and outside the first.
+---
+ hw/display/vga.c     |   6 ++
+ include/ui/sdl2.h    |   1 +
+ include/ui/surface.h |   2 +
+ ui/sdl2-2d.c         |   4 ++
+ ui/sdl2-ws.c         | 130 ++++++++++++++++++++++++++++++++++++++-----
+ 5 files changed, 130 insertions(+), 13 deletions(-)
+
+diff --git a/hw/display/vga.c b/hw/display/vga.c
+index 90b89cf..f32b16c 100644
+--- a/hw/display/vga.c
++++ b/hw/display/vga.c
+@@ -1650,6 +1650,12 @@ static void vga_draw_graphic(VGACommonState *s, int full_update)
+         } else {
+             qemu_console_resize(s->con, disp_width, height);
+             surface = qemu_console_surface(s->con);
++            /* the whole screen is drawn again now, so it is looked at */
++            if (depth <= 16) {
++                surface->flags |= QEMU_FEW_COLOURS_FLAG;
++            } else {
++                surface->flags &= ~QEMU_FEW_COLOURS_FLAG;
++            }
+         }
+     }
+ 
+diff --git a/include/ui/sdl2.h b/include/ui/sdl2.h
+index 7de4431..28dafdb 100644
+--- a/include/ui/sdl2.h
++++ b/include/ui/sdl2.h
+@@ -76,6 +76,7 @@ void sdl2_2d_redraw(struct sdl2_console *scon);
+ void sdl2_ws_init(void);
+ bool sdl2_ws_active(struct sdl2_console *scon);
+ bool sdl2_ws_take_dirty(void);
++bool sdl2_ws_take_moved(struct sdl2_console *scon);
+ bool sdl2_ws_wheel(struct sdl2_console *scon, int x, int y, float dx, float dy);
+ const void *sdl2_ws_key_rows(DisplaySurface *surf, int x, int y, int w, int h, int *stride);
+ void sdl2_ws_draw(struct sdl2_console *scon);
+diff --git a/include/ui/surface.h b/include/ui/surface.h
+index 006b198..7357f4c 100644
+--- a/include/ui/surface.h
++++ b/include/ui/surface.h
+@@ -14,6 +14,8 @@
+ 
+ #define QEMU_ALLOCATED_FLAG     0x01
+ #define QEMU_PLACEHOLDER_FLAG   0x02
++/* EncoreOS: made from a screen of 16 bits or fewer (ui/sdl2-ws.c) */
++#define QEMU_FEW_COLOURS_FLAG   0x80
+ 
+ typedef struct DisplaySurface {
+     pixman_image_t *image;
+diff --git a/ui/sdl2-2d.c b/ui/sdl2-2d.c
+index d0a7b97..56bebbd 100644
+--- a/ui/sdl2-2d.c
++++ b/ui/sdl2-2d.c
+@@ -274,6 +274,10 @@ void sdl2_2d_refresh(DisplayChangeListener *dcl)
+     keyed = scon->surface && sdl2_ws_active(scon);
+     if (keyed != was_keyed) {
+         was_keyed = keyed;
++        sdl2_ws_take_dirty();
++        sdl2_ws_take_moved(scon);
++        sdl2_2d_redraw(scon);
++    } else if (sdl2_ws_take_moved(scon)) {
+         sdl2_ws_take_dirty();
+         sdl2_2d_redraw(scon);
+     } else if (sdl2_ws_take_dirty() && scon->surface && scon->texture) {
+diff --git a/ui/sdl2-ws.c b/ui/sdl2-ws.c
+index f90deb0..d8e5478 100644
+--- a/ui/sdl2-ws.c
++++ b/ui/sdl2-ws.c
+@@ -28,9 +28,11 @@
+  *
+  *   axis DX DY              scroll, in wheel steps (positive: right, down)
+  *
+- * Only 32-bit Mac screens are keyed (the key must be exact). With no
+- * display socket configured, nothing here runs and presentation is as
+- * before.
++ * On a Mac screen of millions of colours the key is exact. Thousands and
++ * 256 colours keep only the nearest they have, pure green, which a Mac
++ * program may also use: there it counts only inside the rectangles of
++ * Linux windows. With no display socket configured, nothing here runs and
++ * presentation is as before.
+  */
+ #include "qemu/osdep.h"
+ #include "qemu/main-loop.h"
+@@ -64,6 +66,41 @@ static inline bool ws_is_key(uint32_t pixel, bool swapped)
+     return ((swapped ? bswap32(pixel) : pixel) & 0xffffff) == WS_KEY;
+ }
+ 
++typedef enum {
++    WS_NOT_KEYED,
++    WS_EXACT,       /* 32 bits, as the card has them */
++    WS_NEAR_32,     /* 32 bits, made by the card's model from 8 or 16 */
++    WS_NEAR_15,     /* x1r5g5b5, shared with the card */
++} WsKeying;
++
++static WsKeying ws_keying(DisplaySurface *surf)
++{
++    switch (surface_format(surf)) {
++    case PIXMAN_x8r8g8b8:
++    case PIXMAN_a8r8g8b8:
++        return surf->flags & QEMU_FEW_COLOURS_FLAG ? WS_NEAR_32
++                                                   : WS_EXACT;
++    case PIXMAN_b8g8r8x8:
++        return WS_EXACT;
++    case PIXMAN_x1r5g5b5:
++        return WS_NEAR_15;
++    default:
++        return WS_NOT_KEYED;
++    }
++}
++
++/* The key as a screen of thousands or of 256 colours has it */
++static inline bool ws_near_key(uint32_t pixel)
++{
++    return (pixel & 0xf8f8f8) == (WS_KEY & 0xf8f8f8) ||
++           (pixel & 0xffffff) == WS_KEY;
++}
++
++static inline bool ws_near_key15(uint16_t pixel)
++{
++    return (pixel & 0x7fff) == 0x03e0;
++}
++
+ #define WS_HEADER 32
+ #define WS_MAX 64
+ 
+@@ -87,6 +124,7 @@ static struct {
+     WsWin win[WS_MAX];
+     int shown;                 /* windows with a frame file */
+     bool dirty;                /* present at the next refresh */
++    bool moved;                /* the rectangles are others than before */
+     QEMUTimer *retry;
+     uint32_t *stage;           /* keyed copy of the Mac screen rows */
+     size_t stage_len;
+@@ -186,6 +224,7 @@ static void ws_line(char *line)
+         }
+         snprintf(win->path, sizeof win->path, "%s", path);
+         win->x = x; win->y = y; win->w = w; win->h = h;
++        ws.moved = true;
+         /* a new size re-sizes the file: map again and upload everything */
+         ws_unmap(win);
+         ws_damage(win, 0, 0, 1 << 15, 1 << 15);
+@@ -200,6 +239,7 @@ static void ws_line(char *line)
+         win = ws_find(id, false);
+         if (win) {
+             ws_forget(win);
++            ws.moved = true;
+             ws.dirty = true;
+         }
+     }
+@@ -287,13 +327,8 @@ void sdl2_ws_init(void)
+ 
+ bool sdl2_ws_active(struct sdl2_console *scon)
+ {
+-    pixman_format_code_t f;
+-    if (!ws.enabled || !ws.shown || !scon->surface) {
+-        return false;
+-    }
+-    f = surface_format(scon->surface);
+-    return f == PIXMAN_x8r8g8b8 || f == PIXMAN_a8r8g8b8 ||
+-           f == PIXMAN_b8g8r8x8;
++    return ws.enabled && ws.shown && scon->surface &&
++           ws_keying(scon->surface) != WS_NOT_KEYED;
+ }
+ 
+ /*
+@@ -306,7 +341,7 @@ bool sdl2_ws_wheel(struct sdl2_console *scon, int x, int y, float dx, float dy)
+ {
+     const uint8_t *px;
+     char line[64];
+-    bool inside = false;
++    bool inside = false, key;
+     int n;
+ 
+     if (!sdl2_ws_active(scon) || ws.fd < 0 || x < 0 || y < 0 ||
+@@ -318,8 +353,20 @@ bool sdl2_ws_wheel(struct sdl2_console *scon, int x, int y, float dx, float dy)
+         inside = w->used && w->path[0] && x >= w->x && y >= w->y &&
+                  x < w->x + w->w && y < w->y + w->h;
+     }
+-    px = surface_data(scon->surface) + (size_t)y * surface_stride(scon->surface) + x * 4;
+-    if (!inside || !ws_is_key(*(const uint32_t *)px, ws_swapped(scon->surface))) {
++    px = surface_data(scon->surface) + (size_t)y * surface_stride(scon->surface) +
++         x * surface_bytes_per_pixel(scon->surface);
++    switch (ws_keying(scon->surface)) {
++    case WS_NEAR_15:
++        key = ws_near_key15(*(const uint16_t *)px);
++        break;
++    case WS_NEAR_32:
++        key = ws_near_key(*(const uint32_t *)px);
++        break;
++    default:
++        key = ws_is_key(*(const uint32_t *)px, ws_swapped(scon->surface));
++        break;
++    }
++    if (!inside || !key) {
+         return false;
+     }
+     n = snprintf(line, sizeof line, "axis %.3f %.3f\n", dx, dy);
+@@ -338,6 +385,59 @@ bool sdl2_ws_take_dirty(void)
+     return d;
+ }
+ 
++/*
++ * Where the key counts only inside Linux windows, a window that came,
++ * moved or went changes what is transparent: the whole Mac screen is to be
++ * uploaded again.
++ */
++bool sdl2_ws_take_moved(struct sdl2_console *scon)
++{
++    bool m = ws.moved && sdl2_ws_active(scon) &&
++             ws_keying(scon->surface) != WS_EXACT;
++    ws.moved = false;
++    return m;
++}
++
++/* sdl2_ws_key_rows() for a screen that has only the key's nearest colour */
++static const void *ws_near_rows(DisplaySurface *surf, int x, int y, int w, int h,
++                                bool bits15, int *stride)
++{
++    int bpp = surface_bytes_per_pixel(surf);
++    const uint8_t *src = (const uint8_t *)surface_data(surf) +
++                         (size_t)y * surface_stride(surf) + (size_t)x * bpp;
++
++    *stride = w * bpp;
++    for (int r = 0; r < h; r++, src += surface_stride(surf)) {
++        uint8_t *row = (uint8_t *)ws.stage + (size_t)r * *stride;
++        for (int c = 0; c < w; c++) {
++            if (bits15) {
++                ((uint16_t *)row)[c] = ((const uint16_t *)src)[c] | 0x8000;
++            } else {
++                ((uint32_t *)row)[c] = ((const uint32_t *)src)[c] | 0xff000000u;
++            }
++        }
++        for (int i = 0; i < WS_MAX; i++) {
++            WsWin *win = &ws.win[i];
++            int from = MAX(win->x - x, 0), to = MIN(win->x + win->w - x, w);
++
++            if (!win->used || !win->path[0] ||
++                y + r < win->y || y + r >= win->y + win->h) {
++                continue;
++            }
++            for (int c = from; c < to; c++) {
++                if (bits15) {
++                    if (ws_near_key15(((const uint16_t *)src)[c])) {
++                        ((uint16_t *)row)[c] = 0;
++                    }
++                } else if (ws_near_key(((const uint32_t *)src)[c])) {
++                    ((uint32_t *)row)[c] = 0;
++                }
++            }
++        }
++    }
++    return ws.stage;
++}
++
+ /*
+  * The Mac screen's rows as uploaded while Linux windows are shown: opaque,
+  * except the key, which becomes fully transparent.
+@@ -354,6 +454,10 @@ const void *sdl2_ws_key_rows(DisplaySurface *surf, int x, int y, int w, int h, i
+         ws.stage = g_malloc(need);
+         ws.stage_len = need;
+     }
++    if (ws_keying(surf) != WS_EXACT) {
++        return ws_near_rows(surf, x, y, w, h, ws_keying(surf) == WS_NEAR_15,
++                            stride);
++    }
+     for (int r = 0; r < h; r++) {
+         const uint32_t *s = (const uint32_t *)(src + (size_t)(y + r) * sstride) + x;
+         uint32_t *d = ws.stage + (size_t)r * w;
