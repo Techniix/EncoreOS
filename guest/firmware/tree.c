@@ -137,3 +137,10 @@ void dt_dump(void)
     if (dt_root) dump_node(dt_root);
     fw_log("END\n");
 }
+
+/* The processor, by whatever name (devtree.c) */
+struct dt_node *dt_cpu(void)
+{
+    struct dt_node *cpus = dt_find("/cpus");
+    return cpus ? cpus->child : NULL;
+}

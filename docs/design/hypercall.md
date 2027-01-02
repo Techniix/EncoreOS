@@ -5,7 +5,7 @@ EncoreOS has two ways for Mac-side code to reach Linux.
 | | Encore Bridge | Hypercall |
 |---|---|---|
 | Path | virtio console, CBOR messages, `encored` (Rust, separate process) | one reserved PowerPC instruction, decoded by macrt's translator into a direct call of native code in macrt |
-| Cost of a call | a device round trip (not yet measured) | **32 ns** (measured, Mac OS 9.2.2) |
+| Cost of a call | 160 to 220 us (measured 2027-01-02, `guest/bridge/macos9test/bridgebench.c`) | **32 ns** (measured, Mac OS 9.2.2) |
 | Data | copied into messages | Mac buffers read and written in place (guest RAM is host memory) |
 | Suits | settings, disks, notifications, anything that may block | work called often or on large buffers: Toolbox acceleration, codecs, checksums, copies |
 | Failure isolation | a crash takes down encored only | a crash takes down macrt: native modules must be trusted code |
@@ -70,7 +70,7 @@ The PowerPC half is any Mac program or extension: it calls `EncoreHCallLookup("v
 
 - **Toolbox acceleration (M8):** extensions patch hot calls (BlockMove, CopyBits, region arithmetic, decompression) and hand them to native code. Rule 7 applies: results must be bit-identical (checked by the probes against the original) and the gain must be measured.
 - **New Encore APIs** for programs written for EncoreOS: modern codecs, cryptography, compression, host-side large memory, through native modules.
-- **Faster Bridge calls:** a doorbell hypercall can replace the virtio round trip for small synchronous Bridge calls, with the same services in encored.
+- **Faster Bridge calls:** looked at and not made (2027-01-02): a doorbell hypercall could replace the virtio round trip, but an idle Mac OS makes only about five Bridge calls a second.
 
 ## Limits
 

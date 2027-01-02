@@ -431,7 +431,7 @@ void cif_init(void)
     struct dt_node *ch = dt_find("/chosen");
     struct dt_node *screen = resolve("screen", NULL, 0);
     struct instance *con = new_instance(screen ? screen : dt_root, INST_CONSOLE);
-    struct instance *mmu = new_instance(dt_find("/cpus/PowerPC,G4@0"), INST_MMU);
+    struct instance *mmu = new_instance(dt_cpu(), INST_MMU);
     struct instance *mem = new_instance(dt_find("/memory@0"), INST_MEMORY);
     struct dt_node *nv = dt_find("/nvram@fff04000");
     struct instance *nvi = nv ? new_instance(nv, INST_NVRAM) : NULL;

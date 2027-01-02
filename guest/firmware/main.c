@@ -37,7 +37,7 @@ void fw_main(void)
             log_serial(fns[i].bar[0].addr);
     build_tree(fns, n);
     uint32_t ram = (uint32_t)fwcfg_u64(FW_CFG_RAM_SIZE);
-    mmu_init(ram, dt_find("/memory@0"), dt_find("/cpus/PowerPC,G4@0"));
+    mmu_init(ram, dt_find("/memory@0"), dt_cpu());
     mmu_reserve(0, 0x4000);                      /* exception vectors */
     mmu_reserve(HEAP_ADDR, 0x00f00000 - HEAP_ADDR);   /* firmware heap, log, stacks, data */
     mmu_reserve(0x04000000, 0x00800000);         /* load area (the ROM file) */

@@ -274,8 +274,18 @@ void build_tree(struct pci_fn *fns, int nfn)
     uint32_t clk = fwcfg_u32(FW_CFG_PPC_CLOCKFREQ);
     uint32_t bus = fwcfg_u32(FW_CFG_PPC_BUSFREQ);
     uint32_t ram = (uint32_t)fwcfg_u64(FW_CFG_RAM_SIZE);
-    struct dt_node *cpu = dt_find("/cpus/PowerPC,G4@0");
+    struct dt_node *cpu = dt_cpu();
     if (cpu) {
+        /* The fixed tree is a G4's (7400). With macrt's -cpu 750 (Processor:
+         * PowerPC G3) the node has to say so: told of a G4, Mac OS waits on a
+         * grey screen for ever. The caches are the same size and shape. */
+        uint32_t pvr;
+        __asm__("mfspr %0, 287" : "=r"(pvr));
+        if (pvr >> 16 == 8) {
+            cpu->name = fw_strdup("PowerPC,750");
+            dt_prop_str(cpu, "name", cpu->name);
+        }
+        dt_prop_u32(cpu, "cpu-version", pvr);
         dt_prop_u32(cpu, "timebase-frequency", tb);
         dt_prop_u32(cpu, "clock-frequency", clk);
         dt_prop_u32(cpu, "bus-frequency", bus);

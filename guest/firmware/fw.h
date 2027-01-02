@@ -52,6 +52,7 @@ void dt_prop_cells(struct dt_node *n, const char *name, const uint32_t *cells, i
 void dt_prop_u32(struct dt_node *n, const char *name, uint32_t v);
 int dt_path(struct dt_node *n, char *buf, int size);
 struct dt_node *dt_find(const char *path);
+struct dt_node *dt_cpu(void);
 void dt_dump(void);
 
 /* devtree.c */
