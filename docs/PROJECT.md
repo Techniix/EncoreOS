@@ -112,7 +112,9 @@ part of the work.
   devices; driver patch 0010 does it for any order, and is in the guest-drivers
   release since 18:42 (checksum compared with the package built here).
   Image 261d680, with both and those drivers, passed on 2027-01-01 and its
-  preview is preview-20270102-0148-261d680. The next one (9858de1) adds scanners for
+  preview is preview-20270102-0148-261d680. Image 9858de1
+  passed on 2027-01-02 and its preview was started at 22:10 (2027-01-01 in New
+  York); it adds scanners for
   Linux apps, files opened by Flatpak apps and the keyboard light in the
   Control Strip.
 
