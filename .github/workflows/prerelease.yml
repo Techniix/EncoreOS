@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=53249161027
+          tried=53268861687
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -145,10 +145,13 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20270102-0312-9858de1**
-          - **Faster drawing in Mac OS with the Radeon:** pictures that a program draws off screen and then copies to the window appear 2.5 to 24 times faster, by size and number of colors. Most games and many programs draw this way.
+          **New since preview-20270102-0722-def764c**
+          - **Restart and Shut Down right after starting:** within two minutes of Mac OS's start they left a black screen until the two minutes were over. They take effect at once now. Every preview since December 20 had this.
+          - **PowerPC G3:** choosing it in the EncoreOS control panel gave a grey screen. Mac OS starts with it now.
+          - **A way back from settings that do not work:** when Mac OS does not start after a change of the memory, the processor or a display setting, the next start offers the earlier settings.
+          - **Faster:** a Mac program asking for events takes a third less time, and copying small pictures to the screen with the Radeon about 12 % less.
 
-          How far this was tested: Mac OS 9.2.2 in a virtual PC, each kind of copy compared pixel by pixel with the version before; Quake III runs as fast as before or slightly faster. Not tested: a real PC.
+          How far this was tested: Mac OS 9.2.2 in a virtual PC; speeds compared with the version before, in turn. The question about earlier settings was seen as a picture only, its buttons not pressed. Not tested: a real PC.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 

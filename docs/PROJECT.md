@@ -118,11 +118,10 @@ part of the work.
   Control Strip.
   Image def764c (published 2027-01-02) copies off-screen pictures to the
   screen 2.5 to 24 times faster with the Radeon (macrt 0053).
-  The next one has macrt 0054 and 0055 (system calls and other exceptions cost
-  a third less, small copies 12 % less) and a firmware that starts Mac OS with a
-  PowerPC G3; until then that choice in the control panel gives a grey screen.
-  It also goes back to the last settings that worked when Mac OS does not start
-  with new ones, and no longer waits up to two minutes at an early Restart.
+  Image f06d3e0 (published 2027-01-02) has macrt 0054 and 0055 (system calls and
+  other exceptions cost a third less, small copies 12 % less), a firmware that
+  starts Mac OS with a PowerPC G3, a way back to the last settings that worked,
+  and no wait of up to two minutes at an early Restart.
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
