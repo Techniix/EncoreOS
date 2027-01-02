@@ -51,3 +51,7 @@ converted in video memory as long as GL holds neither picture nor screen.
 
 The plain display is still much faster at copies: there the processor writes
 the picture itself. Fills, inverting and scrolling are faster with the Radeon.
+
+3D is not slower: Quake III Arena's timedemo demo001 (1346 frames, 3D drawn by
+the processor in Mesa's llvmpipe) ran at 23.7 frames a second with the patch
+and at 22.6 without, one run each.
