@@ -114,6 +114,11 @@ if ! may cameras || ! may sound; then
         [ -L "$n" ] || { [ -r "$n" ] && { [ -c "$n" ] || [ -d "$n" ]; } && dev="$dev --dev-bind $n $n"; }
     done
 fi
+# Scanners: EncoreOS's service has them (saned.socket; links/sane). The empty
+# place at the end stands for SANE's own, with drivers installed in Linux. In
+# a Flatpak, where there is no such folder, it is the only one.
+scan=
+may cameras && scan="--setenv SANE_CONFIG_DIR /run/encoreos/links/sane:"
 # LibreOffice (26.8) takes its icons for dark themes on a desktop it does not
 # know: pale ones on Platinum's grey. A new profile starts with the others;
 # its own options (View, Icon theme) change that as ever.
@@ -179,7 +184,7 @@ set -- bwrap --bind "$ROOT" / $dev $hidden --proc /proc --ro-bind /sys /sys \
     $( [ -n "${QT_STYLE_OVERRIDE:-}" ] && echo "--setenv QT_STYLE_OVERRIDE $QT_STYLE_OVERRIDE" ) \
     --setenv XDG_CONFIG_DIRS /run/encoreos/links/xdg:/etc/xdg \
     --setenv XDG_DATA_DIRS /run/encoreos/links:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share \
-    --setenv BROWSER /run/encoreos/links/open-link \
+    $scan --setenv BROWSER /run/encoreos/links/open-link \
     --setenv PATH /usr/local/bin:/usr/bin:/bin \
     --chdir "$inhome" -- \
     /usr/bin/dbus-run-session --dbus-daemon=/run/encoreos/dbus-quiet -- /bin/sh -c '

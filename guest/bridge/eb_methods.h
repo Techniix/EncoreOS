@@ -248,6 +248,9 @@ int eb_power_brightness(eb_conn *c, uint32_t *available, uint32_t *percent);
 /* Set that brightness in percent (5-100: never black); returns what was set */
 int eb_power_set_brightness(eb_conn *c, uint32_t percent, uint32_t *now);
 
+/* The light of a laptop's keyboard: how many levels it has above off (levels; 0 on a PC without one) and the one it is at (0-levels). level sets it first, unless it is 255 */
+int eb_power_keyboard_light(eb_conn *c, uint32_t level, uint32_t *levels, uint32_t *now);
+
 /* Energy Saver's sleep time has passed without anyone using the computer: put the PC to sleep, unless a sound is playing (slept=0); returns after it has woken up (slept=1) */
 int eb_power_idle_sleep(eb_conn *c, uint32_t *slept);
 

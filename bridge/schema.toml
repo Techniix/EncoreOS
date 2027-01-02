@@ -384,6 +384,10 @@ returns = { available = "uint", percent = "uint" }
 doc = "Set that brightness in percent (5-100: never black); returns what was set"
 args = { percent = "uint" }
 returns = { now = "uint" }
+[services.power.methods.keyboard_light]
+doc = "The light of a laptop's keyboard: how many levels it has above off (levels; 0 on a PC without one) and the one it is at (0-levels). level sets it first, unless it is 255"
+args = { level = "uint" }
+returns = { levels = "uint", now = "uint" }
 [services.power.methods.idle_sleep]
 doc = "Energy Saver's sleep time has passed without anyone using the computer: put the PC to sleep, unless a sound is playing (slept=0); returns after it has woken up (slept=1)"
 args = {}

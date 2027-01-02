@@ -103,6 +103,29 @@ fn change_light(sysfs: &Path, act: Act, last: &mut Option<i64>) -> Option<i64> {
     (to != now).then(|| std::fs::write(led.join("brightness"), to.to_string()).ok().map(|()| to)).flatten()
 }
 
+/// For the Control Strip: sets the light to a level if one is given, and
+/// says how many it has above off and which it is at. At most ten levels are
+/// offered, as some have 255 steps.
+pub fn light_level(sysfs: &Path, set: Option<u64>) -> Option<(u64, u64)> {
+    let (led, now, max) = keyboard_light(sysfs)?;
+    if max < 1 {
+        return None;
+    }
+    let levels = if max <= 10 { max } else { 4 };
+    let now = match set {
+        Some(l) => {
+            let l = i64::try_from(l).unwrap_or(levels).min(levels);
+            let to = (l * max + levels / 2) / levels;
+            std::fs::write(led.join("brightness"), to.to_string()).ok()?;
+            to
+        }
+        None => now.clamp(0, max),
+    };
+    // a light that is on is not shown as off, however weak it is
+    let at = ((now * levels + max / 2) / max).max(i64::from(now > 0));
+    Some((levels as u64, at as u64))
+}
+
 /// Off or on for every program, and the light in the key where it has one.
 fn switch_microphone(sysfs: &Path, last: &mut Option<u32>) {
     let Some(now) = crate::sound::microphone() else { return };
@@ -239,6 +262,17 @@ mod tests {
             let mut last = None;
             let got: Vec<i64> = [up, up, up, switch, switch, down].into_iter().map(|a| change_light(&d, a, &mut last).unwrap_or(-1)).collect();
             assert_eq!(got, want);
+        }
+        // the Control Strip's levels: a light with three, and one with 255 steps
+        for (max, now, want) in [("3", "2", (3, 2)), ("255", "255", (4, 4)), ("255", "10", (4, 1)), ("255", "0", (4, 0)), ("1", "1", (1, 1))] {
+            std::fs::write(led.join("brightness"), now).unwrap();
+            std::fs::write(led.join("max_brightness"), max).unwrap();
+            assert_eq!(light_level(&d, None), Some(want));
+            for l in 0..=want.0 {
+                assert_eq!(light_level(&d, Some(l)), Some((want.0, l)));
+                assert_eq!(light_level(&d, None), Some((want.0, l)));
+            }
+            assert_eq!(light_level(&d, Some(99)), Some((want.0, want.0)));
         }
         std::fs::remove_dir_all(&d).unwrap();
     }

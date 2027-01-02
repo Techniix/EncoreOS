@@ -2059,6 +2059,38 @@ int eb_power_set_brightness(eb_conn *c, uint32_t percent, uint32_t *now)
     return EB_OK;
 }
 
+struct eb_power_keyboard_light_args {
+    uint32_t level;
+};
+static CborError eb_power_keyboard_light_encode(CborEncoder *m, const void *user)
+{
+    const struct eb_power_keyboard_light_args *a = user;
+    CborError e = CborNoError;
+    e |= cbor_encode_text_stringz(m, "level");
+    e |= cbor_encode_uint(m, a->level);
+    return e;
+}
+int eb_power_keyboard_light(eb_conn *c, uint32_t level, uint32_t *levels, uint32_t *now)
+{
+    CborParser p;
+    CborValue ok, v;
+    struct eb_power_keyboard_light_args a = { level };
+    int r = eb_call(c, "power.keyboard_light", eb_power_keyboard_light_encode, &a, &ok, &p);
+    if (r != EB_OK) return r;
+    (void)v;
+    if (eb_map_find(&ok, "levels", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (levels) *levels = (uint32_t)x;
+    }
+    if (eb_map_find(&ok, "now", &v) == CborNoError) {
+        uint64_t x;
+        if (!cbor_value_is_unsigned_integer(&v) || cbor_value_get_uint64(&v, &x)) return EB_ERR_REPLY;
+        if (now) *now = (uint32_t)x;
+    }
+    return EB_OK;
+}
+
 int eb_power_idle_sleep(eb_conn *c, uint32_t *slept)
 {
     CborParser p;

@@ -92,3 +92,11 @@ def test_the_portal_finds_it(fc):
         text = p.read()
         assert f"DBusName={fc.NAME}\n" in text and fc.CHOOSER in text
         assert f"{fc.CHOOSER}=encoreos;gtk\n" in c.read()
+
+
+def test_opener(fc):
+    """What opens a file (the portal's AppChooser): encored where it can,
+    for other kinds the default application."""
+    assert fc.opener(["org.gnome.Evince", "encoreos-document"]) == "encoreos-document"
+    assert fc.opener(["org.gnome.Evince", "gimp"]) == "org.gnome.Evince"
+    assert fc.opener([]) == "encoreos-document"

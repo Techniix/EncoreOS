@@ -96,6 +96,15 @@ CHECKS = [
     ("printing", "echo '%!PS 72 72 moveto 200 200 lineto stroke showpage' > /tmp/t.ps; gs -q -sDEVICE=pdfwrite -o /tmp/t.pdf /tmp/t.ps; "
                  "gs -q -sstdout=%stderr -sDEVICE=cups -r72 -o - /tmp/t.pdf 2>/dev/null | head -c 4; "
                  "/usr/lib/cups/filter/pdftops 1 u t 1 '' /tmp/t.pdf 2>/dev/null | head -c 4; echo", "3SaR%!PS\n"),
+    # SANE's test scanner through the service, as a Linux app has it
+    ("scanning", "mkdir -p /run/sane.d; echo test > /run/sane.d/dll.conf; "
+                 "mkdir -p /run/systemd/system/saned@.service.d; printf '[Service]\\nEnvironment=SANE_CONFIG_DIR=/run/sane.d\\n' "
+                 "> /run/systemd/system/saned@.service.d/zz.conf; systemctl daemon-reload; "
+                 "setpriv --reuid $(id -u linux) --regid $(id -g linux) --clear-groups env SANE_CONFIG_DIR=/usr/lib/encoreos/linux/links/sane: "
+                 "scanimage -d net:127.0.0.1:test:0 --format=pnm 2>/dev/null | head -c 2; echo; "
+                 "rm /run/systemd/system/saned@.service.d/zz.conf; systemctl daemon-reload; "
+                 "grep -c 'GROUP=.*scanner' /usr/lib/udev/rules.d/60-libsane.rules | sed 's/^[1-9].*/rules/'; "
+                 "id -nG linux | grep -ow scanner; netstat -ltn | awk '$4 ~ /:6566$/ { print $4 }'", "P5\nrules\nscanner\n127.0.0.1:6566\n"),
     ("sudo for Linux apps", "test -S /run/encoreos-linux-root/sock && echo done", "done\n"),
 ]
 

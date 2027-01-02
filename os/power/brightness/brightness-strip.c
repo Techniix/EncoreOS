@@ -8,10 +8,13 @@
  *     Brightest                (100 %)
  *     ...                      (a level each, the nearest marked)
  *     Dimmest                  (10 %)
+ *     ---
+ *     Keyboard Light:          (on laptops that have one)
+ *     Brightest, ..., Off
  *
  * The PC's backlight (encored power.brightness / power.set_brightness,
- * /sys/class/backlight). On PCs without one (desktops) the module does not
- * load. Built and packaged like EncoreOS's other modules (os/wifi/strip).
+ * /sys/class/backlight) and its keyboard's (power.keyboard_light). On PCs
+ * with neither (desktops) the module does not load. Built and packaged like EncoreOS's other modules (os/wifi/strip).
  */
 #include <Multiverse.h>
 #include <string.h>
@@ -25,6 +28,7 @@
 #define kMenuID    248
 #define kBufSize   4096
 #define kCellW     30
+#define kAsIs      255          /* power.keyboard_light: only asks */
 
 static const short kLevels[] = { 100, 85, 70, 55, 40, 25, 10 };
 enum { kLevelCount = sizeof kLevels / sizeof kLevels[0] };
@@ -34,6 +38,7 @@ typedef struct {
     uint8_t *buf;
     Boolean have;          /* encored answered */
     uint32_t available, percent;
+    uint32_t levels, light;     /* the keyboard's: levels above off (0: none), and the one it is at */
 } State;
 
 static void Poll(State *st)
@@ -42,6 +47,9 @@ static void Poll(State *st)
     if ((c = wm_conn(&st->bridge)) &&
         wm_done(&st->bridge, eb_power_brightness(c, &st->available, &st->percent)) == EB_OK)
         st->have = true;
+    if ((c = wm_conn(&st->bridge)) &&
+        wm_done(&st->bridge, eb_power_keyboard_light(c, kAsIs, &st->levels, &st->light)) != EB_OK)
+        st->levels = 0;         /* an EncoreOS without it */
 }
 
 /* --- drawing ---------------------------------------------------------------- */
@@ -98,7 +106,7 @@ static void Tell(const char *title, const char *text)
 static void Click(State *st, const Rect *cell)
 {
     MenuHandle m;
-    short chosen, first, i, nearest = 0;
+    short chosen, first, keys = 0, i, nearest = 0;
     char line[32];
     eb_conn *c;
     uint32_t now;
@@ -118,11 +126,31 @@ static void Click(State *st, const Rect *cell)
         }
         SetItemMark(m, (short)(first + nearest), sdevMenuItemMark);
     }
+    if (st->levels) {
+        AppendMenu(m, "\p(-");
+        Add(m, "Keyboard Light:", false);
+        keys = (short)(CountMItems(m) + 1);
+        for (i = 0; i <= (short)st->levels; i++) {
+            short level = (short)(st->levels - i);
+            if (level == 0) snprintf(line, sizeof line, "Off");
+            else if (st->levels == 1) snprintf(line, sizeof line, "On");
+            else if (i == 0) snprintf(line, sizeof line, "Brightest");
+            else snprintf(line, sizeof line, "%d%%", (int)(level * 100 / (short)st->levels));
+            Add(m, line, true);
+        }
+        SetItemMark(m, (short)(keys + st->levels - st->light), sdevMenuItemMark);
+    }
     InsertMenu(m, -1);
     chosen = SBTrackPopupMenu(cell, m);
     DeleteMenu(kMenuID);
     DisposeMenu(m);
 
+    if (keys && chosen >= keys && chosen <= keys + (short)st->levels) {
+        if (!(c = wm_conn(&st->bridge)) ||
+            wm_done(&st->bridge, eb_power_keyboard_light(c, st->levels - (uint32_t)(chosen - keys), &st->levels, &st->light)) != EB_OK)
+            Tell("The keyboard's light could not be changed.", c ? c->error : "EncoreOS is not answering.");
+        return;
+    }
     if (chosen < first || chosen >= first + kLevelCount || !st->available) return;
     if (!(c = wm_conn(&st->bridge)) ||
         wm_done(&st->bridge, eb_power_set_brightness(c, (uint32_t)kLevels[chosen - first], &now)) != EB_OK) {
@@ -135,7 +163,7 @@ static void Click(State *st, const Rect *cell)
 static void Help(const Rect *cell)
 {
     Str255 s;
-    wm_pstr(s, "Make the display brighter or dimmer.");
+    wm_pstr(s, "Make the display, or the light of a laptop's keyboard, brighter or dimmer.");
     SBShowHelpString(cell, s);
 }
 
@@ -151,9 +179,9 @@ pascal long ControlStripModule(long message, long params, Rect *statusRect, Graf
         ns->buf = (uint8_t *)NewPtrSys(kBufSize);
         wm_bridge_init(&ns->bridge, ns->buf, ns->buf ? kBufSize : 0);
         Poll(ns);
-        /* Desktops have no backlight: no module. Without an answer yet
+        /* Desktops have neither light: no module. Without an answer yet
            (EncoreOS still starting) the module stays and says so. */
-        if (ns->have && !ns->available) {
+        if (ns->have && !ns->available && !ns->levels) {
             if (ns->buf) DisposePtr((Ptr)ns->buf);
             DisposePtr((Ptr)ns);
             return -1;

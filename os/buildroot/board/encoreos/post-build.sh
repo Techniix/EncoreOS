@@ -16,6 +16,11 @@ echo "${ENCOREOS_VERSION:-development}" > "$TARGET/etc/encoreos-release"
 # encored serves Mac OS's LaserWriter there, on the loopback only
 ln -sf /dev/null "$TARGET/etc/systemd/system/cups-lpd.socket"
 rm -f "$TARGET/etc/systemd/system/sockets.target.wants/cups-lpd.socket"
+
+# The scanner service (saned) is the one place that knows the PC's scanners:
+# it asks no other one (net), takes no webcam for a scanner (v4l) and leaves
+# network scanners to sane-airscan, which would show them twice with escl
+sed -i -E 's/^(net|v4l|escl)$/#\1/' "$TARGET/etc/sane.d/dll.conf"
 # Control-Alt-Delete restarts a frozen Mac OS (zapkey), never the whole PC
 ln -sf /dev/null "$TARGET/etc/systemd/system/ctrl-alt-del.target"
 # EncoreOS data (installed Mac OS disk, its ROM file, settings): the ext4

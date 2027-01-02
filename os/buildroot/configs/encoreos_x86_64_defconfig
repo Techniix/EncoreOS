@@ -137,6 +137,11 @@ BR2_PACKAGE_GHOSTSCRIPT=y
 BR2_PACKAGE_JBIG2DEC=y
 BR2_PACKAGE_OPENJPEG=y
 BR2_PACKAGE_GHOSTSCRIPT_FONTS=y
+# Scanners for Linux apps: SANE's drivers for USB ones, and sane-airscan for
+# those that need none (AirScan/eSCL and WSD, most network printers with a
+# scanner)
+BR2_PACKAGE_SANE_BACKENDS=y
+BR2_PACKAGE_SANE_AIRSCAN=y
 
 # Images: a SquashFS root the initramfs mounts from the boot media
 BR2_TARGET_ROOTFS_SQUASHFS=y

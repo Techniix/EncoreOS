@@ -14,6 +14,12 @@ The question goes to encored (host/encored/src/filedialog.rs has the
 protocol), which has Linux Windows show Navigation Services. Where encored
 does not answer, GTK's dialog is shown, by xdg-desktop-portal-gtk.
 
+It also answers the portal's other question, which application opens a file
+(org.freedesktop.impl.portal.AppChooser, version 2). The portal asks it for
+the first three files of a kind that an app in a Flatpak opens, and GTK's
+backend would show a window for each. Mac OS does not ask that: the file goes
+where a double-click in the Finder would take it.
+
 Needs python3-dbus and python3-gi, as notifyd.py does.
 """
 import mimetypes
@@ -31,10 +37,12 @@ from gi.repository import GLib
 NAME = "org.freedesktop.impl.portal.desktop.encoreos"
 PATH = "/org/freedesktop/portal/desktop"
 CHOOSER = "org.freedesktop.impl.portal.FileChooser"
+APPS = "org.freedesktop.impl.portal.AppChooser"
 REQUEST = "org.freedesktop.impl.portal.Request"
 GTK = "org.freedesktop.impl.portal.desktop.gtk"
 SOCKET = os.environ.get("ENCOREOS_FILES_SOCKET", "/run/encoreos/root/files")
 IDLE = 60
+DOCUMENT = "encoreos-document"      # links/applications
 OK, CANCELLED, OTHER = 0, 1, 2
 
 
@@ -99,6 +107,14 @@ def choice_line(choice) -> str:
 def choice_value(choice, at: int) -> str:
     ids = [str(a[0]) for a in choice[2]] or ["false", "true"]
     return ids[at] if 0 <= at < len(ids) else str(choice[3])
+
+
+def opener(choices) -> str:
+    """Which of the applications (names of .desktop files, the default one
+    first) opens a file: the way to encored, which knows Mac OS's programs and
+    the Linux ones and says so if there is none; for kinds it has no word on,
+    the default one."""
+    return DOCUMENT if DOCUMENT in choices or not choices else str(choices[0])
 
 
 def request(kind: str, app: str, title: str, options) -> bytes:
@@ -229,13 +245,22 @@ class Chooser(dbus.service.Object):
     def SaveFiles(self, handle, app, parent, title, options, reply, error):
         self.ask("SaveFiles", "folder-for", handle, app, parent, title, options, reply, error)
 
+    @dbus.service.method(APPS, in_signature="ossasa{sv}", out_signature="ua{sv}")
+    def ChooseApplication(self, _handle, _app, _parent, choices, _options):
+        self.closed(0)
+        return dbus.UInt32(OK), {"choice": dbus.String(opener(choices), variant_level=1)}
+
+    @dbus.service.method(APPS, in_signature="oas")
+    def UpdateChoices(self, _handle, _choices):
+        """More applications while the question is open: it never is."""
+
     @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="ss", out_signature="v")
     def Get(self, interface, name):
         return self.GetAll(interface)[name]
 
     @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="s", out_signature="a{sv}")
-    def GetAll(self, _interface):
-        return {"version": dbus.UInt32(3)}
+    def GetAll(self, interface):
+        return {"version": dbus.UInt32(2 if interface == APPS else 3)}
 
 
 def main() -> int:

@@ -26,3 +26,11 @@ SDL2_CONF_OPTS += --enable-hidapi-joystick
 # PostScript printers: PDF becomes PostScript with Ghostscript, not with
 # poppler's pdftops, which Buildroot sets and the image does not have
 CUPS_FILTERS_CONF_OPTS += --with-pdftops=gs
+
+# Who may use a scanner's USB or SCSI device (the group scanner)
+define ENCOREOS_SANE_UDEV_RULES
+	mkdir -p $(TARGET_DIR)/usr/lib/udev/rules.d
+	sh $(BR2_EXTERNAL_ENCOREOS_PATH)/board/encoreos/sane-rules.sh $(@D) \
+		> $(TARGET_DIR)/usr/lib/udev/rules.d/60-libsane.rules
+endef
+SANE_BACKENDS_POST_INSTALL_TARGET_HOOKS += ENCOREOS_SANE_UDEV_RULES

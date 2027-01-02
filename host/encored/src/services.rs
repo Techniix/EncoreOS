@@ -27,7 +27,7 @@ pub const SERVICES: &[(&str, u64, &[&str])] = &[
     ("restore", 1, &["list", "ask", "remove"]),
     ("system", 1, &["restart_pc", "shutdown_pc", "save_report", "backstage", "time", "set_time", "location", "set_location", "about", "monitor", "update_check", "update_install", "update_job"]),
     ("library", 1, &["search", "details", "download", "job"]),
-    ("power", 1, &["status", "sleep", "brightness", "set_brightness", "idle_sleep", "display"]),
+    ("power", 1, &["status", "sleep", "brightness", "set_brightness", "keyboard_light", "idle_sleep", "display"]),
     ("linux", 1, &["poll", "send", "open", "drop", "drag_get", "allow", "choice", "choice_types", "notified", "chosen", "menus", "menu_choose", "apps", "search", "install", "remove", "installed", "update", "job", "clip_get", "clip_set", "clip_style", "clip_style_put", "picture_get", "picture_put", "storage", "remove_system", "app_settings", "set_app_settings"]),
     ("boot", 1, &["systems", "restart_into", "set_default"]),
     ("pads", 1, &["list", "settings", "set_settings", "front", "rumble", "learn", "learned", "add_mapping"]),
@@ -968,6 +968,11 @@ pub fn dispatch(st: &mut State, msg: &Value) -> Value {
             Ok(p) => reply_ok(&id, map(vec![("now", Value::Integer(p.into()))])),
             Err((code, message)) => reply_err(&id, &code, &message),
         },
+        "power.keyboard_light" => {
+            let level = uint_arg(args, "level");
+            let (levels, now) = crate::brightkeys::light_level(&st.sysfs, (level != 255).then_some(level)).unwrap_or((0, 0));
+            reply_ok(&id, map(vec![("levels", Value::Integer(levels.into())), ("now", Value::Integer(now.into()))]))
+        }
         "pads.list" => {
             crate::pads::write_hidden(&st.run, &st.dir);
             reply_ok(&id, map(vec![("pads", Value::Array(
