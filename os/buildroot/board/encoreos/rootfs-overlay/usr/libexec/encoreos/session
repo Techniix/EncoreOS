@@ -8,6 +8,8 @@
 #   macos.img        the installed Mac OS disk ("Macintosh HD")
 #   macos-rom.bin    the "Mac OS ROM" file from the user's own disc
 #   settings.conf    the control panel's settings (written by encored)
+#   settings.good    the machine's part of them that last started Mac OS
+#   settings.trying  other ones, until Mac OS has started with them
 # Shipped in the image: the EncoreOS firmware in QEMU's data directory,
 # /usr/share/encoreos/{ndrvloader,qemu_vga.ndrv} when built with them.
 #
@@ -450,7 +452,40 @@ pram_file() {
     echo "$f"
 }
 
-# start macrt with the given drives; print how Mac OS left it
+# The settings that make the machine Mac OS runs on. One it does not start
+# with (too little memory for its extensions, another processor) must not
+# need the disk taken out: those that last worked are kept, and a start with
+# others that never reached Mac OS is followed by the question which to use.
+machine_settings() {
+    grep -E '^(mac-memory-mb|mac-processor|mac-translation|display-[a-z-]+)=' "$data/settings.conf" 2>/dev/null | sort
+}
+# before a start
+settings_to_try() {
+    if [ -f "$data/settings.trying" ] && [ -f "$data/settings.good" ] &&
+       [ "$(machine_settings)" != "$(cat "$data/settings.good")" ]; then
+        stop_splash
+        alert -b "Use Earlier Settings" -c "Try Again" "Mac OS did not start with the new settings." \
+            "The memory, the processor or a display setting was changed in the EncoreOS control panel. You can go back to the settings Mac OS last started with. Your files and other settings stay as they are."
+        if [ $? -ne 3 ]; then                # also without a display
+            log "back to the machine settings that last worked"
+            { grep -vE '^(mac-memory-mb|mac-processor|mac-translation|display-[a-z-]+)=' "$data/settings.conf"
+              cat "$data/settings.good"; } > "$data/settings.new" && mv "$data/settings.new" "$data/settings.conf"
+        fi
+    fi
+    rm -f "$data/settings.trying" /run/encoreos/mac-up
+    if [ ! -f "$data/settings.good" ] || [ "$(machine_settings)" != "$(cat "$data/settings.good")" ]; then
+        machine_settings > "$data/settings.trying"
+        sync "$data/settings.trying" 2>/dev/null || sync   # the PC may be switched off next
+    fi
+}
+# Mac OS is up, or was shut down by itself
+settings_worked() {
+    if [ -f "$data/settings.trying" ]; then mv "$data/settings.trying" "$data/settings.good"; fi
+}
+
+# start macrt with the given drives; print how Mac OS left it. Whatever runs
+# beside it must have its output turned away as a whole ("( ... ) >&2 &"):
+# the caller reads this function's until nobody holds it any more.
 run_macrt() {
     # machine settings saved by the EncoreOS control panel (rule 10), the
     # same rules as `encoreos launch` (tools/encoreos/settings.py)
@@ -594,7 +629,12 @@ run_macrt() {
     # an update being tried is kept once Mac OS has run for two minutes
     # (tools/encoreos/update.py confirm); a restart before that goes back
     (sleep 120 && kill -0 "$qpid" 2>/dev/null &&
-        PYTHONPATH=/usr/lib/encoreos/python python3 -m encoreos.update confirm >&2) &
+        PYTHONPATH=/usr/lib/encoreos/python python3 -m encoreos.update confirm) >&2 &
+    # encored writes mac-up at the first thing EncoreOS's programs ask
+    (while kill -0 "$qpid" 2>/dev/null; do
+        [ -e /run/encoreos/mac-up ] && { settings_worked; break; }
+        sleep 1
+    done) >&2 &
     if command -v zapkey >/dev/null; then
         zapkey /run/encoreos/zap-qmp.sock >&2 &
         zpid=$!
@@ -971,6 +1011,7 @@ while :; do
     else
         rm -f /run/encoreos/live
     fi
+    if [ -f "$disk" ] && [ -f "$rom" ]; then settings_to_try; fi
     happy_mac
     if [ -f "$disk" ] && [ -f "$rom" ]; then
         reason=$(run_macrt -drive "file=$disk,format=raw,if=none,id=hd0" -device virtio-blk-pci,drive=hd0)
@@ -982,6 +1023,8 @@ while :; do
     # "Restart the PC" / "Shut Down the PC" in the EncoreOS control panel
     # (encored's system service) said what to do once Mac OS stopped
     after=$(cat /run/encoreos/after-mac 2>/dev/null); rm -f /run/encoreos/after-mac
+    # without the Bridge (extensions off) Mac OS's own Shut Down says it ran
+    case "$reason" in guest-shutdown|guest-reset) settings_worked ;; esac
     case "$reason:$after" in
         guest-reset:install) install_chosen_in_mac; continue ;;  # Install EncoreOS's Restart
         guest-shutdown:reboot|guest-reset:reboot) exec systemctl reboot ;;

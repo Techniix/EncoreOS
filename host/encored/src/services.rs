@@ -88,18 +88,28 @@ pub struct State {
     pub updates: crate::library::Updates,
 }
 
+fn read_settings(dir: &std::path::Path) -> Option<BTreeMap<String, String>> {
+    let text = std::fs::read_to_string(dir.join("settings.conf")).ok()?;
+    Some(text.lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect())
+}
+
 impl State {
-    pub fn load(dir: PathBuf) -> State {
-        let mut settings = BTreeMap::new();
-        if let Ok(text) = std::fs::read_to_string(dir.join("settings.conf")) {
-            for line in text.lines() {
-                if let Some((k, v)) = line.split_once('=') {
-                    if !line.starts_with('#') {
-                        settings.insert(k.trim().to_string(), v.trim().to_string());
-                    }
-                }
-            }
+    /// The first call over a new connection: Mac OS is up (the session
+    /// waits for this file, settings_worked), and the session may have put
+    /// earlier settings back before it started it.
+    pub fn mac_started(&mut self) {
+        if let Some(s) = read_settings(&self.dir) {
+            self.settings = s;
         }
+        let _ = std::fs::write(self.run.join("mac-up"), "");
+    }
+
+    pub fn load(dir: PathBuf) -> State {
+        let settings = read_settings(&dir).unwrap_or_default();
         // ENCORED_SYSFS: a stand-in /sys for trying a laptop's battery
         // or other hardware on a machine without it
         let sysfs = std::env::var_os("ENCORED_SYSFS").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/sys"));
@@ -1298,6 +1308,27 @@ mod tests {
             assert_eq!(in_schema, ours, "{name} methods");
         }
         assert_eq!(schema["bridge"]["version"].as_integer().unwrap() as u64, PROTOCOL_VERSION);
+    }
+
+    #[test]
+    fn a_new_start_of_mac_os_reads_the_settings_again() {
+        let dir = std::env::temp_dir().join(format!("encored-started-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("settings.conf"), "# x\nmac-processor=g3\nclassic-a=1\n").unwrap();
+        let mut st = State::load(dir.clone());
+        st.run = dir.clone();
+        assert_eq!(st.settings.get("mac-processor").map(String::as_str), Some("g3"));
+        // what the session does when Mac OS did not start with a G3
+        std::fs::write(dir.join("settings.conf"), "# x\nclassic-a=1\nmac-processor=g4\n").unwrap();
+        st.mac_started();
+        assert_eq!(st.settings.get("mac-processor").map(String::as_str), Some("g4"));
+        assert_eq!(st.settings.len(), 2);
+        assert!(dir.join("mac-up").exists());
+        // no file (nothing saved yet): what is in memory stays
+        std::fs::remove_file(dir.join("settings.conf")).unwrap();
+        st.mac_started();
+        assert_eq!(st.settings.len(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

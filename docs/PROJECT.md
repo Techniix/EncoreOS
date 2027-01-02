@@ -121,6 +121,8 @@ part of the work.
   The next one has macrt 0054 and 0055 (system calls and other exceptions cost
   a third less, small copies 12 % less) and a firmware that starts Mac OS with a
   PowerPC G3; until then that choice in the control panel gives a grey screen.
+  It also goes back to the last settings that worked when Mac OS does not start
+  with new ones, and no longer waits up to two minutes at an early Restart.
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
@@ -972,7 +974,8 @@ Rules for independent code: [clean-room.md](clean-room.md).
   - [x] Radeon: no hatching on surfaces drawn in several passes (2026-12-31, macrt 0050, from OpenCE for Mac OS 9, where it was seen and gone): depth is interpolated as the card does. Quake III draws as before, 22.7 against 23.1 fps on llvmpipe, within the spread of its runs
   - [ ] Radeon, no stencil: at 32 bits a pixel `aglChoosePixelFormat` refuses accelerated formats with a stencil. Asked for 24 bits of depth it gives 32 (the earlier note, 16, was what had been asked for; corrected by the OpenCE session, 2026-12-24). Whether a real Radeon's driver does the same is not known
   - [x] Mac OS 9 did not start with `-cpu 750` on `paravirt` (a grey screen; found with OpenCE), which is also what "Processor: PowerPC G3" in the EncoreOS control panel gives: the firmware's tree named a G4 whatever the processor was. It names a PowerPC,750 now, with the version the processor reports (2027-01-02). Checked on 9.2.2: a G3 starts to the Finder and a program runs; the G4 as before
-  - [ ] A processor or memory setting Mac OS does not start with should not need the disk taken out: see whether the session goes back to the last settings that worked
+  - [x] A machine setting Mac OS does not start with (2027-01-02): the session keeps the memory, processor, translation and display settings that last started Mac OS (`settings.good`). When a start with others never reached Mac OS, the next one asks: Use Earlier Settings, or Try Again; with no display to ask on it goes back. Mac OS counts as started at the first call over the Bridge, or when it is shut down properly (extensions off). Checked with the whole session in the image, 9.2.2: a good start, a grey screen (a G3 with the old firmware) ended by stopping macrt, and the next start, which went back to the G4 and reached the Finder; the question's picture by itself
+  - [x] **Bug:** Restart or Shut Down within two minutes of Mac OS's start left a black screen until the two minutes were over (since 2026-12-20, every image): the check that confirms an update held the session's pipe. Found by reading, then measured in the image: 97 s with the old session, 0.1 s now; a test looks at every process started beside macrt (2027-01-02)
   - [x] `encoreos oracle install` stopping on `mac99` at "Trying cd:" (2026-12-24): not the driver loader; the disc given was the bare 9.2.2 CD volume, which mac99's firmware cannot start from. The tool now says so at once and names `oracle mkboot`. The same loader starts the image `mkboot` makes in 40 seconds
   - [ ] Screen shaders through librashader: built-in CRT, Scan lines, LCD presets (EncoreOS's own) and any RetroArch preset file (Advanced)
   - [ ] 3D resolution 1x–4x and MSAA 2x–8x in ati_gl (Advanced; needs zero-copy presentation)

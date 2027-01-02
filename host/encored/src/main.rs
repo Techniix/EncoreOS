@@ -65,6 +65,7 @@ use std::sync::{Arc, Mutex};
 fn serve<S: Read + Write>(mut stream: S, state: Arc<Mutex<services::State>>) {
     // ENCORED_TRACE: every call, for finding out what a program does
     let trace = std::env::var_os("ENCORED_TRACE").is_some();
+    let mut first = true;
     loop {
         let msg = match bridge::read_message(&mut stream) {
             Ok(Some(m)) => m,
@@ -74,6 +75,9 @@ fn serve<S: Read + Write>(mut stream: S, state: Arc<Mutex<services::State>>) {
                 return;
             }
         };
+        if std::mem::take(&mut first) {
+            state.lock().unwrap().mac_started();
+        }
         let reply = {
             let mut st = state.lock().unwrap();
             let began = std::time::Instant::now();
