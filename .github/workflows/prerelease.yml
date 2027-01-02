@@ -66,7 +66,7 @@ jobs:
             gh run list -R "$R" -w "$1" -b main -s success -L 1 --json databaseId -q '.[0].databaseId'
           }
           # the image run that was tried before publishing; empty: as above
-          tried=53227467814
+          tried=53249161027
           img=${tried:-$(pick buildroot)}; mc=$(pick mediacreator); apps=$(pick guest)
           echo "image build: run $img"; echo "media creator: run $mc"; echo "Mac OS 9 apps: run $apps"
           for v in img mc apps; do eval "[ -n \"\$$v\" ]" || { echo "no $v build"; exit 1; }; done
@@ -145,12 +145,10 @@ jobs:
 
           **If you installed a preview older than preview-20261223-0056 on a PC's disk:** it cannot update itself, because its startup partition is too small. Install this one again and choose to erase the disk (back up first: that deletes everything on it). Replacing only the EncoreOS system keeps the small partition. Sticks are simply written again.
 
-          **New since preview-20270102-0148-261d680**
-          - **Scanners for Linux apps:** USB scanners with a driver in SANE, and network scanners that speak AirScan (eSCL) or WSD, which most network printers with a scanner do. Install a scanning program such as Document Scanner (simple-scan) in the Linux system and it finds them.
-          - **Files opened from Flatpak apps** open at once with the Mac OS or Linux program for them, without a window asking which one.
-          - **The keyboard's light** in the Control Strip's Brightness menu, on laptops that have one.
+          **New since preview-20270102-0312-9858de1**
+          - **Faster drawing in Mac OS with the Radeon:** pictures that a program draws off screen and then copies to the window appear 2.5 to 24 times faster, by size and number of colors. Most games and many programs draw this way.
 
-          How far this was tested: a page from a made-up network scanner and from SANE's test scanner; a Flatpak application in its sandbox; the keyboard light in Mac OS 9.2.2 with a made-up laptop. Not tested: a real scanner, a real laptop. Not working yet: printers with a scanner on USB that speak only IPP over USB, and network scanners in Flatpak apps.
+          How far this was tested: Mac OS 9.2.2 in a virtual PC, each kind of copy compared pixel by pixel with the version before; Quake III runs as fast as before or slightly faster. Not tested: a real PC.
 
           Installed from the last preview? Use *EncoreOS Update* in the EncoreOS folder.
 
