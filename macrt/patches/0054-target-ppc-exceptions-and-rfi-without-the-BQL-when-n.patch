@@ -1,0 +1,114 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 02:15:41 -0500
+Subject: [PATCH] target/ppc: exceptions and rfi without the BQL when nothing
+ is pending
+
+Mac OS 9's nanokernel takes an exception for every system call and some
+traps: EventAvail alone causes five, and a program that polls for events
+makes hundreds of thousands a second. Each, with its rfi, took the BQL
+four to five times and returned to the main loop.
+
+- ppc_maybe_interrupt() returns without the BQL when the vCPU itself
+  calls it and nothing is pending or raised. A barrier on both sides
+  (MSR stored, then pending_interrupts read; the other way round in the
+  thread of a device) makes at least one side see the other.
+- No cpu_interrupt_exittb() for a change of IR or DR: both are in hflags,
+  and rfi and mtmsr end their TB without a direct jump.
+- rfi goes on to the next TB by a look-up with the state it has set.
+
+EventAvail on Mac OS 9.2.2, settled, in turn with the version before:
+5.8 to 3.9 us. Quake III's timedemo: 23.0 and 23.4 fps, no difference
+beyond noise. Also tried: entering sc and traps without the longjmp to
+the main loop; no gain could be measured, so it is not in.
+---
+ target/ppc/excp_helper.c     | 15 +++++++++++++++
+ target/ppc/helper_regs.c     |  8 +++++---
+ target/ppc/tcg-excp_helper.c |  3 +--
+ target/ppc/translate.c       | 13 ++++++++++++-
+ 4 files changed, 33 insertions(+), 6 deletions(-)
+
+diff --git a/target/ppc/excp_helper.c b/target/ppc/excp_helper.c
+index 26c788e..c5cfaf5 100644
+--- a/target/ppc/excp_helper.c
++++ b/target/ppc/excp_helper.c
+@@ -2406,6 +2406,21 @@ static int ppc_next_unmasked_interrupt(CPUPPCState *env)
+ void ppc_maybe_interrupt(CPUPPCState *env)
+ {
+     CPUState *cs = env_cpu(env);
++
++    /*
++     * EncoreOS: nothing pending and nothing raised, as nearly always when the
++     * guest takes an exception or returns from one (Mac OS's nanokernel: five
++     * per EventAvail): no need for the BQL.  A device that raises an
++     * interrupt meanwhile, in another thread, stores pending_interrupts,
++     * comes here and reads MSR; the vCPU stored MSR before it reads
++     * pending_interrupts.  With a barrier between the two on either side at
++     * least one of them sees the other's store, and goes on below.
++     */
++    smp_mb();
++    if (qemu_cpu_is_self(cs) && !qatomic_read(&env->pending_interrupts) &&
++        !cpu_test_interrupt(cs, CPU_INTERRUPT_HARD)) {
++        return;
++    }
+     BQL_LOCK_GUARD();
+ 
+     if (ppc_next_unmasked_interrupt(env)) {
+diff --git a/target/ppc/helper_regs.c b/target/ppc/helper_regs.c
+index 4dd8851..574f913 100644
+--- a/target/ppc/helper_regs.c
++++ b/target/ppc/helper_regs.c
+@@ -332,9 +332,11 @@ int hreg_store_msr(CPUPPCState *env, target_ulong value, int alter_hv)
+     }
+     /* PPE42 uses IR, DR and EP MSR bits for other purposes */
+     if (likely(!(env->flags & POWERPC_FLAG_PPE42))) {
+-        if ((value ^ env->msr) & (R_MSR_IR_MASK | R_MSR_DR_MASK)) {
+-            cpu_interrupt_exittb(cs);
+-        }
++        /*
++         * EncoreOS: no cpu_interrupt_exittb() (with its BQL) for a change of
++         * IR or DR: they are in hflags, and rfi and mtmsr, the instructions
++         * that come here, end their TB without a direct jump to the next.
++         */
+         if (unlikely((value ^ env->msr) & R_MSR_EP_MASK)) {
+             env->excp_prefix = FIELD_EX64(value, MSR, EP) * 0xFFF00000;
+         }
+diff --git a/target/ppc/tcg-excp_helper.c b/target/ppc/tcg-excp_helper.c
+index edecfb8..dbbcca6 100644
+--- a/target/ppc/tcg-excp_helper.c
++++ b/target/ppc/tcg-excp_helper.c
+@@ -522,9 +522,8 @@ static void do_rfi(CPUPPCState *env, target_ulong nip, target_ulong msr)
+     trace_ppc_excp_rfi(env->nip, env->msr);
+     /*
+      * No need to raise an exception here, as rfi is always the last
+-     * insn of a TB
++     * insn of a TB, which ends with a look-up of the next by the new state
+      */
+-    cpu_interrupt_exittb(env_cpu(env));
+     /* Reset the reservation */
+     env->reserve_addr = -1;
+ 
+diff --git a/target/ppc/translate.c b/target/ppc/translate.c
+index 918bdac..ae26a4e 100644
+--- a/target/ppc/translate.c
++++ b/target/ppc/translate.c
+@@ -4027,7 +4027,18 @@ static void gen_rfi(DisasContext *ctx)
+     translator_io_start(&ctx->base);
+     gen_update_branch_history(ctx, ctx->cia, NULL, BHRB_TYPE_NORECORD);
+     gen_helper_rfi(tcg_env);
+-    ctx->base.is_jmp = DISAS_EXIT;
++    /*
++     * EncoreOS: on to the code returned to, found by the state rfi has just
++     * set (not by this TB's, as the in-line probes do).  An interrupt that it
++     * unmasks ends the next TB at its start.
++     */
++    pmu_count_insns(ctx);
++    if (ctx->singlestep_enabled) {
++        ctx->base.is_jmp = DISAS_EXIT;
++    } else {
++        tcg_gen_lookup_and_goto_ptr();
++        ctx->base.is_jmp = DISAS_NORETURN;
++    }
+ #endif
+ }
+ 

@@ -94,14 +94,16 @@ static void MakeRegion(void)
 static void Measure(const char *name, void (*fn)(void), long bytes, Boolean draws)
 {
     double t0, t;
-    long n = 0, step = 1;
+    long n, step = 1;
     char s[120];
-    SetPort(gWin);
-#ifdef ONLY
+#ifdef ONLY                     /* -DONLY="Copy, 32 bits": that one, again and again */
     if (strcmp(name, ONLY)) return;
+    for (;;) {
 #endif
+    SetPort(gWin);
     fn();
     Settle();
+    n = 0;
     t0 = Now();
     do {
         long i;
@@ -110,16 +112,17 @@ static void Measure(const char *name, void (*fn)(void), long bytes, Boolean draw
         if (draws) Settle();
         t = Now() - t0;
         if (t < 0.1) step *= 2;
-#ifdef ONLY                     /* for a profile: -DONLY='"Copy, 32 bits"' stays at that one */
-    } while (t < 2.0 || !strcmp(name, ONLY));
-#else
     } while (t < 2.0);
-#endif
     if (bytes)
         snprintf(s, sizeof s, "%s: %ld us, %ld MB/s", name, (long)(t * 1e6 / n), (long)(n / 1e6 * bytes / t));
     else
         snprintf(s, sizeof s, "%s: %ld.%03ld us", name, (long)(t * 1e6 / n), (long)(t * 1e9 / n) % 1000);
     Say(s);
+#ifdef ONLY
+    gRow %= 18;
+    { Rect r = { kH, 0, kH + 130, 580 }; if (gRow == 0) EraseRect(&r); }
+    }
+#endif
 }
 
 static void World(short depth, const char *name, const char *small)

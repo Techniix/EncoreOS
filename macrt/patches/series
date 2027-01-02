@@ -51,3 +51,4 @@
 0051-ui-sdl2-Linux-windows-also-on-a-screen-in-the-other-.patch
 0052-hw-usb-hcd-ohci-game-pad-slots-without-a-controller-.patch
 0053-hw-display-ati-QuickDraw-s-copies-from-memory-2.5-to.patch
+0054-target-ppc-exceptions-and-rfi-without-the-BQL-when-n.patch

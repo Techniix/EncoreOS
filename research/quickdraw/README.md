@@ -39,8 +39,8 @@ emulator a register access is expensive and the frame buffer is plain memory.
 | 32x32, 8 bits | 46 | 37 | 49 | 32 |
 
 Old and new ran in turn on the same disk. Fills, inverting and scrolling are 15
-to 25 % faster; text, lines and Toolbox calls are the same within 3 %, and
-EventAvail varies between 44 and 156 us from run to run with either. The pictures on the screen and the screen's video memory were
+to 25 % faster; text, lines and Toolbox calls are the same within 3 %.
+The pictures on the screen and the screen's video memory were
 compared byte by byte between old and new, in both depths: no difference.
 
 What macrt does now (patch 0053): a store-multiple into HOST_DATA is one
@@ -55,3 +55,27 @@ the picture itself. Fills, inverting and scrolling are faster with the Radeon.
 3D is not slower: Quake III Arena's timedemo demo001 (1346 frames, 3D drawn by
 the processor in Mesa's llvmpipe) ran at 23.7 frames a second with the patch
 and at 22.6 without, one run each.
+
+## EventAvail and the cost of an exception
+
+In a full run EventAvail came out anywhere between 44 and 156 us: Mac OS was
+still starting other programs. Left alone until the figures settle
+(`-DONLY=EventAvail`, which repeats one test for as long as it runs), a call
+takes 5.8 us and causes five exceptions, two traps and three system calls.
+Each took QEMU's big lock four to five times. Since macrt patch 0054 it takes
+none when no interrupt is pending:
+
+| | round 1 | round 2 |
+| --- | --- | --- |
+| before | 5.77, 5.58 | 5.86, 5.95 |
+| patch 0054 | 4.09, 3.93 | 3.84, 3.79 |
+
+(us; the last two figures of each run, old and new in turn. Two later rounds on
+a busier machine were slower in all, with the same order.) Entering the
+exception without going through QEMU's main loop was tried too and measured no
+better, so it is not in. Quake III's timedemo, one after the other: 23.4 frames
+a second before, 23.0 after, which is within the noise. Running two machines at
+once halves that figure, so nothing else may run next to a measurement.
+
+A small copy (32x32, 31 to 43 us) is mostly the driver's own code and
+exceptions; a large one is half address look-ups of its store-multiples.
