@@ -1,0 +1,94 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 02:27:43 -0500
+Subject: [PATCH] target/ppc: one address look-up for store-multiples into a
+ device
+
+A store-multiple that the Radeon takes in one piece (MemoryRegionOps.
+write_run) was looked up twice: by helper_stmw's probe, which finds no
+RAM, and by cpu_st_mmio_run(). On the page that took the last run the
+card is asked first. Other store-multiples pay one comparison.
+
+QDBench on Mac OS 9.2.2, in turn with the version before: CopyBits of
+32x32 pixels 37 to 38 us, now 31 to 34; a large copy 459 to 511 us,
+now 468 to 474, so no clear difference. Window and video memory are the
+same, byte by byte.
+---
+ target/ppc/cpu.h        |  1 +
+ target/ppc/mem_helper.c | 40 ++++++++++++++++++++++++++++++++--------
+ 2 files changed, 33 insertions(+), 8 deletions(-)
+
+diff --git a/target/ppc/cpu.h b/target/ppc/cpu.h
+index ca032bd..ae09961 100644
+--- a/target/ppc/cpu.h
++++ b/target/ppc/cpu.h
+@@ -1299,6 +1299,7 @@ struct CPUArchState {
+     target_ulong ca32;
+ 
+     target_ulong reserve_addr;   /* Reservation address */
++    target_ulong mmio_run_page;  /* took the last stmw as one (helper_stmw) */
+     target_ulong reserve_length; /* Reservation larx op size (bytes) */
+     target_ulong reserve_val;    /* Reservation value */
+ #if defined(TARGET_PPC64)
+diff --git a/target/ppc/mem_helper.c b/target/ppc/mem_helper.c
+index 02c8a61..5008a77 100644
+--- a/target/ppc/mem_helper.c
++++ b/target/ppc/mem_helper.c
+@@ -106,12 +106,40 @@ void helper_lmw(CPUPPCState *env, target_ulong addr, uint32_t reg)
+     }
+ }
+ 
++#ifndef CONFIG_USER_ONLY
++/* The registers from reg on to a device in one piece, if it takes them so */
++static bool store_run(CPUPPCState *env, target_ulong addr, uint32_t reg,
++                      int mmu_idx, uintptr_t raddr)
++{
++    uint32_t run[32];
++
++    for (unsigned i = reg; i < 32; i++) {
++        stl_be_p(&run[i - reg], env->gpr[i]);
++    }
++    return cpu_st_mmio_run(env, addr, run, (32 - reg) * 4, mmu_idx, raddr);
++}
++#endif
++
+ void helper_stmw(CPUPPCState *env, target_ulong addr, uint32_t reg)
+ {
+     uintptr_t raddr = GETPC();
+     int mmu_idx = ppc_env_mmu_index(env, false);
+-    void *host = probe_contiguous(env, addr, (32 - reg) * 4,
+-                                  MMU_DATA_STORE, mmu_idx, raddr);
++    void *host;
++
++#ifndef CONFIG_USER_ONLY
++    /*
++     * Mac OS's graphics drivers feed the card this way, thousands of times in
++     * a row: on the page that took the last run, try the card first, so that
++     * the address is looked up once.
++     */
++    bool again = (addr & TARGET_PAGE_MASK) == env->mmio_run_page;
++
++    if (unlikely(again) && store_run(env, addr, reg, mmu_idx, raddr)) {
++        return;
++    }
++#endif
++    host = probe_contiguous(env, addr, (32 - reg) * 4,
++                            MMU_DATA_STORE, mmu_idx, raddr);
+ 
+     if (likely(host)) {
+         /* Fast path -- the entire operation is in RAM at host.  */
+@@ -121,12 +149,8 @@ void helper_stmw(CPUPPCState *env, target_ulong addr, uint32_t reg)
+         }
+     } else {
+ #ifndef CONFIG_USER_ONLY
+-        /* Mac OS's graphics drivers feed the card this way */
+-        uint32_t run[32];
+-        for (unsigned i = reg; i < 32; i++) {
+-            stl_be_p(&run[i - reg], env->gpr[i]);
+-        }
+-        if (cpu_st_mmio_run(env, addr, run, (32 - reg) * 4, mmu_idx, raddr)) {
++        if (!again && store_run(env, addr, reg, mmu_idx, raddr)) {
++            env->mmio_run_page = addr & TARGET_PAGE_MASK;
+             return;
+         }
+ #endif
