@@ -113,10 +113,11 @@ part of the work.
   release since 18:42 (checksum compared with the package built here).
   Image 261d680, with both and those drivers, passed on 2027-01-01 and its
   preview is preview-20270102-0148-261d680. Image 9858de1
-  passed on 2027-01-02 and its preview was started at 22:10 (2027-01-01 in New
-  York); it adds scanners for
+  is preview-20270102-0312-9858de1; it adds scanners for
   Linux apps, files opened by Flatpak apps and the keyboard light in the
   Control Strip.
+  The next one copies off-screen pictures to the screen 2.5 to 24 times
+  faster with the Radeon (macrt 0053).
 
 - **2026-12-24, evening** (in the previews since): the Mac's serial ports work (macrt
   0043 to 0045), and the new Real Hardware control panel gives Mac OS 9 a
@@ -1360,7 +1361,8 @@ Design: [design/native-apps.md](design/native-apps.md); guide: [native-sdk.md](n
 - [x] Measured costs of a call (2026-12-20, guide section 10): answered 19 us (spin-polling in the app host; 128 us before), batched 1.7 us including Mac drawing, EncoreDrawPixels 640x360 35 ms
 - [x] macrt: the emulated Radeon drew nothing for CopyBits srcCopy from a 32-bit source in system memory (found with EncoreDrawPixels). Fixed 2026-12-20 (patch 0024): RB3D_PLANEMASK now resets to all planes (the driver enables the mask without writing it), rect lists take the fourth corner as v0 + v2 - v1, and NON_POWER2 textures are addressed in texels. Checked with plain srcCopy on 9.2.2. The app host keeps ditherCopy: the card's path is about three times slower under emulation
 - [ ] Recheck 3D games that draw rect lists (Bugdom, the Quake 3 and Unreal Tournament runs) after patch 0024's rect-list change
-- [ ] Faster HOST_DATA uploads in the emulated Radeon (QuickDraw's accelerated copies spend their time there), so Mac programs that copy from GWorlds get the card's speed
+- [x] Faster HOST_DATA uploads in the emulated Radeon (QuickDraw's accelerated copies spend their time there), so Mac programs that copy from GWorlds get the card's speed. Done 2027-01-01 (macrt patch 0053, `research/quickdraw`): every copy from a GWorld with the Radeon went through a register word by word, or as a 3D texture between depths; large copies are now 2.5 to 16 times and small ones up to 24 times faster (560x200 at millions: 13.0 to 0.8 ms), the pixels are the same
+- [ ] QuickDraw with the Radeon: a large copy still takes 536 us where the plain display takes 55. See whether copies can stay with the processor (the driver's own choice of what to accelerate), and what the 30 us of a small copy are
 - [x] Debug mode (2026-12-20): ENCORE_SYNC=1 or `.encore-sync` answers every call so a failing one stops the program with its number; `sdk/tests/fakehost.py` runs programs without Mac OS (CI smoke test)
 - [x] Callbacks (2026-12-20): CALLBACK frames; ModalFilterUPP, ControlActionUPP, UserItemUPP (EncoreSetUserItem) and DeviceLoopDrawingUPP from plain C functions; nested callbacks (four levels, own buffers per level); calls that may run callbacks are sent unbatched. Checked under macrt on 9.2.2 with the Color Mixer sample (filter keys and clicks, TrackControl action procedures inside the filter, the user item swatch); CI runs a filter through the stand-in host
 - [ ] More callback types as programs need them: Apple event handlers (needs the AppleEvents manager in the generated calls), TextEdit click loops, List definitions, Sound Manager completions (these run at interrupt time and need a queue instead of a round trip)
@@ -1460,7 +1462,7 @@ Design: [design/games-and-input.md](design/games-and-input.md).
 - [x] Starting: where the remaining time goes (2027-01-01, filmed every 2 s with load and disk reads; `research/hot-code`). Ten seconds of waiting for a Bridge nobody answered were the test set-up's own; with encored the desktop is finished after 29 s. Ten of those were AppleTalk looking for a network that cannot answer. The other 19 s are work, one core busy throughout
 - [x] AppleTalk off on a newly installed Mac OS (2027-01-01, `os/pcdisks/appletalk.c`): 29 to 19 s to the finished desktop. Once, at EncoreOS's first start from a disk, through Apple's documented Network Setup library; disks that know EncoreOS keep their setting, and what the person chooses stays (File Sharing turns it on with one click and runs; still on after a restart). The PC's disks connect without it
 - [ ] AppleTalk: an existing installation keeps those ten seconds until somebody sets AppleTalk to Inactive in the Chooser; say so in the release notes, and turn it on for new ones again when the network carries it (M3: layer 2 network)
-- [ ] CPU: Toolbox call cost (Mixed Mode / 68k emulator; `TickCount` barely improved)
+- [x] CPU: Toolbox call cost (Mixed Mode / 68k emulator; `TickCount` barely improved). Measured again 2027-01-01 with QDBench: TickCount 0.035 us, NewHandle and DisposeHandle 0.37 us, RectRgn 0.2 us, GetMouse 2.1 us; far below what a program spends on drawing, no further work
 - [ ] MP Services probe suite, run with 1 and N CPUs (`docs/design/multicore.md`)
 - [x] PPC32 MTTCG investigation: gate is the binary's TARGET_LONG_BITS, not host or guest; real blocker is 32-bit `tlbie` never broadcast (shared by both binaries); keep the 32-bit target (2026-12-17, `docs/design/multicore.md`)
 - [ ] `paravirt`: N CPUs under round-robin TCG, CPU start via paravirt request

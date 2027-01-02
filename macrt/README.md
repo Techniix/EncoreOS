@@ -34,6 +34,7 @@ GPL-3 code may be linked into macrt.
 | `patches/0050-…` | hw/display/ati: depth interpolated in window coordinates (surfaces drawn in several passes were hatched) |
 | `patches/0051-…` | ui/sdl2: Linux windows also with the standard display, whose screen is in the other byte order (they stayed green) |
 | `patches/0052-…` | hw/usb/hcd-ohci: EncoreOS's game pad slots without a controller no longer keep the USB frame timer at 1,000 a second |
+| `patches/0053-…` | hw/display/ati: QuickDraw's copies from memory 2.5 to 24 times faster (store-multiples into the card in one piece, pictures between depths converted in VRAM; `research/quickdraw`) |
 
 Each patch builds on its own in series order (checked when the series
 was split) and carries a full commit message with the reasoning and

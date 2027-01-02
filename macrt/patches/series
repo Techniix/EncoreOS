@@ -50,3 +50,4 @@
 0050-hw-display-ati-interpolate-depth-in-window-coordinat.patch
 0051-ui-sdl2-Linux-windows-also-on-a-screen-in-the-other-.patch
 0052-hw-usb-hcd-ohci-game-pad-slots-without-a-controller-.patch
+0053-hw-display-ati-QuickDraw-s-copies-from-memory-2.5-to.patch

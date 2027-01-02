@@ -1,0 +1,579 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Techniix <Techniix@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 23:06:37 -0500
+Subject: [PATCH] hw/display/ati: QuickDraw's copies from memory 2.5 to 24
+ times faster
+
+Mac OS's ATI driver does every CopyBits from an off-screen picture with the
+card. On a real one that is quick; here a 560x200 copy at 16 bits went at
+32 MB/s and the smallest copy between depths took a millisecond, when the
+same programs on a plain frame buffer copy at memory speed.
+
+- The data goes through HOST_DATA0-7 with store-multiples of eight words.
+  Each word was an access of its own: address lookup, BQL, dispatch, and
+  the translation block left and entered again for it. MemoryRegionOps gets
+  write_run (all words of one instruction, buffered without the BQL),
+  read_quick (the byte of HOST_DATA0 the driver reads before each eight
+  words, without the BQL) and io_anywhere (the access need not end its
+  block; as QEMU did for all devices before 8.2 without icount).
+- Data in command buffers (CNTL_HOSTDATA_BLT) is copied at once, not
+  written register by register.
+- A plain picture from memory (SRCCOPY, no compare, no mask) is copied row
+  by row, not pixel by pixel.
+- Between depths the driver draws the picture as a texture: an upload, a GL
+  draw and a wait for the readback each time. An unscaled, unfiltered,
+  opaque one-texture rectangle is now done in VRAM while VRAM is current
+  (draw_in_vram; x-vram-copies=off brings GL back). A target GL holds stays
+  with GL.
+
+Measured with research/quickdraw in EncoreOS, us per copy, before and after:
+                      thousands          millions
+  560x200 32 bits     6104   1184       12965   827
+  560x200 16 bits     6803    536        4097   732
+  560x200  8 bits     1332    528        2029   726
+  32x32   32 bits      940     39         131    32
+  32x32   16 bits      108     43         999   110
+  32x32    8 bits       46     37          49    32
+Fills, scrolling and inverting 15-25 % faster, nothing slower. The screen
+and its video memory are the same bytes as before in all cases.
+---
+ accel/tcg/cputlb.c        |  44 ++++++++-
+ hw/display/ati.c          |  90 +++++++++++++++++++
+ hw/display/ati_2d.c       |  18 +++-
+ hw/display/ati_3d.c       | 183 ++++++++++++++++++++++++++++++++++++++
+ hw/display/ati_int.h      |   2 +
+ include/accel/tcg/probe.h |   6 ++
+ include/system/memory.h   |  22 +++++
+ target/ppc/mem_helper.c   |  10 +++
+ 8 files changed, 373 insertions(+), 2 deletions(-)
+
+diff --git a/accel/tcg/cputlb.c b/accel/tcg/cputlb.c
+index e85a88f..6d7553b 100644
+--- a/accel/tcg/cputlb.c
++++ b/accel/tcg/cputlb.c
+@@ -24,6 +24,7 @@
+ #include "accel/tcg/cpu-ops.h"
+ #include "accel/tcg/iommu.h"
+ #include "accel/tcg/probe.h"
++#include "exec/icount.h"
+ #include "exec/page-protection.h"
+ #include "system/memory.h"
+ #include "system/physmem.h"
+@@ -1322,7 +1323,8 @@ io_prepare(hwaddr *out_offset, CPUState *cpu, hwaddr xlat,
+     section = iotlb_to_section(cpu, xlat, attrs);
+     mr_offset = (xlat & TARGET_PAGE_MASK) + addr;
+     cpu->mem_io_pc = retaddr;
+-    if (!cpu->neg.can_do_io) {
++    if (!cpu->neg.can_do_io &&
++        (!section->mr->ops->io_anywhere || icount_enabled())) {
+         cpu_io_recompile(cpu, retaddr);
+     }
+ 
+@@ -2047,6 +2049,13 @@ static uint64_t do_ld_mmio_beN(CPUState *cpu, CPUTLBEntryFull *full,
+     section = io_prepare(&mr_offset, cpu, full->xlat_section, attrs, addr, ra);
+     mr = section->mr;
+ 
++    if (size == 1 && mr->ops->read_quick) {
++        uint64_t val;
++        if (mr->ops->read_quick(mr->opaque, mr_offset, 1, &val)) {
++            return (ret_be << 8) | (val & 0xff);
++        }
++    }
++
+     BQL_LOCK_GUARD();
+     return int_ld_mmio_beN(cpu, full, ret_be, addr, size, mmu_idx,
+                            type, ra, mr, mr_offset);
+@@ -2593,6 +2602,39 @@ static uint64_t do_st_mmio_leN(CPUState *cpu, CPUTLBEntryFull *full,
+                            ra, mr, mr_offset);
+ }
+ 
++/*
++ * A run of 32-bit stores by one guest instruction (PowerPC stmw), all on one
++ * page that is a device's: handed over in one piece if the device can take
++ * it (MemoryRegionOps.write_run).  False: nothing stored, do it word by word.
++ */
++bool cpu_st_mmio_run(CPUArchState *env, vaddr addr, const void *buf,
++                     unsigned len, int mmu_idx, uintptr_t ra)
++{
++    CPUState *cpu = env_cpu(env);
++    CPUTLBEntryFull *full;
++    MemoryRegionSection *section;
++    MemoryRegion *mr;
++    void *host;
++    int flags;
++
++    if ((addr & 3) || len > -(addr | TARGET_PAGE_MASK)) {
++        return false;
++    }
++    flags = probe_access_full(env, addr, len, MMU_DATA_STORE, mmu_idx, false,
++                              &host, &full, ra);
++    if (flags != TLB_MMIO) {
++        return false;
++    }
++    section = iotlb_to_section(cpu, full->xlat_section, full->attrs);
++    mr = section->mr;
++    if (!mr->ops->write_run || !mr->ops->io_anywhere || icount_enabled()) {
++        return false;
++    }
++    return mr->ops->write_run(mr->opaque,
++                              (full->xlat_section & TARGET_PAGE_MASK) + addr,
++                              buf, len);
++}
++
+ static uint64_t do_st16_mmio_leN(CPUState *cpu, CPUTLBEntryFull *full,
+                                  Int128 val_le, vaddr addr, int size,
+                                  int mmu_idx, uintptr_t ra)
+diff --git a/hw/display/ati.c b/hw/display/ati.c
+index ae243e8..a661cf3 100644
+--- a/hw/display/ati.c
++++ b/hw/display/ati.c
+@@ -760,6 +760,56 @@ static void ati_host_data_write(ATIVGAState *s, hwaddr addr, uint32_t data)
+     }
+ }
+ 
++/*
++ * The same for many dwords at once, as little-endian bytes: a store multiple
++ * of the guest, or the data of a command buffer.
++ */
++void ati_host_data_run(ATIVGAState *s, const uint8_t *p, size_t len)
++{
++    ATIHostDataState *h = &s->host_data;
++
++    while (len && h->active) {
++        uint64_t left = h->recv_bits < h->total_bits ?
++                        DIV_ROUND_UP(h->total_bits - h->recv_bits, 32) * 4 : 4;
++        size_t n = MIN(MIN(len, left), (sizeof(h->buf) - h->nbytes) & ~3u);
++
++        if (!n) {
++            break;
++        }
++        memcpy(h->buf + h->nbytes, p, n);
++        p += n;
++        len -= n;
++        h->nbytes += n;
++        h->recv_bits += n * 8;
++        s->accel.hd_dw += n / 4;
++        if (h->recv_bits >= h->total_bits) {
++            ati_host_data_finish(s);
++        } else if (h->nbytes >= h->flush_at) {
++            ati_host_data_flush(s);
++        }
++    }
++}
++
++/*
++ * Without the BQL: only the vCPU's thread touches the stream's buffer (reset
++ * and migration stop the vCPU first), so the lock is taken just to draw.
++ */
++static bool ati_host_data_buffer(ATIVGAState *s, const uint8_t *p, unsigned len)
++{
++    ATIHostDataState *h = &s->host_data;
++
++    if (h->recv_bits + len * 8 >= h->total_bits ||
++        h->nbytes + len >= h->flush_at ||
++        h->nbytes + len > sizeof(h->buf)) {
++        return false;
++    }
++    memcpy(h->buf + h->nbytes, p, len);
++    h->nbytes += len;
++    h->recv_bits += len * 8;
++    s->accel.hd_dw += len / 4;
++    return true;
++}
++
+ static void ati_mm_write_reg(void *opaque, hwaddr addr,
+                              uint64_t data, unsigned int size)
+ {
+@@ -1385,9 +1435,48 @@ static void ati_mm_write(void *opaque, hwaddr addr, uint64_t data,
+     ati_mm_write_reg(opaque, addr, data, size);
+ }
+ 
++/* store multiples into HOST_DATA0-7 (Mac OS's driver: eight words each) */
++static bool ati_mm_write_run(void *opaque, hwaddr addr, const uint8_t *buf,
++                             unsigned len)
++{
++    ATIVGAState *s = opaque;
++
++    if (!ati_is_radeon(s) || !s->host_data.active) {
++        return false;
++    }
++    addr = ati_radeon_alias(addr);
++    if (addr < HOST_DATA0 || addr + len > HOST_DATA_LAST) {
++        return false;
++    }
++    s->accel.mmio_w++;
++    if (!ati_host_data_buffer(s, buf, len)) {
++        BQL_LOCK_GUARD();
++        ati_host_data_run(s, buf, len);
++    }
++    return true;
++}
++
++/* Mac OS's driver reads a byte of HOST_DATA0 before each eight words */
++static bool ati_mm_read_quick(void *opaque, hwaddr addr, unsigned size,
++                              uint64_t *val)
++{
++    ATIVGAState *s = opaque;
++
++    addr = ati_radeon_alias(addr);
++    if (size != 1 || !ati_is_radeon(s) || addr < HOST_DATA0 ||
++        addr >= HOST_DATA_LAST) {
++        return false;
++    }
++    *val = ati_reg_read_offs(s->regfile[addr / 4], addr & 3, 1);
++    return true;
++}
++
+ static const MemoryRegionOps ati_mm_ops = {
+     .read = ati_mm_read,
+     .write = ati_mm_write,
++    .write_run = ati_mm_write_run,
++    .read_quick = ati_mm_read_quick,
++    .io_anywhere = true,
+     .endianness = DEVICE_LITTLE_ENDIAN,
+ };
+ 
+@@ -1567,6 +1656,7 @@ static const Property ati_vga_properties[] = {
+     DEFINE_PROP_BOOL("x-wait-until-idle", ATIVGAState, wait_until_idle, true),
+     DEFINE_PROP_BOOL("x-2d-sync-range", ATIVGAState, sync2d_range, true),
+     DEFINE_PROP_BOOL("x-track-retire", ATIVGAState, track_retire, true),
++    DEFINE_PROP_BOOL("x-vram-copies", ATIVGAState, vram_copies, true),
+     DEFINE_PROP_BOOL("x-gl-present", ATIVGAState, gl_present, true),
+     DEFINE_PROP_BOOL("x-lazy-readback", ATIVGAState, lazy_readback, true),
+     DEFINE_PROP_UINT16("x-device-id", ATIVGAState, dev_id,
+diff --git a/hw/display/ati_2d.c b/hw/display/ati_2d.c
+index 2f785ad..f05a64d 100644
+--- a/hw/display/ati_2d.c
++++ b/hw/display/ati_2d.c
+@@ -597,7 +597,16 @@ static bool ati_2d_run(ATIVGAState *s, ATI2DCtx *c, const uint8_t *buf,
+             return false;
+         }
+     }
+-    if (!ati_2d_fast(c, &vis, sx, sy, s->use_pixman)) {
++    if (c->src_kind == SRC_BUF_COLOR && (c->rop3 >> 16) == 0xcc &&
++        !c->cmp_en && !c->wmask_en) {
++        /* a picture from memory as it is: whole rows */
++        for (int y = 0; y < vis.height; y++) {
++            memcpy(c->vram + c->dst_offset + (vis.y + y) * c->dst_stride +
++                   vis.x * c->bypp,
++                   buf + (size_t)y * buf_stride + sx * c->bypp,
++                   vis.width * c->bypp);
++        }
++    } else if (!ati_2d_fast(c, &vis, sx, sy, s->use_pixman)) {
+         ati_2d_generic(c, &vis, sx, sy, buf, buf_stride);
+     }
+     ati_set_dirty(&s->vga, c, &vis);
+@@ -1078,10 +1087,17 @@ void ati_2d_packet(ATIVGAState *s, uint8_t op, const uint32_t *d, unsigned n)
+             ati_reg_write(s, DST_HEIGHT_WIDTH, d[i + 1]);
+             ndw = MIN(d[i + 2], n - (i + 3));
+             i += 3;
++#if HOST_BIG_ENDIAN
+             for (uint32_t k = 0; k < ndw; k++) {
+                 ati_reg_write(s, k + 1 < ndw ? HOST_DATA0 : HOST_DATA_LAST,
+                               d[i + k]);
+             }
++#else
++            ati_host_data_run(s, (const uint8_t *)(d + i), (size_t)ndw * 4);
++            if (ndw && s->host_data.active) {
++                ati_host_data_finish(s);    /* the last dword ends it */
++            }
++#endif
+         }
+         break;
+     default:
+diff --git a/hw/display/ati_3d.c b/hw/display/ati_3d.c
+index bd64ffa..9a9cf70 100644
+--- a/hw/display/ati_3d.c
++++ b/hw/display/ati_3d.c
+@@ -19,6 +19,7 @@
+  */
+ 
+ #include "qemu/osdep.h"
++#include <math.h>
+ #include "qemu/log.h"
+ #include "qemu/error-report.h"
+ #include "qemu/bswap.h"
+@@ -2023,6 +2024,185 @@ static unsigned expand_prim(unsigned type, const ATIVertex *in, unsigned n,
+     }
+ }
+ 
++/* a plain pixel format as the CPU writes it, little- or big-endian */
++static bool plain_swap(uint8_t fmt, uint8_t swap, bool *be)
++{
++    *be = swap != 0;
++    switch (fmt) {
++    case ATI_FMT_ARGB1555:
++    case ATI_FMT_RGB565:
++        return swap <= 1;
++    case ATI_FMT_ARGB8888:
++        return swap == 0 || swap == 3;
++    default:
++        return false;
++    }
++}
++
++/* VRAM [off, off + len) is neither GL's to write back nor being read back */
++static bool vram_settled(ATIVGAState *s, uint64_t off, uint64_t len)
++{
++    for (int i = 0; i < MAX_TRACK; i++) {
++        ATITrack *k = &s->r3d->track[i];
++
++        if ((k->gl_owned || k->pending) && track_meets(s, k, off, len)) {
++            return false;
++        }
++    }
++    return true;
++}
++
++/*
++ * EncoreOS: a rectangle that only changes a picture's pixel format, done in
++ * VRAM.  Mac OS's ATI driver copies every off-screen picture of another
++ * depth than the screen's this way (QuickDraw's CopyBits): the picture goes
++ * into VRAM and is drawn as a texture, unscaled, unfiltered and opaque.
++ * With GL that is an upload, a draw and a wait for the result to come back,
++ * about a millisecond for the smallest picture.  The result is the same, bit
++ * for bit: GL samples such a texture as RGBA8 and the readback cuts the
++ * colours to the target's bits.  Alpha comes out 0, as the alpha stage is 0.
++ *
++ * Only what was seen of that driver is accepted, by the registers as they
++ * are, and only while VRAM is current: a target that GL holds, as a game's,
++ * stays with GL.
++ */
++static bool draw_in_vram(ATIVGAState *s, uint32_t vfcntl, const ATIVertex *v,
++                         unsigned n)
++{
++    uint32_t rb3d = R(s, RB3D_CNTL), cpitch = R(s, RB3D_COLORPITCH);
++    uint32_t filt = R(s, PP_TXFILTER_0), fmt = R(s, PP_TXFORMAT_0);
++    uint32_t offs = R(s, PP_TXOFFSET_0), tl = R(s, RE_TOP_LEFT);
++    uint32_t wh = R(s, RE_WIDTH_HEIGHT), sz = R(s, PP_TEX_SIZE_0);
++    uint8_t cf = color_fmt((rb3d >> 10) & 15), tf = tex_fmt(fmt);
++    unsigned cbpp = ati_fmt_bpp(cf), tbpp = ati_fmt_bpp(tf);
++    const ATIVertex *a = &v[0], *b = &v[1], *c = &v[2];
++    uint64_t doff, soff, contig, dlen, slen;
++    uint32_t dpitch, spitch;
++    int x0, y0, x1, y1, du, dv, w, h;
++    bool dbe, sbe;
++
++    if (!s->vram_copies || (vfcntl & 15) != 8 || n != 3 ||
++        R(s, PP_CNTL) != 0x1010 ||              /* unit 0, its stage */
++        R(s, PP_TXCBLEND_0) != 0x00802800 ||    /* the texel's colour */
++        R(s, PP_TXABLEND_0) != 0 ||
++        (rb3d & 0x181) ||                       /* no blend, Z, stencil */
++        ((rb3d & 2) && R(s, RB3D_PLANEMASK) != 0xffffffff) ||
++        ((rb3d & 0x40) && ((R(s, RB3D_ROPCNTL) >> 8) & 15) != 12) ||
++        (filt & 0x1f) ||                        /* nearest */
++        (fmt & 0x300000e0) != 0x80) {           /* size in texels; no keys,
++                                                 * no alpha */
++        return false;
++    }
++    if (!plain_swap(cf, swap_code((cpitch >> 18) & 3) ^
++                        aperture_swap(s, cbpp * 8), &dbe) ||
++        !plain_swap(tf, swap_code((fmt >> 26) & 3) ^ swap_code(offs & 3) ^
++                        aperture_swap(s, tbpp * 8), &sbe)) {
++        return false;
++    }
++    /* the rectangle: three of its corners, in any order */
++    x0 = lrintf(MIN(a->x, MIN(b->x, c->x)));
++    x1 = lrintf(MAX(a->x, MAX(b->x, c->x)));
++    y0 = lrintf(MIN(a->y, MIN(b->y, c->y)));
++    y1 = lrintf(MAX(a->y, MAX(b->y, c->y)));
++    if (x0 < 0 || y0 < 0 || x1 > 2048 || y1 > 2048) {
++        return false;
++    }
++    du = lrintf(a->tc[0][0]) - lrintf(a->x);
++    dv = lrintf(a->tc[0][1]) - lrintf(a->y);
++    for (int i = 0; i < 3; i++) {
++        /* a corner each, on whole pixels, and the picture not scaled */
++        if (!((v[i].x == x0 || v[i].x == x1) && (v[i].y == y0 || v[i].y == y1)) ||
++            v[i].tc[0][0] != v[i].x + du || v[i].tc[0][1] != v[i].y + dv ||
++            v[i].tc[0][2] != 1.0f) {
++            return false;
++        }
++    }
++    if ((a->x == b->x && a->y == b->y) || (a->x == c->x && a->y == c->y) ||
++        (b->x == c->x && b->y == c->y)) {
++        return false;
++    }
++    /* the scissor's right and bottom edges are inclusive */
++    x0 = MAX(x0, (int)(tl & 0x7ff));
++    y0 = MAX(y0, (int)((tl >> 16) & 0x7ff));
++    x1 = MIN(x1, (int)(wh & 0x7ff) + 1);
++    y1 = MIN(y1, (int)((wh >> 16) & 0x7ff) + 1);
++    w = x1 - x0;
++    h = y1 - y0;
++    if (w <= 0 || h <= 0) {
++        return true;
++    }
++    dpitch = (cpitch & 0x1ff8) * cbpp;
++    spitch = (R(s, PP_TEX_PITCH_0) & 0x3fe0) + 32;
++    if (x0 + du < 0 || y0 + dv < 0 || x1 + du > (int)(sz & 0x7ff) + 1 ||
++        y1 + dv > (int)((sz >> 16) & 0x7ff) + 1 || x1 * cbpp > dpitch ||
++        (x1 + du) * tbpp > spitch) {
++        return false;
++    }
++    if (ati_mc_translate(s, R(s, RB3D_COLOROFFSET) & ~15u, &doff, &contig) !=
++        ATI_MC_VRAM ||
++        ati_mc_translate(s, offs & ~31u, &soff, &contig) != ATI_MC_VRAM) {
++        return false;
++    }
++    doff += (uint64_t)y0 * dpitch + x0 * cbpp;
++    dlen = (uint64_t)(h - 1) * dpitch + w * cbpp;
++    soff += (uint64_t)(y0 + dv) * spitch + (x0 + du) * tbpp;
++    slen = (uint64_t)(h - 1) * spitch + w * tbpp;
++    if (doff + dlen > s->vga.vram_size || soff + slen > s->vga.vram_size ||
++        (soff < doff + dlen && doff < soff + slen) ||
++        !vram_settled(s, doff, dlen) || !vram_settled(s, soff, slen)) {
++        return false;
++    }
++    for (int y = 0; y < h; y++) {
++        const uint8_t *sp = s->vga.vram_ptr + soff + (uint64_t)y * spitch;
++        uint8_t *dp = s->vga.vram_ptr + doff + (uint64_t)y * dpitch;
++
++        for (int x = 0; x < w; x++, sp += tbpp, dp += cbpp) {
++            uint32_t p, r, g, bl;
++
++            if (tbpp == 4) {
++                p = sbe ? ldl_be_p(sp) : ldl_le_p(sp);
++                r = (p >> 16) & 0xff;
++                g = (p >> 8) & 0xff;
++                bl = p & 0xff;
++            } else {
++                p = sbe ? lduw_be_p(sp) : lduw_le_p(sp);
++                bl = p & 31;
++                bl = (bl << 3) | (bl >> 2);
++                if (tf == ATI_FMT_ARGB1555) {
++                    r = (p >> 10) & 31;
++                    g = (p >> 5) & 31;
++                    g = (g << 3) | (g >> 2);
++                } else {
++                    r = (p >> 11) & 31;
++                    g = (p >> 5) & 63;
++                    g = (g << 2) | (g >> 4);
++                }
++                r = (r << 3) | (r >> 2);
++            }
++            if (cbpp == 4) {
++                p = (r << 16) | (g << 8) | bl;
++                if (dbe) {
++                    stl_be_p(dp, p);
++                } else {
++                    stl_le_p(dp, p);
++                }
++            } else {
++                p = cf == ATI_FMT_ARGB1555 ?
++                    ((r >> 3) << 10) | ((g >> 3) << 5) | (bl >> 3) :
++                    ((r >> 3) << 11) | ((g >> 2) << 5) | (bl >> 3);
++                if (dbe) {
++                    stw_be_p(dp, p);
++                } else {
++                    stw_le_p(dp, p);
++                }
++            }
++        }
++    }
++    memory_region_set_dirty(&s->vga.vram, doff, dlen);
++    ati_3d_vram_written(s, doff, dlen);
++    return true;
++}
++
+ static void draw(ATIVGAState *s, uint32_t vfmt, uint32_t vfcntl,
+                  ATIVertex *v, unsigned n)
+ {
+@@ -2044,6 +2224,9 @@ static void draw(ATIVGAState *s, uint32_t vfmt, uint32_t vfcntl,
+                           "coordinates\n");
+         }
+     }
++    if (draw_in_vram(s, vfcntl, v, n)) {
++        return;
++    }
+     if (!decode_state(s, &st)) {
+         return;
+     }
+diff --git a/hw/display/ati_int.h b/hw/display/ati_int.h
+index 98df6f3..4298db9 100644
+--- a/hw/display/ati_int.h
++++ b/hw/display/ati_int.h
+@@ -150,6 +150,7 @@ struct ATIVGAState {
+      * (x-2d-sync-range; off = every target, as before) */
+     bool sync2d_range;
+     bool track_retire;
++    bool vram_copies;           /* x-vram-copies: see draw_in_vram */
+     bool gl_present;
+     bool lazy_readback;         /* RetroBoot: x-lazy-readback */
+     /*
+@@ -257,5 +258,6 @@ const char *ati_3d_stats(ATIVGAState *s);
+ const char *ati_3d_gl_info(ATIVGAState *s);
+ bool ati_host_data_flush(ATIVGAState *s);
+ void ati_host_data_finish(ATIVGAState *s);
++void ati_host_data_run(ATIVGAState *s, const uint8_t *p, size_t len);
+ 
+ #endif /* ATI_INT_H */
+diff --git a/include/accel/tcg/probe.h b/include/accel/tcg/probe.h
+index dd9ecbb..84efb5a 100644
+--- a/include/accel/tcg/probe.h
++++ b/include/accel/tcg/probe.h
+@@ -119,4 +119,10 @@ int probe_access_full_mmu(CPUArchState *env, vaddr addr, int size,
+ void *tlb_vaddr_to_host(CPUArchState *env, vaddr addr,
+                         MMUAccessType access_type, int mmu_idx);
+ 
++#ifndef CONFIG_USER_ONLY
++/* see accel/tcg/cputlb.c */
++bool cpu_st_mmio_run(CPUArchState *env, vaddr addr, const void *buf,
++                     unsigned len, int mmu_idx, uintptr_t ra);
++#endif
++
+ #endif
+diff --git a/include/system/memory.h b/include/system/memory.h
+index 3bd5ffa..e36e83c 100644
+--- a/include/system/memory.h
++++ b/include/system/memory.h
+@@ -314,6 +314,28 @@ struct MemoryRegionOps {
+                                     unsigned size,
+                                     MemTxAttrs attrs);
+ 
++    /*
++     * Optional: takes @len bytes (a multiple of 4), in the order the guest
++     * has them in its registers' memory image, that one guest instruction
++     * stores from @addr on, instead of one write() per word.  False: not
++     * taken, nothing done, write() gets them.  Called without the BQL.
++     */
++    bool (*write_run)(void *opaque, hwaddr addr, const uint8_t *buf,
++                      unsigned len);
++    /*
++     * Optional: a read that has no effect and needs no lock, tried before
++     * read() without the BQL.  False: read() it.
++     */
++    bool (*read_quick)(void *opaque, hwaddr addr, unsigned size,
++                       uint64_t *val);
++    /*
++     * An access need not be the last instruction of its translation block:
++     * it does not change the memory map, and an interrupt it raises may wait
++     * for the end of the block.  (Ignored with icount.)  Saves leaving and
++     * re-entering the block at each access.
++     */
++    bool io_anywhere;
++
+     enum device_endian endianness;
+     /* Guest-visible constraints: */
+     struct {
+diff --git a/target/ppc/mem_helper.c b/target/ppc/mem_helper.c
+index fdcbb58..02c8a61 100644
+--- a/target/ppc/mem_helper.c
++++ b/target/ppc/mem_helper.c
+@@ -120,6 +120,16 @@ void helper_stmw(CPUPPCState *env, target_ulong addr, uint32_t reg)
+             host += 4;
+         }
+     } else {
++#ifndef CONFIG_USER_ONLY
++        /* Mac OS's graphics drivers feed the card this way */
++        uint32_t run[32];
++        for (unsigned i = reg; i < 32; i++) {
++            stl_be_p(&run[i - reg], env->gpr[i]);
++        }
++        if (cpu_st_mmio_run(env, addr, run, (32 - reg) * 4, mmu_idx, raddr)) {
++            return;
++        }
++#endif
+         /* Slow path -- at least some of the operation requires i/o.  */
+         for (; reg < 32; reg++) {
+             cpu_stl_mmuidx_ra(env, addr, env->gpr[reg], mmu_idx, raddr);
